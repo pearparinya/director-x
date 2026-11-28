@@ -735,4 +735,19 @@ class GeminiStoryTest {
             assertEquals(before,checkpoint.readBytes().toList())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun recoveryGuardRejectsChangedIdentityEventsAndDialogueEvenWithSameSceneNumber() {
+        val original=JSONObject().put("scene",7).put("action","เปิดประตู").put("dialogue","กลับมาแล้ว")
+            .put("speaker","นายเปีย").put("narration","").put("characters",JSONArray().put(JSONObject()
+                .put("name","นายเปีย").put("master","PIA_MASTER.png").put("library_id","CHAR_170")
+                .put("character_id","persisted-id").put("outfit","blue")))
+        assertTrue(SceneRepairGuard.preservesStory(original,JSONObject(original.toString())))
+        for ((key,value) in listOf("action" to "เดินออกไป","dialogue" to "ลาก่อน","speaker" to "คนอื่น")) {
+            assertFalse(SceneRepairGuard.preservesStory(original,JSONObject(original.toString()).put(key,value)))
+        }
+        for (key in listOf("library_id","character_id","master","name","outfit")) {
+            val changed=JSONObject(original.toString())
+            changed.getJSONArray("characters").getJSONObject(0).put(key,"different")
+            assertFalse(SceneRepairGuard.preservesStory(original,changed))
+        }
+    }
 }
