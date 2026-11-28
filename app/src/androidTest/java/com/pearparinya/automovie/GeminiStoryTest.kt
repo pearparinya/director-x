@@ -754,7 +754,7 @@ class GeminiStoryTest {
     @Test fun sceneSevenRecoveryResumesEngineWithoutRewritingSixAcceptedScenes() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"resume-sc7-${UUID.randomUUID()}").apply { mkdirs() }
         try {
-            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq"),"short",64)
+            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq"),"short",60)
             assertEquals(8,ClipPlan.count(selected))
             GeminiStoryFiles.write(File(folder,"outline.json"),outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) })
             GeminiStoryFiles.write(File(folder,"batch_recovery.json"),JSONObject().put("single_scene",true))
