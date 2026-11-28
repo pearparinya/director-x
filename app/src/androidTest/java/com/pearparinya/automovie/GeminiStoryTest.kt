@@ -750,4 +750,35 @@ class GeminiStoryTest {
             assertFalse(SceneRepairGuard.preservesStory(original,changed))
         }
     }
+
+    @Test fun sceneSevenRecoveryResumesEngineWithoutRewritingSixAcceptedScenes() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"resume-sc7-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq"),"short",64)
+            assertEquals(8,ClipPlan.count(selected))
+            GeminiStoryFiles.write(File(folder,"outline.json"),outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) })
+            GeminiStoryFiles.write(File(folder,"batch_recovery.json"),JSONObject().put("single_scene",true))
+            val accepted=(1..6).associateWith { n ->
+                File(folder,"EP01_%02d.json".format(n)).apply {
+                    GeminiStoryFiles.write(this,batch("Write exactly scenes $n to $n for EP 1"))
+                }.readBytes()
+            }
+            val pending=File(folder,"EP01_07.json.pending.json")
+            val original=batch("Write exactly scenes 7 to 7 for EP 1")
+            GeminiStoryFiles.write(pending,original)
+            GeminiStoryEngine.prepareSceneRegeneration(folder,pending,1,7)
+            val requests=mutableListOf<String>()
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                requests.add(prompt)
+                batch(prompt)
+            }).run(selected)
+            assertEquals(8,story.getInt("scene_count"))
+            assertEquals(2,requests.size)
+            assertTrue(requests.first().contains("Write exactly scenes 7 to 7"))
+            for ((n,bytes) in accepted) assertArrayEquals(bytes,File(folder,"EP01_%02d.json".format(n)).readBytes())
+            assertTrue(SceneRepairGuard.preservesStory(original.getJSONArray("scenes").getJSONObject(0),
+                GeminiStoryFiles.read(File(folder,"EP01_07.json")).getJSONArray("scenes").getJSONObject(0)))
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("must reuse checkpoints") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
 }
