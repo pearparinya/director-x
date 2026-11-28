@@ -356,6 +356,9 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         StoryCastPolicy.requireCast(completedMasters + visibleMasters(nameRows))
                     }
                     checkDialogue(it.getJSONArray("scenes"),i+1,priorDialogue.toMutableMap())
+                    if(recoveryOriginal != null) {
+                        require(nameRows.length()==1 && SceneRepairGuard.preservesStory(recoveryOriginal,nameRows.getJSONObject(0))) { "ซีน $start: ข้อมูลหลัง Validator ไม่ตรงกับต้นฉบับ Recovery" }
+                    }
                 } } catch(e: StoryBatchTooLarge) {
                     if(size<=1 || cachedFile.isFile) throw e
                     if(savedBatch!=null) {
