@@ -34,7 +34,7 @@ internal object SceneWeaponLedger {
                 val key = ep.getInt("ep") to scene.getInt("scene")
                 require(frames.put(key, Frame(start, state)) == null) { "Duplicate scene" }
                 } catch (e: Exception) {
-                    throw IllegalArgumentException("EP ${ep.getInt(\"ep\")} ซีน ${scene.getInt(\"scene\")}: weapon_events: ${e.message}", e)
+                    throw IllegalArgumentException("EP " + ep.getInt("ep") + " ซีน " + scene.getInt("scene") + ": weapon_events: " + e.message, e)
                 }
             }
         }
