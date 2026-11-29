@@ -81,14 +81,17 @@ internal object UnifiedPowerRegistry {
     data class Visual(val shape: String, val color: String, val material: String, val effect: String, val activation: String)
     private val colors = listOf("crimson","violet","obsidian","indigo","amber","steel silver","electric blue","cyan","emerald","azure","bronze","orange","ochre","silver","gunmetal","gold","teal","black","rose","midnight purple","ivory gold","pearl","scarlet","sky blue","lunar silver")
     private val standColors = listOf("violet","bronze","indigo","cyan","emerald","steel silver","crystal blue","white","cosmic purple","crimson","orange","gold","black violet","scarlet","amber","solar gold")
+    private val humanDesigns = listOf("forged ruby alloy|cross forearms","amethyst alloy|raise scepter vertically","obsidian glass|draw blade from shadow","dense indigo crystal|cup palms around orb","amber wood|touch staff to ground","brushed iron|clench both fists","conductive blue crystal|raise spear skyward","cyan brass|rotate compass dial","living hardwood|plant staff upright","polished mirror silver|angle shield forward","bronze clockwork|turn baton clockwise","ember ceramic|sweep blade outward","granite|lift hammer with both hands","silver optical glass|raise lens to eye","gunmetal gears|open mechanical palm","gold optical crystal|tilt prism toward light","teal alloy|rotate rings apart","black volcanic glass|lower scepter","rose crystal strings|pluck harp strings","dark silk|unfold fan","ivory ceramic|hold staff over injured area","pearl fiber|draw thread between fingers","scarlet alloy|extend chain links","blue silk|open fan upward","lunar silver|raise shield before chest")
+    private val standDesigns = listOf("violet crystal|extend rod forward","bronze gears|rotate dial","indigo dense crystal|hold sphere between palms","polar alloy|separate twin rings","emerald crystal|focus crystal at brow","forged iron|clench fists","faceted glass|tilt mirror","white spectral alloy|spread wing blades","cosmic crystal|raise orb overhead","crimson alloy|raise scythe","heatproof ceramic|bring gauntlets together","gold stone|present seal tablet","void energy|trace sigil in air","scarlet steel|raise blade upright","amber gears|turn clock dial","solar crystal|spread crest rays")
     fun visual(id: String): Visual? {
         val human = humans.firstOrNull { it.id == id }
         val stand = stands.firstOrNull { it.id == id }
         val weapon = human?.weapon ?: stand?.weapon ?: return null
         val color = if (human != null) colors[humans.indexOf(human)] else standColors[stands.indexOf(stand)]
-        return Visual(weapon, color, "solid spectral energy with metallic sheen",
+        val design = (if (human != null) humanDesigns[humans.indexOf(human)] else standDesigns[stands.indexOf(stand)]).split("|", limit = 2)
+        return Visual(weapon, color, design[0],
             "localized $color energy expressing " + (human?.control ?: stand?.power),
-            "deliberate focus gesture; manifest only at the scripted activation")
+            design[1] + "; manifest only at scripted activation")
     }
     fun visualDirection(id: String): String = visual(id)?.let {
         "${it.shape}; color ${it.color}; material ${it.material}; effect ${it.effect}; activation ${it.activation}. Keep identical design across scenes; never alter MASTER."
