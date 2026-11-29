@@ -8363,16 +8363,39 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     val pinned=selectedActors.toSet()
                     val ensemble=ChannelCatalog.personalCategories.none { it.label==categories[index] || it.name==categories[index] }
                     if(ensemble && catalog.length()<StoryCastPolicy.minimum) { if(automatic) autoRunning=false; notice("คลัง MASTER ต้องมีตัวละครอย่างน้อย 2 ตัวสำหรับละคร"); return@setOnClickListener }
-                    if(!castUseAi) {
-                        val result=runCatching { AutoCast.kotlinProposal(catalog,selectedStoryTopic+" "+premise.text.toString(),pinned,categories[index],ensemble) }
+                    val localResult=runCatching {
+                        val required=pinned+listOf(piaActorId).filter { chosenChannel=="นายเปีย บ้านคลองขุด" && it.isNotBlank() }
+                        AutoCast.kotlinProposal(catalog,selectedStoryTopic+" "+premise.text.toString(),required,categories[index],ensemble).also {
+                            AutoCast.validate(it,catalog)
+                            AutoCast.validateGenre(it,catalog,categories[index])
+                            AutoCast.validateStoryRoles(it,catalog,required)
+                            AutoCast.requireNarratedAppearances(it,catalog,premise.text.toString())
+                            if(chosenChannel=="นายเปีย บ้านคลองขุด") AutoCast.requirePresenter(it,piaActorId)
+                        }
+                    }
+                    if(localResult.isSuccess || !castUseAi) {
                         autoRunning=false
-                        result.onSuccess { proposal ->
+                        localResult.onSuccess { proposal ->
                             suggestedRoles.clear()
                             val cast=proposal.getJSONArray("cast")
                             for(i in 0 until cast.length()) cast.getJSONObject(i).let { suggestedRoles[it.getString("library_id")]=it.getString("role") }
-                            castProposalPending=true
-                            castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
-                            castButton.performClick()
+                            if(automatic) {
+                                selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
+                                selectedProps.clear(); proposedProps.clear()
+                                castProposalPending=false
+                                automaticEquipmentUnresolved=false
+                                castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
+                                castSummary.setBackgroundColor(Color.rgb(19,112,72))
+                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && castUseAi) {
+                                    automaticEquipmentUnresolved=true
+                                    autoRunning=true
+                                    automaticPropsStart?.invoke()
+                                } else automaticCreate?.invoke()
+                            } else {
+                                castProposalPending=true
+                                castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
+                                castButton.performClick()
+                            }
                         }.onFailure { notice(it.message ?: "Kotlin ไม่พบ MASTER ที่เหมาะสม") }
                         return@setOnClickListener
                     }
@@ -8469,7 +8492,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
             }
             panel.addView(Button(this).apply {
-                text="✨ กดครั้งเดียว • AI เลือกและสร้างบท"
+                text="✨ กดครั้งเดียว • Kotlin เริ่มก่อน แล้วสร้างบท"
                 colorAction(this,Color.rgb(18,139,89))
                 setOnClickListener {
                     if(autoRunning) { notice("กำลังทำงานอยู่ • กรุณารอ"); return@setOnClickListener }
