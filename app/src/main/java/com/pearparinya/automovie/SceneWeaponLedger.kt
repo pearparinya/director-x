@@ -41,6 +41,19 @@ internal object SceneWeaponLedger {
         }
         return frames
     }
+    fun actions(beat: com.pearparinya.automovie.stand.StandStoryBeat): List<WeaponStateMachine.Action> =
+        beat.weaponEvents.map { event ->
+            WeaponStateMachine.Action(event.profileId, event.weapon,
+                WeaponStateMachine.Event.valueOf(event.event.trim().uppercase(java.util.Locale.ROOT)), event.ownerId)
+        }.distinctConsecutiveKeeps()
+    private fun List<WeaponStateMachine.Action>.distinctConsecutiveKeeps(): List<WeaponStateMachine.Action> =
+        filterIndexed { index, action -> action.event != WeaponStateMachine.Event.KEEP || index == 0 || this[index - 1] != action }
+    fun replayBeats(ownership: StandOwnership, beats: List<com.pearparinya.automovie.stand.StandStoryBeat>,
+                    initial: Map<String, WeaponStateMachine.State> = emptyMap()): Map<String, WeaponStateMachine.State> {
+        var state = initial
+        for (beat in beats.sortedBy { it.scene.number }) state = standFrame(ownership, beat.scene, state, actions(beat)).end
+        return state
+    }
     /** Dedicated STAND path: validate explicit events against actual project ownership and summoned presence. */
     fun standFrame(ownership: StandOwnership, scene: com.pearparinya.automovie.stand.StandStoryScene,
                    previous: Map<String, WeaponStateMachine.State>,
