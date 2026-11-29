@@ -41,6 +41,37 @@ class StoryJobStatusTest {
         assertEquals(10L,recovered.get())
     }
 
+    @Test fun projectMetricsRestoreFromPersistedStatusWithoutCrossProjectLeak() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "request-metrics-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val a=java.io.File(root,"a/status.json").apply { parentFile!!.mkdirs() }
+            val b=java.io.File(root,"b/status.json").apply { parentFile!!.mkdirs() }
+            val first=StoryProjectRequestMetrics(null)
+            first.logical.incrementAndGet()
+            StoryHttpAttempts.bind(first.http)
+            try { StoryHttpAttempts.record("groq"); StoryHttpAttempts.record("gemini") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(a,first.snapshot(JSONObject().put("state","paused")))
+            val second=StoryProjectRequestMetrics(null)
+            second.logical.incrementAndGet()
+            StoryHttpAttempts.bind(second.http)
+            try { StoryHttpAttempts.record("groq") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(b,second.snapshot(JSONObject()))
+            val resumed=StoryProjectRequestMetrics(GeminiStoryFiles.read(a))
+            resumed.logical.incrementAndGet()
+            StoryHttpAttempts.bind(resumed.http)
+            try { StoryHttpAttempts.record("gemini") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(a,resumed.snapshot(JSONObject()))
+            assertEquals(2L,GeminiStoryFiles.read(a).getLong("logical_requests"))
+            assertEquals(3L,GeminiStoryFiles.read(a).getLong("http_post_attempts"))
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("logical_requests"))
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
     @org.junit.Test fun kotlinStageAndTransportCountersAreDistinct() {
         val status=StoryJobStatus(null,0)
         status.setTask("Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
