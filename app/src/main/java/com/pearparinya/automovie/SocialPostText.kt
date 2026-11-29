@@ -54,6 +54,23 @@ internal object SocialPostText {
     }
     private val spoiler = Regex("สุดท้าย|ตอนจบ|เฉลย|จบลง|แท้จริง|หักมุม|คนร้ายคือ|เสียชีวิต|ฆาตกรคือ|เปิดเผยว่า")
     private fun safe(s: String) = clean(s).takeUnless { spoiler.containsMatchIn(it) || it.equals("undefined",true) || it.equals("null",true) }.orEmpty()
+    private fun genreNames(story: JSONObject, text: String): String {
+        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return text
+        val actors = FlowCast.definitions(story)
+        val aliases = actors.mapNotNull { actor ->
+            val name = actor.optString("name")
+            val alias = actor.optString("genre_name").ifBlank { actor.optString("english_name") }
+            if (name.isBlank() || alias.isBlank()) null else name to alias.uppercase(java.util.Locale.ROOT)
+        }.filter { (name, _) -> actors.count { it.optString("name") == name } == 1 }
+        var result = text
+        val presenter = aliases.singleOrNull { it.second == "PIAROS" }
+        if (presenter != null && story.optString("channel") == "นายเปีย บ้านคลองขุด")
+            result = result.replace("นายเปีย บ้านคลองขุด", presenter.second)
+        for ((name, alias) in aliases.sortedByDescending { it.first.length }) {
+            result = result.replace(name, alias)
+        }
+        return result
+    }
     private fun unique(values: List<String>): List<String> {
         val out=mutableListOf<String>()
         for(v in values.filter { it.isNotBlank() }) {
@@ -83,12 +100,12 @@ internal object SocialPostText {
         val styles=value(story,"category_style").split("•").map(::safe)
         val topic=safe(value(ep,"topic").ifBlank { if(ep==null) value(story,"topic") else "" })
         val source=ep ?: story
-        val promo=safe(value(source,if(ep!=null) "social_description" else "social_caption"))
-        val synopsis=safe(value(source,"synopsis"))
-        val hook=safe(value(source,"tagline"))
+        val promo=genreNames(story,safe(value(source,if(ep!=null) "social_description" else "social_caption")))
+        val synopsis=genreNames(story,safe(value(source,"synopsis")))
+        val hook=genreNames(story,safe(value(source,"tagline")))
         val scenes=source.optJSONArray("scenes")
         val opening=if((scenes?.length() ?: 0)>1) scenes?.optJSONObject(0) else null
-        val action=safe(value(opening,"action")).takeIf { it.any { c -> c in '\u0E00'..'\u0E7F' } }.orEmpty()
+        val action=genreNames(story,safe(value(opening,"action"))).takeIf { it.any { c -> c in '\u0E00'..'\u0E7F' } }.orEmpty()
         val location=safe(value(opening,"location"))
         val speaker=safe(value(opening,"speaker"))
         val dialogue=safe(value(opening,"dialogue"))
