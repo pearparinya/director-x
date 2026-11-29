@@ -833,6 +833,10 @@ class GeminiStoryTest {
                 // Simulate process restart: reload the persisted spec, not the in-memory object.
                 val restored = GeminiStoryFiles.read(File(folder,"spec.json"))
                 val castBytes = File(folder,"casting.json").readBytes()
+                val checkpointFiles = listOf("kotlin_production_plan.json","character_identities.json","casting.json")
+                    .associateWith { File(folder,it).readBytes() }
+                val restoredMaster = File(root,"original_masters/support_00000065.master")
+                val masterDigest = MasterLibrary.digest(restoredMaster.readBytes())
                 var providerCalls = 0
                 var creativeCalls = 0
                 assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
@@ -848,6 +852,14 @@ class GeminiStoryTest {
                 assertEquals("Only the first creative request is allowed",1,providerCalls)
                 assertEquals(1,creativeCalls)
                 assertEquals(mode,restored.getString("casting_mode"))
+                val persistedAfterResume = GeminiStoryFiles.read(File(folder,"spec.json"))
+                assertEquals(mode,persistedAfterResume.getString("casting_mode"))
+                assertEquals(id,persistedAfterResume.getJSONArray("required_cast_ids").getString(0))
+                assertEquals(id,persistedAfterResume.getJSONArray("supporting_characters").getJSONObject(0).getString("library_id"))
+                checkpointFiles.forEach { (name, bytes) ->
+                    assertArrayEquals("Checkpoint changed during resume: $name",bytes,File(folder,name).readBytes())
+                }
+                assertEquals(masterDigest,MasterLibrary.digest(restoredMaster.readBytes()))
                 assertArrayEquals(castBytes,File(folder,"casting.json").readBytes())
                 assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
                 assertEquals(mode,selected.getString("casting_mode"))
