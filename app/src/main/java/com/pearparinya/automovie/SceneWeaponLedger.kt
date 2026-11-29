@@ -1,0 +1,48 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+
+/** Replay persisted structured events in episode order; never infer events from prose. */
+internal object SceneWeaponLedger {
+    data class Frame(val start: Map<String, WeaponStateMachine.State>,
+                     val end: Map<String, WeaponStateMachine.State>)
+    fun profile(person: JSONObject): String? {
+        val id = person.optString("library_id")
+        val alias = person.optString("genre_name").ifBlank { person.optString("english_name") }
+        return UnifiedPowerRegistry.human(id)?.id
+            ?: UnifiedPowerRegistry.humans.firstOrNull { it.alias.equals(alias, true) }?.id
+    }
+    fun replay(story: JSONObject): Map<Pair<Int, Int>, Frame> {
+        val frames = linkedMapOf<Pair<Int, Int>, Frame>()
+        var state = emptyMap<String, WeaponStateMachine.State>()
+        val episodes = story.getJSONArray("episodes")
+        for (ep in (0 until episodes.length()).map { episodes.getJSONObject(it) }.sortedBy { it.getInt("ep") }) {
+            val scenes = ep.getJSONArray("scenes")
+            for (scene in (0 until scenes.length()).map { scenes.getJSONObject(it) }.sortedBy { it.getInt("scene") }) {
+                val visible = FlowReferencePrompt.people(scene).mapNotNull(::profile).toSet()
+                val events = scene.optJSONArray("weapon_events")
+                require(!scene.has("weapon_events") || events != null) { "Invalid weapon_events" }
+                val actions = (0 until (events?.length() ?: 0)).map { i ->
+                    val event = requireNotNull(events).getJSONObject(i)
+                    WeaponStateMachine.Action(event.getString("profile_id"), event.getString("weapon"),
+                        WeaponStateMachine.Event.valueOf(event.getString("event")), event.getString("owner_id"))
+                }
+                val start = state
+                state = WeaponStateMachine.transition(start, actions, visible)
+                val key = ep.getInt("ep") to scene.getInt("scene")
+                require(frames.put(key, Frame(start, state)) == null) { "Duplicate scene" }
+            }
+        }
+        return frames
+    }
+    fun direction(frame: Frame?, people: List<JSONObject>, video: Boolean): String {
+        if (frame == null) return ""
+        return people.mapNotNull { person ->
+            val id = profile(person) ?: return@mapNotNull null
+            val start = frame.start[id] ?: WeaponStateMachine.State.DORMANT
+            val end = frame.end[id] ?: WeaponStateMachine.State.DORMANT
+            person.optString("name") + ": weapon at START=" + start.name +
+                if (video) "; END=" + end.name else ""
+        }.joinToString(" | ")
+    }
+}
