@@ -489,7 +489,7 @@ class GeminiStoryTest {
             assertTrue(pending.isFile); assertEquals(1,repairs)
             val before=JSONObject(pending.readText()).getJSONArray("scenes").getJSONObject(0).toString()
             var calls=0
-            val story=GeminiStoryEngine(folder,{ prompt,_ -> calls++; assertTrue(prompt.contains("Repair ONLY scene 3")); batch(prompt) }).run(selected)
+            val story=GeminiStoryEngine(folder,{ prompt,_ -> calls++; assertTrue(prompt.contains("Repair ONLY scene 3")); batch(prompt).apply { getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ใครส่งมา").put("narration","") } }).run(selected)
             assertEquals(1,calls)
             assertEquals(before,JSONObject(File(folder,"EP01_01.json").readText()).getJSONArray("scenes").getJSONObject(0).toString())
             assertFalse(pending.exists()); assertEquals(4,story.getInt("scene_count"))
@@ -583,7 +583,7 @@ class GeminiStoryTest {
                 if(prompt.contains("Plan a complete story")) outline() else {
                     assertTrue(prompt.contains("AUDIO FIELDS"))
                     batch(prompt).apply {
-                        if(prompt.contains("Your previous JSON failed validation")) { repairs++; assertTrue(prompt.contains("บทพูดกับบรรยายต้องแยกซีน")) }
+                        if(prompt.contains("Your previous JSON failed validation")) { repairs++; assertTrue(prompt.contains("บทพูดกับบรรยายต้องแยกซีน")); getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ซองนี้ของใครคะ").put("narration","") }
                         else if(!bad) { bad=true; getJSONArray("scenes").getJSONObject(0)
                             .put("speaker","เมย์").put("dialogue","ซองนี้ของใครคะ").put("narration","เธอถามด้วยความสงสัย") }
                     }
@@ -715,5 +715,106 @@ class GeminiStoryTest {
             assertFalse(file.readText().contains(fake)); assertFalse(file.canonicalPath.startsWith(context.filesDir.canonicalPath+"/"))
             settings.clear(); assertFalse(settings.hasKey())
         } finally { if(old!=null) { file.parentFile!!.mkdirs(); file.writeBytes(old) } else settings.clear() }
+    }
+    @Test fun legacyRecoverySceneSevenRejectsConflictingBackupsAndPreservesCheckpoint() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"legacy-sc7-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val checkpoint=File(folder,"EP01_06.json")
+            val accepted=batch("Write exactly scenes 6 to 6 for EP 1")
+            GeminiStoryFiles.write(checkpoint,accepted)
+            val before=checkpoint.readBytes().toList()
+            val original=batch("Write exactly scenes 7 to 7 for EP 1")
+            val row=original.getJSONArray("scenes").getJSONObject(0)
+            GeminiStoryFiles.write(File(folder,"EP01_07.json.pending.json.recovery-first"),original)
+            val restored=GeminiStoryEngine.legacyRecoveryScene(folder,1,7)
+            assertEquals(row.toString(),restored.toString())
+            val changed=JSONObject(row.toString()).put("dialogue","เปลี่ยนบทเดิม")
+            assertFalse(SceneRepairGuard.preservesStory(row,changed))
+            GeminiStoryFiles.write(File(folder,"EP01_07.json.pending.json.recovery-second"),JSONObject().put("scenes",JSONArray().put(changed)))
+            assertTrue(GeminiStoryEngine.legacyRecoveryScene(folder,1,7)==null)
+            assertEquals(before,checkpoint.readBytes().toList())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun recoveryGuardRejectsChangedIdentityEventsAndDialogueEvenWithSameSceneNumber() {
+        val original=JSONObject().put("scene",7).put("action","เปิดประตู").put("dialogue","กลับมาแล้ว")
+            .put("speaker","นายเปีย").put("narration","").put("characters",JSONArray().put(JSONObject()
+                .put("name","นายเปีย").put("master","PIA_MASTER.png").put("library_id","CHAR_170")
+                .put("character_id","persisted-id").put("outfit","blue")))
+        assertTrue(SceneRepairGuard.preservesStory(original,JSONObject(original.toString())))
+        for ((key,value) in listOf("action" to "เดินออกไป","dialogue" to "ลาก่อน","speaker" to "คนอื่น")) {
+            assertFalse(SceneRepairGuard.preservesStory(original,JSONObject(original.toString()).put(key,value)))
+        }
+        for (key in listOf("library_id","character_id","master","name","outfit")) {
+            val changed=JSONObject(original.toString())
+            changed.getJSONArray("characters").getJSONObject(0).put(key,"different")
+            assertFalse(SceneRepairGuard.preservesStory(original,changed))
+        }
+    }
+
+    @Test fun sceneSevenRecoveryResumesEngineWithoutRewritingSixAcceptedScenes() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"resume-sc7-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq"),"short",60)
+            assertEquals(8,ClipPlan.count(selected))
+            GeminiStoryFiles.write(File(folder,"outline.json"),outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) })
+            GeminiStoryFiles.write(File(folder,"batch_recovery.json"),JSONObject().put("single_scene",true))
+            val accepted=(1..6).associateWith { n ->
+                File(folder,"EP01_%02d.json".format(n)).apply {
+                    GeminiStoryFiles.write(this,batch("Write exactly scenes $n to $n for EP 1"))
+                }.readBytes()
+            }
+            val pending=File(folder,"EP01_07.json.pending.json")
+            val original=batch("Write exactly scenes 7 to 7 for EP 1")
+            GeminiStoryFiles.write(pending,original)
+            GeminiStoryEngine.prepareSceneRegeneration(folder,pending,1,7)
+            val requests=mutableListOf<String>()
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                requests.add(prompt)
+                batch(prompt)
+            }).run(selected)
+            assertEquals(8,story.getInt("scene_count"))
+            assertEquals(2,requests.size)
+            assertTrue(requests.first().contains("Write exactly scenes 7 to 7"))
+            for ((n,bytes) in accepted) assertArrayEquals(bytes,File(folder,"EP01_%02d.json".format(n)).readBytes())
+            assertTrue(SceneRepairGuard.preservesStory(original.getJSONArray("scenes").getJSONObject(0),
+                GeminiStoryFiles.read(File(folder,"EP01_07.json")).getJSONArray("scenes").getJSONObject(0)))
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("must reuse checkpoints") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun enginePresenterCastingPersistsOwnerInBothCastingModes() {
+        for (mode in listOf("kotlin","ai")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
+            val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"presenter-${UUID.randomUUID()}").apply { mkdirs() }
+            try {
+                val folder=File(root,"gemini_job").apply { mkdirs() }
+                val source=File(root,"master_candidates/presenter.master").apply { parentFile!!.mkdirs(); writeText("fixture owner") }
+                val id="CHAR_101"
+                val catalog=JSONArray().put(JSONObject().put("id",id).put("file",source.name)
+                    .put("sha256",MasterLibrary.digest(source.readBytes())).put("display_name","นายเปีย บ้านคลองขุด"))
+                val proposal=JSONObject().put("story_concept","ซองบนโต๊ะ").put("cast",JSONArray().put(JSONObject()
+                    .put("library_id",id).put("name","นายเปีย บ้านคลองขุด").put("role","presenter")))
+                val selected=ClipPlan.apply(spec().put("episodes",1).put("channel","นายเปีย บ้านคลองขุด")
+                    .put("category",category).put("auto_cast",true).put("master_catalog",catalog)
+                    .put("presenter_library_id",id).put("required_cast_ids",JSONArray().put(id))
+                    .put("casting_mode",mode).put("confirmed_kotlin_cast",proposal),"short",30)
+                val stop=IllegalStateException("stop at outline boundary")
+                var castingCalls=0
+                val failure=runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; JSONObject(proposal.toString()) }
+                    else throw stop
+                }).run(selected) }.exceptionOrNull()
+                assertSame(stop,failure)
+                assertEquals(if(mode=="kotlin") 0 else 1,castingCalls)
+                val saved=GeminiStoryFiles.read(File(folder,"spec.json")).getJSONArray("supporting_characters").getJSONObject(0)
+                assertEquals(alias,saved.getString("english_name"))
+                assertEquals(id,saved.getString("library_id"))
+                val registry=GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries")
+                assertEquals(id,registry.getJSONObject(0).getString("library_id"))
+                assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
+                val before=registry.toString()
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ _,_ -> throw stop }).run(selected) }.exceptionOrNull())
+                assertEquals(before,GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries").toString())
+            } finally { root.deleteRecursively() }
+        }
     }
 }

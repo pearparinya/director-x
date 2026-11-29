@@ -223,4 +223,38 @@ class AutoCastTest {
             assertFalse(File(root,"original_masters/support_00000001.master").exists())
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun presenterRoutingPreservesCatalogOwnerAndPersistedIdentityAcrossCategories() {
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val source=File(root,"master_candidates/presenter.master").apply { parentFile!!.mkdirs(); writeText("fixture presenter owner") }
+            val id="CHAR_101"
+            val catalog=JSONArray().put(JSONObject().put("id",id).put("file",source.name)
+                .put("sha256",MasterLibrary.digest(source.readBytes())).put("display_name","นายเปีย บ้านคลองขุด"))
+            val proposal=JSONObject().put("story_concept","fixture").put("cast",JSONArray().put(JSONObject()
+                .put("library_id",id).put("name","นายเปีย บ้านคลองขุด").put("role","presenter")))
+            var persisted=JSONArray()
+            var identity=""
+            for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
+                val cast=AutoCast.apply(proposal,catalog,root)
+                PresenterIdentityRouting.apply(category,"",id,cast,catalog,root)
+                val actor=cast.getJSONObject(0)
+                assertEquals(alias,actor.getString("english_name"))
+                assertEquals(id,actor.getString("library_id"))
+                val defs=FlowCast.definitions(JSONObject().put("supporting_characters",cast))
+                persisted=FlowCast.storyRegistry(defs,persisted)
+                val current=persisted.getJSONObject(0).getString("character_id")
+                if(identity.isEmpty()) identity=current else assertEquals(identity,current)
+                val row=JSONObject().put("characters",JSONArray().put(JSONObject(actor.toString())))
+                    .put("flow_action","$alias stands. Khud waits.").put("dialogue","บทเดิม")
+                CharacterAliasRegistry.applyRegistered(row,defs,JSONObject())
+                assertEquals(actor.getString("name")+" stands. Khud waits.",row.getString("flow_action"))
+                assertEquals("บทเดิม",row.getString("dialogue"))
+                assertTrue(FlowCast.matches(JSONObject().put("supporting_characters",cast),actor))
+            }
+            val cast=AutoCast.apply(proposal,catalog,root)
+            File(root,"original_masters/support_00000065.master").writeText("wrong owner")
+            assertTrue(runCatching { PresenterIdentityRouting.apply(ChannelCatalog.piaStand.label,"",id,cast,catalog,root) }.isFailure)
+        } finally { root.deleteRecursively() }
+    }
 }
