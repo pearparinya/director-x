@@ -50,6 +50,7 @@ internal object GenreCharacterNames {
                 .put("preferred_stand_name", entry.stand)
                 .put("genre_personality", entry.personality)
                 .put("genre_ability", entry.ability)
+                .put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
         }
     }
 }
