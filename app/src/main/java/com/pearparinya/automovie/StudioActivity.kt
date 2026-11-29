@@ -8569,9 +8569,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val actorSnapshot=selectedActors.toSet()
                         if(!castUseAi) {
                             // Only explicit catalog names are selected locally. Unknown ownership stays blank.
-                            val local=available.filter { (_,name) -> name.isNotBlank() && (topic+" "+details).contains(name,ignoreCase=true) }
+                            val local=KotlinEquipmentSelection.propose(topic+" "+details,available)
                             proposedProps.clear()
-                            local.forEach { (id,_) -> proposedProps[id]="" }
+                            proposedProps.putAll(local)
                             if(automatic) {
                                 selectedProps.clear(); selectedProps.putAll(proposedProps); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
