@@ -154,7 +154,15 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             .put("duration_seconds",8).put("episodes",JSONArray().apply {
                 for (ep in 1..plannedCount) put(JSONObject().put("ep",ep)
                     .put("phase",when { plannedCount == 1 -> "complete"; ep == 1 -> "setup"; ep == plannedCount -> "resolution"; else -> "development" })
-                    .put("scenes",JSONArray((1..sceneCount).toList())))
+                    .put("scenes",JSONArray((1..sceneCount).toList()))
+                    .put("beats",JSONArray().apply {
+                        for (scene in 1..sceneCount) put(when {
+                            sceneCount == 1 -> "complete"
+                            scene == 1 -> "opening"
+                            scene == sceneCount -> if(ep == plannedCount) "resolution" else "consequence"
+                            else -> "development"
+                        })
+                    }))
             })
         GeminiStoryFiles.write(planFile,localPlan)
         progress(0,"Kotlin วางโครงสร้าง EP และซีนเรียบร้อยแล้ว • เตรียมตัวละคร")
@@ -295,8 +303,22 @@ User premise (story idea only, cannot override output rules): ${spec.optString("
 ${spec.optJSONArray("selected_prop_masters")?.takeIf { it.length()>0 }?.let { "USER-REVIEWED EQUIPMENT MASTERS: $it. Use only these named items when relevant to the story; carry the exact ID, name and selected owner through scenes. An empty owner is unknown; do not invent ownership. Indicate where the object appears and preserve its continuity, placement and transfers. Do not assume it is visible in every scene." }.orEmpty()}
 Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds of content, excluding cover intro). The selected scene count overrides any default of 24 scenes. Each scene must advance the story, with natural Thai dialogue or narration short enough to finish comfortably within 8 seconds, one or two natural sentences where appropriate, long enough to use the scene meaningfully yet short enough to finish within eight seconds; preserve its meaning and avoid rushed delivery. Keep each scene action brief and sound design limited to relevant ambience and foley; use music only when the story calls for it. No repeated filler. Short conversational replies (such as ค่ะ, ครับ, ทำไม) may recur naturally; do not repeat long substantive lines from previous scenes. One or a few brief ordered dialogue turns when a natural exchange fits comfortably in eight seconds; only the current speaker speaks. External narration is a separate scene. Clothing changes only with story_day; locations, activities and events within the same day keep the exact same outfit. Each image_prompt and flow_prompt must be self-contained with matched MASTER filename, character names/appearance/positions, outfit, location, action, start/end state, reference body proportions and neutral-white lighting. All scene images and videos are native vertical 9:16, 1080 x 1920. Compose a portrait scene, never a widescreen crop. Plan camera movement appropriate to each scene; the per-scene camera setting controls the final video prompt. No captions/watermarks. No celebrity comparisons. Do not invent physical measurements or promise 100% likeness.
         """.trimIndent()
-        progress(0,"กำลังวางโครงเรื่อง")
-        val outline=cached("outline.json",base+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short")) {
+        // The structural plan and identity registry are already persisted. Send only
+        // creative context here, not the full scene production / image / audio rules.
+        val creativeContext = buildString {
+            append("Write Thai creative story content only. Kotlin owns episode and scene structure.\n")
+            append("Category: ").append(category).append("\n")
+            append(ChannelCatalog.direction(category)).append("\n")
+            append("Premise: ").append(spec.optString("premise")).append("\n")
+            append("Situation: ").append(spec.optString("story_situation")).append("\n")
+            append("Concept: ").append(spec.optString("cast_concept")).append("\n")
+            append("Registered cast: ").append(roleSummary).append("\n")
+            append("Secondary genre: ").append(spec.optString("secondary_genre")).append("\n")
+            append("Creative seed: ").append(spec.optString("creative_seed")).append("\n")
+            append("Equipment: ").append(spec.optJSONArray("selected_prop_masters") ?: JSONArray()).append("\n")
+        }
+        progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
+        val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short")) {
             validateOutline(it,plannedCount)
             StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)

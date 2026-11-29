@@ -854,7 +854,16 @@ class GeminiStoryTest {
                 var castingCalls=0
                 val failure=runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
                     if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; JSONObject(proposal.toString()) }
-                    else throw stop
+                    else {
+                        val plan=GeminiStoryFiles.read(File(folder,"kotlin_production_plan.json"))
+                        assertEquals(1,plan.getInt("episode_count"))
+                        assertEquals(plan.getInt("scene_count"),plan.getJSONArray("episodes").getJSONObject(0).getJSONArray("beats").length())
+                        assertTrue(File(folder,"character_identities.json").isFile)
+                        assertTrue(prompt.contains("Kotlin owns episode and scene structure"))
+                        assertFalse(prompt.contains("THREE-VIEW MASTER"))
+                        assertFalse(prompt.contains("AUDIO FIELDS:"))
+                        throw stop
+                    }
                 }).run(selected) }.exceptionOrNull()
                 assertSame(stop,failure)
                 assertEquals("Validated local cast must not invoke casting API in "+mode,0,castingCalls)
