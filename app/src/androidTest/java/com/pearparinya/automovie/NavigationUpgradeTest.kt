@@ -17,11 +17,19 @@ class NavigationUpgradeTest {
         val id = UUID.randomUUID().toString()
         val project = File(context.filesDir, "studio/$id")
         val story = File(project, "story.json")
+        val job = File(project, "gemini_job")
+        val staleSpec = File(job, "spec.json")
+        val staleBytes = "{\"casting_mode\":\"kotlin\"}".toByteArray()
         val modeKey = "casting_api_assist_$id"
         val snapshot = """{"title":"Kotlin resume fixture","episodes":[{"ep":1,"title":"Fixture","scenes":[]}]}"""
         try {
             project.mkdirs()
             story.writeText(snapshot)
+            job.mkdirs()
+            staleSpec.writeBytes(staleBytes)
+            // Verify stable JVM names used by debug instrumentation against signed APK.
+            assertEquals(GeminiStoryService.generationRequests, GeminiStoryService.Companion.javaClass.getMethod("getGenerationRequests").invoke(GeminiStoryService.Companion))
+            assertEquals(StoryHttpAttempts.total(), StoryHttpAttempts.javaClass.getMethod("total").invoke(StoryHttpAttempts))
             val requestsBefore = GeminiStoryService.generationRequests.get()
             val httpBefore = StoryHttpAttempts.total()
             for (mode in listOf(false, true)) {
@@ -34,7 +42,7 @@ class NavigationUpgradeTest {
                         assertEquals(id, prefs.getString("project", null))
                         assertEquals(mode, prefs.getBoolean(modeKey, !mode))
                         assertEquals(snapshot, story.readText())
-                        assertTrue(!File(project, "gemini_job/spec.json").exists())
+                        assertArrayEquals(staleBytes, staleSpec.readBytes())
                         // Exercise a stale service intent directly before any provider can be configured.
                         ins.runOnMainSync {
                             // Attach through the actual Android service lifecycle via the foreground activity.
@@ -46,6 +54,7 @@ class NavigationUpgradeTest {
                         assertEquals("Saved project must not attempt provider HTTP POST", httpBefore, StoryHttpAttempts.total())
                         assertTrue(!File(project, "gemini_job/status.json").exists())
                         assertArrayEquals(snapshot.toByteArray(), story.readBytes())
+                        assertArrayEquals(staleBytes, staleSpec.readBytes())
                     } finally {
                         ins.runOnMainSync { activity.finish() }
                         ins.waitForIdleSync()
