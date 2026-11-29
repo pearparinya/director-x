@@ -830,6 +830,26 @@ class GeminiStoryTest {
                     throw stop
                 }).run(selected) }.exceptionOrNull())
                 assertEquals(0,castingCalls)
+                // Simulate process restart: reload the persisted spec, not the in-memory object.
+                val restored = GeminiStoryFiles.read(File(folder,"spec.json"))
+                val castBytes = File(folder,"casting.json").readBytes()
+                var providerCalls = 0
+                var creativeCalls = 0
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    providerCalls++
+                    if(prompt.startsWith("Plan the concept and cast")) {
+                        castingCalls++
+                        error("must not recast persisted MASTER after process restart")
+                    }
+                    creativeCalls++
+                    throw stop
+                }).run(restored) }.exceptionOrNull())
+                assertEquals("Casting API calls after persisted resume in $mode",0,castingCalls)
+                assertEquals("Only the first creative request is allowed",1,providerCalls)
+                assertEquals(1,creativeCalls)
+                assertEquals(mode,restored.getString("casting_mode"))
+                assertArrayEquals(castBytes,File(folder,"casting.json").readBytes())
+                assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
                 assertEquals(mode,selected.getString("casting_mode"))
                 assertEquals(before,GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries").toString())
             } finally { root.deleteRecursively() }
