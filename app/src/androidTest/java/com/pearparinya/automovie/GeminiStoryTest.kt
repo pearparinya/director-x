@@ -442,6 +442,37 @@ class GeminiStoryTest {
             assertEquals(story.toString(),cached.toString())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun compareLegacyAndCombinedPromptAndLogicalRequests() {
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-compare-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            fun measure(combined: Boolean): Pair<Int,Long> {
+                val folder=File(root,if(combined) "combined" else "legacy").apply { mkdirs() }
+                var calls=0
+                var bytes=0L
+                val httpBefore=StoryHttpAttempts.total()
+                val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                    calls++
+                    bytes+=prompt.toByteArray(Charsets.UTF_8).size
+                    assertTrue(File(folder,"kotlin_production_plan.json").isFile)
+                    assertTrue(File(folder,"character_identities.json").isFile)
+                    when {
+                        prompt.contains("Return both outline and scenes") -> batch(prompt).put("outline",outline())
+                        prompt.contains("Plan a complete story") -> outline()
+                        else -> batch(prompt)
+                    }
+                }).run(spec().put("combined_outline_version",if(combined) 1 else 0))
+                assertEquals(72,story.getInt("scene_count"))
+                assertEquals(httpBefore,StoryHttpAttempts.total())
+                return calls to bytes
+            }
+            val baseline=measure(false)
+            val candidate=measure(true)
+            assertEquals(13,baseline.first)
+            assertEquals(12,candidate.first)
+            assertTrue(baseline.second>0 && candidate.second>0)
+            android.util.Log.i("DirectorPromptMetrics","mock baseline calls=${baseline.first} bytes=${baseline.second}; combined calls=${candidate.first} bytes=${candidate.second}; HTTP attempts=0")
+        } finally { root.deleteRecursively() }
+    }
     @Test fun combinedCreativeFirstBatchSavesOneRequestAndResumes() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-first-${UUID.randomUUID()}").apply { mkdirs() }
         try {
