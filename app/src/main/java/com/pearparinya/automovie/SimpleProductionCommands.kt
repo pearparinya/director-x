@@ -179,7 +179,7 @@ ${moment.previousEnd.takeIf { it.isNotBlank() }?.let { "Match the preceding end 
 Start frame: ${scene.getString("start_state")}
 ${scene.optString("props").trim().takeIf { it.isNotBlank() }?.let { "Objects and holders specified in the story: $it. Include only those intended to be visible at the start; do not invent missing details." }.orEmpty()}
 ${SceneReferencePolicy.propInstructions(scene)}
-${SceneReferencePolicy.wardrobeInstructions(scene)}
+${SceneReferencePolicy.wardrobeInstructions(JSONObject(scene.toString()).put("characters",org.json.JSONArray(visiblePeople)))}
 Use only the listed visible cast. Other participants stay unseen off-camera; never invent extra people.
 Action planned next (not a montage): ${scene.optString("flow_action").ifBlank { scene.getString("action") }}
 Framing: ${scene.optString("framing").ifBlank { "Show all listed people, relevant hands and props with natural perspective." }}
@@ -229,7 +229,7 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
             val baseCommand=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
             val originalPeople = FlowReferencePrompt.people(scene)
             val lockedPeople = permanentCast(story, originalPeople)
-            val locked = lockedPeople.zip(originalPeople).filter { (a,b) -> a.optString("outfit") != b.optString("outfit") }.map { it.first }
+            val locked = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) lockedPeople.filter { it.optString("outfit").isNotBlank() } else emptyList()
             val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
             Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",command)
         }
