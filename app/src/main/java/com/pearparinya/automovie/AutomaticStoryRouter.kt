@@ -213,7 +213,12 @@ internal class AutomaticStoryRouter(
         throw last ?: unavailable.values.firstOrNull() ?: IllegalStateException("ตั้งค่า Groq + Gemini หรือ Gemini + DeepSeek หรือ OpenRouter หรือ Cohere หรือ Mistral หรือ SambaNova หรือ Cerebras ก่อนเริ่ม")
     }
     private fun writeScene(provider: StoryProvider, prompt: String, schema: JSONObject, single: Boolean): JSONObject {
-        if (!single) return generateChecked(provider,prompt,schema)
+        if (!single) {
+            val compact = compactScene(prompt)
+            val text = if (prompt.toByteArray(Charsets.UTF_8).size > 24_000 &&
+                compact.toByteArray(Charsets.UTF_8).size < prompt.toByteArray(Charsets.UTF_8).size) compact else prompt
+            return generateChecked(provider,text,schema)
+        }
         fun send(text: String): JSONObject {
             val key = provider to draftFile(provider,text,schema).name
             if (key in rejected) throw StoryHttpFailure(413,null,"คำขอขนาดนี้เคยถูกปฏิเสธ")
