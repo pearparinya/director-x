@@ -192,3 +192,9 @@ Prefer existing PR description/task ledger or other supported durable state with
 - Preserve v7.0 and all acceptance and release safeguards. Every continuation command must be short, in Thai, and identify the actual highest-priority unfinished executable work from current repository evidence, including the component, failed test or commit when useful. Never output a generic repeated development command or ask the owner to repeat authorization.
 - Before generating the command, reconcile the current head, actual test results and remaining acceptance gaps. Skip verified work. Change the command when the next action changes; if only external CI is pending, state that waiting is sufficient instead of demanding another command. Do not invent a new task merely to vary wording.
 - Execute available safe work before reporting; a continuation command is a convenience, not a substitute for execution. Keep it to one concise line in the existing copyable code box, with PR placement unchanged. Skill updates do not count toward product progress.
+
+## v7.2 — Evidence-only reporting (mandatory override)
+- Remove estimated progress percentages, speculative scores, fabricated status tables, and unsupported claims from all reports. This overrides earlier reporting templates that require estimates or fixed task tables.
+- Report only actual actions and observed results supported by exact commit SHA, test output, workflow run, or tool error. Distinguish not run, failed, passed, and unknown. Never infer that an empty PR workflow query proves no workflow exists.
+- Omit unchanged tasks and repeated summaries unless explicitly requested. If no code was changed or test executed, say so plainly. Do not count documentation or skill updates as application progress.
+- Never claim local tools, DNS, build, signing, delivery, or background execution were checked unless actually checked. Do not substitute a continuation command for available execution.
