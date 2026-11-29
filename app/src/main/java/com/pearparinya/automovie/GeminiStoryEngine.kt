@@ -77,7 +77,17 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     continue
                 }
                 val originalScene = rows.getJSONObject(target)
-                val repairedScene = SceneRepairGuard.mergeDirections(originalScene, replacement.getJSONObject(0))
+                val proposalScene = replacement.getJSONObject(0)
+                val repairedScene = SceneRepairGuard.mergeDirections(originalScene, proposalScene)
+                // Missing cast is recoverable only through the existing registered-cast validator.
+                if (!originalScene.has("characters") && proposalScene.optJSONArray("characters") != null)
+                    repairedScene.put("characters", proposalScene.getJSONArray("characters"))
+                // Preserve exact dialogue; permit the existing explicit mixed-audio exception only.
+                if (problemText.contains("บทพูดกับบรรยายต้องแยกซีน") &&
+                    originalScene.optString("speaker").isNotBlank() &&
+                    originalScene.optString("dialogue").isNotBlank() &&
+                    proposalScene.has("narration") && proposalScene.optString("narration").isEmpty())
+                    repairedScene.put("narration", "")
                 if (!SceneRepairGuard.preservesStory(originalScene, repairedScene,
                     repairMixedAudio = problemText.contains("บทพูดกับบรรยายต้องแยกซีน"))) {
                     // Identity or wardrobe corrections require explicit review, not silent replacement.
