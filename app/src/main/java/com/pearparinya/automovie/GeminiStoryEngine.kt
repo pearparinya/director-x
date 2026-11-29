@@ -92,6 +92,10 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     "Keep all plot events and episode names unchanged. Previous title: "+originalTitle+
                     ". Story outline: "+value.toString().take(10000)+marker,titleSchema).optString("title").trim()
                 if(proposal.isNotBlank() && proposal!=originalTitle) value.put("title",proposal)
+            } else if (name.startsWith("EP") && value.optJSONArray("scenes") != null) {
+                // A batch-level defect is not permission to rewrite already generated scenes.
+                GeminiStoryFiles.write(pending,value)
+                throw issue
             } else {
                 value=generate(prompt+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nReturn a corrected replacement with the same events and scene numbers. Previous JSON:\n"+value.toString(),schema)
