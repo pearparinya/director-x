@@ -105,6 +105,6 @@ internal object UnifiedPowerRegistry {
         "Registered personal power: ${it.power}; controls: ${it.control}; weapon: ${it.weapon ?: "not registered"}; ${visualDirection(id)}; ${it.condition}"
     }.orEmpty()
     fun standDirection(id: String): String = stands.firstOrNull { it.id == id }?.let {
-        "Registered STAND power: ${it.power}; weakness: ${it.weakness}; weapon: ${it.weapon ?: "not registered"}; ${it.condition}"
+        "Registered STAND power: ${it.power}; weakness: ${it.weakness}; weapon: ${it.weapon ?: "not registered"}; ${visualDirection(id)}; ${it.condition}"
     }.orEmpty()
 }
