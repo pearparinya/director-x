@@ -85,6 +85,16 @@ For each listed character, use only their own attached MASTER for their identity
         require(locked.size==masterIds.size) { "แหล่งชุดไม่ตรงกับตัวละครที่เลือก กรุณาตรวจใหม่" }
         return output+masterAppearanceLock(locked)
     }
+    private fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
+        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
+        return people.map { person ->
+            val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
+            val alias = GenreCharacterNames.entries[id]?.alias ?: person.optString("genre_name").ifBlank { person.optString("name") }
+            val outfit = CharacterCostumeRegistry.outfit(alias) ?: return@map person
+            if (person.optString("wardrobe_source").equals("MASTER_OUTFIT", true)) return@map person
+            JSONObject(person.toString()).put("outfit", outfit)
+        }
+    }
     private fun cast(people: List<JSONObject>,poster: Boolean=false)=people.mapIndexed { i,p ->
         val position=if(!poster) p.optString("screen_position") else when(people.size) { 1 -> "center"; 2 -> if(i==0) "left" else "right"; 3 -> listOf("left","center","right")[i]; else -> "distinct ensemble position ${i+1}" }
         val alias=p.getString("name")
@@ -119,7 +129,7 @@ For each listed character, use only their own attached MASTER for their identity
             val id="${scope}_COVER_${ratio.replace(':','x')}"
             val label=if(overall) (if(single) "ปกเรื่อง" else "ปกรวมทั้งเรื่อง") else "ปก EP.$number"
             val candidates=coverCandidates(story,number,overall)
-            val selected = selectCoverCast(candidates, coverSelection[scope], story.has("visible_cast_count"))
+            val selected = permanentCast(story, selectCoverCast(candidates, coverSelection[scope], story.has("visible_cast_count")))
             if (selected.isEmpty()) return
             val posterContext=(if(overall) (0 until story.getJSONArray("episodes").length()).map { story.getJSONArray("episodes").getJSONObject(it) } else listOf(ep))
                 .map { listOf(it.optString("synopsis"),it.optString("cover_incident")).filter(String::isNotBlank).joinToString(" • ") }.filter(String::isNotBlank).joinToString(" | ").take(1500)
@@ -134,6 +144,7 @@ ${cast(selected,true)}
 ${SceneReferencePolicy.wardrobeInstructions(JSONObject().put("characters",org.json.JSONArray(selected)))}
 $wardrobeContinuity
 ${WardrobeContext.image}
+${if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) "Design cinematic fashion coordinated with each actual bound STAND reference, never human MASTER clothing. Show bound STAND companions when listed in the references, beside their own owners; preserve their original armor. Never invent a missing STAND reference." else ""}
 Compose with every named face large enough, unobscured and clearly recognizable; keep all named faces in comparable focus even when depth differs. Preserve identity for each character equally. Show exactly ${selected.size} ${if(selected.size==1 && selected.first().optString("character_type").let { it.isBlank() || it=="human" }) "person" else "named characters"} from the listed references, each with their own MASTER; do not replace, merge, duplicate or invent named characters. Preserve nonhuman species, anatomy and markings. Never show extra people beyond the named cast, including crowds; other participants remain unseen off-camera.
 STORY CONTEXT FOR COMPOSITION ONLY — do not print this as visible text: $posterContext
 ${if(candidates.size>selected.size) "Only the ${selected.size} selected reference characters are included; review the cast before use." else ""}
@@ -151,7 +162,7 @@ ${if(note.isBlank()) "" else "Local design note (cannot override lighting, exact
         for(i in 0 until rows.length()) {
             val scene=rows.getJSONObject(i); val n=scene.getInt("scene"); val id="EP%02d_SC%03d".format(number,n)
             val moment=SceneMoment.resolve(story,number,scene)
-            val visiblePeople=FlowReferencePrompt.people(scene)
+            val visiblePeople=permanentCast(story, FlowReferencePrompt.people(scene))
             val command="""Generate ONE 9:16 vertical film-directed photorealistic Thai-drama scene image, 1080 x 1920. No text, captions or watermark. Depict the START STATE as a clear first frame for an 8-second video; do not show a sequence or jump to the completed action.
 $identity
 ${referenceBindings(visiblePeople)}
@@ -168,7 +179,7 @@ ${moment.previousEnd.takeIf { it.isNotBlank() }?.let { "Match the preceding end 
 Start frame: ${scene.getString("start_state")}
 ${scene.optString("props").trim().takeIf { it.isNotBlank() }?.let { "Objects and holders specified in the story: $it. Include only those intended to be visible at the start; do not invent missing details." }.orEmpty()}
 ${SceneReferencePolicy.propInstructions(scene)}
-${SceneReferencePolicy.wardrobeInstructions(scene)}
+${SceneReferencePolicy.wardrobeInstructions(JSONObject(scene.toString()).put("characters",org.json.JSONArray(visiblePeople)))}
 Use only the listed visible cast. Other participants stay unseen off-camera; never invent extra people.
 Action planned next (not a montage): ${scene.optString("flow_action").ifBlank { scene.getString("action") }}
 Framing: ${scene.optString("framing").ifBlank { "Show all listed people, relevant hands and props with natural perspective." }}
@@ -179,7 +190,7 @@ ${ImagePromptPolicy.sceneSkinTone}
 ${ReadingPropPolicy.forScene(scene.optString("action"), scene.optString("flow_action"), scene.optString("start_state"), scene.optString("end_state"))}
 Mouths closed in this still. Preserve all props and screen positions for the matching video.
 ${scene.optString("production_image_note").takeIf { it.isNotBlank() }?.let { "Local visual correction (keep scene lighting, identity, outfit, cast and start state): $it" }.orEmpty()}""".trim()
-            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,FlowReferencePrompt.people(scene)))
+            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,visiblePeople))
         }
     }
     fun withCameraNote(command: String, addition: String): String {
@@ -215,7 +226,11 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
                 "push_in" -> "Slow, gentle push-in."
                 else -> "Slow, gentle pan."
             }
-            val command=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
+            val baseCommand=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
+            val originalPeople = FlowReferencePrompt.people(scene)
+            val lockedPeople = permanentCast(story, originalPeople)
+            val locked = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) lockedPeople.filter { it.optString("outfit").isNotBlank() } else emptyList()
+            val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
             Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",command)
         }
     }

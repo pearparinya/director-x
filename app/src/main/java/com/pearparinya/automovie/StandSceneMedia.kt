@@ -6,6 +6,26 @@ import java.io.InputStream
 import org.json.JSONArray
 
 internal object StandSceneMedia {
+    data class CoverRequest(val prompt: String, val references: List<StandOriginalReference>)
+    fun coverRequest(ownership: StandOwnership, beats: List<StandStoryBeat>,
+                     owners: Set<String>, records: List<StandMasterRecord>,
+                     masters: StandMasterStore, aspect: StandAspect): CoverRequest {
+        require(owners.isNotEmpty())
+        val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
+        val prompt = buildString {
+            appendLine("Photorealistic cinematic poster, aspect " + aspect.ratio)
+            appendLine(StandSignatureFashion.direction(ownership, owners))
+            appendLine(StandContinuityEngine.VISUAL_LOCK)
+            appendLine("For each owner, use their own attached STAND MASTER as the sole visual source for matching material accents, jewel motifs and armor-inspired tailoring. Keep the permanent garment silhouette and registered colors; never borrow another STAND palette. Human MASTER is facial identity only. Preserve original STAND colors exactly.")
+            appendLine("Show only selected owners and their listed STAND companions. Keep each companion beside its own owner. Do not invent missing references.")
+            refs.forEachIndexed { index, ref ->
+                appendLine("STAND reference " + (index + 1) + ": " + ref.binding.standId + " | owner " + ref.binding.ownerId + " | SHA-256 " + ref.binding.masterSha256)
+            }
+            appendLine("Story context: " + beats.joinToString(" | ") { it.narrative })
+        }
+        return CoverRequest(prompt, refs)
+    }
+
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
                  records: List<StandMasterRecord>, masters: StandMasterStore) = sequence {
         var previous: StandContinuityFrame? = null

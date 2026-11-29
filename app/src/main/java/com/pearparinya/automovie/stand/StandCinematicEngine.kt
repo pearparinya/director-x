@@ -5,6 +5,19 @@ data class StandCinematicRequest(val imagePrompt: String, val videoPrompt: Strin
     val references: List<StandOriginalReference>, val continuity: StandContinuityFrame)
 
 object StandCinematicEngine {
+    /** Select only actual summoned STANDs belonging to the chosen cover owners. */
+    fun coverReferences(ownership: StandOwnership, scenes: List<StandStoryScene>,
+                        owners: Set<String>, masters: List<StandMasterRecord>,
+                        store: StandMasterStore): List<StandOriginalReference> {
+        require(StandStoryRules.validate(ownership, scenes))
+        val presences = scenes.flatMap { it.presences }
+            .filter { it.ownerId in owners && it.visibleTo(true) }
+            .distinctBy { it.standId }
+        val cover = StandStoryScene(1, presences)
+        return StandContinuityEngine.originalReferences(ownership, cover, masters, store, true)
+            .also { StandVisualConsistencyValidator.validate(ownership, cover, masters, true, it) }
+    }
+
     fun compose(ownership: StandOwnership, scene: StandStoryScene,
                 masters: List<StandMasterRecord>, store: StandMasterStore,
                 observerId: String, setting: String, movement: List<StandMovementState>,
@@ -15,6 +28,7 @@ object StandCinematicEngine {
         val frame = StandContinuityEngine.capture(ownership, scene, masters, previous)
         val visible = ownership.standsOf(observerId).isNotEmpty()
         val refs = StandContinuityEngine.originalReferences(ownership, scene, masters, store, visible)
+        StandVisualConsistencyValidator.validate(ownership, scene, masters, visible, refs)
         val byId = scene.presences.associateBy { it.standId }
         require(movement.map { it.presence.standId }.distinct().size == movement.size)
         require(movement.all { byId[it.presence.standId] == it.presence })
@@ -32,10 +46,12 @@ object StandCinematicEngine {
             }
         }
         val common = buildString {
+            appendLine(StandSignatureFashion.direction(ownership, scene.presences.map { it.ownerId }.toSet()))
             appendLine("Photorealistic cinematic Thai drama. Aspect ratio " + aspect.ratio)
             appendLine("Setting: " + setting)
             appendLine(StandContinuityEngine.VISUAL_LOCK)
             appendLine("Only render the explicitly bound stands. No text, captions or watermark.")
+            appendLine("For each visible bound owner, preserve the registered signature garment design. Coordinate only unspecified material accents with that owner's actual attached STAND MASTER palette and motifs; never copy human MASTER clothing or override registered colors. If no signature outfit exists, design original cinematic clothing from the actual bound MASTER. Preserve the STAND armor and silhouette exactly. Keep approved human outfits across continuous scenes; use plot-motivated locations.")
             refs.forEach {
                 appendLine("MASTER " + it.binding.standId + " (" + StandCatalog.find(it.binding.standId)?.name + ") owner " + it.binding.ownerId +
                     " SHA-256 " + it.binding.masterSha256)

@@ -7,7 +7,8 @@ data class StandProducedStory(val ownership: StandOwnership, val episode: StandE
 object StandStoryProduction {
     fun generate(initial: StandOwnership, type: StandStoryType,
                  mode: StandWritingMode = StandWritingMode.KOTLIN,
-                 priorVitals: Map<String, StandVitals> = emptyMap()): StandProducedStory {
+                 priorVitals: Map<String, StandVitals> = emptyMap(),
+                 availableOwners: List<String> = emptyList()): StandProducedStory {
         require(mode == StandWritingMode.KOTLIN) { "AI mode requires an AI provider" }
         val ranked = StandCombatCatalog.all.sortedWith(compareByDescending<StandCombatProfile> {
             when(type) {
@@ -26,9 +27,9 @@ object StandStoryProduction {
             return id
         }
         val protagonist = if (state.project.channel == StandChannel.PIA) StandCatalog.PIEROS
-            else state.snapshot().values.sorted().firstOrNull() ?: "hero"
+            else state.snapshot().values.sorted().firstOrNull() ?: availableOwners.firstOrNull() ?: "hero"
         val first = select(protagonist, emptySet())
-        val rival = state.snapshot().values.sorted().firstOrNull { it != protagonist } ?: "rival".let {
+        val rival = state.snapshot().values.sorted().firstOrNull { it != protagonist } ?: availableOwners.firstOrNull { it != protagonist } ?: "rival".let {
             if (it == protagonist) "rival-2" else it
         }
         val second = select(rival, setOf(first))
@@ -44,10 +45,10 @@ object StandStoryProduction {
         }
         val opening = when(type) {
             StandStoryType.INVESTIGATION, StandStoryType.SUPERNATURAL_MYSTERY ->
-                "ตรวจสอบร่องรอยผิดปกติในตรอกเงียบและค้นหาต้นเหตุ"
+                "ตรวจสอบร่องรอยผิดปกติและค้นหาต้นเหตุ"
             StandStoryType.RESCUE -> "พบผู้ที่ต้องการความช่วยเหลือและวางแผนเปิดทางปลอดภัย"
             StandStoryType.ALLIANCE -> "พบคู่เจรจาเพื่อทดสอบความไว้วางใจ"
-            else -> "เผชิญคู่แข่งในพื้นที่เปิดและประเมินภัยคุกคาม"
+            else -> "เผชิญคู่แข่งและประเมินภัยคุกคาม"
         }
         val firstAction = when(type) {
             StandStoryType.INVESTIGATION, StandStoryType.SUPERNATURAL_MYSTERY -> StandCombatAction.GUARD
@@ -60,6 +61,7 @@ object StandStoryProduction {
             else -> StandCombatAction.SPECIAL
         }
         val turn = StandCombatEngine.resolve(state, fighter(a), fighter(b), firstAction, secondAction)
+        val location = StandWorldBuilder.location(type, state.project.projectId)
         val beats = listOf(
             StandStoryBeat(StandStoryScene(1, listOf(a.dismiss(), b.dismiss())),
                 "สถานที่และเป้าหมาย: " + opening + ". " + protagonist + " พบ " + rival +
@@ -79,7 +81,7 @@ object StandStoryProduction {
             StandStoryBeat(StandStoryScene(4, listOf(a.dismiss(),b.dismiss())),
                 "หลังการปะทะ เจ้าของทั้งสองยืนในพื้นที่เดิมโดยสแตนด์ถูกเก็บแล้ว; " +
                     protagonist + " ประเมินผลและเลือกเป้าหมายต่อไป; คงบาดแผลและผลการปะทะไว้สำหรับ EP ถัดไป")
-        )
+        ).map { it.copy(narrative = "สถานที่: " + location + ". " + it.narrative) }
         val episode = StandEpisode(state.project, 1, type, mode, beats.map { it.scene })
         check(StandStoryEngine.validate(state, episode))
         check(initial.snapshot().all { (id, owner) -> state.isOwner(id, owner) })
