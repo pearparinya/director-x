@@ -50,3 +50,6 @@ End every Thai development summary with one short, copy-ready Thai command tailo
 
 ### Same-chat continuation
 At the end of every development work report, summarize the actual next action and provide exactly one short Thai message the owner can paste directly into the same existing chat to resume the current PR and remaining numbered tasks. Do not require a new chat, new setup, repeated scope, or renewed authorization. Continue authorized work whenever possible without waiting for this message.
+
+### Copyable command box format
+Render the single short same-chat continuation command at the end of every development report in a standalone fenced plain-text code block (copyable code box), not ordinary prose. Keep it to one concise Thai command tailored to the next actual action.
