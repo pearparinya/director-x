@@ -24,6 +24,16 @@ internal object StandSceneMedia {
             refs.forEach { ref -> appendLine(UnifiedPowerRegistry.standDirection(ref.binding.standId)) }
             owners.sorted().forEach { appendLine(UnifiedPowerRegistry.humanDirection(it)) }
             appendLine("Show registered implements only when supported by the story; preserve original armor.")
+            var state = emptyMap<String, WeaponStateMachine.State>()
+            val active = mutableSetOf<String>()
+            for (beat in beats.sortedBy { it.scene.number }) {
+                val frame = SceneWeaponLedger.standFrame(ownership, beat.scene, state, emptyList())
+                state = frame.end
+                active.addAll(frame.start.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
+                active.addAll(frame.end.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
+            }
+            val selected = owners + refs.map { it.binding.standId }
+            appendLine("Poster weapon permission: " + selected.sorted().joinToString(" | ") { id -> id + if (id in active) ": active in story" else ": do not manifest weapon" })
             appendLine("Story context: " + beats.joinToString(" | ") { it.narrative })
         }
         return CoverRequest(prompt, refs)
