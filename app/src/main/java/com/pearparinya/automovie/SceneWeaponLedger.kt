@@ -6,7 +6,8 @@ import com.pearparinya.automovie.stand.StandOwnership
 /** Replay persisted structured events in episode order; never infer events from prose. */
 internal object SceneWeaponLedger {
     data class Frame(val start: Map<String, WeaponStateMachine.State>,
-                     val end: Map<String, WeaponStateMachine.State>)
+                     val end: Map<String, WeaponStateMachine.State>,
+                     val actions: List<WeaponStateMachine.Action> = emptyList())
     fun profile(person: JSONObject): String? {
         val id = person.optString("library_id")
         val alias = person.optString("genre_name").ifBlank { person.optString("english_name") }
@@ -32,7 +33,7 @@ internal object SceneWeaponLedger {
                 val start = state
                 state = WeaponStateMachine.transition(start, actions, visible)
                 val key = ep.getInt("ep") to scene.getInt("scene")
-                require(frames.put(key, Frame(start, state)) == null) { "Duplicate scene" }
+                require(frames.put(key, Frame(start, state, actions)) == null) { "Duplicate scene" }
                 } catch (e: Exception) {
                     throw IllegalArgumentException("EP " + ep.getInt("ep") + " ซีน " + scene.getInt("scene") + ": weapon_events: " + e.message, e)
                 }
@@ -46,10 +47,11 @@ internal object SceneWeaponLedger {
                    actions: List<WeaponStateMachine.Action>): Frame {
         val summoned = scene.presences.filter { it.visibleTo(true) }
         val visible = summoned.map { it.standId }.toSet() + scene.presences.map { it.ownerId }
-        val start = previous.filterKeys { !it.startsWith("ST-") || it in visible }
+        val dismissed = scene.presences.filterNot { it.visibleTo(true) }.map { it.standId }.toSet()
+        val start = previous.filterKeys { it !in dismissed }
         val end = WeaponStateMachine.transition(start, actions, visible,
             ownership.project.channel, ownership.snapshot())
-        return Frame(start, end)
+        return Frame(start, end, actions)
     }
     fun direction(frame: Frame?, people: List<JSONObject>, video: Boolean): String {
         if (frame == null) return ""
@@ -58,7 +60,7 @@ internal object SceneWeaponLedger {
             val start = frame.start[id] ?: WeaponStateMachine.State.DORMANT
             val end = frame.end[id] ?: WeaponStateMachine.State.DORMANT
             person.optString("name") + ": weapon at START=" + start.name +
-                if (video) "; END=" + end.name else ""
+                if (video) "; END=" + end.name + "; EVENTS=" + frame.actions.filter { it.profileId == id }.joinToString(",") { it.event.name } else ""
         }.joinToString(" | ")
     }
 }
