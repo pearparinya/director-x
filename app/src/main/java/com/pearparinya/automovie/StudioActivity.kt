@@ -1078,8 +1078,24 @@ class StudioActivity : AppCompatActivity() {
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
         AlertDialog.Builder(this).setTitle("ผลิตฉากสแตนด์ • EP " + episode)
-            .setItems(beats.map { "ฉาก " + it.scene.number + " • " + it.narrative }.toTypedArray()) { _, index ->
-                val beat = beats[index]
+            .setItems((listOf("สร้างโปสเตอร์ 9:16", "สร้างโปสเตอร์ 16:9") + beats.map { "ฉาก " + it.scene.number + " • " + it.narrative }).toTypedArray()) { _, index ->
+                if (index < 2) {
+                    Thread {
+                        val result = runCatching {
+                            val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
+                            val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
+                            val owners = beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
+                            val aspect = if (index == 0) com.pearparinya.automovie.stand.StandAspect.VERTICAL else com.pearparinya.automovie.stand.StandAspect.LANDSCAPE
+                            StandSceneMedia.coverRequest(ownership, beats, owners, records, masters, aspect)
+                        }
+                        runOnUiThread {
+                            val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
+                            shareImageCommand(request.prompt, request.references.map { it.binding.standId to it.file })
+                        }
+                    }.start()
+                    return@setItems
+                }
+                val beat = beats[index - 2]
                 Thread {
                     val result = runCatching {
                         val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
