@@ -31,7 +31,9 @@ internal class AutomaticStoryRouter(
         if (sceneBudget.select(episode, first)) rejected.clear()
     }
     private val routes=listOf(StoryProvider.GROQ to StoryProvider.GEMINI,StoryProvider.GEMINI to StoryProvider.DEEPSEEK,StoryProvider.OPENROUTER to null,StoryProvider.MISTRAL to null,StoryProvider.SAMBANOVA to null,StoryProvider.CEREBRAS to null,StoryProvider.COHERE to null)
-    private val verified=mutableSetOf<StoryProvider>()
+    private val verified=java.util.concurrent.ConcurrentHashMap.newKeySet<StoryProvider>()
+    private val latency=mutableMapOf<StoryProvider,Long>()
+    private val failures=mutableMapOf<StoryProvider,Int>()
     private val cooldown=mutableMapOf<StoryProvider,Long>()
     private val unavailable=mutableMapOf<StoryProvider,StoryHttpFailure>()
     // Never start another request on a client whose previous transport is still blocked.
@@ -42,7 +44,8 @@ internal class AutomaticStoryRouter(
     private fun boundedRequest(provider: StoryProvider,prompt: String,schema: JSONObject): JSONObject {
         val active=java.util.concurrent.atomic.AtomicBoolean(true)
         if(activeRequests.putIfAbsent(provider,active)!=null) throw java.net.SocketTimeoutException("บริการยังปิดคำขอก่อนหน้า")
-        val timeout = try { sceneBudget.allow(requestTimeoutMillis) } catch(e: Exception) { activeRequests.remove(provider,active); throw e }
+        val estimated = latency[provider]?.let { (it * 2 + 5_000L).coerceAtLeast(10_000L) } ?: requestTimeoutMillis
+        val timeout = try { sceneBudget.allow(minOf(requestTimeoutMillis, estimated)) } catch(e: Exception) { activeRequests.remove(provider,active); throw e }
         val formatting = schema.optJSONObject("properties")?.let { it.has("xml") || it.has("actions") } == true
         onRequestDetails(if (formatting) "จัดรูปแบบ XML" else "สร้างเนื้อหา", prompt.toByteArray(Charsets.UTF_8).size)
         onRequestStart(provider, timeout)
@@ -58,7 +61,13 @@ internal class AutomaticStoryRouter(
             finally { active.set(false); activeRequests.remove(provider,active) }
         }
         try {
-            return future.get(timeout,java.util.concurrent.TimeUnit.MILLISECONDS).also { onAttemptResult("ได้รับคำตอบ") }
+            val started = android.os.SystemClock.elapsedRealtime()
+            return future.get(timeout,java.util.concurrent.TimeUnit.MILLISECONDS).also {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+                latency[provider] = latency[provider]?.let { (it * 3 + elapsed) / 4 } ?: elapsed
+                failures.remove(provider)
+                onAttemptResult("ได้รับคำตอบ")
+            }
         } catch(e: java.util.concurrent.TimeoutException) {
             onAttemptResult("หมดเวลารอ")
             future.cancel(true)
@@ -96,7 +105,10 @@ internal class AutomaticStoryRouter(
         if (complete?.isFile == true) {
             // A damaged cache must not prevent resuming the original checkpoint.
             val cached = runCatching { GeminiStoryFiles.read(complete) }.getOrNull()
-            if (cached != null && SceneXml.hasFormattedActions(cached, range?.groupValues?.get(1)?.toIntOrNull(), range?.groupValues?.get(2)?.toIntOrNull())) return cached
+            if (cached != null && SceneXml.hasFormattedActions(cached, range?.groupValues?.get(1)?.toIntOrNull(), range?.groupValues?.get(2)?.toIntOrNull()) && SceneXml.hasUsableActions(cached)) {
+                progress(StoryProvider.GROQ,"กู้คืนซีนที่จัดรูปแบบแล้ว • ตรวจสอบบทต่อ")
+                return cached
+            }
             // Leave the original file intact until a valid replacement is written.
         }
         val multipleScenes=range?.let { it.groupValues[1].toIntOrNull()?.let { first ->
@@ -116,7 +128,7 @@ internal class AutomaticStoryRouter(
         // a ready provider over waiting inside Groq's local pacing interval.
         val ordered=rotated.sortedWith(compareBy<Pair<StoryProvider,StoryProvider?>> { (writer,_) -> if (draftFile(writer,prompt,schema).isFile) 0 else 1 }.thenBy { (writer,_) ->
             if(draftFile(writer,prompt,schema).isFile) 0L else clients[writer]?.availableDelayMillis() ?: Long.MAX_VALUE
-        }.thenBy { (writer,_) -> if (repair == 1 && writer == latestWriter) 0 else 1 })
+        }.thenBy { (writer,_) -> failures[writer] ?: 0 }.thenBy { (writer,_) -> latency[writer] ?: requestTimeoutMillis }.thenBy { (writer,_) -> if (repair == 1 && writer == latestWriter) 0 else 1 })
         for((writer,formatter) in ordered) {
             if(cancelled()) throw CancellationException()
             // The preferred formatter may be unavailable; another configured provider
@@ -134,7 +146,8 @@ internal class AutomaticStoryRouter(
             var current=writer
             try {
                 val cache=draftFile(writer,prompt,schema)
-                val draft=if(cache.isFile) GeminiStoryFiles.read(cache) else {
+                val savedDraft = if (cache.isFile) runCatching { GeminiStoryFiles.read(cache) }.getOrNull() else null
+                val draft=savedDraft ?: run {
                     progress(writer,"กำลังเขียนบท • รอคำตอบสูงสุด ${requestTimeoutMillis/1000} วินาที ก่อนสลับ API")
                     writeScene(writer,prompt,schema,sceneBatch && !multipleScenes).also { GeminiStoryFiles.write(cache,it) }
                 }
@@ -217,6 +230,7 @@ internal class AutomaticStoryRouter(
             val compact = compactScene(prompt)
             val text = if (prompt.toByteArray(Charsets.UTF_8).size > 24_000 &&
                 compact.toByteArray(Charsets.UTF_8).size < prompt.toByteArray(Charsets.UTF_8).size) compact else prompt
+            if (text != prompt) progress(provider,"ลดขนาดคำสั่ง ${prompt.toByteArray(Charsets.UTF_8).size} → ${text.toByteArray(Charsets.UTF_8).size} bytes")
             return generateChecked(provider,text,schema)
         }
         fun send(text: String): JSONObject {
@@ -243,10 +257,13 @@ internal class AutomaticStoryRouter(
         }
     }
     private fun coolDown(provider: StoryProvider,e: Exception) {
-        if (sceneBudget.active && (e is java.net.SocketTimeoutException || e is StoryHttpFailure && e.status == 503)) {
+        if (sceneBudget.active && (e is java.io.IOException || e is StoryHttpFailure && e.status == 503)) {
+            val count = ((failures[provider] ?: 0) + 1).coerceAtMost(4)
+            failures[provider] = count
+            verified.remove(provider)
             val seconds = (e as? StoryHttpFailure)?.retryAfter?.let { StoryRequestRetry.retrySeconds(it,System.currentTimeMillis()) } ?: 0L
             val now = android.os.SystemClock.elapsedRealtime()
-            cooldown[provider] = now + maxOf(30L,seconds).coerceAtMost((Long.MAX_VALUE-now)/1000)*1000
+            cooldown[provider] = now + maxOf(30L * (1L shl (count - 1)),seconds).coerceAtMost((Long.MAX_VALUE-now)/1000)*1000
         }
         if(verifyBeforeUse && e is StoryHttpFailure && e.status==429) {
             val now=android.os.SystemClock.elapsedRealtime()
