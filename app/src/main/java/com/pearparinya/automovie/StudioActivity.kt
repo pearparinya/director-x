@@ -963,7 +963,9 @@ class StudioActivity : AppCompatActivity() {
                                 val history = archive.migrateLegacy(project, initial)
                                 check(history.lastOrNull()?.arc == null) { "โครงการมีแผน AI อยู่แล้ว กรุณาใช้โหมดเดิม" }
                                 val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
-                                    priorVitals = history.lastOrNull()?.vitals.orEmpty())
+                                    priorVitals = history.lastOrNull()?.vitals.orEmpty(),
+                                    availableOwners = standAvailableHumanOwners())
+                                standHumanReferences(story.ownership.snapshot().values.toSet())
                                 Triple(initial, history, story)
                             }
                             val generated = result.getOrNull()
@@ -1002,7 +1004,11 @@ class StudioActivity : AppCompatActivity() {
                 val input = EditText(this).apply { hint = "รหัสเจ้าของ"; setText(state.ownerOf(entry.id).orEmpty()) }
                 AlertDialog.Builder(this).setTitle(entry.name).setView(input)
                     .setPositiveButton("บันทึก") { _, _ ->
-                        val saved = runCatching { store.save(store.load(project).assign(entry.id, input.text.toString().trim())) }
+                        val saved = runCatching {
+                            val owner = input.text.toString().trim()
+                            standHumanReferences(setOf(owner))
+                            store.save(store.load(project).assign(entry.id, owner))
+                        }
                         notice(if (saved.getOrDefault(false)) "บันทึกเจ้าของแล้ว" else "ไม่สามารถบันทึกเจ้าของ")
                         standOwnerMenu(project)
                     }.setNegativeButton("ยกเลิก") { _, _ -> standOwnerMenu(project) }.showNavigationDirector()
@@ -1034,13 +1040,15 @@ class StudioActivity : AppCompatActivity() {
             .putString("stand_pending_stamp",stamp).commit()
         standMediaPicker.launch(arrayOf(if(kind == "image") "image/*" else "video/mp4"))
     }
-    private fun standReviewFrame(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest) {
+    private fun standReviewFrame(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest, owners: Set<String>) {
+        val humans = runCatching { standHumanReferences(owners) }.getOrElse { notice(it.message ?: "Human MASTER ไม่พร้อม"); return }
         val stamp = StandSceneMedia.stamp(folder,request) ?: return notice("ยังไม่มีภาพหรือ MASTER ไม่ตรง")
         val panel = LinearLayout(this).apply { orientation = 1 }
-        (listOf("START STATE" to File(folder,"frame.png")) + request.references.map { it.binding.standId to it.file }).forEach { (label,file) ->
+        (listOf("START STATE" to File(folder,"frame.png")) + humans + request.references.map { it.binding.standId to it.file }).forEach { (label,file) ->
             panel.addView(TextView(this).apply { text = label })
             panel.addView(ImageView(this).apply { setImageBitmap(previewBitmap(Uri.fromFile(file))); adjustViewBounds=true; layoutParams=LinearLayout.LayoutParams(-1,dp(220)) })
         }
+        panel.addView(TextView(this).apply { text = "ตรวจใบหน้า ทรงผม หนวดเครา ชุดประจำตัว สีและลวดลาย STAND เกราะ และเจ้าของให้ตรงกับ MASTER ทุกภาพก่อนอนุมัติ" })
         AlertDialog.Builder(this).setTitle("ตรวจภาพและ MASTER ด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
             .setPositiveButton("อนุมัติภาพ") { _, _ ->
                 if (StandSceneMedia.approve(folder,request,stamp)) notice("อนุมัติแล้ว")
@@ -1074,6 +1082,13 @@ class StudioActivity : AppCompatActivity() {
                 movieDownloadPicker.launch("STAND_EP"+episode+".mp4")
             }
         }.start()
+    }
+    private fun standAvailableHumanOwners(): List<String> {
+        val catalog = castingCatalog()
+        return (0 until catalog.length()).map { catalog.getJSONObject(it) }
+            .filter { it.optString("character_type") != "creature" && com.pearparinya.automovie.GenreCharacterNames.entries.containsKey(it.optString("id")) }
+            .map { it.getString("id") }.distinct().sorted()
+            .filter { runCatching { standHumanReferences(setOf(it)) }.isSuccess }
     }
     private fun standHumanReferences(owners: Set<String>): List<Pair<String,File>> {
         val catalog = castingCatalog()
@@ -1135,7 +1150,7 @@ class StudioActivity : AppCompatActivity() {
                                 when(choice) {
                                     0 -> standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references)
                                     1 -> standPickMedia(folder,"image")
-                                    2 -> standReviewFrame(folder,request)
+                                    2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
                                     3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
                                     5 -> playMediaFile(File(folder,"clip.mp4"),"ฉาก "+beat.scene.number)
