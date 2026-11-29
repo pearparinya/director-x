@@ -134,6 +134,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             if (channel == "นายเปีย บ้านคลองขุด" && presenterId.isNotBlank()) {
                 PresenterIdentityRouting.apply(category, spec.optString("category_id"), presenterId, appliedCast, catalog, folder.parentFile!!)
             }
+            GenreCharacterNames.apply(category, spec.optString("category_id"), appliedCast, presenterId)
             spec.put("supporting_characters",appliedCast)
             spec.put("cast_concept",casting.getString("story_concept"))
             GeminiStoryFiles.write(File(folder,"spec.json"),spec)
@@ -155,7 +156,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         val roleSummary=if(compact) JSONArray().apply {
             for(i in 0 until support.length()) {
                 val source=support.getJSONObject(i); val row=JSONObject()
-                for(field in listOf("name","master","library_id","role","romance_role","character_age","english_name")) if(source.has(field)) row.put(field,source.get(field))
+                for(field in listOf("name","master","library_id","role","romance_role","character_age","english_name","genre_name","genre_reading","preferred_stand_name","genre_personality","genre_ability")) if(source.has(field)) row.put(field,source.get(field))
                 put(row)
             }
         } else support
@@ -176,7 +177,7 @@ ${if(spec.optInt("story_cast_policy")==1) StoryCastPolicy.direction else ""}
 Use this story-wide name register for every episode and every provider: $roster. Copy each name exactly in characters, action subjects, speakers, dialogue_turns and references to absent characters. Historical scene text and examples never rename a registered person. Only visible people belong in characters.
 ${if(factual) "Write a Thai factual presenter-led script and English Flow prompts using only user-supplied facts. Do not invent news, product claims, testimonials or events." else "Write complete Thai drama scripts and English Flow prompts."} Return only the requested JSON, not markdown or downloadable file claims. Do not generate images/video or call other services. Only registered people from this map are allowed:
 ${FlowCast.definitions(spec).joinToString("\n") { p -> "${p.getString("name")} = ${p.getString("master")}; ${p.getString("visual_description")}" }}
-${if(spec.optBoolean("auto_cast")) "Use only the automatically selected cast above; their assigned names, roles and MASTER bindings are immutable across all episodes. Story concept: "+spec.optString("cast_concept")+"; roles: "+roleSummary.toString() else "Use the exact canonical names in the registered cast above, never English nicknames; registered supporting characters may appear when the story needs them."} Never invent an unregistered character.
+${if(spec.optBoolean("auto_cast")) "Use only the automatically selected cast above; their assigned names, roles and MASTER bindings are immutable across all episodes. Story concept: "+spec.optString("cast_concept")+"; roles: "+roleSummary.toString() else "Use the exact canonical names in the registered cast above, never English nicknames; registered supporting characters may appear when the story needs them."} Never invent an unregistered character. For registered genre_name use the same alias in public synopsis and visual prompts; keep canonical name in identity binding and speaker fields. Genre personality and ability are fictional defaults, not mandatory roles; use powers only when supported by the story.
 ${FlowVisualDirection.identity}
 ${FlowVisualDirection.color}
 ${AutoDirectorContent.femaleFashion}

@@ -54,6 +54,23 @@ internal object SocialPostText {
     }
     private val spoiler = Regex("สุดท้าย|ตอนจบ|เฉลย|จบลง|แท้จริง|หักมุม|คนร้ายคือ|เสียชีวิต|ฆาตกรคือ|เปิดเผยว่า")
     private fun safe(s: String) = clean(s).takeUnless { spoiler.containsMatchIn(it) || it.equals("undefined",true) || it.equals("null",true) }.orEmpty()
+    private fun genreNames(story: JSONObject, text: String): String {
+        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id").ifBlank { story.optString("main_category") })) return text
+        val actors = FlowCast.definitions(story)
+        val aliases = actors.mapNotNull { actor ->
+            val name = actor.optString("name")
+            val alias = actor.optString("genre_name").ifBlank { actor.optString("english_name") }
+            if (name.isBlank() || alias.isBlank()) null else name to alias.uppercase(java.util.Locale.ROOT)
+        }.filter { (name, _) -> actors.count { it.optString("name") == name } == 1 }
+        var result = text
+        val presenter = aliases.singleOrNull { it.second == "PIAROS" }
+        if (presenter != null && story.optString("channel") == "นายเปีย บ้านคลองขุด")
+            result = result.replace("นายเปีย บ้านคลองขุด", presenter.second)
+        for ((name, alias) in aliases.sortedByDescending { it.first.length }) {
+            result = result.replace(name, alias)
+        }
+        return result
+    }
     private fun unique(values: List<String>): List<String> {
         val out=mutableListOf<String>()
         for(v in values.filter { it.isNotBlank() }) {
@@ -83,18 +100,18 @@ internal object SocialPostText {
         val styles=value(story,"category_style").split("•").map(::safe)
         val topic=safe(value(ep,"topic").ifBlank { if(ep==null) value(story,"topic") else "" })
         val source=ep ?: story
-        val promo=safe(value(source,if(ep!=null) "social_description" else "social_caption"))
-        val synopsis=safe(value(source,"synopsis"))
-        val hook=safe(value(source,"tagline"))
+        val promo=genreNames(story,safe(value(source,if(ep!=null) "social_description" else "social_caption")))
+        val synopsis=genreNames(story,safe(value(source,"synopsis")))
+        val hook=genreNames(story,safe(value(source,"tagline")))
         val scenes=source.optJSONArray("scenes")
         val opening=if((scenes?.length() ?: 0)>1) scenes?.optJSONObject(0) else null
-        val action=safe(value(opening,"start_state")).ifBlank { safe(value(opening,"action")) }
+        val action="" // Visual scene directions are not public synopsis metadata.
         val location=safe(value(opening,"location"))
         val speaker=safe(value(opening,"speaker"))
         val dialogue=safe(value(opening,"dialogue"))
         val mood=safe(value(source,"mood"))
-        val context=unique(listOf(promo,synopsis,hook,action)).filter { it!=title && it!=epTitle }
-        val keywords=unique(listOf(channel,title,categoryName,epTitle,topic,location,speaker,mood)+styles).filter { !spoiler.containsMatchIn(it) }
+        val context=unique(listOf(synopsis,promo,hook,action).filter { it.any { c -> c in '\u0E00'..'\u0E7F' } }).filter { it!=title && it!=epTitle }
+        val keywords=unique(listOf(channel,title,categoryName,epTitle,topic,genreNames(story,speaker))+styles).filter { !spoiler.containsMatchIn(it) }
         val tags=keywords.map(::tag).filter { it.isNotBlank() }.distinct()
         if(field==Field.TAGS) {
             val selected=mutableListOf<String>()
@@ -116,14 +133,8 @@ internal object SocialPostText {
         val (ctaA,ctaB)=tone(categoryName+" "+styles.joinToString(" "))
         val alternate=variant%2!=0
         val cta=if(context.isEmpty()) "" else if(alternate) ctaB else ctaA
-        val ordered=when(field) {
-            Field.TIKTOK -> unique(listOf(hook,promo,action,synopsis))
-            Field.INSTAGRAM -> unique(listOf(hook,action,promo,synopsis))
-            Field.DESCRIPTION -> unique(listOf(promo,synopsis,action,hook))
-            else -> context
-        }.filter { it!=title && it!=epTitle }
-        val body=if(alternate) ordered.reversed() else ordered
-        val extra=if(body.isNotEmpty() && dialogue.isNotBlank() && speaker.isNotBlank()) listOf(speaker+" : "+dialogue) else emptyList()
+        val body=if(alternate) context.reversed() else context
+        val extra=emptyList<String>()
         val selected=mutableListOf<String>()
         val tagBudget=minOf(field.limit/3,(field.limit-heading.length-4).coerceAtLeast(0))
         for(t in tags.take(if(field==Field.DESCRIPTION) 3 else 5)) {
@@ -140,7 +151,7 @@ internal object SocialPostText {
         for(line in body+extra) {
             val remaining=bodyLimit-result.length-ctaReserve-(if(result.isEmpty()) 0 else 2)
             if(remaining<=0) break
-            val part=fit(line,remaining)
+            val part=if(line.length<=remaining) line else line.split(Regex("(?<=[.!?。！？])\\s*")).firstOrNull { it.isNotBlank() && it.length<=remaining }.orEmpty()
             if(part.isNotBlank()) result=listOf(result,part).filter { it.isNotBlank() }.joinToString("\n\n")
         }
         if(ctaReserve>0) result=listOf(result,cta).filter { it.isNotBlank() }.joinToString("\n\n")
