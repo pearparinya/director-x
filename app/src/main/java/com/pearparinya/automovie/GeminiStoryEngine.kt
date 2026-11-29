@@ -156,7 +156,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         val roleSummary=if(compact) JSONArray().apply {
             for(i in 0 until support.length()) {
                 val source=support.getJSONObject(i); val row=JSONObject()
-                for(field in listOf("name","master","library_id","role","romance_role","character_age","english_name","genre_name","genre_reading","preferred_stand_name","genre_personality","genre_ability")) if(source.has(field)) row.put(field,source.get(field))
+                for(field in listOf("name","master","library_id","role","romance_role","character_age","english_name","genre_name","genre_reading","preferred_stand_name","genre_personality","genre_ability","signature_outfit")) if(source.has(field)) row.put(field,source.get(field))
                 put(row)
             }
         } else support
