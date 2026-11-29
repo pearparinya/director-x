@@ -8684,6 +8684,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     AlertDialog.Builder(this).setTitle("เลือก MASTER อุปกรณ์").setView(ScrollView(this).apply { addView(grid) })
                         .setPositiveButton("ยืนยันรายการ") { _,_ ->
+                            val availableIds=propCatalog.indices.map { propId(it) }.filter { id ->
+                                runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)
+                            }.toSet()
+                            if(!KotlinEquipmentSelection.validate(draft,availableIds,selectedActors.toSet())) {
+                                notice("รายการอุปกรณ์หรือเจ้าของไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง")
+                                return@setPositiveButton
+                            }
                             selectedProps.clear(); selectedProps.putAll(draft)
                             automaticEquipmentUnresolved=false
                             proposedProps.clear()
