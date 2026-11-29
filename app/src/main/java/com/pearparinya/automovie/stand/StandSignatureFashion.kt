@@ -13,12 +13,12 @@ object StandSignatureFashion {
     fun outfit(standId: String): String {
         requireNotNull(StandCatalog.find(standId))
         return silhouettes[standId.substringAfter("ST-").toInt()-1] +
-            "; coordinate fabric colors and motifs with the actual attached STAND MASTER; fitted trousers, distinct boots and matching restrained accessories"
+            "; fitted trousers, distinct boots and matching restrained accessories"
     }
     fun direction(ownership: StandOwnership, owners: Set<String>): String =
         owners.sorted().mapNotNull { owner ->
             val ids = ownership.standsOf(owner).sorted()
-            if (ids.isEmpty()) null else owner + " | bound STAND " + ids.joinToString(", ") +
+            if (ids.isEmpty()) null else owner +
                 " | signature human outfit: " + outfit(ids.first()) +
                 ". Keep this design across scenes, including when STAND is dismissed. Never copy human MASTER clothing or change STAND armor."
         }.joinToString("\n")
