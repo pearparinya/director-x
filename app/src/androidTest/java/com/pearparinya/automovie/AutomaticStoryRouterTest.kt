@@ -567,4 +567,39 @@ class AutomaticStoryRouterTest {
         missingAction.getJSONArray("scenes").getJSONObject(0).put("flow_action", JSONObject.NULL)
         assertTrue(!SceneXml.hasFormattedActions(missingAction, 5, 5))
     }
+
+    @Test fun orderedLocalWorkUsesTwoWorkersAndPreservesIdentity() {
+        val barrier=java.util.concurrent.CyclicBarrier(2)
+        val input=listOf("PIA_MASTER.png","PIAROS_MASTER.png")
+        val result=OrderedSceneWork.map(input,{false}) { master ->
+            barrier.await(5,java.util.concurrent.TimeUnit.SECONDS)
+            JSONObject().put("master",master).put("dialogue","บทเดิม")
+        }
+        assertEquals(input,result.map { it.getString("master") })
+        assertTrue(result.all { it.getString("dialogue")=="บทเดิม" })
+    }
+
+    @Test fun orderedLocalWorkCancellationDoesNotPublishPartialBatch() {
+        val cancelled=java.util.concurrent.atomic.AtomicBoolean(false)
+        val result=runCatching {
+            OrderedSceneWork.map(listOf(1,2),{cancelled.get()}) { id ->
+                cancelled.set(true)
+                id
+            }
+        }
+        assertTrue(result.exceptionOrNull() is java.util.concurrent.CancellationException)
+    }
+
+    @Test fun orderedLocalWorkMatchesSequentialOutputAndReportsTiming() {
+        val input=(1..8).map { JSONObject().put("scene",it).put("master","MASTER.png").put("dialogue","บทเดิม").toString() }
+        val transform: (String)->String = { raw -> JSONObject(raw).put("flow_action","Walk forward").toString() }
+        val start=System.nanoTime()
+        val sequential=input.map(transform)
+        val sequentialNs=System.nanoTime()-start
+        val parallelStart=System.nanoTime()
+        val parallel=OrderedSceneWork.map(input,{false},transform)
+        val parallelNs=System.nanoTime()-parallelStart
+        assertEquals(sequential,parallel)
+        android.util.Log.i("StoryPerformance","local scenes=${input.size} sequential_ns=$sequentialNs parallel_ns=$parallelNs")
+    }
 }

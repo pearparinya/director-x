@@ -84,6 +84,11 @@ internal class StoryJobStatus(previous: JSONObject?, checkpoint: Int,
             else -> null
         }
         measure()
+        Regex("บันทึกแล้ว ([0-9]+)/([0-9]+) ซีน").find(message)?.let { match ->
+            val done = match.groupValues[1].toIntOrNull() ?: 0
+            val total = match.groupValues[2].toIntOrNull() ?: 0
+            if (total > 0 && done in 0..total) value.put("validated_scenes", done).put("total_scenes", total)
+        }
         if (task != null) {
             value.put("task", task)
             if (!message.startsWith("บันทึกแล้ว")) scope = task
@@ -139,6 +144,10 @@ internal object StoryStatusText {
         val visibleProvider=if(rawProvider.equals("cerebras",ignoreCase=true)) "API อัตโนมัติ" else rawProvider.replaceFirstChar { it.uppercaseChar() }
         val provider=if(status.optBoolean("hybrid")) "Groq + Gemini (ขณะนี้ $visibleProvider)" else visibleProvider
         val time=duration(status.optLong("elapsed_ms"))
+        val done=status.optInt("validated_scenes")
+        val total=status.optInt("total_scenes")
+        val sceneCount=if(total>0) " • $done/$total ซีน" else ""
+        val eta=if(running && done>0 && total>done) " • เหลือประมาณ "+duration((status.optLong("elapsed_ms").toDouble()/done*(total-done)).toLong()) else ""
         val phase=if(running && !stale && status.has("request_elapsed_ms")) {
             val api=status.optString("request_provider").let { if(it.equals("cerebras",true)) "API อัตโนมัติ" else it }
             "\n$api • คำขอที่ ${status.optLong("request_number")} ของทั้งเรื่อง • รอครั้งนี้ ${status.optLong("request_elapsed_ms")/1000}/${status.optLong("request_limit_ms")/1000} วินาที"
@@ -170,6 +179,6 @@ internal object StoryStatusText {
                 if (status.has("prompt_bytes")) append("\nขนาดคำสั่งล่าสุด ${status.optInt("prompt_bytes")} ไบต์")
             }
         }
-        return "$provider • ซีนที่ผ่านตรวจ ${status.optInt("percent").coerceIn(0,100)}%\nสถานะ: $label\nใช้เวลา $time$phase$task$measured\n${if(state=="awaiting_outline") "เปิดงานเขียนบท แล้วกดทำต่อ • ใช้โครงเรื่องเดิม ไม่ต้องยืนยันอีก" else message}$history\nอัปเดตล่าสุด: $update"
+        return "$provider • ซีนที่ผ่านตรวจ ${status.optInt("percent").coerceIn(0,100)}%\nสถานะ: $label\nใช้เวลา $time$sceneCount$eta$phase$task$measured\n${if(state=="awaiting_outline") "เปิดงานเขียนบท แล้วกดทำต่อ • ใช้โครงเรื่องเดิม ไม่ต้องยืนยันอีก" else message}$history\nอัปเดตล่าสุด: $update"
     }
 }
