@@ -3,6 +3,8 @@ package com.pearparinya.automovie.stand
 import android.content.SharedPreferences
 import org.json.JSONObject
 import org.json.JSONArray
+import com.pearparinya.automovie.SceneWeaponLedger
+import com.pearparinya.automovie.WeaponStateMachine
 
 data class StandVitals(val health: Int, val energy: Int) {
     init { require(health in 0..100 && energy in 0..100) }
@@ -61,6 +63,10 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
         require(StandOwnership.restore(project, episode.owners).snapshot() == episode.owners)
         require(expected.lastOrNull()?.owners.orEmpty().all { (id, owner) -> episode.owners[id] == owner })
         require(episode.beats.isEmpty() || StandStoryRules.validate(StandOwnership.restore(project, episode.owners), episode.beats.map { it.scene }))
+        var weaponState = emptyMap<String, WeaponStateMachine.State>()
+        for (entry in expected + episode) {
+            weaponState = SceneWeaponLedger.replayBeats(StandOwnership.restore(project, entry.owners), entry.beats, weaponState)
+        }
         val prior = expected.lastOrNull()
         require(prior?.arc == null || prior.arc == episode.arc)
         episode.arc?.let { require(StandPlotContinuity.validate(episode.number, episode.owners, it,
@@ -84,6 +90,7 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
     }
     private fun encodeBeats(beats: List<StandStoryBeat>) = JSONArray(beats.map { beat ->
         JSONObject().put("number",beat.scene.number).put("narrative",beat.narrative)
+            .put("weapon_events", JSONArray(beat.weaponEvents.map { e -> JSONObject().put("profile_id",e.profileId).put("owner_id",e.ownerId).put("weapon",e.weapon).put("event",e.event) }))
             .put("presences",JSONArray(beat.scene.presences.map { p ->
                 JSONObject().put("stand",p.standId).put("owner",p.ownerId).put("summoned",p.summoned)
             }))
@@ -94,7 +101,10 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
         StandStoryBeat(StandStoryScene(beat.getInt("number"), (0 until presences.length()).map { j ->
             val p = presences.getJSONObject(j)
             StandPresence(p.getString("stand"),p.getString("owner"),p.getBoolean("summoned"))
-        }),beat.getString("narrative"))
+        }),beat.getString("narrative"), (beat.optJSONArray("weapon_events") ?: JSONArray()).let { events ->
+            (0 until events.length()).map { j -> val e = events.getJSONObject(j)
+                StandWeaponEvent(e.getString("profile_id"),e.getString("owner_id"),e.getString("weapon"),e.getString("event")) }
+        })
     }
     companion object { private val lock = Any() }
 }
