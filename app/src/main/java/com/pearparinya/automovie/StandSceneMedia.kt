@@ -9,7 +9,8 @@ internal object StandSceneMedia {
     data class CoverRequest(val prompt: String, val references: List<StandOriginalReference>)
     fun coverRequest(ownership: StandOwnership, beats: List<StandStoryBeat>,
                      owners: Set<String>, records: List<StandMasterRecord>,
-                     masters: StandMasterStore, aspect: StandAspect): CoverRequest {
+                     masters: StandMasterStore, aspect: StandAspect,
+                     initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()): CoverRequest {
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
         val prompt = buildString {
@@ -24,7 +25,7 @@ internal object StandSceneMedia {
             refs.forEach { ref -> appendLine(UnifiedPowerRegistry.standDirection(ref.binding.standId)) }
             owners.sorted().forEach { appendLine(UnifiedPowerRegistry.humanDirection(it)) }
             appendLine("Show registered implements only when supported by the story; preserve original armor.")
-            var state = emptyMap<String, WeaponStateMachine.State>()
+            var state = initialWeaponState
             val active = mutableSetOf<String>()
             for (beat in beats.sortedBy { it.scene.number }) {
                 val frame = SceneWeaponLedger.standFrame(ownership, beat.scene, state, SceneWeaponLedger.actions(beat))
@@ -41,9 +42,10 @@ internal object StandSceneMedia {
     }
 
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
-                 records: List<StandMasterRecord>, masters: StandMasterStore) = sequence {
+                 records: List<StandMasterRecord>, masters: StandMasterStore,
+                 initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()) = sequence {
         var previous: StandContinuityFrame? = null
-        var weaponState = emptyMap<String, WeaponStateMachine.State>()
+        var weaponState = initialWeaponState
         for (beat in beats.sortedBy { it.scene.number }) {
             val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, SceneWeaponLedger.actions(beat))
             weaponState = weaponFrame.end
