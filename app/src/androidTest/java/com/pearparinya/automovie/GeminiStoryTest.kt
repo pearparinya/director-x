@@ -327,7 +327,7 @@ class GeminiStoryTest {
         try {
             val selected=ClipPlan.apply(spec().put("episodes",1).put("audio_version",1),"short",30)
             val story=GeminiStoryEngine(folder,{ prompt,schema ->
-                assertTrue(prompt.contains(SoundDesign.planning))
+                assertEquals(!prompt.contains("Plan a complete story"),prompt.contains(SoundDesign.planning))
                 if(prompt.contains("Plan a complete story")) outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) }
                 else batch(prompt).apply { val rows=getJSONArray("scenes"); for(i in 0 until rows.length()) rows.getJSONObject(i).put("sound_design",JSONObject().put("ambience","soft room tone").put("sfx","paper rustle").put("music","none")) }
             }).run(selected)

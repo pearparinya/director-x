@@ -307,6 +307,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         // creative context here, not the full scene production / image / audio rules.
         val creativeContext = buildString {
             append("Write Thai creative story content only. Kotlin owns episode and scene structure.\n")
+            append("Exactly $sceneCount scenes per episode; Kotlin fixes scene count and duration.\n")
             append("Category: ").append(category).append("\n")
             append(ChannelCatalog.direction(category)).append("\n")
             append("Premise: ").append(spec.optString("premise")).append("\n")
