@@ -180,7 +180,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             val outfitRule=if(presenterId.isNotBlank() && presenterOutfit.isNotBlank()) " The presenter’s initial outfit is: $presenterOutfit. Keep this outfit throughout continuous scenes; change only when the story explicitly changes day or activity." else ""
             val presenterRule=if(presenterId.isBlank()) "" else if(spec.optString("channel")=="นายเปีย บ้านคลองขุด") " The presenter with library_id $presenterId is the one and only central protagonist and on-screen presenter. Preserve this person's exact face, hairstyle and identity from their own MASTER in every scene; do not create a second version of them. The presenter may wear different outfits across appropriate story days or events, with consistent clothing throughout each continuous scene. Other fictional characters may appear only as supporting roles when the story needs them." else " The selected protagonist with library_id $presenterId must appear in the cast. Preserve its own MASTER identity, species, anatomy and distinctive markings; never replace a creature with a human. Other characters may appear according to the story. Keep child roles age-appropriate and nonsexual."
             // Prepare an offline candidate before creative casting, without changing the selected mode.
-            val localCast = if (spec.optString("casting_mode") != "kotlin" &&
+            val localCast = if (spec.optJSONObject("confirmed_kotlin_cast") == null && spec.optString("casting_mode") != "kotlin" &&
                 !File(folder,"casting.json").isFile && !File(folder,"casting.json.pending.json").isFile) {
                 check()
                 val pinned = selectedIds + listOf(presenterId).filter { it.isNotBlank() }
@@ -197,7 +197,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 } catch (e: IllegalArgumentException) { null }
             } else null
             check()
-            val casting=if (spec.optString("casting_mode") == "kotlin") {
+            val casting=if (spec.optJSONObject("confirmed_kotlin_cast") != null || spec.optString("casting_mode") == "kotlin") {
                 check()
                 val confirmed = requireNotNull(spec.optJSONObject("confirmed_kotlin_cast")) { "ขาดผลคัดเลือก Kotlin ที่ยืนยันแล้ว" }
                 AutoCast.validate(confirmed, catalog)
