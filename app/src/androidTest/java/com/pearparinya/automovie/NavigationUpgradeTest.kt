@@ -9,6 +9,44 @@ import java.io.File
 import java.util.UUID
 
 class NavigationUpgradeTest {
+    @Test fun completedProjectReopensWithoutChangingStoryOrCastingMode() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        val context = ins.targetContext
+        val prefs = context.getSharedPreferences("studio", 0)
+        val original = prefs.getString("project", null)
+        val id = UUID.randomUUID().toString()
+        val project = File(context.filesDir, "studio/$id")
+        val story = File(project, "story.json")
+        val modeKey = "casting_api_assist_$id"
+        val snapshot = """{"title":"Kotlin resume fixture","episodes":[{"ep":1,"title":"Fixture","scenes":[]}]}"""
+        try {
+            project.mkdirs()
+            story.writeText(snapshot)
+            for (mode in listOf(false, true)) {
+                assertTrue(prefs.edit().putString("project", id).putBoolean(modeKey, mode).commit())
+                repeat(2) {
+                    val activity = ins.startActivitySync(android.content.Intent(context, StudioActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    try {
+                        ins.waitForIdleSync()
+                        assertEquals(id, prefs.getString("project", null))
+                        assertEquals(mode, prefs.getBoolean(modeKey, !mode))
+                        assertEquals(snapshot, story.readText())
+                        assertTrue(!File(project, "gemini_job/spec.json").exists())
+                    } finally {
+                        ins.runOnMainSync { activity.finish() }
+                        ins.waitForIdleSync()
+                    }
+                }
+            }
+        } finally {
+            val edit = prefs.edit().remove(modeKey)
+            if (original == null) edit.remove("project") else edit.putString("project", original)
+            edit.commit()
+            project.deleteRecursively()
+        }
+    }
+
     @Test fun retainsProjectAndMasterBytes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val args = InstrumentationRegistry.getArguments()
