@@ -15,7 +15,7 @@ class GeminiStoryService : Service() {
         @Volatile var running=false
         @Volatile var projectId: String?=null
         // Process-local diagnostic counter: logical story generation requests, not HTTP retries.
-        internal val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
+        val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
         const val VISIBLE_START="visible_story_start"
         const val CANCEL="cancel_gemini"
         private const val CHANNEL="gemini_story"
