@@ -66,6 +66,8 @@ internal object GenreCharacterNames {
                 .put("preferred_stand_name", entry.stand)
                 .put("genre_personality", entry.personality)
                 .put("genre_ability", entry.ability)
+                .put("power_contract", UnifiedPowerRegistry.humanDirection(
+                    if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id))
                 .put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
         }
     }
