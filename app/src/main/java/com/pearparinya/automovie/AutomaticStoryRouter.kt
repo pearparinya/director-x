@@ -105,7 +105,7 @@ internal class AutomaticStoryRouter(
         if (complete?.isFile == true) {
             // A damaged cache must not prevent resuming the original checkpoint.
             val cached = runCatching { GeminiStoryFiles.read(complete) }.getOrNull()
-            if (cached != null && SceneXml.hasFormattedActions(cached, range?.groupValues?.get(1)?.toIntOrNull(), range?.groupValues?.get(2)?.toIntOrNull()) && SceneXml.hasUsableActions(cached)) {
+            if (cached != null && SceneXml.hasFormattedActions(cached, range?.groupValues?.get(1)?.toIntOrNull(), range?.groupValues?.get(2)?.toIntOrNull())) {
                 progress(StoryProvider.GROQ,"กู้คืนซีนที่จัดรูปแบบแล้ว • ตรวจสอบบทต่อ")
                 return cached
             }
