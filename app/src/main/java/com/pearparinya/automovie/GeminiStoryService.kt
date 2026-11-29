@@ -85,7 +85,11 @@ class GeminiStoryService : Service() {
             } } },1,1,java.util.concurrent.TimeUnit.SECONDS)
         }
         worker=Thread {
-            StoryHttpAttempts.bind(projectMetrics.http)
+            StoryHttpAttempts.bind(projectMetrics.http) {
+                synchronized(statusLock) {
+                    GeminiStoryFiles.write(File(folder,"status.json"),metrics(liveStatus.heartbeat().put("hybrid",hybrid)))
+                }
+            }
             try {
                 java.io.FileOutputStream(File(folder,"run.lock").apply { parentFile!!.mkdirs() },true).channel.use { channel ->
                     val lock=channel.tryLock() ?: error("งานนี้กำลังทำงานอยู่")
