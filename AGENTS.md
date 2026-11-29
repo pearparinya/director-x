@@ -40,7 +40,7 @@ Merge only when all required checks for the exact current head pass. Build offic
 Every development report includes PR number and URL (or explicitly no PR yet), version/build, commit, actual changes, CI pass/total and failures, Actions links, merge status, official APK/release link if verified, SHA-256 verification, Google Drive link if uploaded, remaining work and blockers. Clearly separate planned work from completed work. Never equate a passing build with complete functionality.
 
 ### Mandatory PR reporting
-Every development status reply must explicitly display the current PR number and clickable URL near the beginning. If no PR exists, explicitly state that fact; a commit or branch link is not a substitute. Open the round's PR once a meaningful source change is committed, using draft status if verification is incomplete. Reuse the same PR for subsequent fixes and report its number every time.
+Every development report must display the current PR number and clickable PR URL only at the bottom of the report, immediately before the copyable continuation command. Never display a PR number or PR link in the title, opening, upper sections, or progress tables. If no PR exists, state that at the bottom instead. Open a draft PR after the first meaningful commit and reuse it for the same workstream.
 
 ### Mandatory numbered progress reporting
 Every development status reply must show the current PR number and clickable URL, numbered agreed-scope checklist, completed/total count, remaining count, and numeric completion percentage (completed / total × 100). Count only fully completed items supported by evidence; distinguish partial, pending, blocked and verified work. Keep the checklist denominator stable within a round unless scope changes are explicitly explained. Report CI passed/total separately from overall progress. Never fabricate progress or claim completion before verification.
@@ -62,3 +62,6 @@ The owner explicitly authorizes automatic development, merge, release and Drive 
 - Diagnose missing post-merge triggers and repair the existing release orchestration through a verified PR. Verify exact head CI, monotonic versionCode, original signing identity, official release assets and SHA-256 before Drive delivery.
 - Continue all executable steps in the same session without waiting for a continuation command. If platform capabilities prevent an action, exhaust supported automated alternatives and report the exact blocker; never bypass permissions or claim success without evidence.
 - Every report must retain the PR URL, numbered progress, CI evidence, release and Drive status, and one short copyable same-chat continuation command.
+
+### Mandatory PR placement override
+The owner requires the PR number and clickable PR URL at the bottom of every development report, immediately before the copyable continuation command. Never display the PR number or PR link at the top or elsewhere in the report. This placement overrides any earlier conflicting reporting instruction.
