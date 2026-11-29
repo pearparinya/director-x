@@ -38,3 +38,6 @@ Merge only when all required checks for the exact current head pass. Build offic
 
 ## Mandatory Thai status report
 Every development report includes PR number and URL (or explicitly no PR yet), version/build, commit, actual changes, CI pass/total and failures, Actions links, merge status, official APK/release link if verified, SHA-256 verification, Google Drive link if uploaded, remaining work and blockers. Clearly separate planned work from completed work. Never equate a passing build with complete functionality.
+
+### Mandatory PR reporting
+Every development status reply must explicitly display the current PR number and clickable URL near the beginning. If no PR exists, explicitly state that fact; a commit or branch link is not a substitute. Open the round's PR once a meaningful source change is committed, using draft status if verification is incomplete. Reuse the same PR for subsequent fixes and report its number every time.
