@@ -42,6 +42,14 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
                 }
         }
     }
+    internal fun weaponStateBefore(project: StandProject, episode: Int): Map<String, WeaponStateMachine.State> {
+        require(episode > 0)
+        var state = emptyMap<String, WeaponStateMachine.State>()
+        for (entry in history(project).filter { it.number < episode }) {
+            state = SceneWeaponLedger.replayBeats(StandOwnership.restore(project, entry.owners), entry.beats, state)
+        }
+        return state
+    }
     fun migrateLegacy(project: StandProject, owners: StandOwnership): List<StandPersistentEpisode> = synchronized(lock) {
         require(owners.project == project)
         val existing = history(project)
