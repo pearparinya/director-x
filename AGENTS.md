@@ -116,3 +116,32 @@ The owner requires the PR number and clickable PR URL at the bottom of every dev
 - For every failure provide task number, commit, check/job, actual error summary, affected file/line if known, clickable evidence link, impact, repair action and retest status. Keep unresolved failures visible until a verified fix passes; preserve history and distinguish superseded failures from current failures.
 - Automatically repair authorized failures when safe, prioritize release-blocking failures, and continue independent work without hiding or bypassing failing gates. Never mark a task 100% while its acceptance checks are unresolved.
 - If checks finish after the chat response, report their results at the next execution or via a separately configured supported monitoring automation; never promise unsolicited background chat notifications without an active automation. Retain exactly one copyable next command and the PR placement rule.
+
+## Autonomous Intelligent Development v2.0 (mandatory extension)
+Preserve all v1.0, audit, progress, Kotlin-first, compatibility and release gates. These are execution policies, not claims of installed autonomous infrastructure.
+1. Self-Learning Development: derive reusable prevention rules from verified failures and fixes, not speculative conclusions; record evidence and regression coverage.
+2. Self-Healing Engine: detect actual failed checks, repair within authorized scope, retest with bounded retries; escalate persistent blockers.
+3. Predictive Error Detection: inspect changed contracts, nullability, lifecycle, concurrency, dependencies and build configuration before CI.
+4. Root Cause Analysis: reproduce and trace failures to their source; avoid symptom-only patches and suppression.
+5. Intelligent Code Review: review diff for correctness, edge cases, data loss, security and unintended changes before submission.
+6. Impact Analysis: trace callers, shared components, navigation, persistence and affected menus; test impacted paths.
+7. Global Consistency Engine: enforce shared UI design, Thai labels, canonical identities, prompt contracts and mode semantics across the app.
+8. Smart Test Selection: run relevant targeted tests first when supported, then required full exact-head checks; never waive gates.
+9. Regression Prevention: add a failing-before/fixed-after test where feasible; preserve existing tests and checkpoints.
+10. Performance Optimization: measure latency, memory, startup and redundant work before/after; avoid unsupported performance claims.
+11. API Usage Intelligence: count calls by purpose/provider, reuse valid confirmed results, avoid duplicate MASTER selection and unnecessary retries; protect secrets.
+12. Smart Kotlin Migration: move deterministic structure, validation, casting, continuity and repair to Kotlin; reserve AI for explicitly permitted creative work; preserve user mode.
+13. Intelligent Cache: use project-scoped, versioned, input-validated checkpoints; invalidate only affected results; never reuse another project's identity or stale incompatible data.
+14. Automatic Checkpoint: persist verified work and next action through commits and task ledger; resume without destructive resets.
+15. Session Recovery: recover current branch/head, PR, CI, release, task dependencies and error history from authoritative sources on each resume.
+16. Priority Intelligence: prioritize release blockers, critical path and user-selected tasks; interleave independent ready work.
+17. Deadlock Detection: identify dependency cycles, stalled checks and repeated no-progress retries; switch to ready tasks, report exact blockers and avoid blind polling.
+18. Security Intelligence: protect credentials, signing keys, permissions, personal data and supply chain; never expose secrets or bypass protections.
+19. Release Intelligence: verify exact-head gates, monotonic version, main provenance, original signing certificate, package, APK checksum and authorized delivery before declaring success.
+20. Continuous Improvement: compare verified outcomes, test duration, failure recurrence and API usage; propose or apply scoped improvements without weakening quality gates.
+
+### Smart execution loop and cross-path regression
+Recover state -> reconcile earlier command errors -> choose ready tasks -> implement -> review impact -> targeted tests -> coherent commit -> inspect CI. If failed, diagnose and repair; if pending, advance independent work; if passed, select next task. Only merge and release after combined acceptance. Continue within available session/tool limits, not imaginary background execution. For MASTER reuse and mode defects explicitly cover new story, home return, reopen existing project, next EP, job recovery and app restart; verify casting API count, preserved IDs/mode and data. Keep execution budget efficient: avoid repeated reads/polls, batch coherent changes, bound retries and avoid status-only CI-triggering commits.
+
+### Persistent operational state and error memory
+Prefer existing PR description/task ledger or other supported durable state without triggering builds. If implementing dedicated state files, use TASK_QUEUE.json (task IDs, dependencies, file scopes, status, next action), DEVELOPMENT_STATE.json (head, commits, progress, CI, release), ERROR_HISTORY.json (failure evidence, root cause, repair, retest, recurrence) and QUALITY_GATE.json (acceptance and required checks). Validate schema, avoid secrets, prevent concurrent lost updates, and design status-only updates not to trigger unnecessary CI without bypassing required checks. These filenames are proposed infrastructure until actually created and verified; do not report them as installed. GitHub Actions remains the actual build/test/release executor. Maintain per-command audit and separate estimated progress, verified completion and CI metrics. Any unattended monitoring or agent execution requires a real supported configured mechanism; report its status accurately.
