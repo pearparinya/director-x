@@ -19,7 +19,7 @@ object StandSignatureFashion {
         owners.sorted().mapNotNull { owner ->
             val ids = ownership.standsOf(owner).sorted()
             if (ids.isEmpty()) null else owner +
-                " | signature human outfit: " + (com.pearparinya.automovie.CharacterCostumeRegistry.outfit(if (owner == StandCatalog.PIEROS) "PIAROS" else owner) ?: outfit(ids.first())) +
+                " | signature human outfit: " + (com.pearparinya.automovie.CharacterCostumeRegistry.outfit(if (owner == StandCatalog.PIEROS) "PIAROS" else com.pearparinya.automovie.GenreCharacterNames.entries[owner]?.alias ?: owner) ?: outfit(ids.first())) +
                 ". Keep this design across scenes, including when STAND is dismissed. Never copy human MASTER clothing or change STAND armor."
         }.joinToString("\n")
 }
