@@ -32,10 +32,17 @@ internal object StandSceneMedia {
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
                  records: List<StandMasterRecord>, masters: StandMasterStore) = sequence {
         var previous: StandContinuityFrame? = null
+        var weaponState = emptyMap<String, WeaponStateMachine.State>()
         for (beat in beats.sortedBy { it.scene.number }) {
+            val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, emptyList())
+            weaponState = weaponFrame.end
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
-            yield(beat to request)
+            val stateDirection = beat.scene.presences.joinToString(" | ") { presence ->
+                presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
+                    "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
+            }
+            yield(beat to request.copy(imagePrompt = request.imagePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + "\n" + stateDirection))
             previous = request.continuity
         }
     }
