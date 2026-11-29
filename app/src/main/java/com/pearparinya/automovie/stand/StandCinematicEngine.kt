@@ -32,6 +32,7 @@ object StandCinematicEngine {
             }
         }
         val common = buildString {
+            appendLine(StandSignatureFashion.direction(ownership, scene.presences.map { it.ownerId }.toSet()))
             appendLine("Photorealistic cinematic Thai drama. Aspect ratio " + aspect.ratio)
             appendLine("Setting: " + setting)
             appendLine(StandContinuityEngine.VISUAL_LOCK)
