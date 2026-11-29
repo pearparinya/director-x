@@ -8799,7 +8799,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             presenters.getJSONObject(presenter.selectedItemPosition-1).getString("id")
                         } else if(presenter.selectedItemPosition>0) presenters.getJSONObject(presenter.selectedItemPosition-1).getString("id") else ""
                         require(presenterId.isBlank() || selectedActors.isEmpty() || presenterId in selectedActors) { "ตัวละครหลักที่เลือกไม่อยู่ในภาพที่ติ๊ก กรุณาติ๊กเพิ่มหรือเลือกตัวละครหลักใหม่" }
-                        require(selectedProps.values.all { it.isBlank() || it in selectedActors }) { "ผู้ใช้อุปกรณ์ไม่อยู่ในตัวละครที่เลือก กรุณาตรวจรายการอุปกรณ์อีกครั้ง" }
+                        require(KotlinEquipmentSelection.validate(selectedProps, propCatalog.indices.map { propId(it) }.toSet(), selectedActors.toSet())) { "ผู้ใช้อุปกรณ์ไม่อยู่ในตัวละครที่เลือก กรุณาตรวจรายการอุปกรณ์อีกครั้ง" }
                         selectedProps.keys.forEach { id -> require(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) { "ไม่พบภาพ MASTER อุปกรณ์ $id" } }
                         val reviewedProps=selectedProps.map { (id,owner) ->
                             val n=propCatalog.indices.first { propId(it)==id }
