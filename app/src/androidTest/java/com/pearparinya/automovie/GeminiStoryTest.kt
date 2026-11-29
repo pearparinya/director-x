@@ -804,7 +804,8 @@ class GeminiStoryTest {
                     else throw stop
                 }).run(selected) }.exceptionOrNull()
                 assertSame(stop,failure)
-                assertEquals(if(mode=="kotlin") 0 else 1,castingCalls)
+                assertEquals("Validated local cast must not invoke casting API in "+mode,0,castingCalls)
+                assertEquals(id,GeminiStoryFiles.read(File(folder,"casting.json")).getJSONArray("cast").getJSONObject(0).getString("library_id"))
                 val saved=GeminiStoryFiles.read(File(folder,"spec.json")).getJSONArray("supporting_characters").getJSONObject(0)
                 assertEquals(alias,saved.getString("english_name"))
                 assertEquals(id,saved.getString("library_id"))
