@@ -8573,8 +8573,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             proposedProps.clear()
                             proposedProps.putAll(local)
                             if(automatic) {
-                                val merged=proposedProps.toMutableMap().apply { putAll(selectedProps) }
-                                if(!KotlinEquipmentSelection.validate(merged,available.map { it.first }.toSet(),actorSnapshot)) {
+                                val merged=KotlinEquipmentSelection.automaticSelection(topic+" "+details,available,selectedProps,actorSnapshot)
+                                if(merged==null) {
                                     autoRunning=false; automaticEquipmentUnresolved=true
                                     notice("กรุณาตรวจสอบเจ้าของและ MASTER อุปกรณ์ก่อนสร้างบท")
                                     return@setOnClickListener
