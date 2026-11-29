@@ -4,15 +4,6 @@ name: On-demand Android verification
 # This workflow does not publish, sign, or replace the production APK.
 on:
   pull_request:
-    paths:
-      - 'app/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - '.github/workflows/verify-on-demand.yml'
-      - '.github/workflows/build-apk.yml'
-      - 'scripts/check_release_config.py'
   workflow_dispatch:
     inputs:
       build_debug_apk:
@@ -25,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-verify-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-verify-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   verify:
