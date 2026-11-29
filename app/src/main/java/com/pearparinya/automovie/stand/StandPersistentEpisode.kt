@@ -117,6 +117,27 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
     companion object { private val lock = Any() }
 }
 object StandAiStoryValidation {
+    internal fun bindWeaponEvents(ownership: StandOwnership, expected: StandPersistentEpisode,
+                                  response: JSONObject,
+                                  initial: Map<String, WeaponStateMachine.State> = emptyMap()): StandPersistentEpisode {
+        require(validate(ownership, expected, response))
+        val rows = response.getJSONArray("weapon_events")
+        val byScene = mutableMapOf<Int, MutableList<StandWeaponEvent>>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val number = row.getInt("scene")
+            require(expected.beats.any { it.scene.number == number })
+            byScene.getOrPut(number) { mutableListOf() }.add(StandWeaponEvent(
+                row.getString("profile_id"), row.getString("owner_id"), row.getString("weapon"),
+                row.getString("event").trim().uppercase(java.util.Locale.ROOT)))
+        }
+        val candidate = expected.copy(beats = expected.beats.map { beat ->
+            beat.copy(weaponEvents = byScene[beat.scene.number]?.toList() ?: emptyList())
+        })
+        SceneWeaponLedger.replayBeats(ownership, candidate.beats, initial)
+        return candidate
+    }
+
     fun validate(ownership: StandOwnership, expected: StandPersistentEpisode,
                  response: JSONObject): Boolean = runCatching {
         val owners = response.getJSONObject("owners")
