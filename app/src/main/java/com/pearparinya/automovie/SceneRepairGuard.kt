@@ -21,7 +21,7 @@ internal object SceneRepairGuard {
     /** Only production directions may be repaired automatically; all other original fields stay intact. */
     fun mergeDirections(original: JSONObject, proposal: JSONObject): JSONObject {
         val result = JSONObject(original.toString())
-        for (key in listOf("image_prompt", "flow_action", "video_prompt", "camera", "sound")) {
+        for (key in listOf("image_prompt", "flow_prompt", "flow_action", "video_prompt", "camera", "sound", "camera_movement")) {
             if (proposal.has(key)) result.put(key, proposal.get(key))
         }
         return result
