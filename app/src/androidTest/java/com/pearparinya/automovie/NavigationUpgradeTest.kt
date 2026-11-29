@@ -22,6 +22,7 @@ class NavigationUpgradeTest {
         try {
             project.mkdirs()
             story.writeText(snapshot)
+            val requestsBefore = GeminiStoryService.generationRequests.get()
             for (mode in listOf(false, true)) {
                 assertTrue(prefs.edit().putString("project", id).putBoolean(modeKey, mode).commit())
                 repeat(2) {
@@ -40,6 +41,7 @@ class NavigationUpgradeTest {
                         }
                         ins.waitForIdleSync()
                         assertTrue(!GeminiStoryService.running)
+                        assertEquals("Saved project must not dispatch story requests", requestsBefore, GeminiStoryService.generationRequests.get())
                         assertTrue(!File(project, "gemini_job/status.json").exists())
                         assertArrayEquals(snapshot.toByteArray(), story.readBytes())
                     } finally {
