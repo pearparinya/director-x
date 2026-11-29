@@ -31,13 +31,8 @@ class GeminiStoryService : Service() {
     private var hybrid=false
     private lateinit var folder: File
     private var lastPercent=0
-    private var projectHttp=java.util.concurrent.atomic.AtomicLong()
-    private var logicalBaseline=0L
-    private var priorHttp=0L
-    private var priorLogical=0L
-    private fun metrics(snapshot: JSONObject): JSONObject = snapshot
-        .put("http_post_attempts",priorHttp+projectHttp.get())
-        .put("logical_requests",priorLogical+(generationRequests.get()-logicalBaseline).coerceAtLeast(0))
+    private var projectMetrics=StoryProjectRequestMetrics(null)
+    private fun metrics(snapshot: JSONObject): JSONObject = projectMetrics.snapshot(snapshot)
     private var provider=StoryProvider.GEMINI
     override fun onBind(intent: Intent?): IBinder?=null
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
@@ -59,9 +54,7 @@ class GeminiStoryService : Service() {
         }
         lastPercent=GeminiStoryEngine.checkpointPercent(folder)
         val previous=runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull()
-        projectHttp=java.util.concurrent.atomic.AtomicLong(); logicalBaseline=generationRequests.get()
-        priorHttp=previous?.optLong("http_post_attempts") ?: 0L
-        priorLogical=previous?.optLong("logical_requests") ?: 0L
+        projectMetrics=StoryProjectRequestMetrics(previous)
         liveStatus=StoryJobStatus(previous,lastPercent)
         running=true; projectId=id; cancelled=false
         val manager=getSystemService(NotificationManager::class.java)
@@ -92,7 +85,7 @@ class GeminiStoryService : Service() {
             } } },1,1,java.util.concurrent.TimeUnit.SECONDS)
         }
         worker=Thread {
-            StoryHttpAttempts.bind(projectHttp)
+            StoryHttpAttempts.bind(projectMetrics.http)
             try {
                 java.io.FileOutputStream(File(folder,"run.lock").apply { parentFile!!.mkdirs() },true).channel.use { channel ->
                     val lock=channel.tryLock() ?: error("งานนี้กำลังทำงานอยู่")
@@ -181,6 +174,7 @@ class GeminiStoryService : Service() {
                         status("running",0,if(automatic) "กำลังเขียนและจัดบทอัตโนมัติ" else if(hybrid) "Groq + Gemini • Gemini วางเรื่อง / Groq เขียนซีน • สลับเมื่อโควตาเต็ม" else "กำลังเขียนบท • ไม่ได้สร้างวิดีโอ")
                         val story=GeminiStoryEngine(folder,{ prompt,schema ->
                             generationRequests.incrementAndGet()
+                            projectMetrics.logical.incrementAndGet()
                             liveStatus.describeRequest("ส่งคำสั่ง AI",prompt.toByteArray(Charsets.UTF_8).size)
                             status("running",lastPercent,"กำลังส่งคำขอ / รอคำตอบบท","requesting")
                             if(automatic) StoryRequestRetry(maxRetries=2,baseDelaySeconds=8L).execute({cancelled},retryStatus) { autoRouter.generate(prompt,schema) }
@@ -237,4 +231,13 @@ class GeminiStoryService : Service() {
     }
     override fun onTimeout(startId: Int,fgsType: Int) { cancelled=true; clients.forEach { it.cancel() }; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     override fun onDestroy() { pulse?.shutdownNow(); pulse=null; cancelled=true; clients.forEach { it.cancel() }; super.onDestroy() }
+}
+
+/** Per-execution counters restored from the project's persisted status snapshot. */
+internal class StoryProjectRequestMetrics(previous: JSONObject?) {
+    val http=java.util.concurrent.atomic.AtomicLong((previous?.optLong("http_post_attempts") ?: 0L).coerceAtLeast(0L))
+    val logical=java.util.concurrent.atomic.AtomicLong((previous?.optLong("logical_requests") ?: 0L).coerceAtLeast(0L))
+    fun snapshot(target: JSONObject): JSONObject = target
+        .put("http_post_attempts",http.get())
+        .put("logical_requests",logical.get())
 }
