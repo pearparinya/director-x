@@ -17,6 +17,14 @@ class KotlinEquipmentSelectionTest {
         assertFalse(KotlinEquipmentSelection.validate(mapOf("P2" to "A1"), setOf("P1"), setOf("A1")))
         assertFalse(KotlinEquipmentSelection.validate(mapOf("P1" to "A2"), setOf("P1"), setOf("A1")))
     }
+    @Test fun confirmationRejectsRemovedMasterOrActorWithoutChangingApprovedSelection() {
+        val approved = mapOf("P1" to "A1")
+        val draft = approved + ("P2" to "A2")
+        assertFalse(KotlinEquipmentSelection.validate(draft, setOf("P1"), setOf("A1","A2")))
+        assertFalse(KotlinEquipmentSelection.validate(draft, setOf("P1","P2"), setOf("A1")))
+        assertEquals(mapOf("P1" to "A1"), approved)
+        assertTrue(KotlinEquipmentSelection.validate(draft, setOf("P1","P2"), setOf("A1","A2")))
+    }
     @Test fun counterTracksConcurrentAttemptsByProvider() {
         val key = "test-" + java.util.UUID.randomUUID()
         val threads = List(4) { Thread { repeat(100) { StoryHttpAttempts.record(key) } } }
