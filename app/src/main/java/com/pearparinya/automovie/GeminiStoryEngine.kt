@@ -132,18 +132,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             // Scope the presenter's English alias to the selected channel category
             // and verified library ID. Keep saved Thai names and MASTER IDs intact.
             if (channel == "นายเปีย บ้านคลองขุด" && presenterId.isNotBlank()) {
-                val alias = if ((category == ChannelCatalog.piaStand.label || category == ChannelCatalog.piaStand.name || category == ChannelCatalog.piaStand.id || spec.optString("category_id") == ChannelCatalog.piaStand.id)) "Piaros" else "Pia"
-                val actors = (0 until appliedCast.length()).map { appliedCast.getJSONObject(it) }
-                val presenter = actors.singleOrNull { it.optString("library_id") == presenterId }
-                requireNotNull(presenter) { "ไม่พบผู้ดำเนินเรื่องตาม Library ID ที่ยืนยัน" }
-                val owner = (0 until catalog.length()).map { catalog.getJSONObject(it) }.singleOrNull { it.optString("id")==presenterId }
-                requireNotNull(owner) { "ทะเบียนเจ้าของ MASTER ผู้ดำเนินเรื่องไม่ชัดเจน" }
-                val key = "support_%08x".format(presenterId.substringAfter('_').toInt())
-                require(presenter.optString("master") == "${key.uppercase()}_MASTER.png") { "MASTER ผู้ดำเนินเรื่องไม่ตรงกับ Library ID" }
-                val installed = File(folder.parentFile!!,"original_masters/$key.master")
-                require(installed.isFile && MasterLibrary.digest(installed.readBytes()) == owner.getString("sha256")) { "MASTER ผู้ดำเนินเรื่องไม่ตรงกับทะเบียนเจ้าของ" }
-                require(actors.none { it !== presenter && (it.optString("english_name").equals("Pia", true) || it.optString("english_name").equals("Piaros", true)) }) { "ชื่อผู้ดำเนินเรื่องซ้ำกับตัวละครอื่น" }
-                presenter.put("english_name", alias)
+                PresenterIdentityRouting.apply(category, spec.optString("category_id"), presenterId, appliedCast, catalog, folder.parentFile!!)
             }
             spec.put("supporting_characters",appliedCast)
             spec.put("cast_concept",casting.getString("story_concept"))
@@ -547,5 +536,22 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 require(issues.isEmpty()) { "EP $ep ซีน ${start+i}: "+issues.take(3).joinToString("; ") }
             }
         }
+    }
+}
+
+internal object PresenterIdentityRouting {
+    fun apply(category: String, categoryId: String, presenterId: String, appliedCast: JSONArray, catalog: JSONArray, project: File) {
+        val alias = if ((category == ChannelCatalog.piaStand.label || category == ChannelCatalog.piaStand.name || category == ChannelCatalog.piaStand.id || categoryId == ChannelCatalog.piaStand.id)) "Piaros" else "Pia"
+        val actors = (0 until appliedCast.length()).map { appliedCast.getJSONObject(it) }
+        val presenter = actors.singleOrNull { it.optString("library_id") == presenterId }
+        requireNotNull(presenter) { "ไม่พบผู้ดำเนินเรื่องตาม Library ID ที่ยืนยัน" }
+        val owner = (0 until catalog.length()).map { catalog.getJSONObject(it) }.singleOrNull { it.optString("id")==presenterId }
+        requireNotNull(owner) { "ทะเบียนเจ้าของ MASTER ผู้ดำเนินเรื่องไม่ชัดเจน" }
+        val key = "support_%08x".format(presenterId.substringAfter('_').toInt())
+        require(presenter.optString("master") == "${key.uppercase()}_MASTER.png") { "MASTER ผู้ดำเนินเรื่องไม่ตรงกับ Library ID" }
+        val installed = File(project,"original_masters/$key.master")
+        require(installed.isFile && MasterLibrary.digest(installed.readBytes()) == owner.getString("sha256")) { "MASTER ผู้ดำเนินเรื่องไม่ตรงกับทะเบียนเจ้าของ" }
+        require(actors.none { it !== presenter && (it.optString("english_name").equals("Pia", true) || it.optString("english_name").equals("Piaros", true)) }) { "ชื่อผู้ดำเนินเรื่องซ้ำกับตัวละครอื่น" }
+        presenter.put("english_name", alias)
     }
 }
