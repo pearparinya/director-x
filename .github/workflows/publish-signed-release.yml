@@ -12,6 +12,8 @@ on:
       - 'scripts/check_release_config.py'
       - '.github/workflows/publish-signed-release.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
   workflow_run:
     workflows: [DIRECTOR X Auto Merge Verified PR]
     types: [completed]
@@ -25,7 +27,7 @@ concurrency:
 
 jobs:
   release:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
