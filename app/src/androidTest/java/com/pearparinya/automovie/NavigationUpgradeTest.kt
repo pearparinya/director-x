@@ -23,6 +23,7 @@ class NavigationUpgradeTest {
             project.mkdirs()
             story.writeText(snapshot)
             val requestsBefore = GeminiStoryService.generationRequests.get()
+            val httpBefore = StoryHttpAttempts.total()
             for (mode in listOf(false, true)) {
                 assertTrue(prefs.edit().putString("project", id).putBoolean(modeKey, mode).commit())
                 repeat(2) {
@@ -42,6 +43,7 @@ class NavigationUpgradeTest {
                         ins.waitForIdleSync()
                         assertTrue(!GeminiStoryService.running)
                         assertEquals("Saved project must not dispatch story requests", requestsBefore, GeminiStoryService.generationRequests.get())
+                        assertEquals("Saved project must not attempt provider HTTP POST", httpBefore, StoryHttpAttempts.total())
                         assertTrue(!File(project, "gemini_job/status.json").exists())
                         assertArrayEquals(snapshot.toByteArray(), story.readBytes())
                     } finally {
