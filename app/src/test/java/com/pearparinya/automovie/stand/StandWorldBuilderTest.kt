@@ -9,6 +9,16 @@ class StandWorldBuilderTest {
         assertTrue(locations.all { it.isNotBlank() })
         assertEquals(locations.size, locations.toSet().size)
     }
+    @Test fun projectLocationVariesWithoutBreakingContinuity() {
+        val locations = StandStoryType.values().flatMap { type ->
+            val a = StandWorldBuilder.location(type, "a")
+            val b = StandWorldBuilder.location(type, "b")
+            assertNotEquals(a, b)
+            assertEquals(a, StandWorldBuilder.location(type, "a"))
+            listOf(a, b)
+        }
+        assertEquals(20, locations.toSet().size)
+    }
     @Test fun permanentPresenterOutfitDoesNotExposeHiddenStandId() {
         val first = StandOwnership.restore(StandProject(StandChannel.PIA, "one"))
         val second = StandOwnership.restore(StandProject(StandChannel.PIA, "two"))
