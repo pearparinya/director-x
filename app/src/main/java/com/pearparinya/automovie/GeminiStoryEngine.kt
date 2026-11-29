@@ -79,6 +79,9 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 val originalScene = rows.getJSONObject(target)
                 val proposalScene = replacement.getJSONObject(0)
                 val repairedScene = SceneRepairGuard.mergeDirections(originalScene, proposalScene)
+                if (problemText.contains("weapon_events") && proposalScene.optJSONArray("weapon_events") != null) {
+                    repairedScene.put("weapon_events", proposalScene.getJSONArray("weapon_events"))
+                }
                 // Missing cast is recoverable only through the existing registered-cast validator.
                 if (!originalScene.has("characters") && proposalScene.optJSONArray("characters") != null)
                     repairedScene.put("characters", proposalScene.getJSONArray("characters"))
