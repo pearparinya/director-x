@@ -65,6 +65,7 @@ internal object CharacterAliasRegistry {
             if(validAlias(alias) && name.isNotBlank() && master.isNotBlank())
                 all.add(Triple(alias,name,master))
             if(validAlias(name) && master.isNotBlank()) all.add(Triple(name,name,master))
+            if(name.isNotBlank() && master.isNotBlank()) GenreCharacterNames.legacyAliases(definition.optString("library_id"),alias).forEach { legacy -> all.add(Triple(legacy,name,master)) }
         }
         // Accept explicit library IDs only when the registered identity is unique.
         for (definition in definitions) {

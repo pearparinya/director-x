@@ -9,7 +9,8 @@ internal object StandSceneMedia {
     data class CoverRequest(val prompt: String, val references: List<StandOriginalReference>)
     fun coverRequest(ownership: StandOwnership, beats: List<StandStoryBeat>,
                      owners: Set<String>, records: List<StandMasterRecord>,
-                     masters: StandMasterStore, aspect: StandAspect): CoverRequest {
+                     masters: StandMasterStore, aspect: StandAspect,
+                     initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()): CoverRequest {
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
         val prompt = buildString {
@@ -21,21 +22,55 @@ internal object StandSceneMedia {
             refs.forEachIndexed { index, ref ->
                 appendLine("STAND reference " + (index + 1) + ": " + ref.binding.standId + " | owner " + ref.binding.ownerId + " | SHA-256 " + ref.binding.masterSha256)
             }
+            refs.forEach { ref -> appendLine(UnifiedPowerRegistry.standDirection(ref.binding.standId)) }
+            owners.sorted().forEach { appendLine(UnifiedPowerRegistry.humanDirection(it)) }
+            appendLine("Show registered implements only when supported by the story; preserve original armor.")
+            var state = initialWeaponState
+            val active = mutableSetOf<String>()
+            for (beat in beats.sortedBy { it.scene.number }) {
+                val frame = SceneWeaponLedger.standFrame(ownership, beat.scene, state, SceneWeaponLedger.actions(beat))
+                state = frame.end
+                active.addAll(frame.start.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
+                active.addAll(frame.end.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
+                active.addAll(frame.actions.filter { it.event == WeaponStateMachine.Event.ACTIVATE || it.event == WeaponStateMachine.Event.USE }.map { it.profileId })
+            }
+            val selected = owners + refs.map { it.binding.standId }
+            appendLine("Poster weapon permission: " + selected.sorted().joinToString(" | ") { id -> id + if (id in active) ": active in story" else ": do not manifest weapon" })
             appendLine("Story context: " + beats.joinToString(" | ") { it.narrative })
         }
         return CoverRequest(prompt, refs)
     }
 
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
-                 records: List<StandMasterRecord>, masters: StandMasterStore) = sequence {
+                 records: List<StandMasterRecord>, masters: StandMasterStore,
+                 initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()) = sequence {
         var previous: StandContinuityFrame? = null
+        var weaponState = initialWeaponState
         for (beat in beats.sortedBy { it.scene.number }) {
+            val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, SceneWeaponLedger.actions(beat))
+            weaponState = weaponFrame.end
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
-            yield(beat to request)
+            val stateDirection = beat.scene.presences.joinToString(" | ") { presence ->
+                presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
+                    "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
+            }
+            yield(beat to request.copy(imagePrompt = request.imagePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
             previous = request.continuity
         }
     }
+
+    fun episodeRequests(archive: StandUniverseArchive, ownership: StandOwnership,
+                        episode: StandPersistentEpisode, records: List<StandMasterRecord>,
+                        masters: StandMasterStore) =
+        requests(ownership, episode.beats, records, masters,
+            archive.weaponStateBefore(ownership.project, episode.number))
+
+    fun episodeCover(archive: StandUniverseArchive, ownership: StandOwnership,
+                     episode: StandPersistentEpisode, owners: Set<String>,
+                     records: List<StandMasterRecord>, masters: StandMasterStore, aspect: StandAspect) =
+        coverRequest(ownership, episode.beats, owners, records, masters, aspect,
+            archive.weaponStateBefore(ownership.project, episode.number))
 
     fun stamp(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest): String? = runCatching {
         val refs = request.references.map {

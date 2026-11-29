@@ -1,6 +1,8 @@
 package com.pearparinya.automovie.stand
 
-data class StandStoryBeat(val scene: StandStoryScene, val narrative: String)
+data class StandWeaponEvent(val profileId: String, val ownerId: String, val weapon: String, val event: String)
+data class StandStoryBeat(val scene: StandStoryScene, val narrative: String,
+    val weaponEvents: List<StandWeaponEvent> = emptyList())
 data class StandProducedStory(val ownership: StandOwnership, val episode: StandEpisode,
     val beats: List<StandStoryBeat>, val vitals: Map<String, StandVitals>)
 

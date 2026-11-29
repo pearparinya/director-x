@@ -32,6 +32,22 @@ internal object GenreCharacterNames {
         "CHAR_151" to Entry("LYSANDRA", "ไลแซนดรา", "RUBY TEMPEST", "คล่องแคล่ว มั่นใจ", "ควบคุมลม"),
         "CHAR_152" to Entry("ISOLDE", "ไอโซลด์", "LUNAR SANCTUARY", "สุขุม รอบคอบ", "สร้างม่านป้องกัน")
     )
+    private val legacyRoman = mapOf(
+        "CHAR_103" to listOf("Gawin","Kawin"), "CHAR_130" to listOf("Komsan","Khomsan"),
+        "CHAR_131" to listOf("Phuwadon","Puwadon"), "CHAR_132" to listOf("Thamrong","Tamrong"),
+        "CHAR_133" to listOf("Pakorn","Pakon"), "CHAR_134" to listOf("Wayu","Vayu"),
+        "CHAR_135" to listOf("Phakin","Pakin"), "CHAR_136" to listOf("Sombat"),
+        "CHAR_137" to listOf("Natee","Nati"), "CHAR_138" to listOf("Theerapat","Thiraphat"),
+        "CHAR_139" to listOf("Akkanee","Akkhani"), "CHAR_140" to listOf("Boonmee","Bunmi"),
+        "CHAR_141" to listOf("Krit"), "CHAR_142" to listOf("Chan","Charn"),
+        "CHAR_143" to listOf("Phanu","Panu"), "CHAR_144" to listOf("Supachai","Suphachai"),
+        "CHAR_145" to listOf("Phithak","Pitak"), "CHAR_146" to listOf("Pinmanee","Pinmani"),
+        "CHAR_147" to listOf("Lalita"), "CHAR_148" to listOf("Pensri","Phensri"),
+        "CHAR_149" to listOf("Pimchanok","Phimchanok"), "CHAR_150" to listOf("Pattarawadee","Phattharawadi"),
+        "CHAR_151" to listOf("Natcha","Nattha"), "CHAR_152" to listOf("Suparat","Supharat")
+    )
+    fun legacyAliases(id: String, activeAlias: String): List<String> =
+        if (entries[id]?.alias.equals(activeAlias, true) && activeAlias.isNotBlank()) legacyRoman[id].orEmpty() else emptyList()
     fun enabled(category: String, categoryId: String): Boolean =
         listOf(category, categoryId).any { value ->
             value in setOf("film_fantasy", "cinema_fantasy", ChannelCatalog.piaStand.id, ChannelCatalog.universeStand.id,
@@ -50,6 +66,8 @@ internal object GenreCharacterNames {
                 .put("preferred_stand_name", entry.stand)
                 .put("genre_personality", entry.personality)
                 .put("genre_ability", entry.ability)
+                .put("power_contract", UnifiedPowerRegistry.humanDirection(
+                    if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id))
                 .put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
         }
     }
