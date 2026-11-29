@@ -85,6 +85,16 @@ For each listed character, use only their own attached MASTER for their identity
         require(locked.size==masterIds.size) { "แหล่งชุดไม่ตรงกับตัวละครที่เลือก กรุณาตรวจใหม่" }
         return output+masterAppearanceLock(locked)
     }
+    private fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
+        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
+        return people.map { person ->
+            val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
+            val alias = GenreCharacterNames.entries[id]?.alias ?: person.optString("genre_name").ifBlank { person.optString("name") }
+            val outfit = CharacterCostumeRegistry.outfit(alias) ?: return@map person
+            if (person.optString("wardrobe_source").equals("MASTER_OUTFIT", true)) return@map person
+            JSONObject(person.toString()).put("outfit", outfit)
+        }
+    }
     private fun cast(people: List<JSONObject>,poster: Boolean=false)=people.mapIndexed { i,p ->
         val position=if(!poster) p.optString("screen_position") else when(people.size) { 1 -> "center"; 2 -> if(i==0) "left" else "right"; 3 -> listOf("left","center","right")[i]; else -> "distinct ensemble position ${i+1}" }
         val alias=p.getString("name")
@@ -119,7 +129,7 @@ For each listed character, use only their own attached MASTER for their identity
             val id="${scope}_COVER_${ratio.replace(':','x')}"
             val label=if(overall) (if(single) "ปกเรื่อง" else "ปกรวมทั้งเรื่อง") else "ปก EP.$number"
             val candidates=coverCandidates(story,number,overall)
-            val selected = selectCoverCast(candidates, coverSelection[scope], story.has("visible_cast_count"))
+            val selected = permanentCast(story, selectCoverCast(candidates, coverSelection[scope], story.has("visible_cast_count")))
             if (selected.isEmpty()) return
             val posterContext=(if(overall) (0 until story.getJSONArray("episodes").length()).map { story.getJSONArray("episodes").getJSONObject(it) } else listOf(ep))
                 .map { listOf(it.optString("synopsis"),it.optString("cover_incident")).filter(String::isNotBlank).joinToString(" • ") }.filter(String::isNotBlank).joinToString(" | ").take(1500)
@@ -152,7 +162,7 @@ ${if(note.isBlank()) "" else "Local design note (cannot override lighting, exact
         for(i in 0 until rows.length()) {
             val scene=rows.getJSONObject(i); val n=scene.getInt("scene"); val id="EP%02d_SC%03d".format(number,n)
             val moment=SceneMoment.resolve(story,number,scene)
-            val visiblePeople=FlowReferencePrompt.people(scene)
+            val visiblePeople=permanentCast(story, FlowReferencePrompt.people(scene))
             val command="""Generate ONE 9:16 vertical film-directed photorealistic Thai-drama scene image, 1080 x 1920. No text, captions or watermark. Depict the START STATE as a clear first frame for an 8-second video; do not show a sequence or jump to the completed action.
 $identity
 ${referenceBindings(visiblePeople)}
@@ -180,7 +190,7 @@ ${ImagePromptPolicy.sceneSkinTone}
 ${ReadingPropPolicy.forScene(scene.optString("action"), scene.optString("flow_action"), scene.optString("start_state"), scene.optString("end_state"))}
 Mouths closed in this still. Preserve all props and screen positions for the matching video.
 ${scene.optString("production_image_note").takeIf { it.isNotBlank() }?.let { "Local visual correction (keep scene lighting, identity, outfit, cast and start state): $it" }.orEmpty()}""".trim()
-            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,FlowReferencePrompt.people(scene)))
+            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,visiblePeople))
         }
     }
     fun withCameraNote(command: String, addition: String): String {
