@@ -41,6 +41,26 @@ class StoryJobStatusTest {
         assertEquals(10L,recovered.get())
     }
 
+    @Test fun httpAttemptPersistsBeforeHeartbeatAndRestores() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "http-persist-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val file=java.io.File(root,"status.json")
+            val first=StoryProjectRequestMetrics(null)
+            StoryHttpAttempts.bind(first.http) { GeminiStoryFiles.write(file,first.snapshot(JSONObject())) }
+            try {
+                StoryHttpAttempts.record("fixture")
+                assertEquals(1L,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+                StoryHttpAttempts.record("fixture")
+            } finally { StoryHttpAttempts.unbind() }
+            val resumed=StoryProjectRequestMetrics(GeminiStoryFiles.read(file))
+            assertEquals(2L,resumed.http.get())
+            StoryHttpAttempts.bind(resumed.http) { GeminiStoryFiles.write(file,resumed.snapshot(JSONObject())) }
+            try { StoryHttpAttempts.record("fixture") } finally { StoryHttpAttempts.unbind() }
+            assertEquals(3L,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun projectMetricsRestoreFromPersistedStatusWithoutCrossProjectLeak() {
         val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
             "request-metrics-"+java.util.UUID.randomUUID()).apply { mkdirs() }
