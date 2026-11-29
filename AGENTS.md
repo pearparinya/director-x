@@ -56,3 +56,9 @@ Render the single short same-chat continuation command at the end of every devel
 
 ### Unattended release orchestration
 The owner explicitly authorizes automatic development, merge, release and Drive delivery without manual Run workflow clicks or repeated approval. Prefer existing verified automation triggers and supported connector operations. If a trigger is missing, repair it through a tested PR; never bypass CI or platform permission limits. Report any unavailable operation precisely rather than claiming completion.
+
+### Mandatory zero-manual-click development
+- Treat the owner's standing authorization as sufficient for all supported development and release actions; do not ask the owner to click Run workflow, merge, build, sign, publish or upload when an authorized automated route exists.
+- Diagnose missing post-merge triggers and repair the existing release orchestration through a verified PR. Verify exact head CI, monotonic versionCode, original signing identity, official release assets and SHA-256 before Drive delivery.
+- Continue all executable steps in the same session without waiting for a continuation command. If platform capabilities prevent an action, exhaust supported automated alternatives and report the exact blocker; never bypass permissions or claim success without evidence.
+- Every report must retain the PR URL, numbered progress, CI evidence, release and Drive status, and one short copyable same-chat continuation command.
