@@ -15,19 +15,67 @@ internal object UnifiedPowerRegistry {
         "lightning", "dimensions", "plants", "reflections", "motion", "heat", "earth",
         "anomaly detection", "machines", "light", "object positions", "power attenuation",
         "sound", "shadow illusions", "healing", "energy threads", "energy restraints", "wind", "barriers")
+    // Fictional summoned implements; never alter the original MASTER or armor.
+    private val humanWeapons = mapOf(
+        "PIEROS" to "Crimson impact bracers",
+        "CHAR_103" to "Violet pressure scepter",
+        "CHAR_130" to "Shadow blade",
+        "CHAR_131" to "Gravity orb",
+        "CHAR_132" to "Oracle staff",
+        "CHAR_133" to "Iron gauntlets",
+        "CHAR_134" to "Lightning spear",
+        "CHAR_135" to "Dimensional compass",
+        "CHAR_136" to "Root staff",
+        "CHAR_137" to "Mirror shield",
+        "CHAR_138" to "Clockwork baton",
+        "CHAR_139" to "Inferno blade",
+        "CHAR_140" to "Stone hammer",
+        "CHAR_141" to "Silver detector lens",
+        "CHAR_142" to "Mechanical control gauntlet",
+        "CHAR_143" to "Solar prism",
+        "CHAR_144" to "Spatial rings",
+        "CHAR_145" to "Obsidian scepter",
+        "CHAR_146" to "Resonance harp",
+        "CHAR_147" to "Shadow veil fan",
+        "CHAR_148" to "Healing staff",
+        "CHAR_149" to "Energy thread spindle",
+        "CHAR_150" to "Scarlet binding chains",
+        "CHAR_151" to "Wind fan",
+        "CHAR_152" to "Lunar shield"
+    )
+    private val standWeapons = mapOf(
+        "ST-001" to "Violet pressure rod",
+        "ST-002" to "Chronos dial",
+        "ST-003" to "Gravity sphere",
+        "ST-004" to "Polar twin rings",
+        "ST-005" to "Mind focus crystal",
+        "ST-006" to "Iron impact fists",
+        "ST-007" to "Crystal mirror",
+        "ST-008" to "Silent wing blades",
+        "ST-009" to "Cosmic orb",
+        "ST-010" to "Crimson scythe",
+        "ST-011" to "Inferno gauntlets",
+        "ST-012" to "Judgment seal tablet",
+        "ST-013" to "Void oracle sigil",
+        "ST-014" to "Crimson warlord blade",
+        "ST-015" to "Destiny clock dial",
+        "ST-016" to "Solar phoenix crest"
+    )
+    fun permitsWeapon(profileId: String, weapon: String): Boolean =
+        (humanWeapons[profileId] ?: standWeapons[profileId]) == weapon
     val humans: List<Human> by lazy {
         val entries = listOf(StandCatalog.PIEROS to GenreCharacterNames.presenter) +
             GenreCharacterNames.entries.toList()
         entries.mapIndexed { index, (id, entry) ->
-            Human(id, entry.alias, entry.ability, controls[index], null,
-                "Use only registered power when plot requires it; no unregistered weapon or additional ability.")
+            Human(id, entry.alias, entry.ability, controls[index], requireNotNull(humanWeapons[id]),
+                "Use only registered power when plot requires it; Registered implement is optional; no unregistered weapon or additional ability.")
         }
     }
     val stands: List<Stand> by lazy {
         StandCatalog.all.map { definition ->
             val combat = StandCombatCatalog.profile(definition.id)
-            Stand(definition.id, definition.name, combat.ability, combat.weakness, null,
-                "Requires authorized project owner, summoned presence and sufficient combat energy.")
+            Stand(definition.id, definition.name, combat.ability, combat.weakness, requireNotNull(standWeapons[definition.id]),
+                "Requires authorized project owner, summoned presence and sufficient combat energy. Implement appears only when activated; preserve MASTER armor.")
         }
     }
     fun human(id: String): Human? = humans.firstOrNull { it.id == id }
