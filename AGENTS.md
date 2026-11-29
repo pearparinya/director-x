@@ -86,3 +86,25 @@ The owner requires the PR number and clickable PR URL at the bottom of every dev
 - Show a percentage for every numbered task, with evidence and remaining work. Use consistent milestone estimates: 0% not started, 20% inspected/planned, 50% partial implementation, 70% implementation committed, 85% relevant regression tests added, 95% relevant tests passed but final verification pending, 100% all task acceptance criteria verified. Adjust only with documented evidence; never inflate estimates or claim tests passed without results.
 - Overall implementation progress is the arithmetic mean of the displayed task percentages (equal task weights unless explicitly agreed otherwise). Keep the checklist denominator stable. Verified completion is the count of tasks at 100% divided by total tasks. Show both separately, and explain changes or regressions since the previous report. CI progress is independent; queued/running checks are not passes. State the commit and actual check counts, including failures and pending checks.
 - Never freeze the estimated implementation percentage merely because CI is pending; equally, never increase it for repeated status checks alone. Retain the single numbered next-task command and PR placement rule.
+
+## Intelligent Parallel Development v1.0 (mandatory)
+1. Parallel development: identify independent work packages and execute available non-conflicting work in the same session; use actual parallel tooling only when supported, otherwise interleave efficiently.
+2. Smart task scheduler: prioritize ready tasks by dependency, release risk, user priority and critical path; avoid idle polling.
+3. Dependency analysis: map prerequisites and touched files before edits; serialize overlapping changes and integration dependencies.
+4. Non-blocking CI: while checks run, prepare or implement independent tasks; do not intentionally cancel active checks or bypass required gates.
+5. Batch commits: group coherent code and regression tests when supported by atomic multi-file commits; otherwise use safe sequential writes. Avoid needless documentation-only or status commits and repeated CI triggers.
+6. Incremental testing: run targeted tests and static checks early when supported, then full exact-head required checks before merge.
+7. Auto error recovery: inspect actual failure logs, identify root cause, make minimal fixes and rerun affected checks; bound retries and report persistent blockers.
+8. Smart context recovery: on resume or new chat read AGENTS.md, current main, active PR, head, diffs, CI, releases and outstanding tasks before editing.
+9. Conflict prevention: assign disjoint file scopes, re-read current blobs, verify expected head before writes, never force-push or overwrite valid concurrent work.
+10. Auto task switching: when a task is waiting on external checks, move to another authorized ready task unless the owner explicitly limits scope; return to blocked tasks when evidence changes.
+11. Persistent task queue: maintain numbered tasks, dependencies, file scopes, status, evidence commits/checks and next action in the active PR description or existing repository task ledger when supported; recover from Git history if unavailable. Avoid status-only commits that trigger CI. Never claim a queue was persisted unless verified.
+12. Duplicate work detection: compare requested tasks against current diffs, commits and verified tests; skip completed steps and reuse valid checkpoints.
+13. Fast path development: prefer the smallest safe change and existing reusable Kotlin components; avoid unnecessary API calls, repeated full reads and speculative rewrites.
+14. Auto quality gate: verify combined exact-head tests, functional acceptance, compatibility, data retention, security and signing before merge; never trade correctness for speed.
+15. Automatic release pipeline: after gates pass, merge, build official signed APK from main, verify version/package/certificate/SHA-256, publish release and deliver to authorized Drive using supported tools.
+
+### Execution levels and master command
+- Select the current level from verified state: L1 analysis/dependencies, L2 implementation, L3 tests/recovery, L4 quality gate/merge, L5 signed release/delivery. Different independent tasks may be at different levels. Do not restart completed levels.
+- Accept both numbered single-task commands and the master command: พัฒนา DIRECTOR X ต่อด้วยระบบ Intelligent Parallel Development ตาม AGENTS.md ล่าสุด วิเคราะห์งานที่เหลือ จัดลำดับอัตโนมัติ พัฒนางานที่ไม่ขัดแย้งกันโดยไม่รอ CI แก้ไขข้อผิดพลาด ทดสอบ และ AUTO RELEASE ให้ครบ 100% โดยรักษางานและข้อมูลเดิมทั้งหมด
+- Continue authorized executable work within the current session rather than stopping solely to report or request repeated approval. Do not claim background chat execution, parallel agents, scheduled work, or capabilities not actually available. GitHub Actions may continue independently; report real blockers and a single actionable next command. Preserve existing progress metrics, PR placement and all safety/release requirements.
