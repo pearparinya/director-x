@@ -4,33 +4,33 @@ import org.json.JSONArray
 
 /** Stable aliases for bundled human actors; never changes MASTER or canonical identity. */
 internal object GenreCharacterNames {
-    data class Entry(val alias: String, val reading: String, val stand: String)
-    val presenter = Entry("Piaros", "เปียรอส", "CRIMSON DESTINY")
+    data class Entry(val alias: String, val reading: String, val stand: String, val personality: String, val ability: String)
+    val presenter = Entry("Piaros", "เปียรอส", "CRIMSON DESTINY", "สุขุม กล้าหาญ มีไหวพริบ", "ดูดซับและสะท้อนแรงกระแทก")
     val entries = mapOf(
-        "CHAR_103" to Entry("VALTOR", "วัลทอร์", "VIOLET EMPEROR"),
-        "CHAR_130" to Entry("DRAEVEN", "เดรเวน", "BLACK ECLIPSE"),
-        "CHAR_131" to Entry("CASSIAN", "แคสเซียน", "GRAVITY CROWN"),
-        "CHAR_132" to Entry("ALDRIC", "อัลดริก", "ANCIENT ORACLE"),
-        "CHAR_133" to Entry("VAREK", "วาเร็ก", "IRON GENESIS"),
-        "CHAR_134" to Entry("ZEVRAN", "เซฟราน", "THUNDER REQUIEM"),
-        "CHAR_135" to Entry("REIVAN", "เรย์แวน", "PHANTOM ROAD"),
-        "CHAR_136" to Entry("ELDROS", "เอลดรอส", "ETERNAL ROOT"),
-        "CHAR_137" to Entry("KAEL", "คาเอล", "AZURE MIRROR"),
-        "CHAR_138" to Entry("LUCIEN", "ลูเซียน", "CLOCKWORK SOUL"),
-        "CHAR_139" to Entry("AZREK", "อาซเร็ก", "INFERNO PULSE"),
-        "CHAR_140" to Entry("BRAMOR", "บรามอร์", "STONE HYMN"),
-        "CHAR_141" to Entry("ZARETH", "ซาเร็ธ", "SILVER VERDICT"),
-        "CHAR_142" to Entry("TORVAN", "ทอร์แวน", "MECHANICAL HEART"),
-        "CHAR_143" to Entry("ORVION", "ออร์วิออน", "SOLAR ECHO"),
-        "CHAR_144" to Entry("VEXOR", "เว็กซอร์", "FINAL PARADOX"),
-        "CHAR_145" to Entry("MORVANE", "มอร์เวน", "OBSIDIAN THRONE"),
-        "CHAR_146" to Entry("SERAPHINE", "เซราฟีน", "SILENT SERENADE"),
-        "CHAR_147" to Entry("NYXARA", "นิกซารา", "MIDNIGHT MIRAGE"),
-        "CHAR_148" to Entry("AURELIA", "ออเรเลีย", "GOLDEN HORIZON"),
-        "CHAR_149" to Entry("ELARA", "เอลารา", "CELESTIAL BLOOM"),
-        "CHAR_150" to Entry("VELORA", "เวโลรา", "SCARLET DOMINION"),
-        "CHAR_151" to Entry("LYSANDRA", "ไลแซนดรา", "RUBY TEMPEST"),
-        "CHAR_152" to Entry("ISOLDE", "ไอโซลด์", "LUNAR SANCTUARY")
+        "CHAR_103" to Entry("VALTOR", "วัลทอร์", "VIOLET EMPEROR", "เยือกเย็น ทรงอำนาจ", "ควบคุมแรงกดดัน"),
+        "CHAR_130" to Entry("DRAEVEN", "เดรเวน", "BLACK ECLIPSE", "ดุดัน เด็ดขาด", "เคลื่อนผ่านเงา"),
+        "CHAR_131" to Entry("CASSIAN", "แคสเซียน", "GRAVITY CROWN", "สุขุม เป็นผู้นำ", "ควบคุมแรงโน้มถ่วง"),
+        "CHAR_132" to Entry("ALDRIC", "อัลดริก", "ANCIENT ORACLE", "ทรงภูมิ ลึกลับ", "มองความเป็นไปได้ในอนาคต"),
+        "CHAR_133" to Entry("VAREK", "วาเร็ก", "IRON GENESIS", "แข็งแกร่ง ซื่อตรง", "สร้างเกราะโลหะ"),
+        "CHAR_134" to Entry("ZEVRAN", "เซฟราน", "THUNDER REQUIEM", "กล้าหาญ รวดเร็ว", "ควบคุมสายฟ้า"),
+        "CHAR_135" to Entry("REIVAN", "เรย์แวน", "PHANTOM ROAD", "รักอิสระ ผจญภัย", "เปิดเส้นทางมิติ"),
+        "CHAR_136" to Entry("ELDROS", "เอลดรอส", "ETERNAL ROOT", "เมตตา รอบรู้", "ควบคุมพืช"),
+        "CHAR_137" to Entry("KAEL", "คาเอล", "AZURE MIRROR", "ฉลาด ปรับตัวเก่ง", "สร้างภาพสะท้อนลวงตา"),
+        "CHAR_138" to Entry("LUCIEN", "ลูเซียน", "CLOCKWORK SOUL", "สุภาพ นักวางแผน", "ชะลอการเคลื่อนไหว"),
+        "CHAR_139" to Entry("AZREK", "อาซเร็ก", "INFERNO PULSE", "ใจร้อน มุ่งมั่น", "ควบคุมความร้อน"),
+        "CHAR_140" to Entry("BRAMOR", "บรามอร์", "STONE HYMN", "อดทน หนักแน่น", "ควบคุมหินและดิน"),
+        "CHAR_141" to Entry("ZARETH", "ซาเร็ธ", "SILVER VERDICT", "มีเหตุผล ช่างสังเกต", "ตรวจจับความผิดปกติ"),
+        "CHAR_142" to Entry("TORVAN", "ทอร์แวน", "MECHANICAL HEART", "นักประดิษฐ์ รอบรู้", "ควบคุมเครื่องจักร"),
+        "CHAR_143" to Entry("ORVION", "ออร์วิออน", "SOLAR ECHO", "ร่าเริง ช่างคิด", "ควบคุมแสง"),
+        "CHAR_144" to Entry("VEXOR", "เว็กซอร์", "FINAL PARADOX", "เจ้าเล่ห์ คาดเดายาก", "สลับตำแหน่งวัตถุ"),
+        "CHAR_145" to Entry("MORVANE", "มอร์เวน", "OBSIDIAN THRONE", "เคร่งขรึม มีอำนาจ", "ลดทอนพลัง"),
+        "CHAR_146" to Entry("SERAPHINE", "เซราฟีน", "SILENT SERENADE", "สง่างาม ฉลาด", "ควบคุมคลื่นเสียง"),
+        "CHAR_147" to Entry("NYXARA", "นิกซารา", "MIDNIGHT MIRAGE", "ลึกลับ มีเสน่ห์", "สร้างภาพลวงตาจากเงา"),
+        "CHAR_148" to Entry("AURELIA", "ออเรเลีย", "GOLDEN HORIZON", "เมตตา มีปัญญา", "ฟื้นฟูบาดแผล"),
+        "CHAR_149" to Entry("ELARA", "เอลารา", "CELESTIAL BLOOM", "อ่อนโยน เข้มแข็ง", "สร้างเส้นใยพลังงาน"),
+        "CHAR_150" to Entry("VELORA", "เวโลรา", "SCARLET DOMINION", "เด็ดขาด เป็นผู้นำ", "พันธนาการพลังงาน"),
+        "CHAR_151" to Entry("LYSANDRA", "ไลแซนดรา", "RUBY TEMPEST", "คล่องแคล่ว มั่นใจ", "ควบคุมลม"),
+        "CHAR_152" to Entry("ISOLDE", "ไอโซลด์", "LUNAR SANCTUARY", "สุขุม รอบคอบ", "สร้างม่านป้องกัน")
     )
     fun enabled(category: String, categoryId: String): Boolean =
         listOf(category, categoryId).any { value ->
@@ -48,6 +48,8 @@ internal object GenreCharacterNames {
                 .put("genre_name", entry.alias.uppercase(java.util.Locale.ROOT))
                 .put("genre_reading", entry.reading)
                 .put("preferred_stand_name", entry.stand)
+                .put("genre_personality", entry.personality)
+                .put("genre_ability", entry.ability)
         }
     }
 }
