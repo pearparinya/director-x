@@ -8331,11 +8331,11 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             var automaticCreate: (() -> Unit)?=null
             val castButton=Button(this).apply { text=if(chosenChannel=="นายเปีย บ้านคลองขุด") "②.2 ตรวจและเลือกตัวละคร • นายเปียเป็นตัวหลัก" else "②.2 ตรวจและเลือกตัวละครจาก MASTER" }
             val castSummary=TextView(this).apply { text="ยังไม่ได้ยืนยันตัวละคร"; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(146,57,38)) }
-            stepHeader("2","AI เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
+            stepHeader("2","Kotlin เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
             val castModeKey="casting_api_assist_"+project.name
-            var castUseAi=prefs.getBoolean(castModeKey,true)
+            var castUseAi=prefs.getBoolean(castModeKey,false)
             panel.addView(Button(this).apply {
                 fun refresh() { text=if(castUseAi) "โหมดคัดเลือก MASTER: AI + Kotlin" else "โหมดคัดเลือก MASTER: Kotlin" }
                 refresh()
@@ -8386,7 +8386,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 automaticEquipmentUnresolved=false
                                 castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
-                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && castUseAi) {
+                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
                                     automaticEquipmentUnresolved=true
                                     autoRunning=true
                                     automaticPropsStart?.invoke()
@@ -8560,14 +8560,37 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setOnClickListener {
                         val automatic=automaticPropsPending
                         automaticPropsPending=false
-                        val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        if(providers.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="วิเคราะห์อุปกรณ์ไม่ได้ • เลือกเองหรือกดวิเคราะห์ใหม่" }; notice("ยังไม่มี API สำหรับวิเคราะห์ • เลือกอุปกรณ์เองได้"); return@setOnClickListener }
+
                         val all=runCatching { castingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                         val actors=(0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) id to name else null }
                         if(available.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="ไม่พบ MASTER อุปกรณ์ • กรุณาตรวจหรือเลือกเอง" }; notice("ไม่พบภาพ MASTER อุปกรณ์ • กรุณาตรวจคลัง"); return@setOnClickListener }
                         val topic=selectedStoryTopic; val details=premise.text.toString(); val category=categories[index]
                         val actorSnapshot=selectedActors.toSet()
+                        if(!castUseAi) {
+                            // Only explicit catalog names are selected locally. Unknown ownership stays blank.
+                            val local=KotlinEquipmentSelection.propose(topic+" "+details,available)
+                            proposedProps.clear()
+                            proposedProps.putAll(local)
+                            if(automatic) {
+                                val merged=KotlinEquipmentSelection.automaticSelection(topic+" "+details,available,selectedProps,actorSnapshot)
+                                if(merged==null) {
+                                    autoRunning=false; automaticEquipmentUnresolved=true
+                                    notice("กรุณาตรวจสอบเจ้าของและ MASTER อุปกรณ์ก่อนสร้างบท")
+                                    return@setOnClickListener
+                                }
+                                selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
+                                automaticEquipmentUnresolved=false
+                                propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
+                                autoRunning=false; automaticCreate?.invoke()
+                            } else {
+                                propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
+                                chooseProps.performClick()
+                            }
+                            return@setOnClickListener
+                        }
+                        val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
+                        if(providers.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="วิเคราะห์อุปกรณ์ไม่ได้ • เลือกเองหรือกดวิเคราะห์ใหม่" }; notice("ยังไม่มี API สำหรับวิเคราะห์ • เลือกอุปกรณ์เองได้"); return@setOnClickListener }
                         val actorText=actors.joinToString("\n") { "${it.optString("id")} = ${it.optString("display_name")}" }
                         val catalogText=available.joinToString("\n") { "${it.first} = ${it.second}" }
                         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -8667,6 +8690,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     AlertDialog.Builder(this).setTitle("เลือก MASTER อุปกรณ์").setView(ScrollView(this).apply { addView(grid) })
                         .setPositiveButton("ยืนยันรายการ") { _,_ ->
+                            val availableIds=propCatalog.indices.map { propId(it) }.filter { id ->
+                                runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)
+                            }.toSet()
+                            if(!KotlinEquipmentSelection.validate(draft,availableIds,selectedActors.toSet())) {
+                                notice("รายการอุปกรณ์หรือเจ้าของไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง")
+                                return@setPositiveButton
+                            }
                             selectedProps.clear(); selectedProps.putAll(draft)
                             automaticEquipmentUnresolved=false
                             proposedProps.clear()
@@ -8771,7 +8801,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
                         require(!autoRunning) { "AI กำลังเลือกตัวละครและอุปกรณ์ • กรุณารอหรือยกเลิก" }
-                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย AI หรือเลือกจาก MASTER ก่อนสร้างบท" }
+                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย Kotlin หรือเลือกจาก MASTER ก่อนสร้างบท" }
                         require(!automaticEquipmentUnresolved) { "การเลือกอุปกรณ์อัตโนมัติยังไม่เสร็จหรือจับคู่ไม่ได้ • ลองใหม่หรือเลือกอุปกรณ์ด้วยตนเอง" }
                         val allCatalog=storyCastingCatalog()
                         val catalog=CastingSelection.filter(allCatalog,selectedActors)
@@ -8782,7 +8812,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             presenters.getJSONObject(presenter.selectedItemPosition-1).getString("id")
                         } else if(presenter.selectedItemPosition>0) presenters.getJSONObject(presenter.selectedItemPosition-1).getString("id") else ""
                         require(presenterId.isBlank() || selectedActors.isEmpty() || presenterId in selectedActors) { "ตัวละครหลักที่เลือกไม่อยู่ในภาพที่ติ๊ก กรุณาติ๊กเพิ่มหรือเลือกตัวละครหลักใหม่" }
-                        require(selectedProps.values.all { it.isBlank() || it in selectedActors }) { "ผู้ใช้อุปกรณ์ไม่อยู่ในตัวละครที่เลือก กรุณาตรวจรายการอุปกรณ์อีกครั้ง" }
+                        require(KotlinEquipmentSelection.validate(selectedProps, propCatalog.indices.map { propId(it) }.toSet(), selectedActors.toSet())) { "ผู้ใช้อุปกรณ์ไม่อยู่ในตัวละครที่เลือก กรุณาตรวจรายการอุปกรณ์อีกครั้ง" }
                         selectedProps.keys.forEach { id -> require(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) { "ไม่พบภาพ MASTER อุปกรณ์ $id" } }
                         val reviewedProps=selectedProps.map { (id,owner) ->
                             val n=propCatalog.indices.first { propId(it)==id }

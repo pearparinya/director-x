@@ -5,12 +5,18 @@ on:
     workflows:
       - DIRECTOR X Automatic Signed Candidate
       - Studio validation
+      - On-demand Android verification
+      - Episode video export validation
+      - Pia category contract
+      - Director X Release Dry Run
+      - DIRECTOR X Gate Regression
     types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
   actions: read
+  checks: read
 
 concurrency:
   group: director-x-auto-merge
@@ -18,10 +24,10 @@ concurrency:
 
 jobs:
   merge:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Merge only when both verification workflows pass for exact PR head
+      - name: Merge only when all eight required checks pass for exact PR head
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -40,7 +46,19 @@ jobs:
               echo "Failure found in $workflow"; exit 0;
             }
           done
+          # Fail closed on missing, pending, skipped or unsuccessful required checks.
+          checks="$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?filter=latest&per_page=100" --jq '.check_runs[]' | jq -s '.')"
+          for check in verify test instrumentation category-contract candidate video inspect-release gate-regression; do
+            if ! jq -e --arg name "$check" --arg sha "$SHA" '
+              [.[] | select(.name==$name and .head_sha==$sha and .app.slug=="github-actions")]
+              | length > 0 and all(.[]; .status=="completed" and .conclusion=="success")
+            ' <<< "$checks" >/dev/null; then
+              echo "Waiting for required check $check on $SHA"; exit 0
+            fi
+          done
           for pr in $prs; do
+            # Recheck draft state and exact head immediately before merge.
+            gh pr view "$pr" --repo "$REPO" --json isDraft,headRefOid --jq '.isDraft == false and .headRefOid == env.SHA' | grep -qx true || continue
             branch="$(gh pr view "$pr" --repo "$REPO" --json headRefName --jq '.headRefName')"
             case "$branch" in feature/*|fix/*) ;; *) echo "Not an approved feature/fix branch"; continue ;; esac
             gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$SHA"

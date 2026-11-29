@@ -49,6 +49,7 @@ internal class CompatibleStoryClient(
             conn.instanceFollowRedirects = false; conn.doOutput = true
             conn.setRequestProperty("Authorization", "Bearer $apiKey")
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            StoryHttpAttempts.record(service.label)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
             if (status !in 200..299) throw StoryHttpFailure(status, conn.getHeaderField("Retry-After"), if(service==CompatibleService.DEEPSEEK && status==402) "DeepSeek: ยอดเงิน API ไม่เพียงพอ (HTTP 402) • ข้ามบริการนี้" else "${service.label} ไม่พร้อมใช้งาน (HTTP $status) • ตรวจคีย์ โมเดล หรือโควตา")

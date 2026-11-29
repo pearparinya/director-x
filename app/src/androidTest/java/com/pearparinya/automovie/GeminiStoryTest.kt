@@ -442,6 +442,47 @@ class GeminiStoryTest {
             assertEquals(story.toString(),cached.toString())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun crossEpisodeRecoveryKeepsAcceptedEpisodeAndLocalPlan() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cross-ep-resume-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec()
+            val stop=IllegalStateException("offline at EP2")
+            assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                assertTrue("Local production plan must precede provider calls",File(folder,"kotlin_production_plan.json").isFile)
+                if(prompt.contains("Plan a complete story")) outline()
+                else if(Regex("for EP 2\\b").containsMatchIn(prompt)) throw stop
+                else batch(prompt)
+            }).run(selected) }.exceptionOrNull())
+            val accepted=folder.listFiles()!!.filter { it.name.matches(Regex("EP01_[0-9]+\\.json")) }
+                .associate { it.name to it.readBytes() }
+            assertEquals(4,accepted.size)
+            val plan=File(folder,"kotlin_production_plan.json").readBytes()
+            val restored=GeminiStoryFiles.read(File(folder,"spec.json"))
+            var calls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                assertFalse("Accepted EP1 must not be requested again",Regex("for EP 1\\b").containsMatchIn(prompt))
+                assertFalse(prompt.contains("Plan a complete story"))
+                calls++
+                batch(prompt)
+            }).run(restored)
+            assertEquals(8,calls)
+            assertEquals(3,story.getInt("episode_count"))
+            assertEquals(72,story.getInt("scene_count"))
+            accepted.forEach { (name,bytes) -> assertArrayEquals(bytes,File(folder,name).readBytes()) }
+            assertArrayEquals(plan,File(folder,"kotlin_production_plan.json").readBytes())
+            val episodes=story.getJSONArray("episodes")
+            for(i in 0 until episodes.length()) {
+                val scenes=episodes.getJSONObject(i).getJSONArray("scenes")
+                assertEquals(24,scenes.length())
+                for(j in 0 until scenes.length()) {
+                    val actor=scenes.getJSONObject(j).getJSONArray("characters").getJSONObject(0)
+                    assertEquals("เมย์",actor.getString("name"))
+                    assertEquals("MIND_MASTER.png",actor.getString("master"))
+                }
+            }
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("completed EPs must be reused") }).run(restored).toString())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun quotaFailureKeepsValidatedChunksAndResumeBuildsCompleteStoryWithoutRepeatingCalls() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val folder=File(context.cacheDir,"gemini-test-${UUID.randomUUID()}").apply { mkdirs() }
@@ -794,8 +835,8 @@ class GeminiStoryTest {
         } finally { folder.deleteRecursively() }
     }
 
-    @Test fun enginePresenterCastingPersistsOwnerInBothCastingModes() {
-        for (mode in listOf("kotlin","ai")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
+    @Test fun enginePresenterCastingPersistsOwnerInAllCastingModes() {
+        for (mode in listOf("kotlin","ai","ai_kotlin")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
             val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"presenter-${UUID.randomUUID()}").apply { mkdirs() }
             try {
                 val folder=File(root,"gemini_job").apply { mkdirs() }
@@ -825,7 +866,44 @@ class GeminiStoryTest {
                 assertEquals(id,registry.getJSONObject(0).getString("library_id"))
                 assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
                 val before=registry.toString()
-                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ _,_ -> throw stop }).run(selected) }.exceptionOrNull())
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; error("must not recast confirmed MASTER on resume") }
+                    throw stop
+                }).run(selected) }.exceptionOrNull())
+                assertEquals(0,castingCalls)
+                // Simulate process restart: reload the persisted spec, not the in-memory object.
+                val restored = GeminiStoryFiles.read(File(folder,"spec.json"))
+                val castBytes = File(folder,"casting.json").readBytes()
+                val checkpointFiles = listOf("kotlin_production_plan.json","character_identities.json","casting.json")
+                    .associateWith { File(folder,it).readBytes() }
+                val restoredMaster = File(root,"original_masters/support_00000065.master")
+                val masterDigest = MasterLibrary.digest(restoredMaster.readBytes())
+                var providerCalls = 0
+                var creativeCalls = 0
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    providerCalls++
+                    if(prompt.startsWith("Plan the concept and cast")) {
+                        castingCalls++
+                        error("must not recast persisted MASTER after process restart")
+                    }
+                    creativeCalls++
+                    throw stop
+                }).run(restored) }.exceptionOrNull())
+                assertEquals("Casting API calls after persisted resume in $mode",0,castingCalls)
+                assertEquals("Only the first creative request is allowed",1,providerCalls)
+                assertEquals(1,creativeCalls)
+                assertEquals(mode,restored.getString("casting_mode"))
+                val persistedAfterResume = GeminiStoryFiles.read(File(folder,"spec.json"))
+                assertEquals(mode,persistedAfterResume.getString("casting_mode"))
+                assertEquals(id,persistedAfterResume.getJSONArray("required_cast_ids").getString(0))
+                assertEquals(id,persistedAfterResume.getJSONArray("supporting_characters").getJSONObject(0).getString("library_id"))
+                checkpointFiles.forEach { (name, bytes) ->
+                    assertArrayEquals("Checkpoint changed during resume: $name",bytes,File(folder,name).readBytes())
+                }
+                assertEquals(masterDigest,MasterLibrary.digest(restoredMaster.readBytes()))
+                assertArrayEquals(castBytes,File(folder,"casting.json").readBytes())
+                assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
+                assertEquals(mode,selected.getString("casting_mode"))
                 assertEquals(before,GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries").toString())
             } finally { root.deleteRecursively() }
         }

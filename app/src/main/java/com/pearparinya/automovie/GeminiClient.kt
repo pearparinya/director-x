@@ -51,6 +51,7 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
             conn.requestMethod="POST"; conn.connectTimeout=connectTimeoutMillis; conn.readTimeout=readTimeoutMillis; conn.instanceFollowRedirects=false
             conn.setRequestProperty("x-goog-api-key",apiKey); conn.setRequestProperty("Content-Type","application/json; charset=utf-8")
             conn.doOutput=true
+            StoryHttpAttempts.record("Gemini")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status=conn.responseCode
             if(status==429) GeminiPacing.on429(apiKey,conn.getHeaderField("Retry-After"))

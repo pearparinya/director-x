@@ -9,7 +9,7 @@ adb install -t "$RUNNER_TEMP/upgrade-test.apk"
 verify() {
     local build="$1" phase="$2" output
     adb shell am start -W -n "$package/.StudioActivity" | grep -F 'Status: ok'
-    output="$(adb shell am instrument -w -e class "$package.NavigationUpgradeTest" -e fixture "$fixture" -e build "$build" -e phase "$phase" "$runner")"
+    output="$(adb shell am instrument -w -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e fixture "$fixture" -e build "$build" -e phase "$phase" "$runner")"
     echo "$output"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
@@ -28,6 +28,11 @@ social_verify restart
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
 social_verify verify
+
+# Run reopen regression separately on the signed upgraded candidate.
+output="$(adb shell am instrument -w -e class "$package.NavigationUpgradeTest#completedProjectReopensWithoutChangingStoryOrCastingMode" "$runner")"
+echo "$output"
+grep -Fq 'OK (1 test)' <<< "$output"
 
 # Run the actual social editor on the signed candidate after upgrade.
 output="$(adb shell am instrument -w -e class "$package.SocialSeoUiTest#editorCopyNavigationAndDraftIsolation" "$runner")"

@@ -14,6 +14,8 @@ class GeminiStoryService : Service() {
     companion object {
         @Volatile var running=false
         @Volatile var projectId: String?=null
+        // Process-local diagnostic counter: logical story generation requests, not HTTP retries.
+        val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
         const val VISIBLE_START="visible_story_start"
         const val CANCEL="cancel_gemini"
         private const val CHANNEL="gemini_story"
@@ -42,6 +44,12 @@ class GeminiStoryService : Service() {
         val id=intent?.getStringExtra("project") ?: run { stopSelf(); return START_NOT_STICKY }
         if(!Regex("[a-zA-Z0-9-]+").matches(id)) { stopSelf(); return START_NOT_STICKY }
         folder=File(filesDir,"studio/$id/gemini_job")
+        // A saved story is authoritative, including user edits. A stale start intent
+        // must never initialize providers or overwrite its completed checkpoints.
+        if(File(folder.parentFile,"story.json").isFile) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         lastPercent=GeminiStoryEngine.checkpointPercent(folder)
         liveStatus=StoryJobStatus(runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull(),lastPercent)
         running=true; projectId=id; cancelled=false
@@ -160,6 +168,7 @@ class GeminiStoryService : Service() {
                         })
                         status("running",0,if(automatic) "กำลังเขียนและจัดบทอัตโนมัติ" else if(hybrid) "Groq + Gemini • Gemini วางเรื่อง / Groq เขียนซีน • สลับเมื่อโควตาเต็ม" else "กำลังเขียนบท • ไม่ได้สร้างวิดีโอ")
                         val story=GeminiStoryEngine(folder,{ prompt,schema ->
+                            generationRequests.incrementAndGet()
                             status("running",lastPercent,"กำลังส่งคำขอ / รอคำตอบบท","requesting")
                             if(automatic) StoryRequestRetry(maxRetries=2,baseDelaySeconds=8L).execute({cancelled},retryStatus) { autoRouter.generate(prompt,schema) }
                             else if(hybrid) StoryRequestRetry().execute({cancelled},retryStatus) {

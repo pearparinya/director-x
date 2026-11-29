@@ -17,6 +17,16 @@ class StandWeaponLedgerTest {
         val dismissed = StandStoryBeat(StandStoryScene(1,listOf(presence.dismiss())),"dismiss")
         assertFalse(SceneWeaponLedger.replayBeats(ownership,listOf(dismissed),second).containsKey("ST-013"))
     }
+    @Test fun dismissedStandCannotReusePreviousEpisodeActivation() {
+        val active = SceneWeaponLedger.replayBeats(ownership,listOf(beat("ACTIVATE")))
+        val dismissed = StandStoryBeat(StandStoryScene(1,listOf(presence.dismiss())),"dismiss")
+        val cleared = SceneWeaponLedger.replayBeats(ownership,listOf(dismissed),active)
+        assertFalse(cleared.containsKey("ST-013"))
+        assertTrue(runCatching { SceneWeaponLedger.replayBeats(ownership,listOf(beat("USE")),cleared) }.isFailure)
+        val reactivated = SceneWeaponLedger.replayBeats(ownership,listOf(beat("ACTIVATE")),cleared)
+        assertEquals(WeaponStateMachine.State.ACTIVE,reactivated["ST-013"])
+        assertEquals("PIEROS",ownership.ownerOf("ST-013"))
+    }
     @Test fun rejectsWrongOwnerAndPrematureUse() {
         assertTrue(runCatching { SceneWeaponLedger.replayBeats(ownership,listOf(beat("ACTIVATE","CHAR_103"))) }.isFailure)
         assertTrue(runCatching { SceneWeaponLedger.replayBeats(ownership,listOf(beat("USE"))) }.isFailure)
