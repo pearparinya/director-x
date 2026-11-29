@@ -31,7 +31,7 @@ class GeminiStoryService : Service() {
     private var hybrid=false
     private lateinit var folder: File
     private var lastPercent=0
-    private val projectHttp=java.util.concurrent.atomic.AtomicLong()
+    private var projectHttp=java.util.concurrent.atomic.AtomicLong()
     private var logicalBaseline=0L
     private var priorHttp=0L
     private var priorLogical=0L
@@ -59,7 +59,7 @@ class GeminiStoryService : Service() {
         }
         lastPercent=GeminiStoryEngine.checkpointPercent(folder)
         val previous=runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull()
-        projectHttp.set(0); logicalBaseline=generationRequests.get()
+        projectHttp=java.util.concurrent.atomic.AtomicLong(); logicalBaseline=generationRequests.get()
         priorHttp=previous?.optLong("http_post_attempts") ?: 0L
         priorLogical=previous?.optLong("logical_requests") ?: 0L
         liveStatus=StoryJobStatus(previous,lastPercent)
