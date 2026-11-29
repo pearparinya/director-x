@@ -8373,7 +8373,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             if(chosenChannel=="นายเปีย บ้านคลองขุด") AutoCast.requirePresenter(it,piaActorId)
                         }
                     }
-                    if(localResult.isSuccess || !castUseAi) {
+                    if(localResult.isSuccess || !castUseAi || automatic) {
                         autoRunning=false
                         localResult.onSuccess { proposal ->
                             suggestedRoles.clear()
@@ -8396,7 +8396,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
-                        }.onFailure { notice(it.message ?: "Kotlin ไม่พบ MASTER ที่เหมาะสม") }
+                        }.onFailure { notice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก"); castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
