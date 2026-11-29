@@ -65,3 +65,9 @@ The owner explicitly authorizes automatic development, merge, release and Drive 
 
 ### Mandatory PR placement override
 The owner requires the PR number and clickable PR URL at the bottom of every development report, immediately before the copyable continuation command. Never display the PR number or PR link at the top or elsewhere in the report. This placement overrides any earlier conflicting reporting instruction.
+
+## Mandatory safe continuation command
+- Repeated continuation requests resume the existing workstream. Inspect latest main, active PR head, commits, CI, Actions and releases before writes. Reuse the active PR for the same scope; never restart, duplicate, roll back valid work, force-push or cancel running CI merely because a new message arrives. Re-read current file blobs before editing and avoid concurrent conflicting changes. Inspect running CI before conflicting edits. Never claim chat work continues unattended.
+- Preserve scope, verified results, project data, application ID, signing identity and monotonic version codes. Merge only after exact-head checks and functional verification; publish and deliver verified APK and checksum to authorized Drive.
+- Default reusable Thai continuation command: พัฒนา DIRECTOR X ต่อ ตาม AGENTS.md ล่าสุด สานต่องานเดิม ห้ามทำงานซ้ำหรือกระทบงานก่อนหน้า จนถึง AUTO RELEASE
+- Use this command in the final standalone plain-text code block. It overrides the earlier requirement to embed a PR number in the command itself; retain the actual PR number and clickable URL immediately above it. Continue authorized work without waiting for the command again.
