@@ -55,7 +55,7 @@ internal object SocialPostText {
     private val spoiler = Regex("สุดท้าย|ตอนจบ|เฉลย|จบลง|แท้จริง|หักมุม|คนร้ายคือ|เสียชีวิต|ฆาตกรคือ|เปิดเผยว่า")
     private fun safe(s: String) = clean(s).takeUnless { spoiler.containsMatchIn(it) || it.equals("undefined",true) || it.equals("null",true) }.orEmpty()
     private fun genreNames(story: JSONObject, text: String): String {
-        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return text
+        if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id").ifBlank { story.optString("main_category") })) return text
         val actors = FlowCast.definitions(story)
         val aliases = actors.mapNotNull { actor ->
             val name = actor.optString("name")
@@ -105,13 +105,13 @@ internal object SocialPostText {
         val hook=genreNames(story,safe(value(source,"tagline")))
         val scenes=source.optJSONArray("scenes")
         val opening=if((scenes?.length() ?: 0)>1) scenes?.optJSONObject(0) else null
-        val action=genreNames(story,safe(value(opening,"action"))).takeIf { it.any { c -> c in '\u0E00'..'\u0E7F' } }.orEmpty()
+        val action="" // Visual scene directions are not public synopsis metadata.
         val location=safe(value(opening,"location"))
         val speaker=safe(value(opening,"speaker"))
         val dialogue=safe(value(opening,"dialogue"))
         val mood=safe(value(source,"mood"))
         val context=unique(listOf(synopsis,promo,hook,action).filter { it.any { c -> c in '\u0E00'..'\u0E7F' } }).filter { it!=title && it!=epTitle }
-        val keywords=unique(listOf(channel,title,categoryName,epTitle,topic,location,speaker,mood)+styles).filter { !spoiler.containsMatchIn(it) }
+        val keywords=unique(listOf(channel,title,categoryName,epTitle,topic,genreNames(story,speaker))+styles).filter { !spoiler.containsMatchIn(it) }
         val tags=keywords.map(::tag).filter { it.isNotBlank() }.distinct()
         if(field==Field.TAGS) {
             val selected=mutableListOf<String>()
@@ -151,7 +151,7 @@ internal object SocialPostText {
         for(line in body+extra) {
             val remaining=bodyLimit-result.length-ctaReserve-(if(result.isEmpty()) 0 else 2)
             if(remaining<=0) break
-            val part=fit(line,remaining)
+            val part=if(line.length<=remaining) line else line.split(Regex("(?<=[.!?。！？])\\s*")).firstOrNull { it.isNotBlank() && it.length<=remaining }.orEmpty()
             if(part.isNotBlank()) result=listOf(result,part).filter { it.isNotBlank() }.joinToString("\n\n")
         }
         if(ctaReserve>0) result=listOf(result,cta).filter { it.isNotBlank() }.joinToString("\n\n")
