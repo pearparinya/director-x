@@ -18,6 +18,14 @@ internal object SceneRepairGuard {
         val before = bindings(original) ?: return false
         return before == after
     }
+    /** Only production directions may be repaired automatically; all other original fields stay intact. */
+    fun mergeDirections(original: JSONObject, proposal: JSONObject): JSONObject {
+        val result = JSONObject(original.toString())
+        for (key in listOf("image_prompt", "flow_action", "video_prompt", "camera", "sound")) {
+            if (proposal.has(key)) result.put(key, proposal.get(key))
+        }
+        return result
+    }
     fun preservesStory(original: JSONObject, replacement: JSONObject, repairMixedAudio: Boolean = false): Boolean {
         if (!preservesCast(original, replacement)) return false
         return listOf("scene", "action", "dialogue", "speaker", "narration", "dialogue_turns",
