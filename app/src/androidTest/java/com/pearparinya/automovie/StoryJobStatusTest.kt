@@ -21,6 +21,26 @@ class StoryJobStatusTest {
         StoryHttpAttempts.record("fixture")
         org.junit.Assert.assertEquals(2L,project.get())
     }
+    @Test fun projectHttpCounterSwitchAndRecoveryDoNotLeak() {
+        val first=java.util.concurrent.atomic.AtomicLong(7L)
+        val second=java.util.concurrent.atomic.AtomicLong()
+        StoryHttpAttempts.bind(first)
+        try {
+            StoryHttpAttempts.record("groq")
+            StoryHttpAttempts.record("gemini")
+        } finally { StoryHttpAttempts.unbind() }
+        StoryHttpAttempts.bind(second)
+        try { StoryHttpAttempts.record("groq") }
+        finally { StoryHttpAttempts.unbind() }
+        val recovered=java.util.concurrent.atomic.AtomicLong(first.get())
+        StoryHttpAttempts.bind(recovered)
+        try { StoryHttpAttempts.record("gemini") }
+        finally { StoryHttpAttempts.unbind() }
+        assertEquals(9L,first.get())
+        assertEquals(1L,second.get())
+        assertEquals(10L,recovered.get())
+    }
+
     @org.junit.Test fun kotlinStageAndTransportCountersAreDistinct() {
         val status=StoryJobStatus(null,0)
         status.setTask("Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
