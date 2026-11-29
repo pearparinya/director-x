@@ -215,3 +215,10 @@ This section overrides all earlier reporting cadence, task-count targets, scorin
 - After all original functional criteria and eight required exact-head gates pass, perform authorized AUTO MERGE and AUTO RELEASE. Verify main provenance, monotonic version, original application ID and signing certificate, upgrade data preservation, signed APK and SHA-256, and authorized delivery. Never release an unverified candidate or bypass a gate.
 - No development percentages, scores, commit-count targets, routine status tables, or compulsory full-scope reports. Skill/documentation edits and PR metadata are not application development. Keep evidence concise: actual test output, exact SHA, workflow or release link, and concrete unresolved blocker. A test added is not a test passed. Do not claim execution or background work without evidence.
 - End each response with one concise Thai copyable code block for the actual next action, as requested by the owner. If only waiting or external input remains, identify that dependency instead of inventing work. A command block never substitutes for available execution.
+
+## v8.1 — Visible execution updates (mandatory)
+
+- Before substantive work, tell the owner briefly what component is being worked on, what defect or acceptance gap is being addressed, and what improvement is intended. During multi-step execution, provide concise updates when the actual action or verified result changes, including the current file, test, workflow or release step where relevant.
+- Distinguish intended work, work actually being executed, and verified results. Never claim an operation is running unless a tool or workflow confirms it. State pending dependencies and actual failures clearly.
+- These updates supplement v8.0 execution; they must never replace source changes, testing, repairs or delivery. Avoid repetitive status-only responses, invented progress percentages and unnecessary reporting commits.
+- In the final response summarize what was actually changed, what is currently running or awaiting verification, and the concrete remaining action. Preserve the existing Thai continuation code block and all release safeguards.
