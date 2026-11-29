@@ -781,4 +781,40 @@ class GeminiStoryTest {
             assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("must reuse checkpoints") }).run(selected).toString())
         } finally { folder.deleteRecursively() }
     }
+
+    @Test fun enginePresenterCastingPersistsOwnerInBothCastingModes() {
+        for (mode in listOf("kotlin","ai")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
+            val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"presenter-${UUID.randomUUID()}").apply { mkdirs() }
+            try {
+                val folder=File(root,"gemini_job").apply { mkdirs() }
+                val source=File(root,"master_candidates/presenter.master").apply { parentFile!!.mkdirs(); writeText("fixture owner") }
+                val id="CHAR_101"
+                val catalog=JSONArray().put(JSONObject().put("id",id).put("file",source.name)
+                    .put("sha256",MasterLibrary.digest(source.readBytes())).put("display_name","นายเปีย บ้านคลองขุด"))
+                val proposal=JSONObject().put("story_concept","ซองบนโต๊ะ").put("cast",JSONArray().put(JSONObject()
+                    .put("library_id",id).put("name","นายเปีย บ้านคลองขุด").put("role","presenter")))
+                val selected=ClipPlan.apply(spec().put("episodes",1).put("channel","นายเปีย บ้านคลองขุด")
+                    .put("category",category).put("auto_cast",true).put("master_catalog",catalog)
+                    .put("presenter_library_id",id).put("required_cast_ids",JSONArray().put(id))
+                    .put("casting_mode",mode).put("confirmed_kotlin_cast",proposal),"short",30)
+                val stop=IllegalStateException("stop at outline boundary")
+                var castingCalls=0
+                val failure=runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; JSONObject(proposal.toString()) }
+                    else throw stop
+                }).run(selected) }.exceptionOrNull()
+                assertSame(stop,failure)
+                assertEquals(if(mode=="kotlin") 0 else 1,castingCalls)
+                val saved=GeminiStoryFiles.read(File(folder,"spec.json")).getJSONArray("supporting_characters").getJSONObject(0)
+                assertEquals(alias,saved.getString("english_name"))
+                assertEquals(id,saved.getString("library_id"))
+                val registry=GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries")
+                assertEquals(id,registry.getJSONObject(0).getString("library_id"))
+                assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
+                val before=registry.toString()
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ _,_ -> throw stop }).run(selected) }.exceptionOrNull())
+                assertEquals(before,GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries").toString())
+            } finally { root.deleteRecursively() }
+        }
+    }
 }
