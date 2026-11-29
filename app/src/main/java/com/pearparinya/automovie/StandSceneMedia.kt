@@ -27,10 +27,11 @@ internal object StandSceneMedia {
             var state = emptyMap<String, WeaponStateMachine.State>()
             val active = mutableSetOf<String>()
             for (beat in beats.sortedBy { it.scene.number }) {
-                val frame = SceneWeaponLedger.standFrame(ownership, beat.scene, state, emptyList())
+                val frame = SceneWeaponLedger.standFrame(ownership, beat.scene, state, SceneWeaponLedger.actions(beat))
                 state = frame.end
                 active.addAll(frame.start.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
                 active.addAll(frame.end.filterValues { it == WeaponStateMachine.State.ACTIVE }.keys)
+                active.addAll(frame.actions.filter { it.event == WeaponStateMachine.Event.ACTIVATE || it.event == WeaponStateMachine.Event.USE }.map { it.profileId })
             }
             val selected = owners + refs.map { it.binding.standId }
             appendLine("Poster weapon permission: " + selected.sorted().joinToString(" | ") { id -> id + if (id in active) ": active in story" else ": do not manifest weapon" })
@@ -44,7 +45,7 @@ internal object StandSceneMedia {
         var previous: StandContinuityFrame? = null
         var weaponState = emptyMap<String, WeaponStateMachine.State>()
         for (beat in beats.sortedBy { it.scene.number }) {
-            val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, emptyList())
+            val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, SceneWeaponLedger.actions(beat))
             weaponState = weaponFrame.end
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
@@ -52,7 +53,7 @@ internal object StandSceneMedia {
                 presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
                     "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
             }
-            yield(beat to request.copy(imagePrompt = request.imagePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + "\n" + stateDirection))
+            yield(beat to request.copy(imagePrompt = request.imagePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
             previous = request.continuity
         }
     }
