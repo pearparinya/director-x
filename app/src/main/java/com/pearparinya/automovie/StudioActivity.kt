@@ -8386,7 +8386,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 automaticEquipmentUnresolved=false
                                 castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
-                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && castUseAi) {
+                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
                                     automaticEquipmentUnresolved=true
                                     autoRunning=true
                                     automaticPropsStart?.invoke()
@@ -8573,7 +8573,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             proposedProps.clear()
                             proposedProps.putAll(local)
                             if(automatic) {
-                                selectedProps.clear(); selectedProps.putAll(proposedProps); proposedProps.clear()
+                                val merged=proposedProps.toMutableMap().apply { putAll(selectedProps) }
+                                if(!KotlinEquipmentSelection.validate(merged,available.map { it.first }.toSet(),actorSnapshot)) {
+                                    autoRunning=false; automaticEquipmentUnresolved=true
+                                    notice("กรุณาตรวจสอบเจ้าของและ MASTER อุปกรณ์ก่อนสร้างบท")
+                                    return@setOnClickListener
+                                }
+                                selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
                                 propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
                                 autoRunning=false; automaticCreate?.invoke()
