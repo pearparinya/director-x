@@ -314,8 +314,9 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             append("Situation: ").append(spec.optString("story_situation")).append("\n")
             append("Concept: ").append(spec.optString("cast_concept")).append("\n")
             append("Registered cast: ").append(roleSummary).append("\n")
+            append(if(factual) "Use only user-supplied facts; no invented claims or events.\n" else "Use only registered characters; preserve genre and continuity.\n")
             append("Secondary genre: ").append(spec.optString("secondary_genre")).append("\n")
-            append("Creative seed: ").append(spec.optString("creative_seed")).append("\n")
+            append("Creative seed (never print): ").append(spec.optString("creative_seed")).append("\n")
             append("Equipment: ").append(spec.optJSONArray("selected_prop_masters") ?: JSONArray()).append("\n")
         }
         progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")

@@ -860,6 +860,7 @@ class GeminiStoryTest {
                         assertEquals(plan.getInt("scene_count"),plan.getJSONArray("episodes").getJSONObject(0).getJSONArray("beats").length())
                         assertTrue(File(folder,"character_identities.json").isFile)
                         assertTrue(prompt.contains("Kotlin owns episode and scene structure"))
+                        assertTrue("Creative outline exceeds observed 37148-byte prompt",prompt.toByteArray(Charsets.UTF_8).size < 37148)
                         assertFalse(prompt.contains("THREE-VIEW MASTER"))
                         assertFalse(prompt.contains("AUDIO FIELDS:"))
                         throw stop
