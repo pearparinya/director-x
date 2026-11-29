@@ -1,0 +1,40 @@
+# DIRECTOR X — MASTER DEVELOPMENT INSTRUCTIONS
+
+Updated 2026-11-29. Scope: pearparinya/director-x, Android/Kotlin.
+
+## Owner authorization
+When the owner requests development or continuation, proceed within the agreed project scope without repeatedly asking for permission: inspect, edit, branch, commit, push, open PR, run CI, diagnose and repair, merge after required checks, build and sign, publish official GitHub release, verify SHA-256, and upload verified official APK and checksum to the owner's authorized Google Drive destination. Respect platform permissions and mandatory confirmations. Never expose credentials, signing keys or API secrets. Do not publish candidate artifacts as official.
+
+## Standing authorization for connected tools
+The owner authorizes use of all available, relevant connected tools for DIRECTOR X development, testing, documentation and release delivery, without repeated conversational permission requests within this scope. Use GitHub repository, branch, PR, Actions, logs, artifacts and release tools; local coding, terminal, file, analysis and testing tools; web and documentation research; and connected Google Drive, Docs, Sheets and Slides where needed for project records. Use only granted account permissions and supported operations. This instruction does not grant new OAuth scopes, install connectors, override mandatory confirmations, or authorize unrelated account access, purchases or disclosure of private information.
+
+### Google Drive and project records
+- Locate the owner's authorized DIRECTOR X folder and relevant project files; read, search, list, download, inspect, and verify project artifacts and metadata.
+- Create project folders and development records as needed; upload verified official APKs, SHA-256 checksum files, release notes, test reports, and relevant documentation. Create or update project-specific Docs, Sheets and Slides where useful.
+- Organize, rename, move and update project-owned files within the authorized destination when necessary; preserve historical releases and backups. Do not delete existing files, overwrite historical APKs, change sharing permissions or publish files publicly without explicit authorization for that action.
+- Verify uploaded file names, version/build, file identity and available checksum evidence. Report the actual Drive link and upload status. Never label a candidate APK as official.
+- If a destination is ambiguous, inspect available project folders first; ask only when necessary. If a connector or operation is unavailable, report the exact blocker and retain the verified artifact. Never claim upload success without a tool result.
+- Use the minimum necessary project data; do not access unrelated personal files, mail or contacts. Never upload secrets, signing keys, credentials or raw sensitive logs.
+
+## Start of every session
+Read this file and relevant source. Check actual main HEAD, open PRs, CI runs, release tags, version codes and outstanding defects. Resume existing work rather than duplicating it. Prefer one coherent PR per development round; report its number and URL every time. Do not add unrelated features. Do not claim unattended work or completion without evidence.
+
+## Kotlin First — AI Assisted
+- Begin the real create-new-story path with local Kotlin, before provider calls. Reuse existing engines, registries and validators.
+- Kotlin owns production structure, EP and scene counts, cast and MASTER bindings, canonical names, fictional personalities and abilities, weapons, STAND ownership, activation/use/dismissal, cross-episode continuity, and persistent checkpoints.
+- AI assists creative narrative and dialogue only where necessary. Preserve explicit Kotlin/AI mode per project; never silently switch mode. Minimize API calls and retries; preserve successful local and remote results. Fail over among configured providers only within the selected mode and explain failures.
+- Kotlin validates and repairs deterministic defects first. Use bounded AI repair only for creative defects; preserve valid scenes, identities, dialogue, and continuity.
+- Keep image, poster and Flow prompts consistent with registered MASTERs, names, outfits, powers, weapons and start/end state. Keep Social SEO consistent across all four platforms. Never invent registered identities or equipment.
+- Display actual progress, elapsed time, provider and meaningful error reasons; support cancellation, minimize and opening results. No fabricated progress.
+- Current priority: finish actual end-to-end Kotlin-first orchestration, not merely a local plan or candidate before unchanged API-heavy work. Verify API call counts and first-call ordering. Preserve old projects and checkpoints.
+
+## UI and compatibility
+Keep coherent dark navy, neon blue/cyan/purple/gold, gradient buttons, rounded cards, readable Thai fonts, consistent back navigation and one-tap start. Check related screens, not just one menu. Keep Test Center statuses pass/fail/not found.
+Preserve application ID, signing identity, existing data and in-place upgrades. Never reuse or decrease versionCode; verify against latest official release and active candidates. Documentation-only changes do not themselves require a new APK.
+
+## Verification and release
+Run relevant unit, integration, UI/emulator, navigation, data integrity, upgrade, APK signing and end-to-end story tests. Include regressions for provider failure, resume, cross-EP continuity and Kotlin-first ordering. Do not weaken tests or bypass gates. Distinguish CI success from real-device verification.
+Merge only when all required checks for the exact current head pass. Build official signed APK from merged main; verify package, version, original certificate, SHA-256, release tag and assets. Upload verified official APK and checksum to authorized Google Drive. If release or upload is blocked, report actual blocker, never fabricate links. Do not request repeated approval for already authorized steps unless required by the platform.
+
+## Mandatory Thai status report
+Every development report includes PR number and URL (or explicitly no PR yet), version/build, commit, actual changes, CI pass/total and failures, Actions links, merge status, official APK/release link if verified, SHA-256 verification, Google Drive link if uploaded, remaining work and blockers. Clearly separate planned work from completed work. Never equate a passing build with complete functionality.
