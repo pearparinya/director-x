@@ -133,7 +133,7 @@ internal object SocialPostText {
         val (ctaA,ctaB)=tone(categoryName+" "+styles.joinToString(" "))
         val alternate=variant%2!=0
         val cta=if(context.isEmpty()) "" else if(alternate) ctaB else ctaA
-        val body=context
+        val body=if(alternate) context.reversed() else context
         val extra=emptyList<String>()
         val selected=mutableListOf<String>()
         val tagBudget=minOf(field.limit/3,(field.limit-heading.length-4).coerceAtLeast(0))
