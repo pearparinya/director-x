@@ -53,3 +53,6 @@ At the end of every development work report, summarize the actual next action an
 
 ### Copyable command box format
 Render the single short same-chat continuation command at the end of every development report in a standalone fenced plain-text code block (copyable code box), not ordinary prose. Keep it to one concise Thai command tailored to the next actual action.
+
+### Unattended release orchestration
+The owner explicitly authorizes automatic development, merge, release and Drive delivery without manual Run workflow clicks or repeated approval. Prefer existing verified automation triggers and supported connector operations. If a trigger is missing, repair it through a tested PR; never bypass CI or platform permission limits. Report any unavailable operation precisely rather than claiming completion.
