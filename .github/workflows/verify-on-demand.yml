@@ -53,14 +53,20 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          script: gradle --no-daemon --stacktrace connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest
+          script: |
+            adb logcat -c
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
+            adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
+            grep -F 'mock baseline calls=' director-prompt-metrics.txt
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: director-x-recovery-instrumentation
-          path: app/build/outputs/androidTest-results/connected/**
-          if-no-files-found: warn
+          path: |
+            app/build/outputs/androidTest-results/connected/**
+            director-prompt-metrics.txt
+          if-no-files-found: error
       - name: Publish test report summary
         if: always()
         shell: bash
