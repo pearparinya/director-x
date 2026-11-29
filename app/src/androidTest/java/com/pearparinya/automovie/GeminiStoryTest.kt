@@ -460,10 +460,34 @@ class GeminiStoryTest {
             }).run(selected)
             assertEquals(1,combinedCalls)
             assertEquals(12,calls)
+            assertTrue(GeminiStoryFiles.read(File(folder,"creative_first_metrics.json")).getInt("prompt_utf8_bytes")>0)
             assertEquals(72,story.getInt("scene_count"))
             val first=File(folder,"EP01_01.json").readBytes()
             assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("resume must not call provider") }).run(selected).toString())
             assertArrayEquals(first,File(folder,"EP01_01.json").readBytes())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun combinedEnvelopeRestoresMissingSplitCheckpointsAcrossProviderChange() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-recover-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            val stop=IllegalStateException("offline after first batch")
+            assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                if(prompt.contains("Return both outline and scenes")) batch(prompt).put("outline",outline()) else throw stop
+            }).run(selected) }.exceptionOrNull())
+            val envelope=File(folder,"creative_first_batch.json").readBytes()
+            val accepted=File(folder,"EP01_01.json").readBytes()
+            assertTrue(File(folder,"outline.json").delete())
+            var calls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                assertFalse(prompt.contains("Return both outline and scenes"))
+                assertFalse(prompt.contains("Plan a complete story"))
+                calls++; batch(prompt)
+            }).run(selected.put("provider","groq"))
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(calls>0)
+            assertArrayEquals(envelope,File(folder,"creative_first_batch.json").readBytes())
+            assertArrayEquals(accepted,File(folder,"EP01_01.json").readBytes())
         } finally { folder.deleteRecursively() }
     }
     @Test fun crossEpisodeRecoveryKeepsAcceptedEpisodeAndLocalPlan() {

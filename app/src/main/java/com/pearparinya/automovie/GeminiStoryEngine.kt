@@ -327,7 +327,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val firstAccepted=File(folder,"EP01_01.json")
         if(spec.optInt("combined_outline_version")==1 && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
-            val firstSize=minOf(batchSize,sceneCount)
+            val firstSize=if(combinedFile.isFile) GeminiStoryFiles.read(combinedFile).getJSONArray("scenes").length() else minOf(batchSize,sceneCount)
+            require(firstSize in 1..minOf(6,sceneCount)) { "ขนาดซีนชุดแรกไม่ถูกต้อง" }
             if(!legacyOutline.isFile || (!firstPending.isFile && !firstAccepted.isFile)) {
                 check()
                 val combined=if(combinedFile.isFile) GeminiStoryFiles.read(combinedFile) else {
@@ -335,7 +336,9 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         .put("outline",outlineSchema(spec.optString("clip_format")=="short"))
                         .put("scenes",batchSchema(spec.optInt("story_clock_version")>=1,GenreCharacterNames.enabled(category,spec.optString("category_id"))).getJSONObject("properties").getJSONObject("scenes")))
                         .put("required",JSONArray(listOf("outline","scenes")))
-                    generate(creativeContext+base+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response.",schema).also {
+                    val combinedPrompt=base+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
+                    GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
+                    generate(combinedPrompt,schema).also {
                         check(); GeminiStoryFiles.write(combinedFile,it)
                     }
                 }
