@@ -442,6 +442,30 @@ class GeminiStoryTest {
             assertEquals(story.toString(),cached.toString())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun combinedCreativeFirstBatchSavesOneRequestAndResumes() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-first-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var calls=0
+            var combinedCalls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                calls++
+                assertTrue(File(folder,"kotlin_production_plan.json").isFile)
+                assertTrue(File(folder,"character_identities.json").isFile)
+                assertFalse(prompt.contains("Plan a complete story"))
+                if(prompt.contains("Return both outline and scenes")) {
+                    combinedCalls++
+                    batch(prompt).put("outline",outline())
+                } else batch(prompt)
+            }).run(selected)
+            assertEquals(1,combinedCalls)
+            assertEquals(12,calls)
+            assertEquals(72,story.getInt("scene_count"))
+            val first=File(folder,"EP01_01.json").readBytes()
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("resume must not call provider") }).run(selected).toString())
+            assertArrayEquals(first,File(folder,"EP01_01.json").readBytes())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun crossEpisodeRecoveryKeepsAcceptedEpisodeAndLocalPlan() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cross-ep-resume-${UUID.randomUUID()}").apply { mkdirs() }
         try {
