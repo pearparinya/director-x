@@ -8,6 +8,17 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
+    @org.junit.Test fun kotlinStageAndTransportCountersAreDistinct() {
+        val status=StoryJobStatus(null,0)
+        status.setTask("Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
+        val snapshot=status.update("running",0,"เตรียมงาน","groq","preparing")
+            .put("logical_requests",1).put("http_post_attempts",3)
+        val text=StoryStatusText.format(snapshot,true)
+        org.junit.Assert.assertTrue(text.contains("Kotlin วางโครงสร้างและตรวจ MASTER"))
+        org.junit.Assert.assertTrue(text.contains("Engine 1 คำขอ"))
+        org.junit.Assert.assertTrue(text.contains("HTTP POST 3 ครั้ง"))
+    }
+
     @Test fun sceneRequestTotalsAndElapsedTimeSurviveResume() {
         var clock = 0L
         val first = StoryJobStatus(null, 0, { clock }, { 1000L })

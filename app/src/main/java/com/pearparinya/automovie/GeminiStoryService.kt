@@ -31,6 +31,13 @@ class GeminiStoryService : Service() {
     private var hybrid=false
     private lateinit var folder: File
     private var lastPercent=0
+    private var httpBaseline=0L
+    private var logicalBaseline=0L
+    private var priorHttp=0L
+    private var priorLogical=0L
+    private fun metrics(snapshot: JSONObject): JSONObject = snapshot
+        .put("http_post_attempts",priorHttp+(StoryHttpAttempts.total()-httpBaseline).coerceAtLeast(0))
+        .put("logical_requests",priorLogical+(generationRequests.get()-logicalBaseline).coerceAtLeast(0))
     private var provider=StoryProvider.GEMINI
     override fun onBind(intent: Intent?): IBinder?=null
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
@@ -51,7 +58,11 @@ class GeminiStoryService : Service() {
             return START_NOT_STICKY
         }
         lastPercent=GeminiStoryEngine.checkpointPercent(folder)
-        liveStatus=StoryJobStatus(runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull(),lastPercent)
+        val previous=runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull()
+        httpBaseline=StoryHttpAttempts.total(); logicalBaseline=generationRequests.get()
+        priorHttp=previous?.optLong("http_post_attempts") ?: 0L
+        priorLogical=previous?.optLong("logical_requests") ?: 0L
+        liveStatus=StoryJobStatus(previous,lastPercent)
         running=true; projectId=id; cancelled=false
         val manager=getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL,"เขียนบทด้วย AI",NotificationManager.IMPORTANCE_LOW))
@@ -75,7 +86,7 @@ class GeminiStoryService : Service() {
             scheduleAtFixedRate({ runCatching { synchronized(statusLock) {
                 if(running) {
                     val snapshot=liveStatus.heartbeat().put("hybrid",hybrid)
-                    GeminiStoryFiles.write(File(folder,"status.json"),snapshot)
+                    GeminiStoryFiles.write(File(folder,"status.json"),metrics(snapshot))
                     if(!visibleStart) getSystemService(NotificationManager::class.java).notify(ID,notification(snapshot.optString("message")))
                 }
             } } },1,1,java.util.concurrent.TimeUnit.SECONDS)
@@ -160,7 +171,7 @@ class GeminiStoryService : Service() {
                         autoRouter.onRequestEnd=liveStatus::endRequest
                         autoRouter.onFailure={ target,category -> synchronized(statusLock) {
                             val snapshot=liveStatus.recordFailure(target,category).put("hybrid",hybrid)
-                            GeminiStoryFiles.write(File(folder,"status.json"),snapshot)
+                            GeminiStoryFiles.write(File(folder,"status.json"),metrics(snapshot))
                         } }
                         val router=StoryProviderRouter({cancelled},{ target,fallback ->
                             provider=target
@@ -169,6 +180,7 @@ class GeminiStoryService : Service() {
                         status("running",0,if(automatic) "กำลังเขียนและจัดบทอัตโนมัติ" else if(hybrid) "Groq + Gemini • Gemini วางเรื่อง / Groq เขียนซีน • สลับเมื่อโควตาเต็ม" else "กำลังเขียนบท • ไม่ได้สร้างวิดีโอ")
                         val story=GeminiStoryEngine(folder,{ prompt,schema ->
                             generationRequests.incrementAndGet()
+                            liveStatus.describeRequest("ส่งคำสั่ง AI",prompt.toByteArray(Charsets.UTF_8).size)
                             status("running",lastPercent,"กำลังส่งคำขอ / รอคำตอบบท","requesting")
                             if(automatic) StoryRequestRetry(maxRetries=2,baseDelaySeconds=8L).execute({cancelled},retryStatus) { autoRouter.generate(prompt,schema) }
                             else if(hybrid) StoryRequestRetry().execute({cancelled},retryStatus) {
@@ -211,7 +223,7 @@ class GeminiStoryService : Service() {
         synchronized(statusLock) {
             lastPercent=if(state=="complete") 100 else maxOf(lastPercent,percent.coerceIn(0,99))
             val snapshot=liveStatus.update(state,lastPercent,message,provider.id,phase).put("hybrid",hybrid)
-            GeminiStoryFiles.write(File(folder,"status.json"),snapshot)
+            GeminiStoryFiles.write(File(folder,"status.json"),metrics(snapshot))
             if(!visibleStart) getSystemService(NotificationManager::class.java).notify(ID,notification(message))
         }
     }
