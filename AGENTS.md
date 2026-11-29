@@ -5,6 +5,17 @@ Updated 2026-11-29. Scope: pearparinya/director-x, Android/Kotlin.
 ## Owner authorization
 When the owner requests development or continuation, proceed within the agreed project scope without repeatedly asking for permission: inspect, edit, branch, commit, push, open PR, run CI, diagnose and repair, merge after required checks, build and sign, publish official GitHub release, verify SHA-256, and upload verified official APK and checksum to the owner's authorized Google Drive destination. Respect platform permissions and mandatory confirmations. Never expose credentials, signing keys or API secrets. Do not publish candidate artifacts as official.
 
+## Standing authorization for connected tools
+The owner authorizes use of all available, relevant connected tools for DIRECTOR X development, testing, documentation and release delivery, without repeated conversational permission requests within this scope. Use GitHub repository, branch, PR, Actions, logs, artifacts and release tools; local coding, terminal, file, analysis and testing tools; web and documentation research; and connected Google Drive, Docs, Sheets and Slides where needed for project records. Use only granted account permissions and supported operations. This instruction does not grant new OAuth scopes, install connectors, override mandatory confirmations, or authorize unrelated account access, purchases or disclosure of private information.
+
+### Google Drive and project records
+- Locate the owner's authorized DIRECTOR X folder and relevant project files; read, search, list, download, inspect, and verify project artifacts and metadata.
+- Create project folders and development records as needed; upload verified official APKs, SHA-256 checksum files, release notes, test reports, and relevant documentation. Create or update project-specific Docs, Sheets and Slides where useful.
+- Organize, rename, move and update project-owned files within the authorized destination when necessary; preserve historical releases and backups. Do not delete existing files, overwrite historical APKs, change sharing permissions or publish files publicly without explicit authorization for that action.
+- Verify uploaded file names, version/build, file identity and available checksum evidence. Report the actual Drive link and upload status. Never label a candidate APK as official.
+- If a destination is ambiguous, inspect available project folders first; ask only when necessary. If a connector or operation is unavailable, report the exact blocker and retain the verified artifact. Never claim upload success without a tool result.
+- Use the minimum necessary project data; do not access unrelated personal files, mail or contacts. Never upload secrets, signing keys, credentials or raw sensitive logs.
+
 ## Start of every session
 Read this file and relevant source. Check actual main HEAD, open PRs, CI runs, release tags, version codes and outstanding defects. Resume existing work rather than duplicating it. Prefer one coherent PR per development round; report its number and URL every time. Do not add unrelated features. Do not claim unattended work or completion without evidence.
 
