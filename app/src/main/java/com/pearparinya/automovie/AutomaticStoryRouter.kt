@@ -141,7 +141,10 @@ internal class AutomaticStoryRouter(
                 .none { it!=writer && it in clients && it !in unavailable && (cooldown[it] ?: 0L)<=android.os.SystemClock.elapsedRealtime() }) {
                 val saved=draftFile(writer,prompt,schema)
                 if (savedWriter && !SceneXml.hasUsableActions(GeminiStoryFiles.read(saved))) throw SceneWorkPaused("เก็บร่างบทไว้แล้ว • รอ API จัดรูปแบบ")
-                if(!saved.isFile || !runCatching { SceneXml.hasUsableActions(GeminiStoryFiles.read(saved)) }.getOrDefault(false)) continue
+                // A writer can return complete English actions without a formatter.
+                // Let the normal validation and recovery path decide whether formatting is needed.
+                if (saved.isFile && !runCatching { SceneXml.hasUsableActions(GeminiStoryFiles.read(saved)) }.getOrDefault(false) && recover)
+                    throw SceneWorkPaused("เก็บร่างบทไว้แล้ว • รอ API จัดรูปแบบ")
             }
             var current=writer
             try {
