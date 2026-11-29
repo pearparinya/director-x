@@ -8560,14 +8560,31 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setOnClickListener {
                         val automatic=automaticPropsPending
                         automaticPropsPending=false
-                        val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        if(providers.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="วิเคราะห์อุปกรณ์ไม่ได้ • เลือกเองหรือกดวิเคราะห์ใหม่" }; notice("ยังไม่มี API สำหรับวิเคราะห์ • เลือกอุปกรณ์เองได้"); return@setOnClickListener }
+
                         val all=runCatching { castingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                         val actors=(0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) id to name else null }
                         if(available.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="ไม่พบ MASTER อุปกรณ์ • กรุณาตรวจหรือเลือกเอง" }; notice("ไม่พบภาพ MASTER อุปกรณ์ • กรุณาตรวจคลัง"); return@setOnClickListener }
                         val topic=selectedStoryTopic; val details=premise.text.toString(); val category=categories[index]
                         val actorSnapshot=selectedActors.toSet()
+                        if(!castUseAi) {
+                            // Only explicit catalog names are selected locally. Unknown ownership stays blank.
+                            val local=available.filter { (_,name) -> name.isNotBlank() && (topic+" "+details).contains(name,ignoreCase=true) }
+                            proposedProps.clear()
+                            local.forEach { (id,_) -> proposedProps[id]="" }
+                            if(automatic) {
+                                selectedProps.clear(); selectedProps.putAll(proposedProps); proposedProps.clear()
+                                automaticEquipmentUnresolved=false
+                                propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
+                                autoRunning=false; automaticCreate?.invoke()
+                            } else {
+                                propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
+                                chooseProps.performClick()
+                            }
+                            return@setOnClickListener
+                        }
+                        val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
+                        if(providers.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="วิเคราะห์อุปกรณ์ไม่ได้ • เลือกเองหรือกดวิเคราะห์ใหม่" }; notice("ยังไม่มี API สำหรับวิเคราะห์ • เลือกอุปกรณ์เองได้"); return@setOnClickListener }
                         val actorText=actors.joinToString("\n") { "${it.optString("id")} = ${it.optString("display_name")}" }
                         val catalogText=available.joinToString("\n") { "${it.first} = ${it.second}" }
                         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
