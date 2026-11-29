@@ -6890,7 +6890,7 @@ $context"""
             }.onFailure { notice("เริ่มงานต่อไม่ได้: "+(it.message ?: "กรุณาลองใหม่")) }
             return
         }
-        val definitions=FlowCast.definitions(spec)
+        val definitions=CharacterAliasRegistry.definitions(job,spec)
         val groups=PendingNameReview.groups(issues,definitions)
         choiceMenu("EP $ep • ชื่อที่ต้องตรวจ (${groups.size})",groups.map { "${it.alias} • ${it.locations.joinToString(", ")}" }) { index ->
             val group=groups[index]
@@ -6941,12 +6941,13 @@ $context"""
                                 runCatching {
                                     require(GeminiStoryFiles.read(file).toString()==snapshot) { "ซีนที่ค้างเปลี่ยนไป กรุณาเปิดรายการใหม่" }
                                     val freshSpec=GeminiStoryFiles.read(specFile)
-                                    val fresh=FlowCast.definitions(freshSpec)
+                                    val fresh=CharacterAliasRegistry.definitions(job,freshSpec)
                                     require(fresh.count { it.optString("name")==chosen && it.optString("master").equals(master,true) }==1) { "ตัวละครหรือ MASTER ไม่ตรงทะเบียนเรื่อง" }
                                     require(PendingNameReview.groups(PendingNameReview.collectPending(job,freshSpec,CharacterAliasRegistry.read(job)),fresh).singleOrNull { it.alias.equals(issue.alias,true) }?.people?.any { it.optString("name")==chosen && it.optString("master").equals(master,true) }==true) { "ตัวละครไม่ตรงกับทุกซีนที่เกี่ยวข้อง" }
                                     require(fresh.none { it.optString("name")!=chosen && it.optString("english_name").equals(issue.alias,true) }) { "ชื่อนี้เป็นชื่อของตัวละครอื่นในทะเบียน" }
                                     val registry=CharacterAliasRegistry.read(job)
-                                    CharacterAliasRegistry.add(registry,issue.alias,chosen,master)
+                                    val owner=fresh.single { it.optString("name")==chosen && it.optString("master").equals(master,true) }
+                                    CharacterAliasRegistry.add(registry,issue.alias,chosen,master,owner.getString("character_id"))
                                     CharacterAliasRegistry.save(job,registry)
                                 }.onSuccess { resolvePendingCharacterName() }
                                  .onFailure { notice("บันทึกการจับคู่ไม่ได้: "+(it.message ?: "กรุณาลองใหม่")) }
