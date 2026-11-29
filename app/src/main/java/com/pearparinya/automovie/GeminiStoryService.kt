@@ -31,12 +31,12 @@ class GeminiStoryService : Service() {
     private var hybrid=false
     private lateinit var folder: File
     private var lastPercent=0
-    private var httpBaseline=0L
+    private val projectHttp=java.util.concurrent.atomic.AtomicLong()
     private var logicalBaseline=0L
     private var priorHttp=0L
     private var priorLogical=0L
     private fun metrics(snapshot: JSONObject): JSONObject = snapshot
-        .put("http_post_attempts",priorHttp+(StoryHttpAttempts.total()-httpBaseline).coerceAtLeast(0))
+        .put("http_post_attempts",priorHttp+projectHttp.get())
         .put("logical_requests",priorLogical+(generationRequests.get()-logicalBaseline).coerceAtLeast(0))
     private var provider=StoryProvider.GEMINI
     override fun onBind(intent: Intent?): IBinder?=null
@@ -59,7 +59,7 @@ class GeminiStoryService : Service() {
         }
         lastPercent=GeminiStoryEngine.checkpointPercent(folder)
         val previous=runCatching { GeminiStoryFiles.read(File(folder,"status.json")) }.getOrNull()
-        httpBaseline=StoryHttpAttempts.total(); logicalBaseline=generationRequests.get()
+        projectHttp.set(0); logicalBaseline=generationRequests.get()
         priorHttp=previous?.optLong("http_post_attempts") ?: 0L
         priorLogical=previous?.optLong("logical_requests") ?: 0L
         liveStatus=StoryJobStatus(previous,lastPercent)
@@ -92,6 +92,7 @@ class GeminiStoryService : Service() {
             } } },1,1,java.util.concurrent.TimeUnit.SECONDS)
         }
         worker=Thread {
+            StoryHttpAttempts.bind(projectHttp)
             try {
                 java.io.FileOutputStream(File(folder,"run.lock").apply { parentFile!!.mkdirs() },true).channel.use { channel ->
                     val lock=channel.tryLock() ?: error("งานนี้กำลังทำงานอยู่")
@@ -207,6 +208,7 @@ class GeminiStoryService : Service() {
                 if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused) "paused" else "failed",lastPercent,
                     if(e is AutoDirectorContent.AwaitingOutline) e.message.orEmpty() else if(cancelled || e is CancellationException) "หยุดแล้ว • บันทึกช่วงที่เสร็จไว้ กดทำต่อได้" else safeError(e))
             } finally {
+                StoryHttpAttempts.unbind()
                 synchronized(statusLock) { running=false; pulse?.shutdownNow(); pulse=null }
                 clients=emptyList(); projectId=null
                 stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()

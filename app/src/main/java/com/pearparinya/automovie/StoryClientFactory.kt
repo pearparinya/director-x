@@ -26,7 +26,13 @@ internal object StoryClientFactory {
 /** Counts application-level HTTP POST attempts, including retries, without retaining secrets. */
 object StoryHttpAttempts {
     private val counts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
-    fun record(provider: String) { counts.computeIfAbsent(provider) { java.util.concurrent.atomic.AtomicLong() }.incrementAndGet() }
+    private val scope = ThreadLocal<java.util.concurrent.atomic.AtomicLong>()
+    fun bind(counter: java.util.concurrent.atomic.AtomicLong) { check(scope.get()==null); scope.set(counter) }
+    fun unbind() { scope.remove() }
+    fun record(provider: String) {
+        counts.computeIfAbsent(provider) { java.util.concurrent.atomic.AtomicLong() }.incrementAndGet()
+        scope.get()?.incrementAndGet()
+    }
     fun total(): Long = counts.values.sumOf { it.get() }
     fun count(provider: String): Long = counts[provider]?.get() ?: 0L
 }

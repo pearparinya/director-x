@@ -8,6 +8,19 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
+    @org.junit.Test fun projectHttpCounterExcludesOtherThreads() {
+        val project=java.util.concurrent.atomic.AtomicLong()
+        StoryHttpAttempts.bind(project)
+        try {
+            StoryHttpAttempts.record("fixture")
+            val other=Thread { StoryHttpAttempts.record("fixture") }
+            other.start(); other.join()
+            StoryHttpAttempts.record("fixture")
+            org.junit.Assert.assertEquals(2L,project.get())
+        } finally { StoryHttpAttempts.unbind() }
+        StoryHttpAttempts.record("fixture")
+        org.junit.Assert.assertEquals(2L,project.get())
+    }
     @org.junit.Test fun kotlinStageAndTransportCountersAreDistinct() {
         val status=StoryJobStatus(null,0)
         status.setTask("Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
