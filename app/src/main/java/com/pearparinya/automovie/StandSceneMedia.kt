@@ -21,6 +21,9 @@ internal object StandSceneMedia {
             refs.forEachIndexed { index, ref ->
                 appendLine("STAND reference " + (index + 1) + ": " + ref.binding.standId + " | owner " + ref.binding.ownerId + " | SHA-256 " + ref.binding.masterSha256)
             }
+            refs.forEach { ref -> appendLine(UnifiedPowerRegistry.standDirection(ref.binding.standId)) }
+            owners.sorted().forEach { appendLine(UnifiedPowerRegistry.humanDirection(it)) }
+            appendLine("Show registered implements only when supported by the story; preserve original armor.")
             appendLine("Story context: " + beats.joinToString(" | ") { it.narrative })
         }
         return CoverRequest(prompt, refs)
