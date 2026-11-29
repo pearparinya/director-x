@@ -2,6 +2,14 @@ package com.pearparinya.automovie.stand
 
 /** Plot-specific locations; continuous action remains in one physical location. */
 object StandWorldBuilder {
+    private val alternatives = listOf(
+        "ท่าเรือเก่าริมทะเล", "ลานสะพานเหล็กเหนือแม่น้ำ", "หอจดหมายเหตุใต้เมือง",
+        "ลานโรงงานร้าง", "สนามประลองกลางหุบเขา", "หอดูดาวบนเนินเขา",
+        "โรงละครเก่ากลางเมือง", "ลานฝึกริมหน้าผา", "ถ้ำผลึกใต้ภูเขา", "ป้อมหินกลางทะเล"
+    )
+    fun location(type: StandStoryType, projectId: String): String =
+        if (Math.floorMod(projectId.hashCode(), 2) == 0) location(type) else alternatives[type.ordinal]
+
     fun location(type: StandStoryType): String = when(type) {
         StandStoryType.ORIGIN -> "สถานีรถไฟร้างริมเมือง"
         StandStoryType.RIVALRY -> "ลานประลองบนดาดฟ้าเมือง"
