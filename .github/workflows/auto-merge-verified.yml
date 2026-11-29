@@ -1,7 +1,6 @@
 name: DIRECTOR X Auto Merge Verified PR
 
 on:
-  pull_request:
   workflow_run:
     workflows:
       - DIRECTOR X Automatic Signed Candidate
@@ -10,7 +9,7 @@ on:
       - Episode video export validation
       - Pia category contract
       - Director X Release Dry Run
-      - DIRECTOR X Auto Merge Verified PR
+      - DIRECTOR X Gate Regression
     types: [completed]
 
 permissions:
@@ -24,35 +23,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  gate-regression:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Exercise exact production gate predicate
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json, pathlib, re, subprocess, copy
-          source = pathlib.Path('.github/workflows/auto-merge-verified.yml').read_text()
-          predicate = re.search(r"if ! jq -e --arg name \"\$check\" --arg sha \"\$SHA\" '(.*?)' <<<", source, re.S).group(1)
-          names = 'verify test instrumentation category-contract candidate video inspect-release gate-regression'.split()
-          sha = 'a' * 40
-          good = [dict(name=n, head_sha=sha, app=dict(slug='github-actions'), status='completed', conclusion='success') for n in names]
-          def allowed(rows):
-              return all(subprocess.run(['jq','-e','--arg','name',n,'--arg','sha',sha,predicate],input=json.dumps(rows),text=True,stdout=subprocess.DEVNULL,check=False).returncode == 0 for n in names)
-          assert allowed(good), 'PASS rejected'
-          for i in range(len(names)):
-              for change in [dict(conclusion='failure'),dict(status='in_progress',conclusion=None),dict(status='queued',conclusion=None),dict(conclusion='cancelled'),dict(conclusion='skipped'),dict(head_sha='b'*40),dict(app=dict(slug='other'))]:
-                  rows=copy.deepcopy(good); rows[i].update(change)
-                  assert not allowed(rows), (names[i],change)
-              assert not allowed(good[:i]+good[i+1:]), ('missing',names[i])
-              assert not allowed(good+[dict(good[i],conclusion='failure')]), ('duplicate failure',names[i])
-          assert not allowed([])
-          print('PASS: 74 exact-head gate cases')
-          PY
   merge:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
