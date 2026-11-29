@@ -14,6 +14,8 @@ class GeminiStoryService : Service() {
     companion object {
         @Volatile var running=false
         @Volatile var projectId: String?=null
+        // Process-local diagnostic counter: logical story generation requests, not HTTP retries.
+        internal val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
         const val VISIBLE_START="visible_story_start"
         const val CANCEL="cancel_gemini"
         private const val CHANNEL="gemini_story"
@@ -166,6 +168,7 @@ class GeminiStoryService : Service() {
                         })
                         status("running",0,if(automatic) "กำลังเขียนและจัดบทอัตโนมัติ" else if(hybrid) "Groq + Gemini • Gemini วางเรื่อง / Groq เขียนซีน • สลับเมื่อโควตาเต็ม" else "กำลังเขียนบท • ไม่ได้สร้างวิดีโอ")
                         val story=GeminiStoryEngine(folder,{ prompt,schema ->
+                            generationRequests.incrementAndGet()
                             status("running",lastPercent,"กำลังส่งคำขอ / รอคำตอบบท","requesting")
                             if(automatic) StoryRequestRetry(maxRetries=2,baseDelaySeconds=8L).execute({cancelled},retryStatus) { autoRouter.generate(prompt,schema) }
                             else if(hybrid) StoryRequestRetry().execute({cancelled},retryStatus) {
