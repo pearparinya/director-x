@@ -10,6 +10,14 @@ internal object LocalSceneRecovery {
         if (issue.contains("การเคลื่อนกล้องไม่รองรับ")) result.put("camera_movement", "locked")
         if (issue.contains("บทสนทนาหลายคนต้องไม่ใช้ร่วมกับบทเดี่ยวหรือบรรยาย"))
             ProductionCommandCheck.normalizeDuplicateSpeech(result)
+        if (issue.contains("ขาด flow_prompt")) {
+            val camera = result.optString("camera_movement").takeIf { it in setOf("push_in","pan","track","locked") } ?: "locked"
+            val spec = ProductionCommandCheck.spec(result)
+            if (ProductionCommandCheck.sceneIssues(result).isEmpty()) {
+                runCatching { ShortFlowPrompt.build(spec, camera) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }?.let { result.put("flow_prompt", it) }
+            }
+        }
         return result.takeIf { it.toString() != scene.toString() }
     }
 }
