@@ -38,3 +38,18 @@ Merge only when all required checks for the exact current head pass. Build offic
 
 ## Mandatory Thai status report
 Every development report includes PR number and URL (or explicitly no PR yet), version/build, commit, actual changes, CI pass/total and failures, Actions links, merge status, official APK/release link if verified, SHA-256 verification, Google Drive link if uploaded, remaining work and blockers. Clearly separate planned work from completed work. Never equate a passing build with complete functionality.
+
+### Mandatory PR reporting
+Every development status reply must explicitly display the current PR number and clickable URL near the beginning. If no PR exists, explicitly state that fact; a commit or branch link is not a substitute. Open the round's PR once a meaningful source change is committed, using draft status if verification is incomplete. Reuse the same PR for subsequent fixes and report its number every time.
+
+### Mandatory numbered progress reporting
+Every development status reply must show the current PR number and clickable URL, numbered agreed-scope checklist, completed/total count, remaining count, and numeric completion percentage (completed / total × 100). Count only fully completed items supported by evidence; distinguish partial, pending, blocked and verified work. Keep the checklist denominator stable within a round unless scope changes are explicitly explained. Report CI passed/total separately from overall progress. Never fabricate progress or claim completion before verification.
+
+### Mandatory short continuation command
+End every Thai development summary with one short, copy-ready Thai command tailored to the actual remaining work and current PR number. Make it actionable, concise, and unambiguous: continue the same PR, fix remaining items, verify CI, merge and publish the official signed APK when eligible. If blocked, target the actual blocker; if complete, state completion and provide a short verification command instead. This is a convenience for the owner, not a requirement to repeat authorization or a reason to stop authorized work. Include a visual progress bar alongside the numeric percentage.
+
+### Same-chat continuation
+At the end of every development work report, summarize the actual next action and provide exactly one short Thai message the owner can paste directly into the same existing chat to resume the current PR and remaining numbered tasks. Do not require a new chat, new setup, repeated scope, or renewed authorization. Continue authorized work whenever possible without waiting for this message.
+
+### Copyable command box format
+Render the single short same-chat continuation command at the end of every development report in a standalone fenced plain-text code block (copyable code box), not ordinary prose. Keep it to one concise Thai command tailored to the next actual action.
