@@ -467,6 +467,27 @@ class GeminiStoryTest {
             assertArrayEquals(first,File(folder,"EP01_01.json").readBytes())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun malformedCombinedEnvelopeFallsBackWithoutRepeatingOnResume() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-invalid-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var combined=0
+            var legacy=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                when {
+                    prompt.contains("Return both outline and scenes") -> { combined++; JSONObject().put("outline",outline()) }
+                    prompt.contains("Plan a complete story") -> { legacy++; outline() }
+                    else -> batch(prompt)
+                }
+            }).run(selected)
+            assertEquals(1,combined)
+            assertEquals(1,legacy)
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(File(folder,"creative_first_fallback.json").isFile)
+            assertTrue(File(folder,"creative_first_batch.json").isFile)
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("completed fallback must not call API") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun combinedEnvelopeRestoresMissingSplitCheckpointsAcrossProviderChange() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-recover-${UUID.randomUUID()}").apply { mkdirs() }
         try {

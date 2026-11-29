@@ -325,8 +325,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val combinedFile=File(folder,"creative_first_batch.json")
         val firstPending=File(folder,"EP01_01.json.pending.json")
         val firstAccepted=File(folder,"EP01_01.json")
-        if(spec.optInt("combined_outline_version")==1 && !pendingOutline.isFile &&
+        val combinedFallback=File(folder,"creative_first_fallback.json")
+        if(spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
+            try {
             val firstSize=if(combinedFile.isFile) GeminiStoryFiles.read(combinedFile).getJSONArray("scenes").length() else minOf(batchSize,sceneCount)
             require(firstSize in 1..minOf(6,sceneCount)) { "ขนาดซีนชุดแรกไม่ถูกต้อง" }
             if(!legacyOutline.isFile || (!firstPending.isFile && !firstAccepted.isFile)) {
@@ -351,6 +353,15 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 check()
                 if(!firstAccepted.isFile && !firstPending.isFile) GeminiStoryFiles.write(firstPending,first)
                 if(!legacyOutline.isFile) GeminiStoryFiles.write(legacyOutline,metadata)
+            }
+            } catch(e: Exception) {
+                // Transport failures remain resumable; only malformed returned envelopes
+                // may use the legacy path, and never after a split checkpoint was saved.
+                if(e !is org.json.JSONException && e !is IllegalArgumentException) throw e
+                if(!combinedFile.isFile || legacyOutline.isFile || firstPending.isFile || firstAccepted.isFile) throw e
+                check()
+                GeminiStoryFiles.write(combinedFallback,JSONObject().put("reason",e.message.orEmpty().take(300)))
+                progress(0,"คำตอบรวมไม่สมบูรณ์ • เก็บต้นฉบับและใช้ขั้นตอนเดิม")
             }
         }
         val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short")) {
