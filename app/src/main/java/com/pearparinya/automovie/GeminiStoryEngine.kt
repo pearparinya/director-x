@@ -50,6 +50,16 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     GeminiStoryFiles.write(pending,value)
                     throw issue
                 }
+                val local = LocalSceneRecovery.repair(rows.getJSONObject(target), problemText)
+                if (local != null) {
+                    val backup = File(folder, name + ".repair-original.json")
+                    if (!backup.exists()) GeminiStoryFiles.write(backup, value)
+                    rows.put(target, local)
+                    GeminiStoryFiles.write(pending, value)
+                    progress(lastPercent, "ซีน $sceneNumber • ซ่อมข้อมูลด้วย Kotlin โดยไม่เรียก API")
+                    problem = validateWithSpeechRecovery()
+                    continue
+                }
                 val focused="Repair production directions only. Return JSON with one scene in scenes array. Preserve all original narrative and cast fields."
                 val replacement=generate(focused+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nRepair ONLY scene $sceneNumber. Return scenes array with exactly this one scene. Keep its events and registered identities. Other scenes are frozen. Preserve registered MASTERs, wardrobe, location, time and continuity unless the reported defect requires a correction. Scene to repair:\n"+rows.getJSONObject(target)+ "\nPrevious adjacent scene (read-only):\n"+(rows.optJSONObject(target-1)?.toString() ?: "Not in this batch")+"\nNext adjacent scene (read-only):\n"+(rows.optJSONObject(target+1)?.toString() ?: "Not in this batch"),schema).optJSONArray("scenes")
