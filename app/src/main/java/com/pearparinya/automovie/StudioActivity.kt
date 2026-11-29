@@ -1075,6 +1075,28 @@ class StudioActivity : AppCompatActivity() {
             }
         }.start()
     }
+    private fun standHumanReferences(owners: Set<String>): List<Pair<String,File>> {
+        val catalog = castingCatalog()
+        return owners.sorted().map { owner ->
+            val file = if (owner == com.pearparinya.automovie.stand.StandCatalog.PIEROS) piaSelectedMaster()
+            else {
+                val row = (0 until catalog.length()).map { catalog.getJSONObject(it) }.firstOrNull {
+                    it.optString("id") == owner ||
+                        com.pearparinya.automovie.GenreCharacterNames.entries[it.optString("id")]?.alias == owner
+                } ?: error("ไม่พบ Human MASTER ของ " + owner)
+                castingSource(row)
+            }
+            require(file.isFile && file.length() > 0) { "Human MASTER ไม่พร้อม: " + owner }
+            owner to file
+        }
+    }
+    private fun standShareBoundImage(prompt: String, owners: Set<String>, stands: List<com.pearparinya.automovie.stand.StandOriginalReference>) {
+        val humans = runCatching { standHumanReferences(owners) }.getOrElse { notice(it.message ?: "ตรวจ Human MASTER ไม่สำเร็จ"); return }
+        val refs = humans + stands.map { it.binding.standId to it.file }
+        val binding = humans.mapIndexed { i, pair -> "Human " + pair.first + " | attached image " + (i+1) + " | face, hair, beard and natural skin tone only; never copy MASTER clothing." } +
+            stands.mapIndexed { i, ref -> "STAND " + ref.binding.standId + " | attached image " + (humans.size+i+1) + " | owner " + ref.binding.ownerId + " | preserve full original armor, anatomy and colors." }
+        shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + binding.joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs)
+    }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
         AlertDialog.Builder(this).setTitle("ผลิตฉากสแตนด์ • EP " + episode)
@@ -1090,7 +1112,7 @@ class StudioActivity : AppCompatActivity() {
                         }
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
-                            shareImageCommand(request.prompt, request.references.map { it.binding.standId to it.file })
+                            standShareBoundImage(request.prompt, beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references)
                         }
                     }.start()
                     return@setItems
@@ -1111,7 +1133,7 @@ class StudioActivity : AppCompatActivity() {
                                 val stamp = StandSceneMedia.stamp(folder,request)
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
-                                    0 -> shareImageCommand(request.imagePrompt, request.references.map { it.binding.standId to it.file })
+                                    0 -> standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references)
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request)
                                     3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
