@@ -147,14 +147,14 @@ class GeminiStoryTest {
             val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq"),"short",30)
             GeminiStoryFiles.write(File(folder,"outline.json"),outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) })
             val original=batch("Write exactly scenes 1 to 2 for EP 1")
-            original.getJSONArray("scenes").getJSONObject(0).put("duration_seconds",10)
+            original.getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ใครส่งมา").put("narration","เธอถาม")
             val second=original.getJSONArray("scenes").getJSONObject(1).toString()
             val pending=File(folder,"EP01_01.json.pending.json")
             GeminiStoryFiles.write(pending,original)
             var attempts=0
             val story=GeminiStoryEngine(folder,{ prompt,_ ->
                 if(prompt.contains("Repair ONLY scene 1") && attempts++==0) throw StoryBatchTooLarge()
-                batch(prompt)
+                batch(prompt).apply { if(prompt.contains("Repair ONLY scene 1")) getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ใครส่งมา") }
             }).run(selected)
             assertEquals(4,story.getInt("scene_count"))
             assertEquals(second,GeminiStoryFiles.read(File(folder,"EP01_02.json")).getJSONArray("scenes").getJSONObject(0).toString())
@@ -516,7 +516,7 @@ class GeminiStoryTest {
                 assertTrue(prompt.contains("Write exactly scenes 3 to 3 for EP 1"))
                 batch(prompt)
             }).run(selected)
-            assertEquals(1,calls)
+            assertEquals(0,calls)
             val saved=JSONObject(File(folder,"EP01_01.json").readText()).getJSONArray("scenes")
             for(i in listOf(0,1,3)) assertEquals(original.getJSONArray("scenes").getJSONObject(i).toString(),saved.getJSONObject(i).toString())
             assertEquals(8,saved.getJSONObject(2).getInt("duration_seconds"))
@@ -605,7 +605,7 @@ class GeminiStoryTest {
                 }
             }).run(spec()) }
             assertTrue(failure.isFailure); assertEquals(4,batches)
-            assertTrue(failure.exceptionOrNull()!!.message!!.contains("หลังแก้ 3 ครั้ง"))
+            assertTrue(failure.exceptionOrNull()!!.message!!.contains("เรียก AI 3 ครั้ง"))
             assertTrue(File(folder,"outline.json").exists()); assertFalse(File(folder,"EP01_01.json").exists())
         } finally { folder.deleteRecursively() }
     }
@@ -619,7 +619,7 @@ class GeminiStoryTest {
                 else {
                     calls++
                     Regex("DIRECTOR_INTERNAL_REPAIR_ATTEMPT=[0-9]+").find(prompt)?.value?.let { markers.add(it) }
-                    batch(prompt).apply { if(calls<=2) getJSONArray("scenes").getJSONObject(0).put("duration_seconds",10) }
+                    batch(prompt).apply { if(calls<=3) getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ใครส่งมา").put("narration",if(calls<=2) "เธอถาม" else "") }
                 }
             }).run(selected)
             assertEquals(listOf("DIRECTOR_INTERNAL_REPAIR_ATTEMPT=1","DIRECTOR_INTERNAL_REPAIR_ATTEMPT=2"),markers)
@@ -638,7 +638,7 @@ class GeminiStoryTest {
                     calls++
                     Regex("DIRECTOR_INTERNAL_REPAIR_ATTEMPT=[0-9]+").find(prompt)?.value?.let { markers.add(it) }
                     if(calls==2) JSONObject().put("scenes",JSONArray())
-                    else batch(prompt).apply { if(calls==1) getJSONArray("scenes").getJSONObject(0).put("duration_seconds",10) }
+                    else batch(prompt).apply { if(calls==1 || calls==3) getJSONArray("scenes").getJSONObject(0).put("speaker","เมย์").put("dialogue","ใครส่งมา").put("narration",if(calls==1) "เธอถาม" else "") }
                 }
             }).run(selected)
             assertEquals(listOf("DIRECTOR_INTERNAL_REPAIR_ATTEMPT=1","DIRECTOR_INTERNAL_REPAIR_ATTEMPT=2"),markers)
