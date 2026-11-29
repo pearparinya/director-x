@@ -1076,7 +1076,7 @@ class StudioActivity : AppCompatActivity() {
             val result = runCatching {
                 val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
                 val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir,records)
-                val clips = StandSceneMedia.requests(ownership, beats, records, masters).map { (beat, request) ->
+                val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode)).map { (beat, request) ->
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                     StandSceneMedia.verifiedClip(folder, request)
                 }.toList()
@@ -1136,7 +1136,7 @@ class StudioActivity : AppCompatActivity() {
                             val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
                             val owners = beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
                             val aspect = if (index == 0) com.pearparinya.automovie.stand.StandAspect.VERTICAL else com.pearparinya.automovie.stand.StandAspect.LANDSCAPE
-                            StandSceneMedia.coverRequest(ownership, beats, owners, records, masters, aspect)
+                            StandSceneMedia.coverRequest(ownership, beats, owners, records, masters, aspect, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode))
                         }
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
@@ -1150,7 +1150,7 @@ class StudioActivity : AppCompatActivity() {
                     val result = runCatching {
                         val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
                         val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
-                        StandSceneMedia.requests(ownership, beats, records, masters)
+                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode))
                             .first { (current, _) -> current.scene.number == beat.scene.number }.second
                     }
                     runOnUiThread {
@@ -1273,7 +1273,15 @@ class StudioActivity : AppCompatActivity() {
                         schema.getJSONObject("properties")
                             .put("goals",JSONObject().put("type","array").put("items",JSONObject().put("type","object")))
                             .put("plots",JSONObject().put("type","array").put("items",JSONObject().put("type","object")))
-                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes"))
+                        val weaponFields = JSONObject().put("scene", JSONObject().put("type","integer"))
+                        listOf("profile_id","owner_id","weapon","event").forEach { weaponFields.put(it,JSONObject().put("type","string")) }
+                        schema.getJSONObject("properties").put("weapon_events", JSONObject().put("type","array").put("items",
+                            JSONObject().put("type","object").put("properties",weaponFields).put("required",JSONArray(listOf("scene","profile_id","owner_id","weapon","event")))))
+                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes").put("weapon_events"))
+                        val priorWeapons = archive.weaponStateBefore(project, expected.number)
+                        val weaponGuide = "\nReturn ordered weapon_events (empty if unused), each with scene, profile_id, owner_id, weapon, event ACTIVATE/USE/DISMISS/KEEP. Only visible registered owners and summoned STANDs, exact registered weapon, activate before use. Prior state: " + priorWeapons +
+                            "\nRegistered human weapons: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } +
+                            "\nRegistered STAND weapons: " + expected.owners.keys.joinToString("; ") { it + ": " + UnifiedPowerRegistry.standDirection(it) }
                         var answer: com.pearparinya.automovie.stand.StandPersistentEpisode? = null
                         for (provider in providers) {
                             if (stopped.get()) break
@@ -1282,7 +1290,7 @@ class StudioActivity : AppCompatActivity() {
                                     { stopped.get() }, automaticRetry=false, context=this@StudioActivity)
                                 active.set(client)
                                 if (stopped.get()) throw java.util.concurrent.CancellationException()
-                                val response = client.generate(continuityPrompt + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
+                                val response = client.generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
                                 check(com.pearparinya.automovie.stand.StandAiStoryValidation.validate(story.ownership, expected, response))
                                 val goals = com.pearparinya.automovie.stand.StandPlotJson.goals(response.getJSONArray("goals"))
                                 val plots = com.pearparinya.automovie.stand.StandPlotJson.plots(response.getJSONArray("plots"))
@@ -1297,7 +1305,18 @@ class StudioActivity : AppCompatActivity() {
                                     check(narrative.isNotBlank())
                                     beat.copy(narrative = beat.narrative + "\n" + narrative)
                                 }
-                                expected.copy(narrative=response.getString("text").trim(), goals=goals, plots=plots, beats=detailedBeats)
+                                val detailed = expected.copy(narrative=response.getString("text").trim(), goals=goals, plots=plots, beats=detailedBeats)
+                                val validator = com.pearparinya.automovie.stand.StandAiStoryValidation
+                                var candidate = response
+                                var bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
+                                repeat(2) {
+                                    if (bound.isFailure && !stopped.get()) {
+                                        val repair = client.generate(weaponGuide + "\nRepair ONLY weapon_events. Preserve all other fields. Error: " + bound.exceptionOrNull()?.message + "\nOriginal response: " + candidate, schema)
+                                        candidate = JSONObject(response.toString()).put("weapon_events", repair.getJSONArray("weapon_events"))
+                                        bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
+                                    }
+                                }
+                                bound.getOrThrow()
                             }.getOrNull()
                             if (answer != null) break
                         }
