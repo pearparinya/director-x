@@ -16,6 +16,13 @@ class StandCinematicEngineTest {
     private fun store() = StandMasterStore(folder.root, records).also {
         assertTrue(it.importOriginal("ST-013", "ST-013".byteInputStream()))
     }
+    @Test fun coverSelectsOnlySummonedStandOfSelectedOwner() {
+        val masters = store()
+        val scenes = listOf(scene, StandStoryScene(2, listOf(presence.dismiss())), StandStoryScene(3, listOf(presence)))
+        assertEquals(listOf("ST-013"), StandCinematicEngine.coverReferences(ownership, scenes, setOf("PIEROS"), records, masters).map { it.binding.standId })
+        assertTrue(StandCinematicEngine.coverReferences(ownership, scenes, setOf("other"), records, masters).isEmpty())
+        assertTrue(StandCinematicEngine.coverReferences(ownership, listOf(StandStoryScene(1, listOf(presence.dismiss()))), setOf("PIEROS"), records, masters).isEmpty())
+    }
     @Test fun verifiedOriginalIncluded() {
         val request = StandCinematicEngine.compose(ownership, scene, records, store(),
             "PIEROS", "street", emptyList())
