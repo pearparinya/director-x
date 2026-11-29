@@ -67,7 +67,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 progress(lastPercent,"กำลังส่งซีน $sceneNumber ไปแก้ไข • ครั้งที่ $attempt/3")
                 val marker="\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n"
                 val episode = name.substringAfter("EP").substringBefore("_").toIntOrNull() ?: 1
-                val focused="Write exactly scenes $sceneNumber to $sceneNumber for EP $episode. Repair production directions only. Return JSON with one scene in scenes array. Preserve all original narrative and cast fields."
+                val focused="Write exactly scenes $sceneNumber to $sceneNumber for EP $episode. Repair only the reported defect. Return JSON with one scene in scenes array. Preserve original narrative and cast fields. AUDIO FIELDS: preserve exact speaker and dialogue; remove narration only when mixed audio is the reported defect."
                 val replacement=generate(focused+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nRepair ONLY scene $sceneNumber. Return scenes array with exactly this one scene. Keep its events and registered identities. Other scenes are frozen. Preserve registered MASTERs, wardrobe, location, time and continuity unless the reported defect requires a correction. Scene to repair:\n"+rows.getJSONObject(target)+ "\nPrevious adjacent scene (read-only):\n"+(rows.optJSONObject(target-1)?.toString() ?: "Not in this batch")+"\nNext adjacent scene (read-only):\n"+(rows.optJSONObject(target+1)?.toString() ?: "Not in this batch"),schema).optJSONArray("scenes")
                 if(replacement==null || replacement.length()!=1 || replacement.optJSONObject(0)?.optInt("scene")!=sceneNumber) {
