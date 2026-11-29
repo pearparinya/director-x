@@ -5,6 +5,19 @@ data class StandCinematicRequest(val imagePrompt: String, val videoPrompt: Strin
     val references: List<StandOriginalReference>, val continuity: StandContinuityFrame)
 
 object StandCinematicEngine {
+    /** Select only actual summoned STANDs belonging to the chosen cover owners. */
+    fun coverReferences(ownership: StandOwnership, scenes: List<StandStoryScene>,
+                        owners: Set<String>, masters: List<StandMasterRecord>,
+                        store: StandMasterStore): List<StandOriginalReference> {
+        require(StandStoryRules.validate(ownership, scenes))
+        val presences = scenes.flatMap { it.presences }
+            .filter { it.ownerId in owners && it.visibleTo(true) }
+            .distinctBy { it.standId }
+        val cover = StandStoryScene(1, presences)
+        return StandContinuityEngine.originalReferences(ownership, cover, masters, store, true)
+            .also { StandVisualConsistencyValidator.validate(ownership, cover, masters, true, it) }
+    }
+
     fun compose(ownership: StandOwnership, scene: StandStoryScene,
                 masters: List<StandMasterRecord>, store: StandMasterStore,
                 observerId: String, setting: String, movement: List<StandMovementState>,
