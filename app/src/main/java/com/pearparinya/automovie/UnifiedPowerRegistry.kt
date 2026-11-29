@@ -78,13 +78,28 @@ internal object UnifiedPowerRegistry {
                 "Requires authorized project owner, summoned presence and sufficient combat energy. Implement appears only when activated; preserve MASTER armor.")
         }
     }
+    data class Visual(val shape: String, val color: String, val material: String, val effect: String, val activation: String)
+    private val colors = listOf("crimson","violet","obsidian","indigo","amber","steel silver","electric blue","cyan","emerald","azure","bronze","orange","ochre","silver","gunmetal","gold","teal","black","rose","midnight purple","ivory gold","pearl","scarlet","sky blue","lunar silver")
+    private val standColors = listOf("violet","bronze","indigo","cyan","emerald","steel silver","crystal blue","white","cosmic purple","crimson","orange","gold","black violet","scarlet","amber","solar gold")
+    fun visual(id: String): Visual? {
+        val human = humans.firstOrNull { it.id == id }
+        val stand = stands.firstOrNull { it.id == id }
+        val weapon = human?.weapon ?: stand?.weapon ?: return null
+        val color = if (human != null) colors[humans.indexOf(human)] else standColors[stands.indexOf(stand)]
+        return Visual(weapon, color, "solid spectral energy with metallic sheen",
+            "localized $color energy expressing " + (human?.control ?: stand?.power),
+            "deliberate focus gesture; manifest only at the scripted activation")
+    }
+    fun visualDirection(id: String): String = visual(id)?.let {
+        "${it.shape}; color ${it.color}; material ${it.material}; effect ${it.effect}; activation ${it.activation}. Keep identical design across scenes; never alter MASTER."
+    }.orEmpty()
     fun human(id: String): Human? = humans.firstOrNull { it.id == id }
     fun permitsStand(channel: StandChannel, ownerId: String, standId: String,
                      assignments: Map<String, String>): Boolean =
         human(ownerId) != null && assignments[standId] == ownerId &&
             StandCatalog.permitsOwner(channel, standId, ownerId)
     fun humanDirection(id: String): String = human(id)?.let {
-        "Registered personal power: ${it.power}; controls: ${it.control}; weapon: ${it.weapon ?: "not registered"}; ${it.condition}"
+        "Registered personal power: ${it.power}; controls: ${it.control}; weapon: ${it.weapon ?: "not registered"}; ${visualDirection(id)}; ${it.condition}"
     }.orEmpty()
     fun standDirection(id: String): String = stands.firstOrNull { it.id == id }?.let {
         "Registered STAND power: ${it.power}; weakness: ${it.weakness}; weapon: ${it.weapon ?: "not registered"}; ${it.condition}"
