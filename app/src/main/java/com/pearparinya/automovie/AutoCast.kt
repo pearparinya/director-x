@@ -233,6 +233,16 @@ internal object AutoCast {
                     add(row, "ตัวละครที่ระบุในเรื่อง: "+name)
                 }
             }
+            // A broad dramatic premise may not name any actors yet. Select registered
+            // human leads locally before creative writing, without inventing MASTER IDs.
+            if (used.size < StoryCastPolicy.minimum) {
+                val candidates=rows.filter { it.optString("id") !in used && it.optString("character_type") in setOf("","human") }
+                    .sortedWith(compareByDescending<JSONObject> { matchingScore(it,premise,category) }.thenBy { it.getString("id") })
+                for (row in candidates) {
+                    if (used.size >= StoryCastPolicy.minimum) break
+                    add(row,if(used.isEmpty()) "ตัวละครหลัก" else "ตัวละครคู่ขัดแย้ง")
+                }
+            }
             StoryCastPolicy.requireCast(used)
         }
         require(cast.length() in 1..15) { "ยังระบุบทบาทจากเรื่องไม่ได้ หรือจำนวนตัวละครเกิน 15 กรุณาเลือก MASTER เอง" }
