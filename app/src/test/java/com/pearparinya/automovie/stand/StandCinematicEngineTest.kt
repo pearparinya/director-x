@@ -38,6 +38,21 @@ class StandCinematicEngineTest {
         assertTrue(request.videoPrompt.contains("No lip movement"))
         assertFalse(request.imagePrompt.contains("stay alert"))
     }
+    @Test(expected = IllegalArgumentException::class)
+    fun validatorRejectsMissingVisibleReference() {
+        StandVisualConsistencyValidator.validate(ownership, scene, records, true, emptyList())
+    }
+    @Test(expected = IllegalArgumentException::class)
+    fun validatorRejectsReferenceForCivilian() {
+        val refs = StandContinuityEngine.originalReferences(ownership, scene, records, store(), true)
+        StandVisualConsistencyValidator.validate(ownership, scene, records, false, refs)
+    }
+    @Test(expected = IllegalArgumentException::class)
+    fun validatorRejectsChangedMasterBytes() {
+        val refs = StandContinuityEngine.originalReferences(ownership, scene, records, store(), true)
+        refs.single().file.writeText("changed")
+        StandVisualConsistencyValidator.validate(ownership, scene, records, true, refs)
+    }
     @Test fun landscapeSupported() {
         val request = StandCinematicEngine.compose(ownership, scene, records, store(),
             "PIEROS", "street", emptyList(), aspect = StandAspect.LANDSCAPE)
