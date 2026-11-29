@@ -29,6 +29,7 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
             conn.setRequestProperty("Authorization","Bearer $apiKey")
             conn.setRequestProperty("Content-Type","application/json; charset=utf-8"); conn.doOutput=true
             if(cancelled()) throw CancellationException()
+            StoryHttpAttempts.record("Groq")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status=conn.responseCode
             if(status !in 200..299) {
