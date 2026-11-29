@@ -144,7 +144,8 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         val persisted = if (identityFile.isFile) GeminiStoryFiles.read(identityFile) else JSONObject()
         val identityRegistry = FlowCast.storyRegistry(identityDefinitions, persisted.optJSONArray("entries") ?: JSONArray())
         for ((index, actor) in identityDefinitions.withIndex()) {
-            actor.put("character_id", identityRegistry.getJSONObject(index).getString("character_id"))
+            val registered = identityRegistry.getJSONObject(index)
+            for (field in listOf("character_id","english_name","library_id")) if (registered.has(field)) actor.put(field,registered.get(field))
         }
         GeminiStoryFiles.write(identityFile,persisted.put("entries",identityRegistry))
         GeminiStoryFiles.write(File(folder,"spec.json"),spec)
@@ -175,7 +176,7 @@ ${if(spec.optInt("story_cast_policy")==1) StoryCastPolicy.direction else ""}
 Use this story-wide name register for every episode and every provider: $roster. Copy each name exactly in characters, action subjects, speakers, dialogue_turns and references to absent characters. Historical scene text and examples never rename a registered person. Only visible people belong in characters.
 ${if(factual) "Write a Thai factual presenter-led script and English Flow prompts using only user-supplied facts. Do not invent news, product claims, testimonials or events." else "Write complete Thai drama scripts and English Flow prompts."} Return only the requested JSON, not markdown or downloadable file claims. Do not generate images/video or call other services. Only registered people from this map are allowed:
 ${FlowCast.definitions(spec).joinToString("\n") { p -> "${p.getString("name")} = ${p.getString("master")}; ${p.getString("visual_description")}" }}
-${if(spec.optBoolean("auto_cast")) "Use only the automatically selected cast above; their assigned names, roles and MASTER bindings are immutable across all episodes. Story concept: "+spec.optString("cast_concept")+"; roles: "+roleSummary.toString() else "The three leads are Gawin, Rinrada and May; registered supporting characters may appear when the story needs them."} Never invent an unregistered character.
+${if(spec.optBoolean("auto_cast")) "Use only the automatically selected cast above; their assigned names, roles and MASTER bindings are immutable across all episodes. Story concept: "+spec.optString("cast_concept")+"; roles: "+roleSummary.toString() else "Use the exact canonical names in the registered cast above, never English nicknames; registered supporting characters may appear when the story needs them."} Never invent an unregistered character.
 ${FlowVisualDirection.identity}
 ${FlowVisualDirection.color}
 ${AutoDirectorContent.femaleFashion}

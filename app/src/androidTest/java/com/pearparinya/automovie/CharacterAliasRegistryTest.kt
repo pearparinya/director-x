@@ -22,6 +22,20 @@ class CharacterAliasRegistryTest {
         val other=scene(master="OTHER_MASTER.png"); CharacterAliasRegistry.apply(other,registry)
         assertTrue(other.getString("flow_action").startsWith("Pinmanee"))
     }
+    @Test fun confirmedAliasUsesPersistedIdAcrossScenes() {
+        val registry=JSONObject()
+        val defs=listOf(JSONObject().put("name","ปิ่นมณี").put("master","P_MASTER.png").put("character_id","persisted-owner"))
+        CharacterAliasRegistry.add(registry,"Kin","ปิ่นมณี","P_MASTER.png","persisted-owner")
+        repeat(3) {
+            val row=scene().put("flow_action","Kin holds a letter.")
+            CharacterAliasRegistry.applyRegistered(row,defs,registry)
+            assertEquals("ปิ่นมณี holds a letter.",row.getString("flow_action"))
+            assertEquals("Pinmanee ไม่เปลี่ยนบทพูด",row.getString("dialogue"))
+        }
+        val wrong=scene().put("flow_action","Kin holds a letter.")
+        CharacterAliasRegistry.applyRegistered(wrong,listOf(JSONObject(defs.single().toString()).put("character_id","other")),registry)
+        assertEquals("Kin holds a letter.",wrong.getString("flow_action"))
+    }
     @Test fun conflictingAliasDoesNotOverwriteFirstIdentity() {
         val registry=JSONObject()
         CharacterAliasRegistry.add(registry,"Pinmanee","ปิ่นมณี","P_MASTER.png")

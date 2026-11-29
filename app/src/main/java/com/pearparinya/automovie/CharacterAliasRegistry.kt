@@ -18,20 +18,31 @@ internal object CharacterAliasRegistry {
     private fun key(alias: String)=alias.trim().lowercase(Locale.ROOT)
     fun identityId(name: String, master: String): String =
         java.util.UUID.nameUUIDFromBytes((name+"\n"+master.lowercase(Locale.ROOT)).toByteArray(Charsets.UTF_8)).toString()
-    fun add(registry: JSONObject, alias: String, name: String, master: String) {
+    fun add(registry: JSONObject, alias: String, name: String, master: String, characterId: String = identityId(name,master)) {
         require(validAlias(alias))
-        require(name.isNotBlank() && master.isNotBlank())
+        require(name.isNotBlank() && master.isNotBlank() && characterId.isNotBlank())
         val entries=registry.optJSONArray("entries") ?: JSONArray().also { registry.put("entries",it) }
         for(i in 0 until entries.length()) {
             val item=entries.getJSONObject(i)
             if(key(item.getString("alias"))==key(alias)) {
                 require(item.getString("name")==name && item.getString("master").equals(master,true)) { "ชื่อนี้เคยจับคู่กับตัวละครอื่นแล้ว" }
-                require(!item.has("character_id") || item.optString("character_id")==identityId(name,master)) { "รหัสตัวละครไม่ตรงกับ MASTER" }
-                item.put("character_id",identityId(name,master))
+                require(!item.has("character_id") || item.optString("character_id")==characterId) { "รหัสตัวละครไม่ตรงกับ MASTER" }
+                item.put("character_id",characterId)
                 return
             }
         }
-        entries.put(JSONObject().put("alias",alias).put("name",name).put("master",master).put("character_id",identityId(name,master)))
+        entries.put(JSONObject().put("alias",alias).put("name",name).put("master",master).put("character_id",characterId))
+    }
+    fun definitions(folder: File, spec: JSONObject): List<JSONObject> {
+        val file = File(folder,"character_identities.json")
+        val previous = if (file.isFile) GeminiStoryFiles.read(file).optJSONArray("entries") ?: JSONArray() else JSONArray()
+        val actors = FlowCast.definitions(spec).map { JSONObject(it.toString()) }
+        val rows = FlowCast.storyRegistry(actors, previous)
+        return actors.mapIndexed { i, actor ->
+            val row = rows.getJSONObject(i)
+            for (field in listOf("character_id","english_name","library_id")) if (row.has(field)) actor.put(field,row.get(field))
+            actor
+        }
     }
     fun read(folder: File): JSONObject = File(folder,"character_aliases.json").let {
         if(it.isFile) GeminiStoryFiles.read(it) else JSONObject().put("entries",JSONArray())
@@ -53,6 +64,7 @@ internal object CharacterAliasRegistry {
             val master=definition.optString("master")
             if(validAlias(alias) && name.isNotBlank() && master.isNotBlank())
                 all.add(Triple(alias,name,master))
+            if(validAlias(name) && master.isNotBlank()) all.add(Triple(name,name,master))
         }
         // Accept explicit library IDs only when the registered identity is unique.
         for (definition in definitions) {

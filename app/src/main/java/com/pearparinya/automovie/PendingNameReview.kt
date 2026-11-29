@@ -23,11 +23,10 @@ internal object PendingNameReview {
     fun collectPending(folder: java.io.File, spec: JSONObject, registry: JSONObject): List<Item> =
         folder.listFiles().orEmpty().sortedBy { it.name }.flatMap { file ->
             val match=Regex("EP([0-9]+)_[0-9]+[.]json[.]pending[.]json").matchEntire(file.name)
-            if(match==null) emptyList() else collect(GeminiStoryFiles.read(file),spec,registry).map { it.copy(ep=match.groupValues[1].toInt()) }
+            if(match==null) emptyList() else collect(GeminiStoryFiles.read(file),spec,registry,CharacterAliasRegistry.definitions(folder,spec)).map { it.copy(ep=match.groupValues[1].toInt()) }
         }
-    fun collect(batch: JSONObject, spec: JSONObject, registry: JSONObject): List<Item> {
+    fun collect(batch: JSONObject, spec: JSONObject, registry: JSONObject, definitions: List<JSONObject> = FlowCast.definitions(spec)): List<Item> {
         val scenes=batch.getJSONArray("scenes")
-        val definitions=FlowCast.definitions(spec)
         val result=mutableListOf<Item>()
         for(i in 0 until scenes.length()) {
             val scene=JSONObject(scenes.getJSONObject(i).toString())
