@@ -1,5 +1,7 @@
 package com.pearparinya.automovie.stand
 
+import com.pearparinya.automovie.UnifiedPowerRegistry
+
 enum class StandAspect(val ratio: String) { VERTICAL("9:16"), LANDSCAPE("16:9") }
 data class StandCinematicRequest(val imagePrompt: String, val videoPrompt: String,
     val references: List<StandOriginalReference>, val continuity: StandContinuityFrame)
@@ -56,6 +58,11 @@ object StandCinematicEngine {
                 appendLine("MASTER " + it.binding.standId + " (" + StandCatalog.find(it.binding.standId)?.name + ") owner " + it.binding.ownerId +
                     " SHA-256 " + it.binding.masterSha256)
             }
+            refs.forEach { ref ->
+                appendLine(ref.binding.standId + ": " + UnifiedPowerRegistry.standDirection(ref.binding.standId))
+                appendLine(ref.binding.ownerId + ": " + UnifiedPowerRegistry.humanDirection(ref.binding.ownerId))
+            }
+            appendLine("Only manifest registered implements at the scripted activation; keep start and end weapon states consistent. Never exchange implements or modify MASTER armor.")
             visibleMovement.forEach {
                 appendLine(it.presence.standId + " position " + it.position + " movement " + it.movement)
             }
