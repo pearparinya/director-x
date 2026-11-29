@@ -74,7 +74,7 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
             require(model in MODELS) { "เลือกโมเดล Groq ที่รองรับ JSON Schema" }
             val match=Regex("Write exactly scenes ([0-9]+) to ([0-9]+)").find(prompt)
             val oneScene=match!=null && match.groupValues[1]==match.groupValues[2]
-            return JSONObject().put("model",model).put("stream",false).put("max_completion_tokens",if(schema.getJSONObject("properties").has("scenes")) { if(oneScene) 2048 else 3072 } else 4096)
+            return JSONObject().put("model",model).put("stream",false).put("max_completion_tokens",if(schema.getJSONObject("properties").has("outline")) 6144 else if(schema.getJSONObject("properties").has("scenes")) { if(oneScene) 2048 else 3072 } else 4096)
                 .put("reasoning_effort","low")
                 .put("messages",JSONArray().put(JSONObject().put("role","user").put("content",prompt)))
                 .put("response_format",JSONObject().put("type","json_schema").put("json_schema",JSONObject()
@@ -84,8 +84,9 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
             val choice=response.optJSONArray("choices")?.optJSONObject(0) ?: error("Groq ไม่ส่งบทกลับ")
             val message=choice.getJSONObject("message")
             require(message.optString("refusal").let { it.isBlank() || it=="null" }) { "Groq ปฏิเสธคำขอนี้ กรุณาตรวจแนวคิดเรื่อง" }
+            if(choice.optString("finish_reason")=="length") throw InvalidStoryResponse("Groq ส่งคำตอบไม่ครบ")
             require(choice.optString("finish_reason")=="stop") { "Groq ส่งคำตอบไม่ครบ ยังไม่บันทึกช่วงนี้ กดทำต่อได้" }
-            return try { JSONObject(message.getString("content")) } catch(_: Exception) { error("Groq ไม่ส่ง JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
+            return try { JSONObject(message.getString("content")) } catch(_: Exception) { throw InvalidStoryResponse("Groq ไม่ส่ง JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
         }
         /** Classify only known codes; never persist/echo raw provider messages, prompts or failed generations. */
         fun failure(status: Int,retryAfter: String?,payload: String): StoryHttpFailure {

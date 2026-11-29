@@ -357,8 +357,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             } catch(e: Exception) {
                 // Transport failures remain resumable; only malformed returned envelopes
                 // may use the legacy path, and never after a split checkpoint was saved.
-                if(e !is org.json.JSONException && e !is IllegalArgumentException) throw e
-                if(!combinedFile.isFile || legacyOutline.isFile || firstPending.isFile || firstAccepted.isFile) throw e
+                if(e !is org.json.JSONException && e !is IllegalArgumentException && e !is InvalidStoryResponse) throw e
+                if((!combinedFile.isFile && e !is InvalidStoryResponse) || legacyOutline.isFile || firstPending.isFile || firstAccepted.isFile) throw e
                 check()
                 GeminiStoryFiles.write(combinedFallback,JSONObject().put("reason",e.message.orEmpty().take(300)))
                 progress(0,"คำตอบรวมไม่สมบูรณ์ • เก็บต้นฉบับและใช้ขั้นตอนเดิม")

@@ -467,6 +467,25 @@ class GeminiStoryTest {
             assertArrayEquals(first,File(folder,"EP01_01.json").readBytes())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun unparseableCombinedResponseFallsBackWithoutRepeating() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-unparseable-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var calls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                calls++
+                when {
+                    prompt.contains("Return both outline and scenes") -> throw InvalidStoryResponse("invalid JSON")
+                    prompt.contains("Plan a complete story") -> outline()
+                    else -> batch(prompt)
+                }
+            }).run(selected)
+            assertEquals(14,calls)
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(File(folder,"creative_first_fallback.json").isFile)
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("resume must not call API") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun malformedCombinedEnvelopeFallsBackWithoutRepeatingOnResume() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-invalid-${UUID.randomUUID()}").apply { mkdirs() }
         try {
