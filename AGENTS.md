@@ -47,3 +47,6 @@ Every development status reply must show the current PR number and clickable URL
 
 ### Mandatory short continuation command
 End every Thai development summary with one short, copy-ready Thai command tailored to the actual remaining work and current PR number. Make it actionable, concise, and unambiguous: continue the same PR, fix remaining items, verify CI, merge and publish the official signed APK when eligible. If blocked, target the actual blocker; if complete, state completion and provide a short verification command instead. This is a convenience for the owner, not a requirement to repeat authorization or a reason to stop authorized work. Include a visual progress bar alongside the numeric percentage.
+
+### Same-chat continuation
+At the end of every development work report, summarize the actual next action and provide exactly one short Thai message the owner can paste directly into the same existing chat to resume the current PR and remaining numbered tasks. Do not require a new chat, new setup, repeated scope, or renewed authorization. Continue authorized work whenever possible without waiting for this message.
