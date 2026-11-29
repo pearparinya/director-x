@@ -12,6 +12,18 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class GeminiStoryTest {
+    @Test fun broadDramaPremiseSelectsRegisteredCastOffline() {
+        val catalog=JSONArray()
+        for (id in listOf("CHAR_101","CHAR_102")) {
+            catalog.put(JSONObject().put("id",id).put("display_name",id).put("character_type","human"))
+        }
+        val proposal=AutoCast.kotlinProposal(catalog,"ความขัดแย้งในชุมชน",setOf("CHAR_101"),"",true)
+        val cast=proposal.getJSONArray("cast")
+        assertEquals(2,cast.length())
+        assertEquals(setOf("CHAR_101","CHAR_102"),(0 until cast.length()).map { cast.getJSONObject(it).getString("library_id") }.toSet())
+        AutoCast.validateStoryRoles(proposal,catalog,setOf("CHAR_101"))
+    }
+
     @Test fun cancelledGenerationDoesNotPersistLateOutline() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cancel-${UUID.randomUUID()}").apply { mkdirs() }
         try {
