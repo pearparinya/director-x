@@ -7,7 +7,8 @@ data class StandProducedStory(val ownership: StandOwnership, val episode: StandE
 object StandStoryProduction {
     fun generate(initial: StandOwnership, type: StandStoryType,
                  mode: StandWritingMode = StandWritingMode.KOTLIN,
-                 priorVitals: Map<String, StandVitals> = emptyMap()): StandProducedStory {
+                 priorVitals: Map<String, StandVitals> = emptyMap(),
+                 availableOwners: List<String> = emptyList()): StandProducedStory {
         require(mode == StandWritingMode.KOTLIN) { "AI mode requires an AI provider" }
         val ranked = StandCombatCatalog.all.sortedWith(compareByDescending<StandCombatProfile> {
             when(type) {
@@ -26,9 +27,9 @@ object StandStoryProduction {
             return id
         }
         val protagonist = if (state.project.channel == StandChannel.PIA) StandCatalog.PIEROS
-            else state.snapshot().values.sorted().firstOrNull() ?: "hero"
+            else state.snapshot().values.sorted().firstOrNull() ?: availableOwners.firstOrNull() ?: "hero"
         val first = select(protagonist, emptySet())
-        val rival = state.snapshot().values.sorted().firstOrNull { it != protagonist } ?: "rival".let {
+        val rival = state.snapshot().values.sorted().firstOrNull { it != protagonist } ?: availableOwners.firstOrNull { it != protagonist } ?: "rival".let {
             if (it == protagonist) "rival-2" else it
         }
         val second = select(rival, setOf(first))
