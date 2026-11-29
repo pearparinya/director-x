@@ -15,6 +15,7 @@ object StandCinematicEngine {
         val frame = StandContinuityEngine.capture(ownership, scene, masters, previous)
         val visible = ownership.standsOf(observerId).isNotEmpty()
         val refs = StandContinuityEngine.originalReferences(ownership, scene, masters, store, visible)
+        StandVisualConsistencyValidator.validate(ownership, scene, masters, visible, refs)
         val byId = scene.presences.associateBy { it.standId }
         require(movement.map { it.presence.standId }.distinct().size == movement.size)
         require(movement.all { byId[it.presence.standId] == it.presence })
