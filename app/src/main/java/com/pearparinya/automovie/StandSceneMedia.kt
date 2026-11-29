@@ -60,6 +60,18 @@ internal object StandSceneMedia {
         }
     }
 
+    fun episodeRequests(archive: StandUniverseArchive, ownership: StandOwnership,
+                        episode: StandPersistentEpisode, records: List<StandMasterRecord>,
+                        masters: StandMasterStore) =
+        requests(ownership, episode.beats, records, masters,
+            archive.weaponStateBefore(ownership.project, episode.number))
+
+    fun episodeCover(archive: StandUniverseArchive, ownership: StandOwnership,
+                     episode: StandPersistentEpisode, owners: Set<String>,
+                     records: List<StandMasterRecord>, masters: StandMasterStore, aspect: StandAspect) =
+        coverRequest(ownership, episode.beats, owners, records, masters, aspect,
+            archive.weaponStateBefore(ownership.project, episode.number))
+
     fun stamp(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest): String? = runCatching {
         val refs = request.references.map {
             val digest = EpisodeMedia.digest(it.file)
