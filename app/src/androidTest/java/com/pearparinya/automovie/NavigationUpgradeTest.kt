@@ -33,6 +33,15 @@ class NavigationUpgradeTest {
                         assertEquals(mode, prefs.getBoolean(modeKey, !mode))
                         assertEquals(snapshot, story.readText())
                         assertTrue(!File(project, "gemini_job/spec.json").exists())
+                        // Exercise a stale service intent directly before any provider can be configured.
+                        ins.runOnMainSync {
+                            // Attach through the actual Android service lifecycle via the foreground activity.
+                            activity.startService(android.content.Intent(activity, GeminiStoryService::class.java).putExtra("project", id))
+                        }
+                        ins.waitForIdleSync()
+                        assertTrue(!GeminiStoryService.running)
+                        assertTrue(!File(project, "gemini_job/status.json").exists())
+                        assertArrayEquals(snapshot.toByteArray(), story.readBytes())
                     } finally {
                         ins.runOnMainSync { activity.finish() }
                         ins.waitForIdleSync()
