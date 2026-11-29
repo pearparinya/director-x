@@ -34,14 +34,15 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             return inspect()
         }
         var problem: IllegalArgumentException? = validateWithSpeechRecovery()
-        for(attempt in 1..3) {
+        var attempt = 0
+        var localRepairs = 0
+        while (problem != null && localRepairs < 64) {
             val issue=problem ?: break
             check()
             val sceneNumber=Regex("ซีน ([0-9]+)").find(issue.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
             val rows=value.optJSONArray("scenes")
             val target=if(rows!=null && sceneNumber!=null) (0 until rows.length()).firstOrNull { rows.getJSONObject(it).optInt("scene")==sceneNumber } else null
-            progress(lastPercent,if(target!=null) "กำลังส่งซีน $sceneNumber ไปแก้ไข • ครั้งที่ $attempt/3 • เก็บซีนอื่นไว้" else "กำลังแก้รูปแบบบท • ครั้งที่ $attempt/3")
-            val marker="\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n"
+
             if(target!=null && rows!=null) {
                 val problemText=issue.message.orEmpty()
                 if(problemText.contains("พบชื่อภาษาอังกฤษ") && problemText.contains("flow_action")) {
@@ -54,19 +55,24 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 if (local != null) {
                     val backup = File(folder, name + ".repair-original.json")
                     if (!backup.exists()) GeminiStoryFiles.write(backup, value)
+                    localRepairs++
                     rows.put(target, local)
                     GeminiStoryFiles.write(pending, value)
                     progress(lastPercent, "ซีน $sceneNumber • ซ่อมข้อมูลด้วย Kotlin โดยไม่เรียก API")
                     problem = validateWithSpeechRecovery()
                     continue
                 }
+                if (attempt >= 3) break
+                attempt++
+                progress(lastPercent,"กำลังส่งซีน $sceneNumber ไปแก้ไข • ครั้งที่ $attempt/3")
+                val marker="\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n"
                 val focused="Repair production directions only. Return JSON with one scene in scenes array. Preserve all original narrative and cast fields."
                 val replacement=generate(focused+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nRepair ONLY scene $sceneNumber. Return scenes array with exactly this one scene. Keep its events and registered identities. Other scenes are frozen. Preserve registered MASTERs, wardrobe, location, time and continuity unless the reported defect requires a correction. Scene to repair:\n"+rows.getJSONObject(target)+ "\nPrevious adjacent scene (read-only):\n"+(rows.optJSONObject(target-1)?.toString() ?: "Not in this batch")+"\nNext adjacent scene (read-only):\n"+(rows.optJSONObject(target+1)?.toString() ?: "Not in this batch"),schema).optJSONArray("scenes")
                 if(replacement==null || replacement.length()!=1 || replacement.optJSONObject(0)?.optInt("scene")!=sceneNumber) {
                     // Keep the original pending batch and try the next route. Do not
                     // commit a malformed repair or overwrite unrelated scenes.
-                    problem=IllegalArgumentException("ซ่อมบทต้องส่งกลับเฉพาะซีน $sceneNumber")
+                    problem=issue
                     continue
                 }
                 val originalScene = rows.getJSONObject(target)
@@ -82,6 +88,9 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 rows.put(target,repairedScene)
             } else if(name=="outline.json" && issue.message.orEmpty().startsWith("ชื่อเรื่อง")) {
                 // Repair only the generated title: do not rewrite the validated plot, cast or episodes.
+                if (attempt >= 3) break
+                attempt++
+                val marker="\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n"
                 val originalTitle=value.optString("title")
                 val titleSchema=JSONObject().put("type","object")
                     .put("properties",JSONObject().put("title",JSONObject().put("type","string")))
@@ -97,6 +106,9 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 GeminiStoryFiles.write(pending,value)
                 throw issue
             } else {
+                if (attempt >= 3) break
+                attempt++
+                val marker="\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n"
                 value=generate(prompt+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nReturn a corrected replacement with the same events and scene numbers. Previous JSON:\n"+value.toString(),schema)
             }
@@ -104,7 +116,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             check()
             problem=validateWithSpeechRecovery()
         }
-        problem?.let { throw IllegalArgumentException("AI ตอบกลับแล้ว แต่รูปแบบบทยังไม่ผ่านหลังแก้ 3 ครั้ง: "+it.message.orEmpty().take(300),it) }
+        problem?.let { throw IllegalArgumentException("AI ตอบกลับแล้ว แต่รูปแบบบทยังไม่ผ่านหลังซ่อมภายในเครื่อง $localRepairs ครั้ง และเรียก AI $attempt ครั้ง: "+it.message.orEmpty().take(300),it) }
         check(); GeminiStoryFiles.write(file,value); pending.delete(); return value
     }
     fun run(spec: JSONObject): JSONObject {
