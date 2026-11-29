@@ -50,7 +50,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     GeminiStoryFiles.write(pending,value)
                     throw issue
                 }
-                val focused=prompt.replace(Regex("Write exactly scenes [0-9]+ to [0-9]+"),"Write exactly scenes $sceneNumber to $sceneNumber")
+                val focused="Repair production directions only. Return JSON with one scene in scenes array. Preserve all original narrative and cast fields."
                 val replacement=generate(focused+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nRepair ONLY scene $sceneNumber. Return scenes array with exactly this one scene. Keep its events and registered identities. Other scenes are frozen. Preserve registered MASTERs, wardrobe, location, time and continuity unless the reported defect requires a correction. Scene to repair:\n"+rows.getJSONObject(target)+ "\nPrevious adjacent scene (read-only):\n"+(rows.optJSONObject(target-1)?.toString() ?: "Not in this batch")+"\nNext adjacent scene (read-only):\n"+(rows.optJSONObject(target+1)?.toString() ?: "Not in this batch"),schema).optJSONArray("scenes")
                 if(replacement==null || replacement.length()!=1 || replacement.optJSONObject(0)?.optInt("scene")!=sceneNumber) {
@@ -59,7 +59,9 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     problem=IllegalArgumentException("ซ่อมบทต้องส่งกลับเฉพาะซีน $sceneNumber")
                     continue
                 }
-                if (!SceneRepairGuard.preservesStory(rows.getJSONObject(target), replacement.getJSONObject(0),
+                val originalScene = rows.getJSONObject(target)
+                val repairedScene = SceneRepairGuard.mergeDirections(originalScene, replacement.getJSONObject(0))
+                if (!SceneRepairGuard.preservesStory(originalScene, repairedScene,
                     repairMixedAudio = problemText.contains("บทพูดกับบรรยายต้องแยกซีน"))) {
                     // Identity or wardrobe corrections require explicit review, not silent replacement.
                     throw IllegalArgumentException("ซีน $sceneNumber: ผลซ่อมบทเปลี่ยนตัวละคร MASTER ชุด บทสนทนา หรือเหตุการณ์ ต้องตรวจสอบก่อน")
@@ -67,7 +69,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 // Preserve the pre-repair batch before replacing any scene.
                 val backup = File(folder, name + ".repair-original.json")
                 if (!backup.exists()) GeminiStoryFiles.write(backup, value)
-                rows.put(target,replacement.getJSONObject(0))
+                rows.put(target,repairedScene)
             } else if(name=="outline.json" && issue.message.orEmpty().startsWith("ชื่อเรื่อง")) {
                 // Repair only the generated title: do not rewrite the validated plot, cast or episodes.
                 val originalTitle=value.optString("title")
