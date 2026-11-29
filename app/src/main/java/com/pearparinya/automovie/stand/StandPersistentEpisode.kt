@@ -64,6 +64,13 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
         check(prefs.edit().putString(key(project),array.toString()).commit())
         history(project)
     }
+    fun appendAi(project: StandProject, expected: List<StandPersistentEpisode>,
+                 episode: StandPersistentEpisode, response: JSONObject): Boolean {
+        val ownership = StandOwnership.restore(project, episode.owners)
+        val bound = StandAiStoryValidation.bindWeaponEvents(ownership, episode, response,
+            weaponStateBefore(project, episode.number))
+        return append(project, expected, bound)
+    }
     fun append(project: StandProject, expected: List<StandPersistentEpisode>,
                episode: StandPersistentEpisode): Boolean = synchronized(lock) {
         if (history(project) != expected) return@synchronized false
