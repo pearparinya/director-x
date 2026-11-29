@@ -8331,11 +8331,11 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             var automaticCreate: (() -> Unit)?=null
             val castButton=Button(this).apply { text=if(chosenChannel=="นายเปีย บ้านคลองขุด") "②.2 ตรวจและเลือกตัวละคร • นายเปียเป็นตัวหลัก" else "②.2 ตรวจและเลือกตัวละครจาก MASTER" }
             val castSummary=TextView(this).apply { text="ยังไม่ได้ยืนยันตัวละคร"; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(146,57,38)) }
-            stepHeader("2","AI เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
+            stepHeader("2","Kotlin เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
             val castModeKey="casting_api_assist_"+project.name
-            var castUseAi=prefs.getBoolean(castModeKey,true)
+            var castUseAi=prefs.getBoolean(castModeKey,false)
             panel.addView(Button(this).apply {
                 fun refresh() { text=if(castUseAi) "โหมดคัดเลือก MASTER: AI + Kotlin" else "โหมดคัดเลือก MASTER: Kotlin" }
                 refresh()
@@ -8771,7 +8771,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
                         require(!autoRunning) { "AI กำลังเลือกตัวละครและอุปกรณ์ • กรุณารอหรือยกเลิก" }
-                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย AI หรือเลือกจาก MASTER ก่อนสร้างบท" }
+                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย Kotlin หรือเลือกจาก MASTER ก่อนสร้างบท" }
                         require(!automaticEquipmentUnresolved) { "การเลือกอุปกรณ์อัตโนมัติยังไม่เสร็จหรือจับคู่ไม่ได้ • ลองใหม่หรือเลือกอุปกรณ์ด้วยตนเอง" }
                         val allCatalog=storyCastingCatalog()
                         val catalog=CastingSelection.filter(allCatalog,selectedActors)
