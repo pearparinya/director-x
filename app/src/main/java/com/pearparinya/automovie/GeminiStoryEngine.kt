@@ -185,7 +185,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 check()
                 val pinned = selectedIds + listOf(presenterId).filter { it.isNotBlank() }
                 try {
-                    AutoCast.kotlinProposal(catalog,spec.optString("premise"),pinned,category,ensemble).also {
+                    (spec.optJSONObject("confirmed_kotlin_cast") ?: AutoCast.kotlinProposal(catalog,spec.optString("premise"),pinned,category,ensemble)).also {
                         AutoCast.validateGenre(it,catalog,category)
                         AutoCast.requirePresenter(it,presenterId)
                         AutoCast.requireNarratedAppearances(it,catalog,spec.optString("premise"))
