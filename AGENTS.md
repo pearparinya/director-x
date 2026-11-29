@@ -41,3 +41,6 @@ Every development report includes PR number and URL (or explicitly no PR yet), v
 
 ### Mandatory PR reporting
 Every development status reply must explicitly display the current PR number and clickable URL near the beginning. If no PR exists, explicitly state that fact; a commit or branch link is not a substitute. Open the round's PR once a meaningful source change is committed, using draft status if verification is incomplete. Reuse the same PR for subsequent fixes and report its number every time.
+
+### Mandatory numbered progress reporting
+Every development status reply must show the current PR number and clickable URL, numbered agreed-scope checklist, completed/total count, remaining count, and numeric completion percentage (completed / total × 100). Count only fully completed items supported by evidence; distinguish partial, pending, blocked and verified work. Keep the checklist denominator stable within a round unless scope changes are explicitly explained. Report CI passed/total separately from overall progress. Never fabricate progress or claim completion before verification.
