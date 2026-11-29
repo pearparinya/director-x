@@ -201,7 +201,18 @@ class StudioActivity : AppCompatActivity() {
 
     // All navigable dialogs use one cancellation route. Never restore a parent
     // from a detached window or override a caller's dismissal cleanup.
+    private fun installDialogBackKey(dialog: AlertDialog) {
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode != android.view.KeyEvent.KEYCODE_BACK) false
+            else {
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && dialog.isShowing) dialog.cancel()
+                true
+            }
+        }
+    }
+
     private fun bindDialogNavigation(dialog: AlertDialog, back: () -> Unit) {
+        installDialogBackKey(dialog)
         var restored = false
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         dialog.setOnCancelListener {
@@ -465,6 +476,7 @@ class StudioActivity : AppCompatActivity() {
         dialog.setOnCancelListener {
             if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
         }
+        if (cancelable) installDialogBackKey(dialog)
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(resources.displayMetrics.widthPixels - dp(24),-2)
@@ -476,6 +488,7 @@ class StudioActivity : AppCompatActivity() {
                 override fun onPreDraw(): Boolean {
                     scroll.viewTreeObserver.removeOnPreDrawListener(this)
                     scroll.scrollTo(0, restoredScroll)
+                    scroll.post { if (dialog.isShowing) scroll.scrollTo(0, restoredScroll) }
                     return true
                 }
             })
@@ -8947,6 +8960,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         dialog.show()
         dialog.onBackPressedDispatcher.addCallback(backCallback)
+        installDialogBackKey(dialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         edit.clearFocus()
