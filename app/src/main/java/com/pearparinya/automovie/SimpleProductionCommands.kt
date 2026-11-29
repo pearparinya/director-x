@@ -226,7 +226,11 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
                 "push_in" -> "Slow, gentle push-in."
                 else -> "Slow, gentle pan."
             }
-            val command=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
+            val baseCommand=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
+            val originalPeople = FlowReferencePrompt.people(scene)
+            val lockedPeople = permanentCast(story, originalPeople)
+            val locked = lockedPeople.zip(originalPeople).filter { (a,b) -> a.optString("outfit") != b.optString("outfit") }.map { it.first }
+            val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
             Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",command)
         }
     }
