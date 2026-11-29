@@ -794,8 +794,8 @@ class GeminiStoryTest {
         } finally { folder.deleteRecursively() }
     }
 
-    @Test fun enginePresenterCastingPersistsOwnerInBothCastingModes() {
-        for (mode in listOf("kotlin","ai")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
+    @Test fun enginePresenterCastingPersistsOwnerInAllCastingModes() {
+        for (mode in listOf("kotlin","ai","ai_kotlin")) for ((category,alias) in listOf("ละครสั้นสะท้อนสังคม" to "Pia",ChannelCatalog.piaStand.label to "Piaros")) {
             val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"presenter-${UUID.randomUUID()}").apply { mkdirs() }
             try {
                 val folder=File(root,"gemini_job").apply { mkdirs() }
@@ -825,7 +825,12 @@ class GeminiStoryTest {
                 assertEquals(id,registry.getJSONObject(0).getString("library_id"))
                 assertArrayEquals(source.readBytes(),File(root,"original_masters/support_00000065.master").readBytes())
                 val before=registry.toString()
-                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ _,_ -> throw stop }).run(selected) }.exceptionOrNull())
+                assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                    if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; error("must not recast confirmed MASTER on resume") }
+                    throw stop
+                }).run(selected) }.exceptionOrNull())
+                assertEquals(0,castingCalls)
+                assertEquals(mode,selected.getString("casting_mode"))
                 assertEquals(before,GeminiStoryFiles.read(File(folder,"character_identities.json")).getJSONArray("entries").toString())
             } finally { root.deleteRecursively() }
         }
