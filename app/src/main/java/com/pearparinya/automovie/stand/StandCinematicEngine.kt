@@ -36,6 +36,7 @@ object StandCinematicEngine {
             appendLine("Setting: " + setting)
             appendLine(StandContinuityEngine.VISUAL_LOCK)
             appendLine("Only render the explicitly bound stands. No text, captions or watermark.")
+            appendLine("For each visible bound owner, design original cinematic human clothing coordinated with their own STAND MASTER palette and motifs, never copying human MASTER clothing. Preserve the STAND armor and silhouette exactly. Keep approved human outfits across continuous scenes; use plot-motivated locations.")
             refs.forEach {
                 appendLine("MASTER " + it.binding.standId + " (" + StandCatalog.find(it.binding.standId)?.name + ") owner " + it.binding.ownerId +
                     " SHA-256 " + it.binding.masterSha256)
