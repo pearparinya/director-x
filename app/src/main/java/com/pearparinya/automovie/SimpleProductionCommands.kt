@@ -138,6 +138,7 @@ For each listed character, use only their own attached MASTER for their identity
     }
     fun imageTasks(story: JSONObject,number: Int,coverSelection: Map<String,Set<String>> = emptyMap()): List<Task> = buildList {
         LandscapeProduction.requirePlan(story)
+        val weaponFrames = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) SceneWeaponLedger.replay(story) else emptyMap()
         val ep=episode(story,number); val rows=ep.getJSONArray("scenes"); val single=story.getJSONArray("episodes").length()==1
         fun poster(overall: Boolean,ratio: String) {
             val scope=if(overall) "STORY" else "EP%02d".format(number)
@@ -185,6 +186,7 @@ ${referenceBindings(visiblePeople)}
 CHARACTERS AND OUTFITS:
 ${cast(visiblePeople)}
 ${powerVisuals(story,visiblePeople)}
+${SceneWeaponLedger.direction(weaponFrames[number to n],visiblePeople,false)}
 ${if (visiblePeople.any { it.optString("wardrobe_source").isNotBlank() }) "WARDROBE CONTINUITY: Apply the per-character wardrobe source rules below. Do not copy MASTER clothing for SCENE_OUTFIT characters. Preserve the chosen outfit across scenes on the same story day." else wardrobeContinuity}
 ${WardrobeContext.image}
 ${FlowReferencePrompt.visibleCastLock(visiblePeople)}
@@ -233,6 +235,7 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
     }
     private fun xml(value: String): String = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
     fun videoTasks(story: JSONObject,number: Int): List<Task> {
+        val weaponFrames = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) SceneWeaponLedger.replay(story) else emptyMap()
         val rows=episode(story,number).getJSONArray("scenes")
         return (0 until rows.length()).map { i ->
             val scene=rows.getJSONObject(i); val n=scene.getInt("scene"); val id="EP%02d_SC%03d".format(number,n)
@@ -248,7 +251,7 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
             val lockedPeople = permanentCast(story, originalPeople)
             val locked = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) lockedPeople.filter { it.optString("outfit").isNotBlank() } else emptyList()
             val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
-            Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",listOf(command,powerVisuals(story,lockedPeople)).filter { it.isNotBlank() }.joinToString("\n"))
+            Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",listOf(command,powerVisuals(story,lockedPeople),SceneWeaponLedger.direction(weaponFrames[number to n],lockedPeople,true)).filter { it.isNotBlank() }.joinToString("\n"))
         }
     }
     /** Render image references by attachment position; stored IDs are not sent as matching rules. */
