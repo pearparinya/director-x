@@ -1,6 +1,7 @@
 package com.pearparinya.automovie
 
 import org.json.JSONObject
+import com.pearparinya.automovie.stand.StandOwnership
 
 /** Replay persisted structured events in episode order; never infer events from prose. */
 internal object SceneWeaponLedger {
@@ -22,6 +23,7 @@ internal object SceneWeaponLedger {
                 val visible = FlowReferencePrompt.people(scene).mapNotNull(::profile).toSet()
                 val events = scene.optJSONArray("weapon_events")
                 require(!scene.has("weapon_events") || events != null) { "Invalid weapon_events" }
+                try {
                 val actions = (0 until (events?.length() ?: 0)).map { i ->
                     val event = requireNotNull(events).getJSONObject(i)
                     WeaponStateMachine.Action(event.getString("profile_id"), event.getString("weapon"),
@@ -31,9 +33,23 @@ internal object SceneWeaponLedger {
                 state = WeaponStateMachine.transition(start, actions, visible)
                 val key = ep.getInt("ep") to scene.getInt("scene")
                 require(frames.put(key, Frame(start, state)) == null) { "Duplicate scene" }
+                } catch (e: Exception) {
+                    throw IllegalArgumentException("EP ${ep.getInt(\"ep\")} ซีน ${scene.getInt(\"scene\")}: weapon_events: ${e.message}", e)
+                }
             }
         }
         return frames
+    }
+    /** Dedicated STAND path: validate explicit events against actual project ownership and summoned presence. */
+    fun standFrame(ownership: StandOwnership, scene: com.pearparinya.automovie.stand.StandStoryScene,
+                   previous: Map<String, WeaponStateMachine.State>,
+                   actions: List<WeaponStateMachine.Action>): Frame {
+        val summoned = scene.presences.filter { it.visibleTo(true) }
+        val visible = summoned.map { it.standId }.toSet() + scene.presences.map { it.ownerId }
+        val start = previous.filterKeys { !it.startsWith("ST-") || it in visible }
+        val end = WeaponStateMachine.transition(start, actions, visible,
+            ownership.project.channel, ownership.snapshot())
+        return Frame(start, end)
     }
     fun direction(frame: Frame?, people: List<JSONObject>, video: Boolean): String {
         if (frame == null) return ""
