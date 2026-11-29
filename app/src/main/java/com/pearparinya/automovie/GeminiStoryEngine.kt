@@ -372,14 +372,21 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                     progress(lastPercent,"${e.message} • ทำต่อทีละ 1 ซีน")
                     continue
                 }
-                val rows=batch.getJSONArray("scenes"); for(n in 0 until rows.length()) {
-                    val scene=JSONObject(rows.getJSONObject(n).toString())
-                    if(ChannelCatalog.performance(spec).isNotBlank()) scene.put("story_tone","comedy")
-                    val genreInfo=ChannelCatalog.stamp(JSONObject().put("category",category))
-                    if(genreInfo.optInt("category_version")==2) listOf("category_id","category_style","story_tone").forEach { scene.put(it,genreInfo.get(it)) }
+                val rows=batch.getJSONArray("scenes")
+                val snapshots=(0 until rows.length()).map { rows.getJSONObject(it).toString() }
+                val comedy=ChannelCatalog.performance(spec).isNotBlank()
+                val genreInfo=ChannelCatalog.stamp(JSONObject().put("category",category))
+                val genreFields=if(genreInfo.optInt("category_version")==2)
+                    listOf("category_id","category_style","story_tone").associateWith { genreInfo.get(it) } else emptyMap()
+                val prepared=OrderedSceneWork.map(snapshots,cancelled) { raw ->
+                    val scene=JSONObject(raw)
+                    if(comedy) scene.put("story_tone","comedy")
+                    genreFields.forEach { (key,value) -> scene.put(key,value) }
                     for(field in listOf("image_prompt","flow_prompt")) scene.put(field,LandscapeProduction.reframeText(scene.getString(field)))
-                    scenes.put(scene)
+                    scene
                 }
+                check()
+                prepared.forEach { scenes.put(it) }
                 if (spec.optInt("story_cast_policy") == 1) completedMasters.addAll(visibleMasters(rows))
                 completed+=size; start+=size
                 lastPercent=(completed*100/(eps.length()*sceneCount)).coerceAtMost(99)
@@ -554,5 +561,28 @@ internal object PresenterIdentityRouting {
         require(installed.isFile && MasterLibrary.digest(installed.readBytes()) == owner.getString("sha256")) { "MASTER ผู้ดำเนินเรื่องไม่ตรงกับทะเบียนเจ้าของ" }
         require(actors.none { it !== presenter && (it.optString("english_name").equals("Pia", true) || it.optString("english_name").equals("Piaros", true)) }) { "ชื่อผู้ดำเนินเรื่องซ้ำกับตัวละครอื่น" }
         presenter.put("english_name", alias)
+    }
+}
+
+/** Only independent local transformations run concurrently; publish in original order. */
+internal object OrderedSceneWork {
+    fun <T,R> map(input: List<T>, cancelled: () -> Boolean, transform: (T) -> R): List<R> {
+        if(cancelled()) throw CancellationException()
+        if(input.size<=1) return input.map { if(cancelled()) throw CancellationException(); transform(it) }
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(minOf(2,input.size))
+        val futures=mutableListOf<java.util.concurrent.Future<R>>()
+        try {
+            input.forEach { item -> futures.add(pool.submit<R> {
+                if(cancelled() || Thread.currentThread().isInterrupted) throw CancellationException()
+                transform(item)
+            }) }
+            return futures.map { future ->
+                if(cancelled()) throw CancellationException()
+                try { future.get() } catch(e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+            }.also { if(cancelled()) throw CancellationException() }
+        } finally {
+            futures.forEach { if(!it.isDone) it.cancel(true) }
+            pool.shutdownNow()
+        }
     }
 }
