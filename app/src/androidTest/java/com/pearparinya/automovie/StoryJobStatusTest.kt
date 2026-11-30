@@ -9,6 +9,40 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun speechPolishPreservesSpeakerOrderAndRejectsInvalidTurns() {
+        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val before=scene.toString()
+        var saves=0
+        assertTrue(runCatching { SceneSpeechPolish.confirm(scene,"dialogue","บรรทัดเดียว") { saves++ } }.isFailure)
+        assertEquals(before,scene.toString())
+        assertTrue(runCatching { SceneSpeechPolish.confirm(scene,"dialogue","คำพูดยาวมาก".repeat(100)+"\nดี") { saves++ } }.isFailure)
+        assertEquals(before,scene.toString())
+        assertEquals(0,saves)
+        SceneSpeechPolish.confirm(scene,"dialogue","มาแล้วนะ\nดีจัง") { saves++ }
+        val turns=ProductionCommandCheck.dialogueTurns(scene)
+        assertEquals(listOf("A","B"),turns.map { it.speaker })
+        assertEquals(listOf("มาแล้วนะ","ดีจัง"),turns.map { it.text })
+        assertEquals(1,saves)
+        assertEquals("needs_revision",scene.getString("user_review"))
+        assertFalse(scene.has("flow_image_revision"))
+    }
+
+    @Test fun speechPolishFailedProviderAndFailedSaveKeepOriginal() {
+        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val before=scene.toString()
+        var calls=0
+        val proposal=SceneSpeechPolish.request { calls++; throw java.io.IOException("HTTP 503") }
+        assertNull(proposal)
+        assertEquals(1,calls)
+        assertEquals(before,scene.toString())
+        assertTrue(runCatching {
+            SceneSpeechPolish.confirm(scene,"dialogue","มาแล้วนะ\nดีจัง") { throw java.io.IOException("disk full") }
+        }.isFailure)
+        assertEquals(before,scene.toString())
+    }
+
+
+
 
     @Test fun kotlinStoryServiceWritesCompleteDraftWithoutProviderRequests() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
