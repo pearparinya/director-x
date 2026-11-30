@@ -147,6 +147,75 @@ class StoryJobStatusTest {
 
 
 
+
+    @Test fun createNewStoryFromHomeUsesNoStoryApi() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val oldChannel=prefs.getString("selected_story_channel",null)
+        val allowed=StoryProvider.allowedIds(context)
+        val base=java.io.File(context.filesDir,"studio")
+        val before=base.listFiles().orEmpty().toSet()
+        val requests=GeminiStoryService.generationRequests.get()
+        val posts=StoryHttpAttempts.total()
+        fun click(text: String) {
+            val deadline=android.os.SystemClock.elapsedRealtime()+12000
+            while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val window=instrumentation.uiAutomation.rootInActiveWindow
+                for (match in window?.findAccessibilityNodeInfosByText(text).orEmpty()) {
+                    if (match.text?.toString()?.contains(text)!=true) continue
+                    var node: android.view.accessibility.AccessibilityNodeInfo?=match
+                    while(node!=null) {
+                        if(node.isClickable && node.isVisibleToUser &&
+                            node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
+                        node=node.parent
+                    }
+                }
+                Thread.sleep(100)
+            }
+            fail("Could not click Studio control: $text")
+        }
+        try {
+            StoryProvider.setAllowed(context,emptySet())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
+                click("สร้างเรื่องใหม่")
+                click(ChannelCatalog.channel)
+                click(category.menuLabel)
+                click(ChannelCatalog.shortTopics(category.id).first())
+                click("คลิปสั้น")
+                click("แนะนำเริ่มต้น")
+                click("กดครั้งเดียว")
+                val deadline=android.os.SystemClock.elapsedRealtime()+45000
+                var job: java.io.File?=null
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    job=(base.listFiles().orEmpty().toSet()-before)
+                        .map { project -> java.io.File(project,"gemini_job") }
+                        .firstOrNull { folder -> java.io.File(folder.parentFile,"story.json").isFile }
+                    if(job!=null) break
+                    Thread.sleep(100)
+                }
+                val folder=requireNotNull(job) { "The Create Story screen did not save a complete draft" }
+                val story=GeminiStoryFiles.read(java.io.File(folder.parentFile,"story.json"))
+                val spec=GeminiStoryFiles.read(java.io.File(folder,"spec.json"))
+                val status=GeminiStoryFiles.read(java.io.File(folder,"status.json"))
+                assertEquals(ClipPlan.count(spec),story.getInt("scene_count"))
+                assertEquals(0L,status.getLong("logical_requests"))
+                assertEquals(0L,status.getLong("http_post_attempts"))
+                assertEquals(requests,GeminiStoryService.generationRequests.get())
+                assertEquals(posts,StoryHttpAttempts.total())
+            }
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel).commit()
+            StoryProvider.setAllowed(context,allowed)
+            (base.listFiles().orEmpty().toSet()-before).filter { java.io.File(it,"gemini_job/spec.json").isFile }
+                .forEach { it.deleteRecursively() }
+        }
+    }
+
     @Test fun kotlinStoryServiceWritesCompleteDraftWithoutProviderRequests() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
