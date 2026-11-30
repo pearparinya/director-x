@@ -8969,13 +8969,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         Thread {
             val schema=JSONObject().put("type","object").put("properties",JSONObject().put("text",JSONObject().put("type","string"))).put("required",JSONArray().put("text"))
             val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Polish the original wording while preserving its meaning and speaker; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. ${if(multi) "Return text containing exactly one line per original turn, in the same order, without speaker labels. Never merge or split turns." else ""} Scene: $sceneContext"""
-            val proposal=runCatching {
+            val proposal=SceneSpeechPolish.request {
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),
                     { stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 client.generate(prompt,schema).optString("text").trim()
-            }.getOrNull()?.takeIf { it.isNotBlank() }
+            }
             runOnUiThread {
                 if (!progress.isShowing || stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null)
@@ -9033,32 +9033,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val value=edit.text.toString().trim()
             if(value.isBlank()) { notice("กรุณาระบุบทหรือเลือกใช้บทเดิม"); return@setOnClickListener }
             if(project.name!=projectId || scene.toString()!=snapshot || plan?.let { current -> rows(current).none { it===scene } } != false) { dialog.dismiss(); notice("ซีนเปลี่ยนแล้ว กรุณาขอข้อเสนอใหม่"); return@setOnClickListener }
-            val turns=ProductionCommandCheck.dialogueTurns(scene)
-            val lines=value.lines().map { it.trim() }
-            if(turns.isNotEmpty() && (lines.size!=turns.size || lines.any { it.isBlank() })) {
-                notice("กรุณารักษาจำนวนและลำดับบทพูดเดิม หนึ่งบรรทัดต่อหนึ่งช่วง"); return@setOnClickListener
-            }
-            val assessment=EightSecondDialoguePlanner.assess(if(turns.isEmpty()) listOf(
-                EightSecondDialoguePlanner.Turn(scene.optString("speaker"),value)
-            ) else turns.mapIndexed { index, turn -> EightSecondDialoguePlanner.Turn(turn.speaker,lines[index]) })
-            if(!assessment.fits) {
-                notice(assessment.warning.orEmpty())
-                return@setOnClickListener
-            }
-            val previous=JSONObject(snapshot)
-            if(turns.isEmpty()) scene.put(field,value) else {
-                val updated=JSONArray(previous.getJSONArray("dialogue_turns").toString())
-                lines.forEachIndexed { index, line -> updated.getJSONObject(index).put("text",line) }
-                scene.put("dialogue_turns",updated)
-            }
-            scene.put("user_review","needs_revision")
-            scene.remove("flow_image_revision")
-            val saved=runCatching { saveStory() }
+            val saved=runCatching { SceneSpeechPolish.confirm(scene,field,value) { saveStory() } }
             if(saved.isFailure) {
-                for(key in listOf(field,"dialogue_turns","user_review","flow_image_revision")) {
-                    if(previous.has(key)) scene.put(key,previous.get(key)) else scene.remove(key)
-                }
-                notice("บันทึกข้อเสนอไม่ได้ • ใช้บทเดิม")
+                notice(saved.exceptionOrNull()?.message ?: "บันทึกข้อเสนอไม่ได้ • ใช้บทเดิม")
                 return@setOnClickListener
             }
             confirmed=true; dialog.dismiss(); render()
