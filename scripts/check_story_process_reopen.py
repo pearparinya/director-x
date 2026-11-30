@@ -9,13 +9,16 @@ PACKAGE = "com.pearparinya.automovie"
 PROJECT = "ci-process-reopen"
 FOLDER = f"files/studio/{PROJECT}/gemini_job"
 posts = []
+raw_posts = []
 lock = threading.Lock()
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw_body = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(raw_body.decode("utf-8"))
         with lock:
             posts.append(body)
+            raw_posts.append(raw_body)
         payload = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": '{"ok":true}'}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -67,6 +70,8 @@ try:
     assert before["state"] == "paused", before
     assert before["http_post_attempts"] == count() == 1, before
     assert posts[0]["messages"][0]["content"] == "recovery-probe"
+    original_prompt_utf8 = posts[0]["messages"][0]["content"].encode("utf-8")
+    original_request_utf8 = raw_posts[0]
     launch()
     adb("shell", "am", "force-stop", PACKAGE)
     assert subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True).returncode != 0
@@ -76,6 +81,9 @@ try:
     assert after["state"] == "paused", after
     assert after["http_post_attempts"] == count() == 1, after
     assert after["logical_requests"] == before["logical_requests"] == 1, after
+    assert raw_posts == [original_request_utf8], "HTTP request bytes changed or a duplicate POST was sent"
+    assert posts[0]["messages"][0]["content"].encode("utf-8") == original_prompt_utf8
+    assert after == before, "Persisted status changed during process reopen"
     print("Process force-stop/relaunch: external HTTP POST count 1 -> 1; persisted paused state unchanged")
 finally:
     try:
