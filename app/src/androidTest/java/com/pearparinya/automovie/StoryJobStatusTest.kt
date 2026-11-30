@@ -8,6 +8,219 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
+
+    @Test fun realServiceStartCancelResumeAndSwitchProjects() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val a="lifecycle-"+java.util.UUID.randomUUID()
+        val b="lifecycle-"+java.util.UUID.randomUUID()
+        fun folder(id: String)=java.io.File(context.filesDir,"studio/$id/gemini_job")
+        fun snapshot(id: String)=GeminiStoryFiles.read(java.io.File(folder(id),"status.json"))
+        fun await(condition: () -> Boolean) {
+            val deadline=android.os.SystemClock.elapsedRealtime()+15000
+            while(!condition()) {
+                check(android.os.SystemClock.elapsedRealtime()<deadline) { "Service lifecycle timeout" }
+                Thread.sleep(25)
+            }
+        }
+        val entered=java.util.concurrent.LinkedBlockingQueue<String>()
+        val release=java.util.concurrent.Semaphore(0)
+        fun send(id: String,cancel: Boolean=false) {
+            instrumentation.runOnMainSync {
+                val intent=android.content.Intent(context,GeminiStoryService::class.java)
+                    .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true)
+                if(cancel) intent.action=GeminiStoryService.CANCEL
+                context.startService(intent)
+            }
+        }
+        fun idle() {
+            await { !GeminiStoryService.running && GeminiStoryService.projectId==null }
+            instrumentation.waitForIdleSync()
+        }
+        assertFalse(GeminiStoryService.running)
+        GeminiStoryService.debugLifecycleFixture={ id,cancelled ->
+            StoryHttpAttempts.record("fixture")
+            entered.put(id)
+            while(!cancelled() && !release.tryAcquire(25,java.util.concurrent.TimeUnit.MILLISECONDS)) {}
+        }
+        try {
+            send(a)
+            assertEquals(a,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1L,snapshot(a).getLong("http_post_attempts"))
+            send(a,true)
+            idle()
+            assertEquals("paused",snapshot(a).getString("state"))
+            send(b)
+            assertEquals(b,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1L,snapshot(b).getLong("http_post_attempts"))
+            release.release()
+            idle()
+            send(a)
+            assertEquals(a,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(2L,snapshot(a).getLong("http_post_attempts"))
+            assertEquals(1L,snapshot(b).getLong("http_post_attempts"))
+            release.release()
+            idle()
+            assertEquals("complete",snapshot(a).getString("state"))
+        } finally {
+            release.release()
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            GeminiStoryService.debugLifecycleFixture=null
+            idle()
+            folder(a).parentFile!!.deleteRecursively()
+            folder(b).parentFile!!.deleteRecursively()
+        }
+    }
+
+
+    @Test fun groqTransportRetryPersistsAndIsolatesProjectAttempts() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "groq-transport-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        val posts=mutableListOf<String>()
+        val codes=java.util.ArrayDeque(listOf(503,200,200,200))
+        var clock=0L
+        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("ok",JSONObject().put("type","boolean")))
+        val client=GroqClient("fixture-only",GroqClient.MODELS.first(),{false},
+            openConnection={
+                val code=codes.removeFirst()
+                object: java.net.HttpURLConnection(java.net.URL(GroqClient.ENDPOINT)) {
+                    val body=java.io.ByteArrayOutputStream()
+                    override fun connect() {}
+                    override fun disconnect() {}
+                    override fun usingProxy()=false
+                    override fun getOutputStream(): java.io.OutputStream {
+                        assertEquals("POST",requestMethod)
+                        return body
+                    }
+                    override fun getResponseCode(): Int {
+                        posts.add(JSONObject(body.toString("UTF-8")).getJSONArray("messages").getJSONObject(0).getString("content"))
+                        return code
+                    }
+                    override fun getErrorStream()=java.io.ByteArrayInputStream("{}".toByteArray())
+                    override fun getInputStream(): java.io.InputStream {
+                        val response=JSONObject().put("choices",org.json.JSONArray().put(JSONObject()
+                            .put("finish_reason","stop").put("message",JSONObject().put("content",JSONObject().put("ok",true).toString()))))
+                        return java.io.ByteArrayInputStream(response.toString().toByteArray(Charsets.UTF_8))
+                    }
+                }
+            },pacer=GroqRequestPacer({clock},{clock+=it}),
+            retry=StoryRequestRetry(now={clock},pause={clock+=it},maxRetries=1))
+        fun runProject(file: java.io.File, prompt: String, expected: Long) {
+            val metrics=StoryProjectRequestMetrics(if(file.exists()) GeminiStoryFiles.read(file) else null)
+            StoryHttpAttempts.bind(metrics.http) { GeminiStoryFiles.write(file,metrics.snapshot(JSONObject())) }
+            try {
+                assertTrue(client.generate(prompt,schema).getBoolean("ok"))
+                assertEquals(expected,metrics.http.get())
+                assertEquals(expected,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+            } finally { StoryHttpAttempts.unbind() }
+        }
+        try {
+            val a=java.io.File(root,"a/status.json").apply { parentFile!!.mkdirs() }
+            val b=java.io.File(root,"b/status.json").apply { parentFile!!.mkdirs() }
+            runProject(a,"project-a",2)
+            runProject(b,"project-b",1)
+            runProject(a,"project-a-resume",3)
+            assertEquals(listOf("project-a","project-a","project-b","project-a-resume"),posts)
+            assertTrue(codes.isEmpty())
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @org.junit.Test fun projectHttpCounterExcludesOtherThreads() {
+        val project=java.util.concurrent.atomic.AtomicLong()
+        StoryHttpAttempts.bind(project)
+        try {
+            StoryHttpAttempts.record("fixture")
+            val other=Thread { StoryHttpAttempts.record("fixture") }
+            other.start(); other.join()
+            StoryHttpAttempts.record("fixture")
+            org.junit.Assert.assertEquals(2L,project.get())
+        } finally { StoryHttpAttempts.unbind() }
+        StoryHttpAttempts.record("fixture")
+        org.junit.Assert.assertEquals(2L,project.get())
+    }
+    @Test fun projectHttpCounterSwitchAndRecoveryDoNotLeak() {
+        val first=java.util.concurrent.atomic.AtomicLong(7L)
+        val second=java.util.concurrent.atomic.AtomicLong()
+        StoryHttpAttempts.bind(first)
+        try {
+            StoryHttpAttempts.record("groq")
+            StoryHttpAttempts.record("gemini")
+        } finally { StoryHttpAttempts.unbind() }
+        StoryHttpAttempts.bind(second)
+        try { StoryHttpAttempts.record("groq") }
+        finally { StoryHttpAttempts.unbind() }
+        val recovered=java.util.concurrent.atomic.AtomicLong(first.get())
+        StoryHttpAttempts.bind(recovered)
+        try { StoryHttpAttempts.record("gemini") }
+        finally { StoryHttpAttempts.unbind() }
+        assertEquals(9L,first.get())
+        assertEquals(1L,second.get())
+        assertEquals(10L,recovered.get())
+    }
+
+    @Test fun httpAttemptPersistsBeforeHeartbeatAndRestores() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "http-persist-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val file=java.io.File(root,"status.json")
+            val first=StoryProjectRequestMetrics(null)
+            StoryHttpAttempts.bind(first.http) { GeminiStoryFiles.write(file,first.snapshot(JSONObject())) }
+            try {
+                StoryHttpAttempts.record("fixture")
+                assertEquals(1L,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+                StoryHttpAttempts.record("fixture")
+            } finally { StoryHttpAttempts.unbind() }
+            val resumed=StoryProjectRequestMetrics(GeminiStoryFiles.read(file))
+            assertEquals(2L,resumed.http.get())
+            StoryHttpAttempts.bind(resumed.http) { GeminiStoryFiles.write(file,resumed.snapshot(JSONObject())) }
+            try { StoryHttpAttempts.record("fixture") } finally { StoryHttpAttempts.unbind() }
+            assertEquals(3L,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun projectMetricsRestoreFromPersistedStatusWithoutCrossProjectLeak() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "request-metrics-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val a=java.io.File(root,"a/status.json").apply { parentFile!!.mkdirs() }
+            val b=java.io.File(root,"b/status.json").apply { parentFile!!.mkdirs() }
+            val first=StoryProjectRequestMetrics(null)
+            first.logical.incrementAndGet()
+            StoryHttpAttempts.bind(first.http)
+            try { StoryHttpAttempts.record("groq"); StoryHttpAttempts.record("gemini") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(a,first.snapshot(JSONObject().put("state","paused")))
+            val second=StoryProjectRequestMetrics(null)
+            second.logical.incrementAndGet()
+            StoryHttpAttempts.bind(second.http)
+            try { StoryHttpAttempts.record("groq") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(b,second.snapshot(JSONObject()))
+            val resumed=StoryProjectRequestMetrics(GeminiStoryFiles.read(a))
+            resumed.logical.incrementAndGet()
+            StoryHttpAttempts.bind(resumed.http)
+            try { StoryHttpAttempts.record("gemini") }
+            finally { StoryHttpAttempts.unbind() }
+            GeminiStoryFiles.write(a,resumed.snapshot(JSONObject()))
+            assertEquals(2L,GeminiStoryFiles.read(a).getLong("logical_requests"))
+            assertEquals(3L,GeminiStoryFiles.read(a).getLong("http_post_attempts"))
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("logical_requests"))
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @org.junit.Test fun kotlinStageAndTransportCountersAreDistinct() {
+        val status=StoryJobStatus(null,0)
+        status.setTask("Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
+        val snapshot=status.update("running",0,"เตรียมงาน","groq","preparing")
+            .put("logical_requests",1).put("http_post_attempts",3)
+        val text=StoryStatusText.format(snapshot,true)
+        org.junit.Assert.assertTrue(text.contains("Kotlin วางโครงสร้างและตรวจ MASTER"))
+        org.junit.Assert.assertTrue(text.contains("Engine 1 คำขอ"))
+        org.junit.Assert.assertTrue(text.contains("HTTP POST 3 ครั้ง"))
+    }
+
     @Test fun sceneRequestTotalsAndElapsedTimeSurviveResume() {
         var clock = 0L
         val first = StoryJobStatus(null, 0, { clock }, { 1000L })

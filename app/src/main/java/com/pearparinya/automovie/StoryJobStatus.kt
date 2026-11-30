@@ -77,6 +77,7 @@ internal class StoryJobStatus(previous: JSONObject?, checkpoint: Int,
     }
     @Synchronized fun setTask(message: String) {
         val task=when {
+            message.startsWith("Kotlin") -> "Kotlin วางโครงสร้างและตรวจ MASTER"
             message.contains("เลือก MASTER") -> "เลือกตัวละคร"
             message.contains("โครงเรื่อง") -> "วางโครงเรื่อง"
             message.startsWith("เขียน EP") -> message.take(80)
@@ -159,6 +160,7 @@ internal object StoryStatusText {
                 ?.let { "${it.optString("provider")}: ${it.optString("reason")}" }
         }
         val history=if(!details || rows.isEmpty()) "" else "\nการลองล่าสุด:\n"+rows.joinToString("\n")
+        val counters=if(status.has("http_post_attempts")) "\nEngine ${status.optLong("logical_requests")} คำขอ • HTTP POST ${status.optLong("http_post_attempts")} ครั้ง (รวมลองใหม่)" else ""
         val task=status.optString("task").takeIf { it.isNotBlank() }?.let { "\nขั้นตอน: $it" }.orEmpty()
         val message=if(status.optString("message").contains("cerebras",ignoreCase=true)) "กดทำต่อเพื่อใช้ API ที่ตั้งค่าปัจจุบัน" else status.optString("message")
         val scope = status.optString("metric_scope")
@@ -179,6 +181,6 @@ internal object StoryStatusText {
                 if (status.has("prompt_bytes")) append("\nขนาดคำสั่งล่าสุด ${status.optInt("prompt_bytes")} ไบต์")
             }
         }
-        return "$provider • ซีนที่ผ่านตรวจ ${status.optInt("percent").coerceIn(0,100)}%\nสถานะ: $label\nใช้เวลา $time$sceneCount$eta$phase$task$measured\n${if(state=="awaiting_outline") "เปิดงานเขียนบท แล้วกดทำต่อ • ใช้โครงเรื่องเดิม ไม่ต้องยืนยันอีก" else message}$history\nอัปเดตล่าสุด: $update"
+        return "$provider • ซีนที่ผ่านตรวจ ${status.optInt("percent").coerceIn(0,100)}%\nสถานะ: $label\nใช้เวลา $time$sceneCount$eta$phase$task$counters$measured\n${if(state=="awaiting_outline") "เปิดงานเขียนบท แล้วกดทำต่อ • ใช้โครงเรื่องเดิม ไม่ต้องยืนยันอีก" else message}$history\nอัปเดตล่าสุด: $update"
     }
 }

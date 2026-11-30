@@ -80,10 +80,11 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
         fun parseResponse(response: JSONObject): JSONObject {
             require(response.optJSONObject("promptFeedback")?.optString("blockReason").isNullOrBlank()) { "Gemini ไม่รับคำขอนี้ กรุณาตรวจแนวคิดเรื่อง ไม่มีการเปลี่ยนคำเพื่อเลี่ยงข้อจำกัด" }
             val candidate=response.optJSONArray("candidates")?.optJSONObject(0) ?: error("Gemini ไม่ส่งบทกลับ กรุณาลองใหม่")
+            if(candidate.optString("finishReason")=="MAX_TOKENS") throw InvalidStoryResponse("Gemini ส่งคำตอบไม่ครบ")
             require(candidate.optString("finishReason")=="STOP") { "Gemini ส่งคำตอบไม่ครบหรือหยุดคำขอ ยังไม่บันทึกช่วงนี้ กดทำต่อเพื่อลองใหม่" }
             val parts=candidate.getJSONObject("content").getJSONArray("parts")
             val text=(0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
-            return try { JSONObject(text) } catch(_: Exception) { error("คำตอบ Gemini ไม่ใช่ JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
+            return try { JSONObject(text) } catch(_: Exception) { throw InvalidStoryResponse("คำตอบ Gemini ไม่ใช่ JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
         }
     }
 }

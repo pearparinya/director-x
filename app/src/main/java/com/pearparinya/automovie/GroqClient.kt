@@ -7,21 +7,23 @@ import java.net.URL
 import java.util.concurrent.CancellationException
 
 /** Fixed Groq endpoint; credentials never enter prompts, files, URLs or error messages. */
-internal class GroqClient(private val apiKey: String,private val model: String,private val cancelled: () -> Boolean,private val onWait: (Int)->Unit={},private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true): StoryTextClient {
-    private val pacer=GroqRequestPacer()
+internal class GroqClient(private val apiKey: String,private val model: String,private val cancelled: () -> Boolean,private val onWait: (Int)->Unit={},private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true,
+    private val openConnection: () -> HttpURLConnection = { URL(ENDPOINT).openConnection() as HttpURLConnection },
+    private val pacer: GroqRequestPacer = GroqRequestPacer(),
+    private val retry: StoryRequestRetry = StoryRequestRetry()): StoryTextClient {
     @Volatile private var connection: HttpURLConnection?=null
     override fun cancel() { connection?.disconnect() }
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=120000
     override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
     override fun availableDelayMillis(): Long = pacer.remainingMillis()
-    override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) StoryRequestRetry().execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
+    override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) retry.execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
     private fun generateOnce(prompt: String,schema: JSONObject): JSONObject {
         if(cancelled()) throw CancellationException()
         pacer.await(cancelled,onWait)
         onWait(0)
         val body=request(model,prompt,schema)
-        val conn=URL(ENDPOINT).openConnection() as HttpURLConnection
+        val conn=openConnection()
         connection=conn
         val deadline=StoryConnectionDeadline(conn,connectTimeoutMillis+readTimeoutMillis)
         try {
@@ -74,7 +76,7 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
             require(model in MODELS) { "เลือกโมเดล Groq ที่รองรับ JSON Schema" }
             val match=Regex("Write exactly scenes ([0-9]+) to ([0-9]+)").find(prompt)
             val oneScene=match!=null && match.groupValues[1]==match.groupValues[2]
-            return JSONObject().put("model",model).put("stream",false).put("max_completion_tokens",if(schema.getJSONObject("properties").has("scenes")) { if(oneScene) 2048 else 3072 } else 4096)
+            return JSONObject().put("model",model).put("stream",false).put("max_completion_tokens",if(schema.getJSONObject("properties").has("outline")) 6144 else if(schema.getJSONObject("properties").has("scenes")) { if(oneScene) 2048 else 3072 } else 4096)
                 .put("reasoning_effort","low")
                 .put("messages",JSONArray().put(JSONObject().put("role","user").put("content",prompt)))
                 .put("response_format",JSONObject().put("type","json_schema").put("json_schema",JSONObject()
@@ -84,8 +86,9 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
             val choice=response.optJSONArray("choices")?.optJSONObject(0) ?: error("Groq ไม่ส่งบทกลับ")
             val message=choice.getJSONObject("message")
             require(message.optString("refusal").let { it.isBlank() || it=="null" }) { "Groq ปฏิเสธคำขอนี้ กรุณาตรวจแนวคิดเรื่อง" }
+            if(choice.optString("finish_reason")=="length") throw InvalidStoryResponse("Groq ส่งคำตอบไม่ครบ")
             require(choice.optString("finish_reason")=="stop") { "Groq ส่งคำตอบไม่ครบ ยังไม่บันทึกช่วงนี้ กดทำต่อได้" }
-            return try { JSONObject(message.getString("content")) } catch(_: Exception) { error("Groq ไม่ส่ง JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
+            return try { JSONObject(message.getString("content")) } catch(_: Exception) { throw InvalidStoryResponse("Groq ไม่ส่ง JSON สมบูรณ์ ยังไม่บันทึกช่วงนี้") }
         }
         /** Classify only known codes; never persist/echo raw provider messages, prompts or failed generations. */
         fun failure(status: Int,retryAfter: String?,payload: String): StoryHttpFailure {

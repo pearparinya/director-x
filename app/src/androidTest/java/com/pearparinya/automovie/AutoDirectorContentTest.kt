@@ -660,7 +660,7 @@ class AutoDirectorContentTest {
             val outline=JSONObject().put("title","ชื่อเรื่อง").put("tagline","คำโปรย").put("episodes",eps)
             val spec=JSONObject().put("content_profile",AutoDirectorContent.profile).put("category","Twisted Truth").put("channel","ช่อง").put("episodes",4)
             var calls=0
-            val first=runCatching { GeminiStoryEngine(folder,{ prompt,_ -> calls++; assertTrue(prompt.contains("four labeled parts")); if(prompt.contains("Plan a complete story")) outline else error("reached scene generation") }).run(spec) }
+            val first=runCatching { GeminiStoryEngine(folder,{ prompt,_ -> calls++; if(prompt.contains("Plan a complete story")) { assertFalse(prompt.contains("four labeled parts")); outline } else { assertTrue(prompt.contains("four labeled parts")); error("reached scene generation") } }).run(spec) }
             assertEquals("reached scene generation",first.exceptionOrNull()?.message); assertEquals(2,calls)
             val next=runCatching { GeminiStoryEngine(folder,{ _,_ -> calls++; error("reached scene generation") }).run(spec.put("outline_approved",true)) }
             assertEquals("reached scene generation",next.exceptionOrNull()?.message); assertEquals(3,calls)

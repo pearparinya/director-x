@@ -327,7 +327,7 @@ class GeminiStoryTest {
         try {
             val selected=ClipPlan.apply(spec().put("episodes",1).put("audio_version",1),"short",30)
             val story=GeminiStoryEngine(folder,{ prompt,schema ->
-                assertTrue(prompt.contains(SoundDesign.planning))
+                assertEquals(!prompt.contains("Plan a complete story"),prompt.contains(SoundDesign.planning))
                 if(prompt.contains("Plan a complete story")) outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) }
                 else batch(prompt).apply { val rows=getJSONArray("scenes"); for(i in 0 until rows.length()) rows.getJSONObject(i).put("sound_design",JSONObject().put("ambience","soft room tone").put("sfx","paper rustle").put("music","none")) }
             }).run(selected)
@@ -440,6 +440,125 @@ class GeminiStoryTest {
             assertTrue(File(folder,"EP01_03.json").isFile)
             val cached=GeminiStoryEngine(folder,{_,_->error("must not regenerate accepted chunks")}).run(hybridSpec)
             assertEquals(story.toString(),cached.toString())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun compareLegacyAndCombinedPromptAndLogicalRequests() {
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-compare-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            fun measure(combined: Boolean): Pair<Int,Long> {
+                val folder=File(root,if(combined) "combined" else "legacy").apply { mkdirs() }
+                var calls=0
+                var bytes=0L
+                val httpBefore=StoryHttpAttempts.total()
+                val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                    calls++
+                    bytes+=prompt.toByteArray(Charsets.UTF_8).size
+                    assertTrue(File(folder,"kotlin_production_plan.json").isFile)
+                    assertTrue(File(folder,"character_identities.json").isFile)
+                    when {
+                        prompt.contains("Return both outline and scenes") -> batch(prompt).put("outline",outline())
+                        prompt.contains("Plan a complete story") -> outline()
+                        else -> batch(prompt)
+                    }
+                }).run(spec().put("combined_outline_version",if(combined) 1 else 0))
+                assertEquals(72,story.getInt("scene_count"))
+                assertEquals(httpBefore,StoryHttpAttempts.total())
+                return calls to bytes
+            }
+            val baseline=measure(false)
+            val candidate=measure(true)
+            assertEquals(13,baseline.first)
+            assertEquals(12,candidate.first)
+            assertTrue(baseline.second>0 && candidate.second>0)
+            android.util.Log.i("DirectorPromptMetrics","mock baseline calls=${baseline.first} bytes=${baseline.second}; combined calls=${candidate.first} bytes=${candidate.second}; HTTP attempts=0")
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun combinedCreativeFirstBatchSavesOneRequestAndResumes() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-first-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var calls=0
+            var combinedCalls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                calls++
+                assertTrue(File(folder,"kotlin_production_plan.json").isFile)
+                assertTrue(File(folder,"character_identities.json").isFile)
+                assertFalse(prompt.contains("Plan a complete story"))
+                if(prompt.contains("Return both outline and scenes")) {
+                    combinedCalls++
+                    batch(prompt).put("outline",outline())
+                } else batch(prompt)
+            }).run(selected)
+            assertEquals(1,combinedCalls)
+            assertEquals(12,calls)
+            assertTrue(GeminiStoryFiles.read(File(folder,"creative_first_metrics.json")).getInt("prompt_utf8_bytes")>0)
+            assertEquals(72,story.getInt("scene_count"))
+            val first=File(folder,"EP01_01.json").readBytes()
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("resume must not call provider") }).run(selected).toString())
+            assertArrayEquals(first,File(folder,"EP01_01.json").readBytes())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun unparseableCombinedResponseFallsBackWithoutRepeating() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-unparseable-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var calls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                calls++
+                when {
+                    prompt.contains("Return both outline and scenes") -> throw InvalidStoryResponse("invalid JSON")
+                    prompt.contains("Plan a complete story") -> outline()
+                    else -> batch(prompt)
+                }
+            }).run(selected)
+            assertEquals(14,calls)
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(File(folder,"creative_first_fallback.json").isFile)
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("resume must not call API") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun malformedCombinedEnvelopeFallsBackWithoutRepeatingOnResume() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-invalid-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            var combined=0
+            var legacy=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                when {
+                    prompt.contains("Return both outline and scenes") -> { combined++; JSONObject().put("outline",outline()) }
+                    prompt.contains("Plan a complete story") -> { legacy++; outline() }
+                    else -> batch(prompt)
+                }
+            }).run(selected)
+            assertEquals(1,combined)
+            assertEquals(1,legacy)
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(File(folder,"creative_first_fallback.json").isFile)
+            assertTrue(File(folder,"creative_first_batch.json").isFile)
+            assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("completed fallback must not call API") }).run(selected).toString())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun combinedEnvelopeRestoresMissingSplitCheckpointsAcrossProviderChange() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"combined-recover-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=spec().put("combined_outline_version",1)
+            val stop=IllegalStateException("offline after first batch")
+            assertSame(stop,runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
+                if(prompt.contains("Return both outline and scenes")) batch(prompt).put("outline",outline()) else throw stop
+            }).run(selected) }.exceptionOrNull())
+            val envelope=File(folder,"creative_first_batch.json").readBytes()
+            val accepted=File(folder,"EP01_01.json").readBytes()
+            assertTrue(File(folder,"outline.json").delete())
+            var calls=0
+            val story=GeminiStoryEngine(folder,{ prompt,_ ->
+                assertFalse(prompt.contains("Return both outline and scenes"))
+                assertFalse(prompt.contains("Plan a complete story"))
+                calls++; batch(prompt)
+            }).run(selected.put("provider","groq"))
+            assertEquals(72,story.getInt("scene_count"))
+            assertTrue(calls>0)
+            assertArrayEquals(envelope,File(folder,"creative_first_batch.json").readBytes())
+            assertArrayEquals(accepted,File(folder,"EP01_01.json").readBytes())
         } finally { folder.deleteRecursively() }
     }
     @Test fun crossEpisodeRecoveryKeepsAcceptedEpisodeAndLocalPlan() {
@@ -854,7 +973,17 @@ class GeminiStoryTest {
                 var castingCalls=0
                 val failure=runCatching { GeminiStoryEngine(folder,{ prompt,_ ->
                     if(prompt.startsWith("Plan the concept and cast")) { castingCalls++; JSONObject(proposal.toString()) }
-                    else throw stop
+                    else {
+                        val plan=GeminiStoryFiles.read(File(folder,"kotlin_production_plan.json"))
+                        assertEquals(1,plan.getInt("episode_count"))
+                        assertEquals(plan.getInt("scene_count"),plan.getJSONArray("episodes").getJSONObject(0).getJSONArray("beats").length())
+                        assertTrue(File(folder,"character_identities.json").isFile)
+                        assertTrue(prompt.contains("Kotlin owns episode and scene structure"))
+                        assertTrue("Creative outline exceeds observed 37148-byte prompt",prompt.toByteArray(Charsets.UTF_8).size < 37148)
+                        assertFalse(prompt.contains("THREE-VIEW MASTER"))
+                        assertFalse(prompt.contains("AUDIO FIELDS:"))
+                        throw stop
+                    }
                 }).run(selected) }.exceptionOrNull()
                 assertSame(stop,failure)
                 assertEquals("Validated local cast must not invoke casting API in "+mode,0,castingCalls)
