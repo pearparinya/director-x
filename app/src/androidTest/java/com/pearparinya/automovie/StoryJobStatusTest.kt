@@ -28,6 +28,7 @@ class StoryJobStatusTest {
         fun send(id: String,cancel: Boolean=false) {
             instrumentation.runOnMainSync {
                 val intent=android.content.Intent(context,GeminiStoryService::class.java)
+                    .setAction(GeminiStoryService.START_EXPLICIT)
                     .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true)
                 if(cancel) intent.action=GeminiStoryService.CANCEL
                 context.startService(intent)
