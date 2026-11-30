@@ -9,6 +9,50 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun homeReopenDoesNotDispatchPausedStory() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val old=prefs.getString("project",null)
+        val id="reopen-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id/gemini_job").apply { mkdirs() }
+        val status=java.io.File(folder,"status.json")
+        GeminiStoryFiles.write(status,JSONObject().put("state","paused").put("http_post_attempts",3).put("logical_requests",2))
+        GeminiStoryFiles.write(java.io.File(folder,"spec.json"),JSONObject().put("provider","groq").put("premise","fixture"))
+        val entered=java.util.concurrent.atomic.AtomicInteger()
+        val before=StoryHttpAttempts.total()
+        assertFalse(GeminiStoryService.running)
+        GeminiStoryService.debugLifecycleFixture={ _,_ -> entered.incrementAndGet(); error("Unexpected automatic dispatch") }
+        try {
+            prefs.edit().putString("project",id).commit()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                instrumentation.waitForIdleSync()
+            }
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                instrumentation.waitForIdleSync()
+            }
+            instrumentation.runOnMainSync {
+                context.startService(android.content.Intent(context,GeminiStoryService::class.java)
+                    .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true))
+            }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(1200)
+            assertEquals(0,entered.get())
+            assertFalse(GeminiStoryService.running)
+            assertEquals(before,StoryHttpAttempts.total())
+            assertEquals(3L,GeminiStoryFiles.read(status).getLong("http_post_attempts"))
+            assertEquals("paused",GeminiStoryFiles.read(status).getString("state"))
+        } finally {
+            GeminiStoryService.debugLifecycleFixture=null
+            prefs.edit().putString("project",old).commit()
+            folder.parentFile!!.deleteRecursively()
+        }
+    }
+
+
     @Test fun realServiceStartCancelResumeAndSwitchProjects() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
