@@ -69,6 +69,11 @@ class StoryJobStatusTest {
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
                 instrumentation.waitForIdleSync()
+                server.soTimeout=1500
+                try {
+                    server.accept().use { posts.incrementAndGet() }
+                    fail("Unexpected second HTTP connection after activity reopen")
+                } catch(expected: java.net.SocketTimeoutException) { /* no duplicate connection */ }
                 assertEquals(1,posts.get())
                 assertEquals(1L,GeminiStoryFiles.read(java.io.File(folder,"status.json")).getLong("http_post_attempts"))
             }
@@ -78,6 +83,10 @@ class StoryJobStatusTest {
             GeminiStoryService.debugLifecycleFixture=null
             server.close()
             executor.shutdownNow()
+            val deadline=android.os.SystemClock.elapsedRealtime()+15000
+            while(GeminiStoryService.running && android.os.SystemClock.elapsedRealtime()<deadline) Thread.sleep(25)
+            assertFalse(GeminiStoryService.running)
+            folder.parentFile!!.deleteRecursively()
         }
     }
 
