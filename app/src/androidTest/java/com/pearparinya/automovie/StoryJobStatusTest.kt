@@ -9,6 +9,92 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val settings=GeminiSettings(context,StoryProvider.GROQ)
+        val oldKey=settings.key()
+        val oldModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val id="polish-ui-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id").apply { mkdirs() }
+        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val before=scene.toString()
+        val story=java.io.File(folder,"story.json")
+        story.writeText(JSONObject().put("episodes",org.json.JSONArray().put(JSONObject().put("scenes",org.json.JSONArray().put(scene)))).toString())
+        val originalBytes=story.readBytes()
+        val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val posts=java.util.concurrent.atomic.AtomicInteger()
+        val error=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val responder=Thread {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout=10000
+                    val input=socket.getInputStream()
+                    val header=java.io.ByteArrayOutputStream()
+                    while(!header.toString("US-ASCII").endsWith("\r\n\r\n")) {
+                        val b=input.read(); check(b>=0); header.write(b)
+                    }
+                    val headers=header.toString("US-ASCII")
+                    check(headers.startsWith("POST "))
+                    val length=Regex("(?im)^Content-Length: ([0-9]+)").find(headers)!!.groupValues[1].toInt()
+                    repeat(length) { check(input.read()>=0) }
+                    posts.incrementAndGet()
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
+                        flush()
+                    }
+                }
+            } catch(t: Throwable) { error.set(t) }
+        }
+        try {
+            settings.save("ci-fixture-not-a-real-api-key",GroqClient.MODELS.first())
+            StoryProvider.setAllowed(context,setOf("groq"))
+            prefs.edit().putString("project",id).commit()
+            StoryClientFactory.debugGroqConnection={
+                java.net.URL("http://127.0.0.1:"+server.localPort+"/polish").openConnection() as java.net.HttpURLConnection
+            }
+            responder.start()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method=StudioActivity::class.java.getDeclaredMethod("polishSceneSpeech",JSONObject::class.java)
+                    method.isAccessible=true
+                    method.invoke(activity,scene)
+                }
+                val deadline=android.os.SystemClock.elapsedRealtime()+25000
+                var found=false
+                while(android.os.SystemClock.elapsedRealtime()<deadline && !found) {
+                    instrumentation.waitForIdleSync()
+                    val root=instrumentation.uiAutomation.rootInActiveWindow
+                    found=root?.findAccessibilityNodeInfosByText("ไม่สามารถขอข้อเสนอบทได้ กรุณาตรวจ API แล้วลองใหม่")?.isNotEmpty()==true
+                    if(!found) Thread.sleep(100)
+                }
+                assertTrue("Expected production failure dialog",found)
+                responder.join(1000)
+                assertNull(error.get())
+                assertEquals(1,posts.get())
+                assertEquals(before,scene.toString())
+                assertArrayEquals(originalBytes,story.readBytes())
+                server.soTimeout=1500
+                try { server.accept().close(); fail("Unexpected retry after HTTP 503") }
+                catch(expected: java.net.SocketTimeoutException) { }
+            }
+        } finally {
+            StoryClientFactory.debugGroqConnection=null
+            server.close()
+            responder.join(1000)
+            if(oldKey.isBlank()) settings.clear() else settings.save(oldKey,oldModel)
+            StoryProvider.setAllowed(context,allowed)
+            prefs.edit().putString("project",oldProject).commit()
+            folder.deleteRecursively()
+        }
+    }
+
+
+
     @Test fun speechPolishPreservesSpeakerOrderAndRejectsInvalidTurns() {
         val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
         val before=scene.toString()
