@@ -8950,15 +8950,16 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
 
     private fun polishSceneSpeech(scene: JSONObject) {
-        if(ProductionCommandCheck.dialogueTurns(scene).isNotEmpty()) return notice("ขณะนี้ให้แก้บทหลายคนในเมนูแก้บททีละช่วงก่อน")
+        val turns=ProductionCommandCheck.dialogueTurns(scene)
+        val multi=turns.isNotEmpty()
         val field=if(scene.optString("dialogue").trim().let { it.isNotBlank() && it !in listOf("ไม่มี","none") }) "dialogue" else "narration"
-        val original=scene.optString(field).trim()
+        val original=if(multi) turns.joinToString("\n") { it.text } else scene.optString(field).trim()
         if(original.isBlank() || original in listOf("ไม่มี","none","ไม่มีเสียงบรรยาย")) return notice("ฉากนี้ไม่มีบทพูดหรือบรรยายให้เกลา")
         val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
             ?: return notice("ตั้งค่า API เขียนบทก่อนใช้ระบบเกลาบทพูด")
         val snapshot=scene.toString()
         val projectId=project.name
-        val sceneContext=JSONObject().put("action",scene.optString("action").take(320)).put("speaker",scene.optString("speaker")).put("location",scene.optString("location").take(120)).put("speech",original)
+        val sceneContext=JSONObject().put("action",scene.optString("action").take(320)).put("speaker",scene.optString("speaker")).put("location",scene.optString("location").take(120)).put("speech",original).put("dialogue_turns",scene.optJSONArray("dialogue_turns") ?: JSONArray())
         val back = takeMenuBack()
         val progress = AlertDialog.Builder(this).setMessage("กำลังเกลาบทพูด • บทเดิมยังไม่เปลี่ยน")
             .setNegativeButton("ย้อนกลับ", null).showNavigationDirector(back)
@@ -8967,7 +8968,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
         Thread {
             val schema=JSONObject().put("type","object").put("properties",JSONObject().put("text",JSONObject().put("type","string"))).put("required",JSONArray().put("text"))
-            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Polish the original wording while preserving its meaning and speaker; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. Scene: $sceneContext"""
+            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Polish the original wording while preserving its meaning and speaker; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. ${if(multi) "Return text containing exactly one line per original turn, in the same order, without speaker labels. Never merge or split turns." else ""} Scene: $sceneContext"""
             val proposal=runCatching {
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),
                     { stopped.get() },automaticRetry=false,context=this@StudioActivity)
@@ -8989,7 +8990,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     private fun showSpeechProposal(scene: JSONObject, field: String, original: String, proposal: String,
         projectId: String, snapshot: String, back: (() -> Unit)?) {
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
-        panel.addView(TextView(this).apply { text="บทเดิม:\n$original\n\nตรวจความหมาย เหตุการณ์ และทดลองอ่านให้เหมาะกับ 8 วินาที ก่อนยืนยัน" })
+        panel.addView(TextView(this).apply { text="บทเดิม:\n${if(ProductionCommandCheck.dialogueTurns(scene).isNotEmpty()) ProductionCommandCheck.dialogueTurns(scene).joinToString("\n") { "${it.speaker}: ${it.text}" } else original}\n\nตรวจความหมาย เหตุการณ์ และทดลองอ่านให้เหมาะกับ 8 วินาที ก่อนยืนยัน" })
         panel.isFocusableInTouchMode=true
         panel.descendantFocusability=android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         val edit=EditText(this).apply { setText(proposal); minLines=3; panel.addView(this) }
@@ -9032,19 +9033,29 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val value=edit.text.toString().trim()
             if(value.isBlank()) { notice("กรุณาระบุบทหรือเลือกใช้บทเดิม"); return@setOnClickListener }
             if(project.name!=projectId || scene.toString()!=snapshot || plan?.let { current -> rows(current).none { it===scene } } != false) { dialog.dismiss(); notice("ซีนเปลี่ยนแล้ว กรุณาขอข้อเสนอใหม่"); return@setOnClickListener }
-            val assessment=EightSecondDialoguePlanner.assess(listOf(
+            val turns=ProductionCommandCheck.dialogueTurns(scene)
+            val lines=value.lines().map { it.trim() }
+            if(turns.isNotEmpty() && (lines.size!=turns.size || lines.any { it.isBlank() })) {
+                notice("กรุณารักษาจำนวนและลำดับบทพูดเดิม หนึ่งบรรทัดต่อหนึ่งช่วง"); return@setOnClickListener
+            }
+            val assessment=EightSecondDialoguePlanner.assess(if(turns.isEmpty()) listOf(
                 EightSecondDialoguePlanner.Turn(scene.optString("speaker"),value)
-            ))
+            ) else turns.mapIndexed { index, turn -> EightSecondDialoguePlanner.Turn(turn.speaker,lines[index]) })
             if(!assessment.fits) {
                 notice(assessment.warning.orEmpty())
                 return@setOnClickListener
             }
             val previous=JSONObject(snapshot)
-            scene.put(field,value).put("user_review","needs_revision")
+            if(turns.isEmpty()) scene.put(field,value) else {
+                val updated=JSONArray(previous.getJSONArray("dialogue_turns").toString())
+                lines.forEachIndexed { index, line -> updated.getJSONObject(index).put("text",line) }
+                scene.put("dialogue_turns",updated)
+            }
+            scene.put("user_review","needs_revision")
             scene.remove("flow_image_revision")
             val saved=runCatching { saveStory() }
             if(saved.isFailure) {
-                for(key in listOf(field,"user_review","flow_image_revision")) {
+                for(key in listOf(field,"dialogue_turns","user_review","flow_image_revision")) {
                     if(previous.has(key)) scene.put(key,previous.get(key)) else scene.remove(key)
                 }
                 notice("บันทึกข้อเสนอไม่ได้ • ใช้บทเดิม")
