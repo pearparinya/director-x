@@ -17,6 +17,7 @@ class GeminiStoryService : Service() {
         // Process-local diagnostic counter: logical story generation requests, not HTTP retries.
         val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
         const val VISIBLE_START="visible_story_start"
+        const val START_EXPLICIT="start_story_explicit"
         const val CANCEL="cancel_gemini"
         // In-process instrumentation seam; never selected by an Intent or external caller.
         @Volatile internal var debugLifecycleFixture: ((String, () -> Boolean) -> Unit)? = null
@@ -45,6 +46,7 @@ class GeminiStoryService : Service() {
             return START_NOT_STICKY
         }
         if(running || worker?.isAlive==true) return START_NOT_STICKY
+        if(intent?.action!=START_EXPLICIT) { stopSelf(startId); return START_NOT_STICKY }
         val id=intent?.getStringExtra("project") ?: run { stopSelf(); return START_NOT_STICKY }
         if(!Regex("[a-zA-Z0-9-]+").matches(id)) { stopSelf(); return START_NOT_STICKY }
         folder=File(filesDir,"studio/$id/gemini_job")
@@ -188,6 +190,7 @@ class GeminiStoryService : Service() {
                         val story=GeminiStoryEngine(folder,{ prompt,schema ->
                             generationRequests.incrementAndGet()
                             projectMetrics.logical.incrementAndGet()
+                            liveStatus.setTask("AI เขียนเนื้อเรื่องสร้างสรรค์")
                             liveStatus.describeRequest("ส่งคำสั่ง AI",prompt.toByteArray(Charsets.UTF_8).size)
                             status("running",lastPercent,"กำลังส่งคำขอ / รอคำตอบบท","requesting")
                             if(automatic) StoryRequestRetry(maxRetries=2,baseDelaySeconds=8L).execute({cancelled},retryStatus) { autoRouter.generate(prompt,schema) }

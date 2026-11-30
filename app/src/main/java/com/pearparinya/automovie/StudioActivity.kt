@@ -6927,7 +6927,7 @@ $context"""
     }
     private fun startGeminiJob(folder: File) {
         if(GeminiStoryService.running) { notice("มีงานเขียนบทกำลังทำงานอยู่ กรุณารอหรือหยุดงานเดิมก่อน"); return }
-        val intent=Intent(this,GeminiStoryService::class.java).putExtra("project",folder.name)
+        val intent=Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",folder.name)
         val foregroundFailure=runCatching {
             checkNotNull(androidx.core.content.ContextCompat.startForegroundService(this,intent))
         }.exceptionOrNull() ?: return

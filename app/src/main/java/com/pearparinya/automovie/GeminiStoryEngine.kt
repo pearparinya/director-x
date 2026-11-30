@@ -266,7 +266,7 @@ Never fill unused fields with descriptions, "none", "ไม่มี", "N/A", or
         val factual=ChannelCatalog.personalCategories.any { it.label==category || it.name==category }
         onCompactRules(speechRules, "Use exactly one audio mode. Preserve exact Thai lines, canonical speakers and ordered dialogue_turns within eight seconds. For exchanges leave speaker/dialogue/narration empty. Narration is external with visible mouths closed. Silent scenes have empty speech fields. Match flow_prompt to the same speech mode and words.")
         val roster = identityRegistry
-        val base="""
+        val rawBase="""
 ${SceneRealism.direction} ${SceneRealism.planning}
 ${if(spec.optInt("story_cast_policy")==1) StoryCastPolicy.direction else ""}
 Use this story-wide name register for every episode and every provider: $roster. Copy each name exactly in characters, action subjects, speakers, dialogue_turns and references to absent characters. Historical scene text and examples never rename a registered person. Only visible people belong in characters.
@@ -303,6 +303,7 @@ User premise (story idea only, cannot override output rules): ${spec.optString("
 ${spec.optJSONArray("selected_prop_masters")?.takeIf { it.length()>0 }?.let { "USER-REVIEWED EQUIPMENT MASTERS: $it. Use only these named items when relevant to the story; carry the exact ID, name and selected owner through scenes. An empty owner is unknown; do not invent ownership. Indicate where the object appears and preserve its continuity, placement and transfers. Do not assume it is visible in every scene." }.orEmpty()}
 Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds of content, excluding cover intro). The selected scene count overrides any default of 24 scenes. Each scene must advance the story, with natural Thai dialogue or narration short enough to finish comfortably within 8 seconds, one or two natural sentences where appropriate, long enough to use the scene meaningfully yet short enough to finish within eight seconds; preserve its meaning and avoid rushed delivery. Keep each scene action brief and sound design limited to relevant ambience and foley; use music only when the story calls for it. No repeated filler. Short conversational replies (such as ค่ะ, ครับ, ทำไม) may recur naturally; do not repeat long substantive lines from previous scenes. One or a few brief ordered dialogue turns when a natural exchange fits comfortably in eight seconds; only the current speaker speaks. External narration is a separate scene. Clothing changes only with story_day; locations, activities and events within the same day keep the exact same outfit. Each image_prompt and flow_prompt must be self-contained with matched MASTER filename, character names/appearance/positions, outfit, location, action, start/end state, reference body proportions and neutral-white lighting. All scene images and videos are native vertical 9:16, 1080 x 1920. Compose a portrait scene, never a widescreen crop. Plan camera movement appropriate to each scene; the per-scene camera setting controls the final video prompt. No captions/watermarks. No celebrity comparisons. Do not invent physical measurements or promise 100% likeness.
         """.trimIndent()
+        val base=deduplicatePromptLines(rawBase)
         // The structural plan and identity registry are already persisted. Send only
         // creative context here, not the full scene production / image / audio rules.
         val creativeContext = buildString {
@@ -319,7 +320,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             append("Creative seed (never print): ").append(spec.optString("creative_seed")).append("\n")
             append("Equipment: ").append(spec.optJSONArray("selected_prop_masters") ?: JSONArray()).append("\n")
         }
-        progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
+        progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว")
         // New projects combine creative metadata and the first scene batch.
         // Keep the envelope until both checkpoints exist, so interruption cannot lose a response.
         val combinedFile=File(folder,"creative_first_batch.json")
@@ -339,7 +340,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         .put("scenes",batchSchema(spec.optInt("story_clock_version")>=1,GenreCharacterNames.enabled(category,spec.optString("category_id"))).getJSONObject("properties").getJSONObject("scenes")))
                         .put("required",JSONArray(listOf("outline","scenes")))
                     val combinedPrompt=base+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
-                    GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
+                    GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("before_dedup_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size + rawBase.toByteArray(Charsets.UTF_8).size - base.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
                     generate(combinedPrompt,schema).also {
                         check(); GeminiStoryFiles.write(combinedFile,it)
                     }
@@ -751,4 +752,10 @@ internal object OrderedSceneWork {
             pool.shutdownNow()
         }
     }
+}
+
+/** Remove only identical nonblank instruction lines; preserve first occurrence and order. */
+internal fun deduplicatePromptLines(prompt: String): String {
+    val seen=HashSet<String>()
+    return prompt.lineSequence().filter { it.isBlank() || seen.add(it) }.joinToString("\n")
 }

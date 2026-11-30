@@ -9,6 +9,132 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun realLoopbackPostDuringServiceAndActivityReopen() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val id="http-reopen-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id/gemini_job")
+        val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val posts=java.util.concurrent.atomic.AtomicInteger()
+        val executor=java.util.concurrent.Executors.newSingleThreadExecutor()
+        val served=executor.submit {
+            server.accept().use { socket ->
+                socket.soTimeout=10000
+                val reader=socket.getInputStream().bufferedReader(Charsets.UTF_8)
+                check(reader.readLine().startsWith("POST "))
+                var length=0
+                while(true) {
+                    val line=reader.readLine() ?: error("Missing HTTP headers")
+                    if(line.isEmpty()) break
+                    if(line.startsWith("Content-Length:",true)) length=line.substringAfter(':').trim().toInt()
+                }
+                check(length>0)
+                repeat(length) { check(reader.read()>=0) }
+                posts.incrementAndGet()
+                val body=JSONObject().put("choices",org.json.JSONArray().put(JSONObject().put("finish_reason","stop").put("message",JSONObject().put("content",JSONObject().put("ok",true).toString())))).toString()
+                val bytes=body.toByteArray(Charsets.UTF_8)
+                socket.getOutputStream().apply {
+                    write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    write(bytes); flush()
+                }
+            }
+        }
+        val completed=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val failure=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        GeminiStoryService.debugLifecycleFixture={ _,cancelled ->
+            try {
+                val client=GroqClient("fixture",GroqClient.MODELS.first(),cancelled,
+                    automaticRetry=false,openConnection={
+                        java.net.URL("http://127.0.0.1:${server.localPort}/story").openConnection() as java.net.HttpURLConnection
+                    })
+                val schema=JSONObject().put("type","object").put("properties",JSONObject().put("ok",JSONObject().put("type","boolean")))
+                check(client.generate("fixture",schema).getBoolean("ok"))
+            } catch(t: Throwable) { failure.set(t) }
+            finally { completed.countDown() }
+            release.await(20,java.util.concurrent.TimeUnit.SECONDS)
+        }
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.startService(android.content.Intent(activity,GeminiStoryService::class.java)
+                        .setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true))
+                }
+                assertTrue(completed.await(20,java.util.concurrent.TimeUnit.SECONDS))
+                failure.get()?.let { throw AssertionError(it) }
+                served.get(10,java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals(1,posts.get())
+                scenario.recreate()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                instrumentation.waitForIdleSync()
+                server.soTimeout=1500
+                try {
+                    server.accept().use { posts.incrementAndGet() }
+                    fail("Unexpected second HTTP connection after activity reopen")
+                } catch(expected: java.net.SocketTimeoutException) { /* no duplicate connection */ }
+                assertEquals(1,posts.get())
+                assertEquals(1L,GeminiStoryFiles.read(java.io.File(folder,"status.json")).getLong("http_post_attempts"))
+            }
+        } finally {
+            release.countDown()
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            GeminiStoryService.debugLifecycleFixture=null
+            server.close()
+            executor.shutdownNow()
+            val deadline=android.os.SystemClock.elapsedRealtime()+15000
+            while(GeminiStoryService.running && android.os.SystemClock.elapsedRealtime()<deadline) Thread.sleep(25)
+            assertFalse(GeminiStoryService.running)
+            folder.parentFile!!.deleteRecursively()
+        }
+    }
+
+
+    @Test fun homeReopenDoesNotDispatchPausedStory() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val old=prefs.getString("project",null)
+        val id="reopen-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id/gemini_job").apply { mkdirs() }
+        val status=java.io.File(folder,"status.json")
+        GeminiStoryFiles.write(status,JSONObject().put("state","paused").put("http_post_attempts",3).put("logical_requests",2))
+        GeminiStoryFiles.write(java.io.File(folder,"spec.json"),JSONObject().put("provider","groq").put("premise","fixture"))
+        val entered=java.util.concurrent.atomic.AtomicInteger()
+        val before=StoryHttpAttempts.total()
+        assertFalse(GeminiStoryService.running)
+        GeminiStoryService.debugLifecycleFixture={ _,_ -> entered.incrementAndGet(); error("Unexpected automatic dispatch") }
+        try {
+            prefs.edit().putString("project",id).commit()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                instrumentation.waitForIdleSync()
+            }
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                instrumentation.waitForIdleSync()
+            }
+            instrumentation.runOnMainSync {
+                context.startService(android.content.Intent(context,GeminiStoryService::class.java)
+                    .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true))
+            }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(1200)
+            assertEquals(0,entered.get())
+            assertFalse(GeminiStoryService.running)
+            assertEquals(before,StoryHttpAttempts.total())
+            assertEquals(3L,GeminiStoryFiles.read(status).getLong("http_post_attempts"))
+            assertEquals("paused",GeminiStoryFiles.read(status).getString("state"))
+        } finally {
+            GeminiStoryService.debugLifecycleFixture=null
+            prefs.edit().putString("project",old).commit()
+            folder.parentFile!!.deleteRecursively()
+        }
+    }
+
+
     @Test fun realServiceStartCancelResumeAndSwitchProjects() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
@@ -28,6 +154,7 @@ class StoryJobStatusTest {
         fun send(id: String,cancel: Boolean=false) {
             instrumentation.runOnMainSync {
                 val intent=android.content.Intent(context,GeminiStoryService::class.java)
+                    .setAction(GeminiStoryService.START_EXPLICIT)
                     .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true)
                 if(cancel) intent.action=GeminiStoryService.CANCEL
                 context.startService(intent)
@@ -303,5 +430,111 @@ class StoryJobStatusTest {
         val complete=live.update("complete",99,"บทพร้อม","gemini","complete")
         assertEquals(100,complete.getInt("percent")); assertTrue(StoryStatusText.format(complete,false).contains("เสร็จสมบูรณ์"))
         assertEquals("01:01:01",StoryStatusText.duration(3_661_000))
+    }
+
+    @Test fun productionServicePersistsTransportAttemptBeforeRecovery() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val id="production-http-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id/gemini_job").apply { mkdirs() }
+        val settings=GeminiSettings(context,StoryProvider.GROQ)
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val oldKey=settings.key()
+        val oldModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val posts=java.util.concurrent.atomic.AtomicInteger()
+        val planBeforePost=java.util.concurrent.atomic.AtomicBoolean()
+        val server=java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val serverError=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val responder=Thread {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout=10000
+                    val input=socket.getInputStream()
+                    val header=java.io.ByteArrayOutputStream()
+                    while(!header.toString("US-ASCII").endsWith("\r\n\r\n")) {
+                        val b=input.read(); check(b>=0); header.write(b)
+                    }
+                    val headers=header.toString("US-ASCII")
+                    check(headers.startsWith("POST "))
+                    val length=Regex("(?im)^Content-Length: ([0-9]+)").find(headers)!!.groupValues[1].toInt()
+                    repeat(length) { check(input.read()>=0) }
+                    planBeforePost.set(java.io.File(folder,"kotlin_production_plan.json").isFile)
+                    posts.incrementAndGet()
+                    val body="{}"
+                    socket.getOutputStream().apply {
+                        write(("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n"+body).toByteArray())
+                        flush()
+                    }
+                }
+            } catch(t: Throwable) { serverError.set(t) }
+        }
+        try {
+            assertFalse(GeminiStoryService.running)
+            settings.save("ci-fixture-not-a-real-api-key",GroqClient.MODELS.first())
+            StoryProvider.setAllowed(context,setOf("groq"))
+            GeminiStoryFiles.write(java.io.File(folder,"spec.json"),JSONObject()
+                .put("provider","groq").put("model",GroqClient.MODELS.first())
+                .put("category","แนว").put("channel","ช่อง").put("episodes",1).put("premise","ซองบนโต๊ะ"))
+            StoryClientFactory.debugGroqConnection={
+                java.net.URL("http://127.0.0.1:${server.localPort}/story").openConnection() as java.net.HttpURLConnection
+            }
+            responder.start()
+            instrumentation.runOnMainSync {
+                context.startService(android.content.Intent(context,GeminiStoryService::class.java)
+                    .setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",id)
+                    .putExtra(GeminiStoryService.VISIBLE_START,true))
+            }
+            val status=java.io.File(folder,"status.json")
+            val deadline=android.os.SystemClock.elapsedRealtime()+30000
+            while(!status.isFile || GeminiStoryService.running || posts.get()==0) {
+                check(android.os.SystemClock.elapsedRealtime()<deadline) { "Production HTTP service timeout" }
+                Thread.sleep(50)
+            }
+            responder.join(1000)
+            assertNull(serverError.get())
+            assertTrue(planBeforePost.get())
+            assertEquals(1,posts.get())
+            val saved=GeminiStoryFiles.read(status)
+            assertEquals("failed",saved.getString("state"))
+            assertEquals(1L,saved.getLong("http_post_attempts"))
+            assertEquals(1L,saved.getLong("logical_requests"))
+            assertFalse(java.io.File(folder.parentFile,"story.json").exists())
+
+            assertTrue(prefs.edit().putString("project",id).commit())
+            val transportBeforeReopen=StoryHttpAttempts.total()
+            repeat(2) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.recreate()
+                    scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                    scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                    instrumentation.waitForIdleSync()
+                }
+            }
+            server.soTimeout=1500
+            try {
+                server.accept().close()
+                fail("Opening Studio again contacted the story provider")
+            } catch(expected: java.net.SocketTimeoutException) {
+                // A failed job must wait for an explicit retry.
+            }
+            assertFalse(GeminiStoryService.running)
+            assertEquals(transportBeforeReopen,StoryHttpAttempts.total())
+            val recovered=GeminiStoryFiles.read(status)
+            assertEquals("failed",recovered.getString("state"))
+            assertEquals(1L,recovered.getLong("http_post_attempts"))
+            assertEquals(1L,recovered.getLong("logical_requests"))
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            StoryClientFactory.debugGroqConnection=null
+            server.close()
+            responder.join(1000)
+            if(oldKey.isBlank()) settings.clear() else settings.save(oldKey,oldModel)
+            StoryProvider.setAllowed(context,allowed)
+            prefs.edit().putString("project",oldProject).commit()
+            folder.parentFile!!.deleteRecursively()
+        }
     }
 }

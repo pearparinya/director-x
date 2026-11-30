@@ -1,10 +1,17 @@
 package com.pearparinya.automovie
 
 internal object StoryClientFactory {
+    // In-memory instrumentation override; never sourced from persisted settings or intents.
+    @Volatile internal var debugGroqConnection: (() -> java.net.HttpURLConnection)? = null
+
     fun create(provider: StoryProvider,key: String,model: String,cancelled: () -> Boolean,
         onWait: (Int)->Unit = {},onRetry: (String)->Unit = {},automaticRetry: Boolean = true, context: android.content.Context? = null): StoryTextClient =
         when(provider) {
-            StoryProvider.GROQ -> GroqClient(key,model,cancelled,onWait,onRetry,automaticRetry)
+            StoryProvider.GROQ -> {
+                val override=if(context!=null && (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0) debugGroqConnection else null
+                if(override==null) GroqClient(key,model,cancelled,onWait,onRetry,automaticRetry)
+                else GroqClient(key,model,cancelled,onWait,onRetry,automaticRetry,openConnection=override)
+            }
             StoryProvider.GEMINI -> {
                 if(context==null) GeminiClient(key,model,cancelled,onRetry,automaticRetry)
                 else {
