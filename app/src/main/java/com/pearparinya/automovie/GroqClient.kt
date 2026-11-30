@@ -7,21 +7,23 @@ import java.net.URL
 import java.util.concurrent.CancellationException
 
 /** Fixed Groq endpoint; credentials never enter prompts, files, URLs or error messages. */
-internal class GroqClient(private val apiKey: String,private val model: String,private val cancelled: () -> Boolean,private val onWait: (Int)->Unit={},private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true): StoryTextClient {
-    private val pacer=GroqRequestPacer()
+internal class GroqClient(private val apiKey: String,private val model: String,private val cancelled: () -> Boolean,private val onWait: (Int)->Unit={},private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true,
+    private val openConnection: () -> HttpURLConnection = { URL(ENDPOINT).openConnection() as HttpURLConnection },
+    private val pacer: GroqRequestPacer = GroqRequestPacer(),
+    private val retry: StoryRequestRetry = StoryRequestRetry()): StoryTextClient {
     @Volatile private var connection: HttpURLConnection?=null
     override fun cancel() { connection?.disconnect() }
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=120000
     override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
     override fun availableDelayMillis(): Long = pacer.remainingMillis()
-    override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) StoryRequestRetry().execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
+    override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) retry.execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
     private fun generateOnce(prompt: String,schema: JSONObject): JSONObject {
         if(cancelled()) throw CancellationException()
         pacer.await(cancelled,onWait)
         onWait(0)
         val body=request(model,prompt,schema)
-        val conn=URL(ENDPOINT).openConnection() as HttpURLConnection
+        val conn=openConnection()
         connection=conn
         val deadline=StoryConnectionDeadline(conn,connectTimeoutMillis+readTimeoutMillis)
         try {
