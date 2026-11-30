@@ -23,8 +23,13 @@ class RecoveryHttpProbeActivity : Activity() {
             }
             StoryHttpAttempts.bind(count) { persist("running") }
             try {
-                val client=GroqClient("ci-fixture",GroqClient.MODELS.first(),{false},automaticRetry=false,
-                    openConnection={ URL("http://127.0.0.1:$port/story").openConnection() as HttpURLConnection })
+                StoryClientFactory.debugGroqConnection = {
+                    URL("http://127.0.0.1:$port/story").openConnection() as HttpURLConnection
+                }
+                val client=StoryClientFactory.create(
+                    StoryProvider.GROQ,"ci-fixture",GroqClient.MODELS.first(),{false},
+                    automaticRetry=false,context=this
+                )
                 val schema=JSONObject().put("type","object").put("properties",JSONObject().put("ok",JSONObject().put("type","boolean")))
                 check(client.generate("recovery-probe",schema).getBoolean("ok"))
                 persist("paused")
@@ -32,6 +37,7 @@ class RecoveryHttpProbeActivity : Activity() {
                 persist("failed")
                 android.util.Log.e("RecoveryHttpProbe","Loopback probe failed",e)
             } finally {
+                StoryClientFactory.debugGroqConnection = null
                 StoryHttpAttempts.unbind()
                 runOnUiThread { finish() }
             }
