@@ -178,7 +178,9 @@ class StoryJobStatusTest {
             fail("Could not click Studio control: $text")
         }
         try {
-            StoryProvider.setAllowed(context,emptySet())
+            val providers=context.getSharedPreferences("story_provider",android.content.Context.MODE_PRIVATE)
+            assertTrue(providers.edit().putStringSet("allowed_providers",emptySet()).commit())
+            assertTrue(StoryProvider.eligible(context).isEmpty())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
                 val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
                 click("สร้างเรื่องใหม่")
