@@ -58,6 +58,9 @@ jobs:
             gradle --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
             adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
             grep -F 'mock baseline calls=' director-prompt-metrics.txt
+            gradle --no-daemon --stacktrace assembleDebug
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm path com.pearparinya.automovie
             python3 scripts/check_story_process_reopen.py
       - name: Upload instrumentation reports
         if: always()
