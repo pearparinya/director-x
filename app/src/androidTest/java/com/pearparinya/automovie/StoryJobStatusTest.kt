@@ -8,6 +8,60 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
+
+    @Test fun groqTransportRetryPersistsAndIsolatesProjectAttempts() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "groq-transport-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        val posts=mutableListOf<String>()
+        val codes=java.util.ArrayDeque(listOf(503,200,200,200))
+        var clock=0L
+        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("ok",JSONObject().put("type","boolean")))
+        val client=GroqClient("fixture-only",GroqClient.MODELS.first(),{false},
+            openConnection={
+                val code=codes.removeFirst()
+                object: java.net.HttpURLConnection(java.net.URL(GroqClient.ENDPOINT)) {
+                    val body=java.io.ByteArrayOutputStream()
+                    override fun connect() {}
+                    override fun disconnect() {}
+                    override fun usingProxy()=false
+                    override fun getOutputStream(): java.io.OutputStream {
+                        assertEquals("POST",requestMethod)
+                        return body
+                    }
+                    override fun getResponseCode(): Int {
+                        posts.add(JSONObject(body.toString("UTF-8")).getJSONArray("messages").getJSONObject(0).getString("content"))
+                        return code
+                    }
+                    override fun getErrorStream()=java.io.ByteArrayInputStream("{}".toByteArray())
+                    override fun getInputStream(): java.io.InputStream {
+                        val response=JSONObject().put("choices",org.json.JSONArray().put(JSONObject()
+                            .put("finish_reason","stop").put("message",JSONObject().put("content",JSONObject().put("ok",true).toString()))))
+                        return java.io.ByteArrayInputStream(response.toString().toByteArray(Charsets.UTF_8))
+                    }
+                }
+            },pacer=GroqRequestPacer({clock},{clock+=it}),
+            retry=StoryRequestRetry(now={clock},pause={clock+=it},maxRetries=1))
+        fun runProject(file: java.io.File, prompt: String, expected: Long) {
+            val metrics=StoryProjectRequestMetrics(if(file.exists()) GeminiStoryFiles.read(file) else null)
+            StoryHttpAttempts.bind(metrics.http) { GeminiStoryFiles.write(file,metrics.snapshot(JSONObject())) }
+            try {
+                assertTrue(client.generate(prompt,schema).getBoolean("ok"))
+                assertEquals(expected,metrics.http.get())
+                assertEquals(expected,GeminiStoryFiles.read(file).getLong("http_post_attempts"))
+            } finally { StoryHttpAttempts.unbind() }
+        }
+        try {
+            val a=java.io.File(root,"a/status.json").apply { parentFile!!.mkdirs() }
+            val b=java.io.File(root,"b/status.json").apply { parentFile!!.mkdirs() }
+            runProject(a,"project-a",2)
+            runProject(b,"project-b",1)
+            runProject(a,"project-a-resume",3)
+            assertEquals(listOf("project-a","project-a","project-b","project-a-resume"),posts)
+            assertTrue(codes.isEmpty())
+            assertEquals(1L,GeminiStoryFiles.read(b).getLong("http_post_attempts"))
+        } finally { root.deleteRecursively() }
+    }
+
     @org.junit.Test fun projectHttpCounterExcludesOtherThreads() {
         val project=java.util.concurrent.atomic.AtomicLong()
         StoryHttpAttempts.bind(project)
