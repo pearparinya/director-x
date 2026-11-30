@@ -20,10 +20,10 @@ class StoryJobStatusTest {
         val oldProject=prefs.getString("project",null)
         val id="polish-ui-"+java.util.UUID.randomUUID()
         val folder=java.io.File(context.filesDir,"studio/$id").apply { mkdirs() }
-        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val scene=JSONObject("""{"ep":1,"scene":1,"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
         val before=scene.toString()
         val story=java.io.File(folder,"story.json")
-        story.writeText(JSONObject().put("episodes",org.json.JSONArray().put(JSONObject().put("scenes",org.json.JSONArray().put(scene)))).toString())
+        story.writeText(JSONObject().put("title","HTTP 503 fixture").put("episodes",org.json.JSONArray().put(JSONObject().put("ep",1).put("scenes",org.json.JSONArray().put(scene)))).toString())
         val originalBytes=story.readBytes()
         val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
         server.soTimeout=15000
@@ -62,7 +62,11 @@ class StoryJobStatusTest {
                 scenario.onActivity { activity ->
                     val method=StudioActivity::class.java.getDeclaredMethod("polishSceneSpeech",JSONObject::class.java)
                     method.isAccessible=true
-                    method.invoke(activity,scene)
+                    val planField=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }
+                    val loaded=planField.get(activity) as JSONObject
+                    val actual=loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0)
+                    assertEquals(before,actual.toString())
+                    method.invoke(activity,actual)
                 }
                 val deadline=android.os.SystemClock.elapsedRealtime()+25000
                 var found=false
@@ -76,7 +80,10 @@ class StoryJobStatusTest {
                 responder.join(1000)
                 assertNull(error.get())
                 assertEquals(1,posts.get())
-                assertEquals(before,scene.toString())
+                scenario.onActivity { activity ->
+                    val loaded=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }.get(activity) as JSONObject
+                    assertEquals(before,loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).toString())
+                }
                 assertArrayEquals(originalBytes,story.readBytes())
                 server.soTimeout=1500
                 try { server.accept().close(); fail("Unexpected retry after HTTP 503") }
