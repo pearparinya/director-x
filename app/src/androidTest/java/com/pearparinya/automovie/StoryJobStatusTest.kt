@@ -431,4 +431,83 @@ class StoryJobStatusTest {
         assertEquals(100,complete.getInt("percent")); assertTrue(StoryStatusText.format(complete,false).contains("เสร็จสมบูรณ์"))
         assertEquals("01:01:01",StoryStatusText.duration(3_661_000))
     }
+
+    @Test fun productionServicePersistsTransportAttemptBeforeRecovery() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val id="production-http-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id/gemini_job").apply { mkdirs() }
+        val settings=GeminiSettings(context,StoryProvider.GROQ)
+        val oldKey=settings.key()
+        val oldModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val posts=java.util.concurrent.atomic.AtomicInteger()
+        val planBeforePost=java.util.concurrent.atomic.AtomicBoolean()
+        val server=java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val serverError=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val responder=Thread {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout=10000
+                    val input=socket.getInputStream()
+                    val header=java.io.ByteArrayOutputStream()
+                    while(!header.toString("US-ASCII").endsWith("\r\n\r\n")) {
+                        val b=input.read(); check(b>=0); header.write(b)
+                    }
+                    val headers=header.toString("US-ASCII")
+                    check(headers.startsWith("POST "))
+                    val length=Regex("(?im)^Content-Length: ([0-9]+)").find(headers)!!.groupValues[1].toInt()
+                    repeat(length) { check(input.read()>=0) }
+                    planBeforePost.set(java.io.File(folder,"kotlin_production_plan.json").isFile)
+                    posts.incrementAndGet()
+                    val body="{}"
+                    socket.getOutputStream().apply {
+                        write(("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n"+body).toByteArray())
+                        flush()
+                    }
+                }
+            } catch(t: Throwable) { serverError.set(t) }
+        }
+        try {
+            assertFalse(GeminiStoryService.running)
+            settings.save("ci-fixture-not-a-real-api-key",GroqClient.MODELS.first())
+            StoryProvider.setAllowed(context,setOf("groq"))
+            GeminiStoryFiles.write(java.io.File(folder,"spec.json"),JSONObject()
+                .put("provider","groq").put("model",GroqClient.MODELS.first())
+                .put("category","แนว").put("channel","ช่อง").put("episodes",1).put("premise","ซองบนโต๊ะ"))
+            StoryClientFactory.debugGroqConnection={
+                java.net.URL("http://127.0.0.1:${server.localPort}/story").openConnection() as java.net.HttpURLConnection
+            }
+            responder.start()
+            instrumentation.runOnMainSync {
+                context.startService(android.content.Intent(context,GeminiStoryService::class.java)
+                    .setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",id)
+                    .putExtra(GeminiStoryService.VISIBLE_START,true))
+            }
+            val status=java.io.File(folder,"status.json")
+            val deadline=android.os.SystemClock.elapsedRealtime()+30000
+            while(!status.isFile || GeminiStoryService.running || posts.get()==0) {
+                check(android.os.SystemClock.elapsedRealtime()<deadline) { "Production HTTP service timeout" }
+                Thread.sleep(50)
+            }
+            responder.join(1000)
+            assertNull(serverError.get())
+            assertTrue(planBeforePost.get())
+            assertEquals(1,posts.get())
+            val saved=GeminiStoryFiles.read(status)
+            assertEquals("failed",saved.getString("state"))
+            assertEquals(1L,saved.getLong("http_post_attempts"))
+            assertEquals(1L,saved.getLong("logical_requests"))
+            assertFalse(java.io.File(folder.parentFile,"story.json").exists())
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            StoryClientFactory.debugGroqConnection=null
+            server.close()
+            responder.join(1000)
+            if(oldKey.isBlank()) settings.clear() else settings.save(oldKey,oldModel)
+            StoryProvider.setAllowed(context,allowed)
+            folder.parentFile!!.deleteRecursively()
+        }
+    }
 }
