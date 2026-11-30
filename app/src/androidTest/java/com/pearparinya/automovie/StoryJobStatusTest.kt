@@ -9,6 +9,53 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+
+    @Test fun kotlinStoryServiceWritesCompleteDraftWithoutProviderRequests() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val id="offline-story-"+java.util.UUID.randomUUID()
+        val root=java.io.File(context.filesDir,"studio/$id")
+        val folder=java.io.File(root,"gemini_job")
+        val requests=GeminiStoryService.generationRequests.get()
+        val posts=StoryHttpAttempts.total()
+        val spec=ClipPlan.apply(JSONObject().put("category","แนว").put("channel","ช่อง")
+            .put("episodes",1).put("premise","ซองบนโต๊ะ").put("kotlin_story",true)
+            .put("provider","groq").put("auto_pipeline",true)
+            .put("story_clock_version",1).put("performance_version",1)
+            .put("audio_version",1).put("command_version",1),"short",30)
+        try {
+            assertFalse(GeminiStoryService.running)
+            GeminiStoryFiles.write(java.io.File(folder,"spec.json"),spec)
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.startService(android.content.Intent(activity,GeminiStoryService::class.java)
+                        .setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",id)
+                        .putExtra(GeminiStoryService.VISIBLE_START,true))
+                }
+                val status=java.io.File(folder,"status.json")
+                val deadline=android.os.SystemClock.elapsedRealtime()+30000
+                var result=JSONObject()
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    result=runCatching { GeminiStoryFiles.read(status) }.getOrDefault(JSONObject())
+                    if(result.optString("state") in setOf("complete","failed")) break
+                    Thread.sleep(50)
+                }
+                assertEquals(result.toString(),"complete",result.optString("state"))
+                assertEquals(0L,result.getLong("logical_requests"))
+                assertEquals(0L,result.getLong("http_post_attempts"))
+                val story=GeminiStoryFiles.read(java.io.File(root,"story.json"))
+                val scenes=story.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+                assertEquals(ClipPlan.count(spec),scenes.length())
+                assertTrue(scenes.getJSONObject(0).getString("dialogue").isNotBlank())
+                assertEquals(requests,GeminiStoryService.generationRequests.get())
+                assertEquals(posts,StoryHttpAttempts.total())
+            }
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun realLoopbackPostDuringServiceAndActivityReopen() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

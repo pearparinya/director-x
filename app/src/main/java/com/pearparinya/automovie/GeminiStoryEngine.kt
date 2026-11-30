@@ -12,11 +12,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     var onCompactRules: (String,String) -> Unit = { _,_ -> }
     private var lastPercent=0
     private fun check() { if(cancelled()) throw CancellationException() }
-    private fun cached(name: String,prompt: String,schema: JSONObject,validate: (JSONObject) -> Unit): JSONObject {
+    private fun cached(name: String,prompt: String,schema: JSONObject,local: (() -> JSONObject)? = null,validate: (JSONObject) -> Unit): JSONObject {
         check(); val file=File(folder,name)
         if(file.exists()) return GeminiStoryFiles.read(file).also(validate)
         val pending=File(folder,name+".pending.json")
-        var value=if(pending.isFile) GeminiStoryFiles.read(pending) else generate(prompt,schema)
+        var value=if(pending.isFile) GeminiStoryFiles.read(pending) else local?.invoke() ?: generate(prompt,schema)
         check(); GeminiStoryFiles.write(pending,value); check()
         progress(lastPercent,"ได้รับคำตอบแล้ว • กำลังตรวจ $name")
         fun validateWithSpeechRecovery(): IllegalArgumentException? {
@@ -34,6 +34,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             return inspect()
         }
         var problem: IllegalArgumentException? = validateWithSpeechRecovery()
+        if (local != null && problem != null) throw problem
         var attempt = 0
         var localRepairs = 0
         while (problem != null && localRepairs < 64) {
@@ -264,6 +265,7 @@ SILENT: speaker=""; dialogue=""; dialogue_turns=[]; narration=""; all mouths clo
 Never fill unused fields with descriptions, "none", "ไม่มี", "N/A", or stage directions. Put acting in action, never narration. Do not combine dialogue and narration in one scene. flow_prompt must match this mode exactly, without extra spoken lines. Example dialogue fields: {"speaker":"เมย์","dialogue":"ซองนี้ของใครคะ","narration":""}. Example narration fields: {"speaker":"","dialogue":"","narration":"คืนนั้น ความจริงเริ่มปรากฏ"}.
         """.trimIndent()
         val factual=ChannelCatalog.personalCategories.any { it.label==category || it.name==category }
+        val localAuthor = if (spec.optBoolean("kotlin_story")) KotlinStoryAuthor(spec,plannedCount,sceneCount,identityDefinitions,factual) else null
         onCompactRules(speechRules, "Use exactly one audio mode. Preserve exact Thai lines, canonical speakers and ordered dialogue_turns within eight seconds. For exchanges leave speaker/dialogue/narration empty. Narration is external with visible mouths closed. Silent scenes have empty speech fields. Match flow_prompt to the same speech mode and words.")
         val roster = identityRegistry
         val rawBase="""
@@ -327,7 +329,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val firstPending=File(folder,"EP01_01.json.pending.json")
         val firstAccepted=File(folder,"EP01_01.json")
         val combinedFallback=File(folder,"creative_first_fallback.json")
-        if(spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
+        if(localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
             try {
             val firstSize=if(combinedFile.isFile) GeminiStoryFiles.read(combinedFile).getJSONArray("scenes").length() else minOf(batchSize,sceneCount)
@@ -365,7 +367,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 progress(0,"คำตอบรวมไม่สมบูรณ์ • เก็บต้นฉบับและใช้ขั้นตอนเดิม")
             }
         }
-        val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short")) {
+        val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short"),localAuthor?.let { it::outline }) {
             validateOutline(it,plannedCount)
             StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)
@@ -438,7 +440,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val priorDialogue=linkedMapOf<String,String>()
                 for(e in 0 until output.length()) checkDialogue(output.getJSONObject(e).getJSONArray("scenes"),e+1,priorDialogue)
                 checkDialogue(scenes,i+1,priorDialogue)
-                val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled)) {
+                val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled),
+                    localAuthor?.let { author -> { author.batch(i+1,start,size) } }) {
                     val nameRows=it.optJSONArray("scenes")
                         ?: throw IllegalArgumentException("EP ${i+1} ซีน $start: ข้อมูลซีนไม่ครบ กรุณาสร้างซีนใหม่")
                     for(n in 0 until nameRows.length()) {
