@@ -5112,7 +5112,7 @@ $context"""
                         }
                     }
                     else if(scene==null && action==2) editProductionCover(story)
-                    else if(scene!=null && (images && action==2 || !images && action==3)) suggestLongerSpeech(scene)
+                    else if(scene!=null && (images && action==2 || !images && action==3)) polishSceneSpeech(scene)
                     else if(action==2 && scene!=null && !images) {
                         val modes=listOf("อัตโนมัติตามซีน","ซูมเข้าอย่างช้า ๆ","แพนกล้อง","เคลื่อนตามการกระทำ","กล้องนิ่ง")
                         val keys=listOf("","push_in","pan","track","locked")
