@@ -320,7 +320,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             append("Creative seed (never print): ").append(spec.optString("creative_seed")).append("\n")
             append("Equipment: ").append(spec.optJSONArray("selected_prop_masters") ?: JSONArray()).append("\n")
         }
-        progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว • AI เขียนเนื้อเรื่องสร้างสรรค์")
+        progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว")
         // New projects combine creative metadata and the first scene batch.
         // Keep the envelope until both checkpoints exist, so interruption cannot lose a response.
         val combinedFile=File(folder,"creative_first_batch.json")
