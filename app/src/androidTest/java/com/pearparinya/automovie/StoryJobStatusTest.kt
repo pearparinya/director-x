@@ -9,6 +9,70 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun realServiceStartCancelResumeAndSwitchProjects() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val a="lifecycle-"+java.util.UUID.randomUUID()
+        val b="lifecycle-"+java.util.UUID.randomUUID()
+        fun folder(id: String)=java.io.File(context.filesDir,"studio/$id/gemini_job")
+        fun snapshot(id: String)=GeminiStoryFiles.read(java.io.File(folder(id),"status.json"))
+        fun await(condition: () -> Boolean) {
+            val deadline=android.os.SystemClock.elapsedRealtime()+15000
+            while(!condition()) {
+                check(android.os.SystemClock.elapsedRealtime()<deadline) { "Service lifecycle timeout" }
+                Thread.sleep(25)
+            }
+        }
+        val entered=java.util.concurrent.LinkedBlockingQueue<String>()
+        val release=java.util.concurrent.Semaphore(0)
+        fun send(id: String,cancel: Boolean=false) {
+            instrumentation.runOnMainSync {
+                val intent=android.content.Intent(context,GeminiStoryService::class.java)
+                    .putExtra("project",id).putExtra(GeminiStoryService.VISIBLE_START,true)
+                if(cancel) intent.action=GeminiStoryService.CANCEL
+                context.startService(intent)
+            }
+        }
+        fun idle() {
+            await { !GeminiStoryService.running && GeminiStoryService.projectId==null }
+            instrumentation.waitForIdleSync()
+        }
+        assertFalse(GeminiStoryService.running)
+        GeminiStoryService.debugLifecycleFixture={ id,cancelled ->
+            StoryHttpAttempts.record("fixture")
+            entered.put(id)
+            while(!cancelled() && !release.tryAcquire(25,java.util.concurrent.TimeUnit.MILLISECONDS)) {}
+        }
+        try {
+            send(a)
+            assertEquals(a,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1L,snapshot(a).getLong("http_post_attempts"))
+            send(a,true)
+            idle()
+            assertEquals("paused",snapshot(a).getString("state"))
+            send(b)
+            assertEquals(b,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1L,snapshot(b).getLong("http_post_attempts"))
+            release.release()
+            idle()
+            send(a)
+            assertEquals(a,entered.poll(15,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(2L,snapshot(a).getLong("http_post_attempts"))
+            assertEquals(1L,snapshot(b).getLong("http_post_attempts"))
+            release.release()
+            idle()
+            assertEquals("complete",snapshot(a).getString("state"))
+        } finally {
+            release.release()
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            GeminiStoryService.debugLifecycleFixture=null
+            idle()
+            folder(a).parentFile!!.deleteRecursively()
+            folder(b).parentFile!!.deleteRecursively()
+        }
+    }
+
+
     @Test fun groqTransportRetryPersistsAndIsolatesProjectAttempts() {
         val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
             "groq-transport-"+java.util.UUID.randomUUID()).apply { mkdirs() }
