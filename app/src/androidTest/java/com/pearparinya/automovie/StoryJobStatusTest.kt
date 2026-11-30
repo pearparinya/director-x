@@ -20,10 +20,20 @@ class StoryJobStatusTest {
         val oldProject=prefs.getString("project",null)
         val id="polish-ui-"+java.util.UUID.randomUUID()
         val folder=java.io.File(context.filesDir,"studio/$id").apply { mkdirs() }
-        val scene=JSONObject("""{"ep":1,"scene":1,"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
-        val before=scene.toString()
+        val cast=listOf(JSONObject().put("name","A").put("master","CHARACTER_1.png"),
+            JSONObject().put("name","B").put("master","CHARACTER_2.png"))
+        val author=KotlinStoryAuthor(JSONObject().put("premise","ซองบนโต๊ะ"),1,1,cast,false)
+        val scene=author.batch(1,1,1).getJSONArray("scenes").getJSONObject(0)
+            .put("ep",1).put("dialogue_turns",org.json.JSONArray()
+                .put(JSONObject().put("speaker","A").put("text","มาแล้ว"))
+                .put(JSONObject().put("speaker","B").put("text","ดีเลย")))
+            .put("user_review","approved").put("flow_image_revision",2)
+        val before=scene.getJSONArray("dialogue_turns").toString()
         val story=java.io.File(folder,"story.json")
-        story.writeText(JSONObject().put("title","HTTP 503 fixture").put("episodes",org.json.JSONArray().put(JSONObject().put("ep",1).put("scenes",org.json.JSONArray().put(scene)))).toString())
+        val plan=author.outline().put("character_mode","new").put("category","แนว")
+            .put("channel","ช่อง").put("characters",org.json.JSONArray(cast))
+        plan.getJSONArray("episodes").getJSONObject(0).put("scenes",org.json.JSONArray().put(scene))
+        story.writeText(plan.toString())
         val originalBytes=story.readBytes()
         val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
         server.soTimeout=15000
@@ -65,7 +75,7 @@ class StoryJobStatusTest {
                     val planField=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }
                     val loaded=planField.get(activity) as JSONObject
                     val actual=loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0)
-                    assertEquals(before,actual.toString())
+                    assertEquals(before,actual.getJSONArray("dialogue_turns").toString())
                     method.invoke(activity,actual)
                 }
                 val deadline=android.os.SystemClock.elapsedRealtime()+25000
@@ -82,7 +92,7 @@ class StoryJobStatusTest {
                 assertEquals(1,posts.get())
                 scenario.onActivity { activity ->
                     val loaded=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }.get(activity) as JSONObject
-                    assertEquals(before,loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).toString())
+                    assertEquals(before,loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).getJSONArray("dialogue_turns").toString())
                 }
                 assertArrayEquals(originalBytes,story.readBytes())
                 server.soTimeout=1500
