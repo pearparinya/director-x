@@ -8942,7 +8942,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
     private fun flowSceneMenu(s: JSONObject) {
         if(plan?.optString("aspect_ratio","16:9")!="9:16") { landscapeCopyMenu(); return }
-        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("1. สร้างภาพฉากจาก MASTER","3. สร้างวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพจาก Gemini / Flow","นำเข้าคลิป MP4","2. เทียบ MASTER / ยืนยันภาพ","ดูคลิป","เวอร์ชันไฟล์","เสนอขยายบทสั้น • ตรวจยืนยันก่อนบันทึก")) { i -> when(i) {
+        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("1. สร้างภาพฉากจาก MASTER","3. สร้างวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพจาก Gemini / Flow","นำเข้าคลิป MP4","2. เทียบ MASTER / ยืนยันภาพ","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก")) { i -> when(i) {
             0 -> if(plan?.optString("content_profile")==AutoDirectorContent.profile) {
                 val issues=AutoDirectorWardrobe.issues(AutoDirectorWardrobe.shots(plan!!))
                 if(issues.isNotEmpty()) notice(issues.take(12).joinToString("\n")) else showFlowCode("IMAGE PROMPT • Gemini",AutoDirectorContent.sceneImage(plan!!,s),"AD_${key(s)}_IMAGE_GEMINI.txt")
@@ -8955,41 +8955,36 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             5 -> compareScene(s)
             6 -> playVideo(s)
             7 -> versionsMenu(s)
-            8 -> suggestLongerSpeech(s)
+            8 -> polishSceneSpeech(s)
         } }
     }
 
-    private fun suggestLongerSpeech(scene: JSONObject) {
+    private fun polishSceneSpeech(scene: JSONObject) {
         if(ProductionCommandCheck.dialogueTurns(scene).isNotEmpty()) return notice("ขณะนี้ให้แก้บทหลายคนในเมนูแก้บททีละช่วงก่อน")
         val field=if(scene.optString("dialogue").trim().let { it.isNotBlank() && it !in listOf("ไม่มี","none") }) "dialogue" else "narration"
         val original=scene.optString(field).trim()
-        if(original.isBlank() || original in listOf("ไม่มี","none","ไม่มีเสียงบรรยาย")) return notice("ฉากนี้ไม่มีบทพูดหรือบรรยายให้ขยาย")
-        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if(providers.isEmpty()) return notice("ตั้งค่า API เขียนบทก่อนใช้ระบบเสนอขยายบท")
+        if(original.isBlank() || original in listOf("ไม่มี","none","ไม่มีเสียงบรรยาย")) return notice("ฉากนี้ไม่มีบทพูดหรือบรรยายให้เกลา")
+        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
+            ?: return notice("ตั้งค่า API เขียนบทก่อนใช้ระบบเกลาบทพูด")
         val snapshot=scene.toString()
         val projectId=project.name
-        val sceneContext=JSONObject().put("action",scene.optString("action")).put("speaker",scene.optString("speaker")).put("location",scene.optString("location")).put("speech",original)
+        val sceneContext=JSONObject().put("action",scene.optString("action").take(320)).put("speaker",scene.optString("speaker")).put("location",scene.optString("location").take(120)).put("speech",original)
         val back = takeMenuBack()
-        val progress = AlertDialog.Builder(this).setMessage("กำลังเสนอขยายบท • บทเดิมยังไม่เปลี่ยน")
+        val progress = AlertDialog.Builder(this).setMessage("กำลังเกลาบทพูด • บทเดิมยังไม่เปลี่ยน")
             .setNegativeButton("ย้อนกลับ", null).showNavigationDirector(back)
         val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
         Thread {
             val schema=JSONObject().put("type","object").put("properties",JSONObject().put("text",JSONObject().put("type","string"))).put("required",JSONArray().put("text"))
-            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Expand the original only where the meaning and events support it; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. Scene: $sceneContext"""
-            var result: String?=null
-            for(provider in providers) {
-                if (stopped.get()) break
-                result=runCatching {
-                    val client = StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                    active.set(client)
-                    if (stopped.get()) throw java.util.concurrent.CancellationException()
-                    client.generate(prompt,schema).optString("text").trim()
-                }.getOrNull()?.takeIf { it.isNotBlank() }
-                if(result!=null) break
-            }
-            val proposal=result
+            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Polish the original wording while preserving its meaning and speaker; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. Scene: $sceneContext"""
+            val proposal=runCatching {
+                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),
+                    { stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                active.set(client)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                client.generate(prompt,schema).optString("text").trim()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
             runOnUiThread {
                 if (!progress.isShowing || stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null)
@@ -9047,8 +9042,26 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val value=edit.text.toString().trim()
             if(value.isBlank()) { notice("กรุณาระบุบทหรือเลือกใช้บทเดิม"); return@setOnClickListener }
             if(project.name!=projectId || scene.toString()!=snapshot || plan?.let { current -> rows(current).none { it===scene } } != false) { dialog.dismiss(); notice("ซีนเปลี่ยนแล้ว กรุณาขอข้อเสนอใหม่"); return@setOnClickListener }
-            scene.put(field,value); scene.put("user_review","needs_revision"); scene.remove("flow_image_revision")
-            saveStory(); confirmed=true; dialog.dismiss(); render(); notice("บันทึกบทที่ยืนยันแล้ว • โปรดตรวจภาพและคำสั่ง Flow อีกครั้ง")
+            val assessment=EightSecondDialoguePlanner.assess(listOf(
+                EightSecondDialoguePlanner.Turn(scene.optString("speaker"),value)
+            ))
+            if(!assessment.fits) {
+                notice(assessment.warning.orEmpty())
+                return@setOnClickListener
+            }
+            val previous=JSONObject(snapshot)
+            scene.put(field,value).put("user_review","needs_revision")
+            scene.remove("flow_image_revision")
+            val saved=runCatching { saveStory() }
+            if(saved.isFailure) {
+                for(key in listOf(field,"user_review","flow_image_revision")) {
+                    if(previous.has(key)) scene.put(key,previous.get(key)) else scene.remove(key)
+                }
+                notice("บันทึกข้อเสนอไม่ได้ • ใช้บทเดิม")
+                return@setOnClickListener
+            }
+            confirmed=true; dialog.dismiss(); render()
+            notice("บันทึกบทที่ยืนยันแล้ว • โปรดตรวจภาพและคำสั่ง Flow อีกครั้ง")
         }
     }
 
