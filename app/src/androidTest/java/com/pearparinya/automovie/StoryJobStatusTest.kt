@@ -159,7 +159,14 @@ class StoryJobStatusTest {
         val before=base.listFiles().orEmpty().toSet()
         val requests=GeminiStoryService.generationRequests.get()
         val posts=StoryHttpAttempts.total()
-        fun click(text: String) {
+        fun scrollForward(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+            if(node.isScrollable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            for(i in 0 until node.childCount) {
+                if(node.getChild(i)?.let(::scrollForward)==true) return true
+            }
+            return false
+        }
+        fun click(text: String, scroll: Boolean = false) {
             val deadline=android.os.SystemClock.elapsedRealtime()+12000
             while(android.os.SystemClock.elapsedRealtime()<deadline) {
                 instrumentation.waitForIdleSync()
@@ -173,7 +180,8 @@ class StoryJobStatusTest {
                         node=node.parent
                     }
                 }
-                Thread.sleep(100)
+                if(scroll && window!=null) scrollForward(window)
+                Thread.sleep(if(scroll) 350 else 100)
             }
             fail("Could not click Studio control: $text")
         }
@@ -189,7 +197,7 @@ class StoryJobStatusTest {
                 click(ChannelCatalog.shortTopics(category.id).first())
                 click("คลิปสั้น")
                 click("แนะนำเริ่มต้น")
-                click("กดครั้งเดียว")
+                click("กดครั้งเดียว",scroll=true)
                 val deadline=android.os.SystemClock.elapsedRealtime()+45000
                 var job: java.io.File?=null
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
