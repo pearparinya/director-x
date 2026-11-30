@@ -18,6 +18,8 @@ class GeminiStoryService : Service() {
         val generationRequests = java.util.concurrent.atomic.AtomicLong(0)
         const val VISIBLE_START="visible_story_start"
         const val CANCEL="cancel_gemini"
+        // In-process instrumentation seam; never selected by an Intent or external caller.
+        @Volatile internal var debugLifecycleFixture: ((String, () -> Boolean) -> Unit)? = null
         private const val CHANNEL="gemini_story"
         private const val ID=160
     }
@@ -94,6 +96,13 @@ class GeminiStoryService : Service() {
                 java.io.FileOutputStream(File(folder,"run.lock").apply { parentFile!!.mkdirs() },true).channel.use { channel ->
                     val lock=channel.tryLock() ?: error("งานนี้กำลังทำงานอยู่")
                     try {
+                        val fixture=if(android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE and applicationInfo.flags != 0) debugLifecycleFixture else null
+                        if(fixture!=null) {
+                            fixture(id,{cancelled})
+                            if(cancelled) throw CancellationException()
+                            status("complete",100,"Fixture complete")
+                            return@Thread
+                        }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
                         hybrid=spec.optBoolean("hybrid")
