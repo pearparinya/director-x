@@ -270,8 +270,8 @@ class StudioActivity : AppCompatActivity() {
                     textSize=if(index==0) 20f else if(line.startsWith("เรื่อง:")) 15f else if(line.startsWith("หมวดหมู่:")) 14f else if(line.startsWith("EP.")) 15f else 13f
                     setTextColor(if(index==0) gold else if(index==lines.lastIndex) Color.rgb(143,231,180) else ice)
                     setTypeface(null,if(index==0) Typeface.BOLD else Typeface.NORMAL)
-                    maxLines=if(index==0) 1 else 2
-                    ellipsize=android.text.TextUtils.TruncateAt.END
+                    
+                    
                     setPadding(0,0,0,dp(if(index==lines.lastIndex) 7 else 2))
                 })
             }
@@ -352,10 +352,10 @@ class StudioActivity : AppCompatActivity() {
             if((title=="ตั้งค่าคีย์ API • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                labels.addView(TextView(this).apply { text=parts[0]; textSize=if(title.startsWith("หมวดช่อง")) 14f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); maxLines=1
+                labels.addView(TextView(this).apply { text=parts[0]; textSize=if(title.startsWith("หมวดช่อง")) 14f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); 
                     if(title.startsWith("หมวดช่อง")) androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP) })
                 labels.addView(TextView(this).apply {
-                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); maxLines=1
+                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); 
                     androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,8,12,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 },LinearLayout.LayoutParams(-1,-2))
                 row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
@@ -6074,7 +6074,8 @@ $context"""
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
         })
         fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            val compact=resources.configuration.screenWidthDp<360 || resources.configuration.fontScale>=1.2f
+            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
             items.forEachIndexed { index,item ->
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -6093,16 +6094,16 @@ $context"""
                     orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
                     addView(TextView(this@StudioActivity).apply {
                         text=item.second.first; textSize=18f; setTextColor(Color.WHITE)
-                        setTypeface(null,Typeface.BOLD); maxLines=1
-                        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,13,18,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                        setTypeface(null,Typeface.BOLD)
+
                     })
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=13f; setTextColor(ice); maxLines=2
-                        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                        text=item.second.second; textSize=13f; setTextColor(ice)
+
                     })
                 },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply {
-                    if(index==0) marginEnd=dp(5) else marginStart=dp(5)
+                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,-2,if(compact) 0f else 1f).apply {
+                    if(compact) bottomMargin=dp(8) else if(index==0) marginEnd=dp(5) else marginStart=dp(5)
                 })
             }
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
