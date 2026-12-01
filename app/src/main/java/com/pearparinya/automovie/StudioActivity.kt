@@ -8359,7 +8359,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val selectedActors=linkedSetOf<String>().apply { if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenters.length()>0) add(piaActorId) }
             val selectedProps=linkedMapOf<String,String>()
             val proposedProps=linkedMapOf<String,String>()
-            var automaticEquipmentUnresolved=false
+            var automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel)
             val propSummary=TextView(this).apply { text="ไม่บังคับ • ข้ามได้หากเรื่องไม่ใช้อุปกรณ์"; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(28,62,95)) }
             var automaticPropsPending=false
             var automaticPropsStart: (() -> Unit)?=null
@@ -8864,14 +8864,16 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val restoredFacts=premise.text.toString()
             val restoredGenre=secondaryGenre.selectedId
             val restoredCast=selectedActors.toSet()
-            val restoredConfirmed=sameDraft && saved.optBoolean("confirmed_cast",false) && restoredCast.isNotEmpty() && !ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && saved.optString("genre")==restoredGenre && saved.optJSONArray("actors")?.length()==restoredCast.size
+            val restoredConfirmed=workflow.canSkipRestored(sameDraft && saved.optBoolean("confirmed_cast",false),saved.optString("genre")==restoredGenre,restoredCast.isNotEmpty() && saved.optJSONArray("actors")?.length()==restoredCast.size,restoredCast.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved)
+            val restoredEquipment=selectedProps.toMap()
+            val restoredRoles=suggestedRoles.toMap()
             fun storyReady()=secondaryGenre.ready && (!needsFacts || premise.text.toString().isNotBlank())
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
                     if(!readyToCreate) {
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
-                        if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet()) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
+                        if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
                     }
                     if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty(),!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
                     if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
