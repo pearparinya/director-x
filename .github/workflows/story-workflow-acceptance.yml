@@ -26,8 +26,8 @@ jobs:
           api-level: 34
           arch: x86_64
           script: |
-            gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryWorkflowRecoveryInstrumentedTest
-            gradle :app:installDebug :app:installDebugAndroidTest
+            bash scripts/gradle_retry_429.sh :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryWorkflowRecoveryInstrumentedTest
+            bash scripts/gradle_retry_429.sh :app:installDebug :app:installDebugAndroidTest
             mkdir -p app/build/outputs/androidTest-results/process
             set -o pipefail
             adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#writeProductionDraft' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/write.txt
