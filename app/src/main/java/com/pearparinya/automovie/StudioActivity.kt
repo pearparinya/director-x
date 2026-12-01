@@ -8223,7 +8223,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             choiceMenu(if(format==0) "เวลาเนื้อหาคลิปสั้น • ไม่รวมปก" else "เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==if(format==0) 30 else 300) " • แนะนำเริ่มต้น" else "") }) { index -> done(if(format==0) "short" else "long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false) {
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
         piaStoryMasterOverride=null
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         var chosenChannel=originalChannel
@@ -8235,6 +8235,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
             panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
+            val stepRows=linkedMapOf<String,View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL
@@ -8244,6 +8245,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
                 row.addView(TextView(this).apply { text=number; textSize=30f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
                 row.addView(TextView(this).apply { text=label; textSize=17f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+                row.tag="story_workflow_step_"+number
+                stepRows[number]=row
                 panel.addView(row,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10); bottomMargin=dp(6) })
             }
             fun colorAction(button: Button, color: Int, darkText: Boolean=false) {
@@ -8886,6 +8889,15 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val restoredEquipment=selectedProps.toMap()
             val restoredRoles=suggestedRoles.toMap()
             fun storyReady()=secondaryGenre.ready && (!needsFacts || premise.text.toString().isNotBlank())
+            fun refreshStepLock() {
+                val story=storyReady()
+                val cast=story && selectedActors.isNotEmpty() && !castProposalPending && !automaticEquipmentUnresolved && selectedActors.all { !suggestedRoles[it].isNullOrBlank() }
+                stepRows["2"]?.alpha=if(story) 1f else 0.45f
+                stepRows["3"]?.alpha=if(cast) 1f else 0.45f
+                createDialog.getButton(-1).isEnabled=story && !autoRunning && !workflow.submitting && !GeminiStoryService.running
+            }
+            panel.viewTreeObserver.addOnGlobalLayoutListener { refreshStepLock() }
+            refreshStepLock()
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
@@ -8972,11 +8984,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         prefs.edit().remove(draftKey).putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
                     }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
+            onDialog?.invoke(createDialog)
         }
+            if(directCategory!=null) { openPlan("short",30); return@configure }
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
             if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
-        chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
+        if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
     }
     private fun flowPlanningShare() {
         chooseStoryChannel { channel ->
