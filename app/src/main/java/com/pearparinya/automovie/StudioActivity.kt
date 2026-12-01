@@ -8235,7 +8235,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
             panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
-            val stepRows=linkedMapOf<String,View>()
+            val stepRows=linkedMapOf<String,android.view.View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL
