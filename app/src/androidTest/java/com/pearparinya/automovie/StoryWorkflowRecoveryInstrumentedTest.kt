@@ -49,4 +49,37 @@ class StoryWorkflowRecoveryInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
+    @Test fun compactStudioWindowUsesRealDisplayAndFontScale() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun shell(command: String): String =
+            instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText().trim() }
+            }
+        val originalSize = shell("wm size")
+        val originalDensity = shell("wm density")
+        val originalFont = shell("settings get system font_scale")
+        try {
+            shell("wm size 640x1120")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.3")
+            instrumentation.waitForIdleSync()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val config = activity.resources.configuration
+                    assertTrue("Expected compact width, got ${config.screenWidthDp}", config.screenWidthDp in 300..320)
+                    assertEquals(1.3f, config.fontScale, 0.01f)
+                    val root = activity.window.decorView
+                    assertTrue(root.width > 0)
+                    assertTrue(root.height > 0)
+                }
+            }
+        } finally {
+            val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
+            val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
+            shell("wm size " + (size ?: "reset"))
+            shell("wm density " + (density ?: "reset"))
+            if (originalFont == "null") shell("settings delete system font_scale")
+            else shell("settings put system font_scale " + originalFont)
+        }
+    }
 }
