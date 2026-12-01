@@ -2001,6 +2001,7 @@ class StudioActivity : AppCompatActivity() {
             adjustViewBounds=true
             contentDescription="DIRECTOR X • ภาพผู้กำกับในโรงภาพยนตร์"
         }
+        hero.maxHeight=dp(160)
         root.addView(hero,LinearLayout.LayoutParams(-1,-2))
         val versionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -5947,7 +5948,24 @@ $context"""
                 val value="$label\n$detail"
                 text=android.text.SpannableString(value).apply {
                     setSpan(android.text.style.StyleSpan(Typeface.BOLD),0,label.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ForegroundColorSpan(if(complete) Color.rgb(105,225,165) else goldLight),label.length+1,value.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    var offset=label.length+1
+                    detail.split('\n').forEach { line ->
+                        val match=Regex("(\\d+)/(\\d+)").find(line)
+                        val done=match?.let { it.groupValues[2].toIntOrNull()?.let { total -> total>0 && it.groupValues[1].toIntOrNull()==total } }==true
+                        val color=when {
+                            line.startsWith("นักแสดง") -> Color.WHITE
+                            line.startsWith("MASTER") && done -> Color.rgb(105,225,165)
+                            line.startsWith("ชุด ") -> cyan
+                            complete -> Color.rgb(105,225,165)
+                            else -> goldLight
+                        }
+                        if(line.isNotEmpty()) setSpan(android.text.style.ForegroundColorSpan(color),offset,offset+line.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if(line.startsWith("ชุด ") && line.contains("ยืนยันแล้ว")) {
+                            val start=offset+line.indexOf("ยืนยันแล้ว")
+                            setSpan(android.text.style.ForegroundColorSpan(if(done) Color.rgb(105,225,165) else goldLight),start,offset+line.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        offset+=line.length+1
+                    }
                 }
                 textSize=11f; setTextColor(ice)
                 setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -6011,6 +6029,7 @@ $context"""
             }
             top.addView(miniStoryPercent,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
             mini.addView(top)
+            if(status?.optString("state")=="complete" && scriptComplete) mini.addView(TextView(this).apply { text="บันทึกบท ${scenes.size} ฉาก"; textSize=11f; setTextColor(Color.rgb(105,225,165)) })
             miniStoryBar=RainbowStoryProgress(this).apply {
                 show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             }
@@ -6074,7 +6093,7 @@ $context"""
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
-        button("🎬 สร้างเรื่องใหม่",true) { flowPlanning() }
+        button("🎬 สร้างเรื่องใหม่",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
             text="เครื่องมือผู้กำกับ"; textSize=17f; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
