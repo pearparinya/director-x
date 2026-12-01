@@ -8371,6 +8371,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             stepHeader("2","ตัวละคร • ตรวจ MASTER",Color.rgb(19,116,80))
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
+            var persistWorkflowDraft: () -> Unit = {}
             val castUseAi=false
             val analyzeCast=Button(this).apply {
                 text="②.1 ✨ วิเคราะห์และเสนอตัวละคร"
@@ -8414,16 +8415,20 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
                                 selectedProps.clear(); proposedProps.clear()
                                 castProposalPending=false
+                                persistWorkflowDraft()
                                 automaticEquipmentUnresolved=false
+                                persistWorkflowDraft()
                                 castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                 if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
                                     automaticEquipmentUnresolved=true
+                                    persistWorkflowDraft()
                                     autoRunning=true
                                     automaticPropsStart?.invoke()
                                 } else automaticCreate?.invoke()
                             } else {
                                 castProposalPending=true
+                                persistWorkflowDraft()
                                 castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
@@ -8483,6 +8488,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                     dialog.setPositiveButton("ใช้ $label และสร้างบทต่อ") { _,_ ->
                                         selectedActors.add(piaActorId)
                                         castProposalPending=false
+                                        persistWorkflowDraft()
                                         castSummary.text="✓ ยืนยันตัวละครแล้ว ${selectedActors.size} ตัว • ตัวเอก $label"
                                         castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                         automaticCreate?.invoke()
@@ -8503,17 +8509,20 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
                                 selectedProps.clear(); proposedProps.clear()
                                 automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(channel)
+                                persistWorkflowDraft()
                                 if(automaticEquipmentUnresolved) propSummary.text="กำลังวิเคราะห์อุปกรณ์ • รอผลก่อนสร้างบท"
                                 castProposalPending=false
+                                persistWorkflowDraft()
                                 val names=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                                     .map { "${it.optString("display_name").ifBlank { it.optString("id") }} • ${it.optString("id")} • ${suggestedRoles[it.optString("id")].orEmpty()}" }
                                 castButton.text="②.2 AI เลือกแล้ว ${selectedActors.size} ตัว • แตะเพื่อแก้"
                                 castSummary.text="✓ AI เลือกอัตโนมัติ ${names.size} ตัว:\n"+names.joinToString("\n")
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                 if(ChannelFeaturePolicy.hasFantasyTools(channel)) automaticPropsStart?.invoke()
-                                else { autoRunning=false; automaticCreate?.invoke() }
+                                else { autoRunning=false; persistWorkflowDraft(); automaticCreate?.invoke() }
                             } else {
                                 castProposalPending=true
+                                persistWorkflowDraft()
                                 castSummary.text="ระบบเสนอ ${suggestedRoles.size} ตัว • รอตรวจภาพและยืนยัน"
                                 castSummary.setBackgroundColor(Color.rgb(146,57,38))
                                 castButton.performClick()
@@ -8574,6 +8583,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     if(draft.size>15) { notice("เลือกตัวละครได้สูงสุด 15 คน กรุณาเลือกใหม่"); return@setPositiveButton }
                     selectedActors.clear(); selectedActors.addAll(draft)
                     castProposalPending=false
+                    persistWorkflowDraft()
                     castButton.text=if(selectedActors.isEmpty()) "②.2 ตรวจและเลือกตัวละครจาก MASTER" else "②.2 เลือกแล้ว ${selectedActors.size} ตัว • แตะเพื่อแก้"
                     val names=(0 until choices.length()).map { choices.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         .map { "${it.optString("display_name").ifBlank { it.optString("id") }} • ${it.optString("id")}" }
@@ -8610,6 +8620,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 }
                                 selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
+                                persistWorkflowDraft()
                                 propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
                                 autoRunning=false; automaticCreate?.invoke()
                             } else {
@@ -8663,6 +8674,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                     if(proposedProps.size!=assignments.length()) { autoRunning=false; notice("ข้อเสนออุปกรณ์บางรายการจับคู่ไม่ได้ • กรุณาตรวจเอง"); return@runOnUiThread }
                                     selectedProps.clear(); selectedProps.putAll(proposedProps)
                                     automaticEquipmentUnresolved=false
+                                    persistWorkflowDraft()
                                     proposedProps.clear()
                                     val names=selectedProps.map { (id,owner) ->
                                         val n=propCatalog.indices.first { propId(it)==id }
@@ -8729,6 +8741,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             }
                             selectedProps.clear(); selectedProps.putAll(draft)
                             automaticEquipmentUnresolved=false
+                            persistWorkflowDraft()
                             proposedProps.clear()
                             val names=selectedProps.map { (id,owner) -> val i=propCatalog.indices.first { propId(it)==id }; "${propCatalog[i]} • $id • "+(actors.firstOrNull { it.optString("id")==owner }?.optString("display_name") ?: "ยังไม่ระบุผู้ใช้") }
                             propSummary.text=if(names.isEmpty()) "ไม่ได้เลือกอุปกรณ์ • ข้ามได้" else "✓ อุปกรณ์ที่เลือก ${names.size} ชิ้น:\n"+names.joinToString("\n")
@@ -8848,6 +8861,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             fun saveDraft() {
                 prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).put("actors",JSONArray(selectedActors.toList())).put("outfit",presenterOutfit.selectedItemPosition).put("genre",secondaryGenre.selectedId).put("roles",JSONObject(suggestedRoles.toMap())).put("props",JSONObject(selectedProps.toMap())).put("equipment_confirmed",!automaticEquipmentUnresolved && selectedActors.isNotEmpty() && suggestedRoles.keys.containsAll(selectedActors)).put("confirmed_cast",selectedActors.isNotEmpty() && !castProposalPending && suggestedRoles.keys.containsAll(selectedActors)).toString()).commit()
             }
+            persistWorkflowDraft={ saveDraft() }
             saveDraft()
             createDialog.setOnDismissListener { if(prefs.contains(draftKey)) saveDraft() }
             premise.addTextChangedListener(object: android.text.TextWatcher {
