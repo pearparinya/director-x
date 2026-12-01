@@ -19,13 +19,13 @@ errors = json.loads(Path("development/error-memory.json").read_text())
 status = {"main": main, "pull_requests": [], "tasks": queue, "error_memory": errors,
           "latest_official_release": next((r["tag_name"] for r in releases if not r["draft"] and not r["prerelease"]), None)}
 lines = ["# DIRECTOR X Development Control Center", "", f"Main: `{main}`",
-         f"Latest published release: {status['latest_official_release'] or 'not found'}", ""]
+         f"Latest published release (signer not verified): {status['latest_official_release'] or 'not found'}", ""]
 for pr in pulls:
     sha = pr["head"]["sha"]
     runs = api(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")["workflow_runs"]
     gates = {}
     for name in expected:
-        matching = [r for r in runs if r["name"] == name and r["event"] == "pull_request"]
+        matching = [r for r in runs if r["name"] == name and r["head_sha"] == sha and r["event"] in ("pull_request", "push", "workflow_dispatch")]
         latest = max(matching, key=lambda r: (r["run_number"], r["run_attempt"]), default=None)
         gates[name] = {"status": latest["status"], "conclusion": latest["conclusion"], "url": latest["html_url"]} if latest else {"status": "not_found"}
     passed = sum(g.get("conclusion") == "success" and g.get("status") == "completed" for g in gates.values())
