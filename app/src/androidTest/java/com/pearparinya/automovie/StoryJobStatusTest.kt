@@ -9,6 +9,46 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun dashboardFitsNarrowScreenAndLargeFont() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val automation=instrumentation.uiAutomation
+        fun shell(command: String): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
+        val originalSize=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val originalScale=shell("settings get system font_scale")
+        try {
+            val density=context.resources.displayMetrics.density
+            val width=(320*density).toInt()
+            val height=(720*density).toInt()
+            shell("wm size ${width}x${height}")
+            shell("settings put system font_scale 1.3")
+            Thread.sleep(1500)
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertTrue(activity.resources.configuration.screenWidthDp<=360)
+                    assertTrue(activity.resources.configuration.fontScale>=1.2f)
+                    val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    fun check(view: android.view.View) {
+                        if(view.visibility!=android.view.View.VISIBLE) return
+                        if(view is android.widget.TextView && view.width>0 && view.height>0) {
+                            val layout=view.layout
+                            if(layout!=null && view.maxLines==Int.MAX_VALUE) {
+                                assertTrue("Text exceeds available height: "+view.text,
+                                    layout.height<=view.height-view.compoundPaddingTop-view.compoundPaddingBottom+2)
+                            }
+                        }
+                        if(view is android.view.ViewGroup) for(i in 0 until view.childCount) check(view.getChildAt(i))
+                    }
+                    check(root)
+                }
+            }
+        } finally {
+            shell(if(originalSize==null) "wm size reset" else "wm size $originalSize")
+            shell(if(originalScale=="null") "settings delete system font_scale" else "settings put system font_scale $originalScale")
+        }
+    }
+
     @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
