@@ -10,7 +10,8 @@ def api(path):
 
 expected = ["On-demand Android verification", "DIRECTOR X Gate Regression",
             "Studio validation", "Episode video export validation", "Pia category contract",
-            "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate"]
+            "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate",
+            "Smart Workflow Functional Acceptance"]
 pulls = api(f"repos/{repo}/pulls?state=open&per_page=100")
 main = api(f"repos/{repo}/branches/main")["commit"]["sha"]
 releases = api(f"repos/{repo}/releases?per_page=10")
