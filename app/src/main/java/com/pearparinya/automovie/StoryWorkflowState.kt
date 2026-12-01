@@ -15,5 +15,8 @@ internal class StoryWorkflowState {
     fun canResume(storyReady: Boolean, castReady: Boolean, equipmentReady: Boolean, busy: Boolean): Boolean =
         !busy && !submitting && equipmentReady && step(storyReady, castReady) == Step.CREATE
 
+    fun canSkipRestored(confirmed: Boolean, sameInputs: Boolean, actorsMatch: Boolean, rolesComplete: Boolean, equipmentReady: Boolean): Boolean =
+        confirmed && sameInputs && actorsMatch && rolesComplete && equipmentReady && !submitting
+
     fun retry() { submitting = false }
 }
