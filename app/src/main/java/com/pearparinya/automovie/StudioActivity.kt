@@ -8835,9 +8835,18 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 val valid=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { row -> runCatching { val file=castingSource(row); file.isFile && MasterLibrary.digest(file.readBytes())==row.getString("sha256") }.getOrDefault(false) }.map { it.optString("id") }.toSet()
                 val ids=(0 until restored.length()).map { restored.optString(it) }.filter { it in valid }
                 if(ids.isNotEmpty()) { selectedActors.clear(); selectedActors.addAll(ids); castSummary.text="กู้คืนตัวละคร ${ids.size} ตัว • ตรวจสอบ MASTER แล้ว" }
+                val roles=saved.optJSONObject("roles") ?: JSONObject()
+                roles.keys().forEach { id -> if(id in selectedActors) suggestedRoles[id]=roles.optString(id) }
+                val props=saved.optJSONObject("props") ?: JSONObject()
+                val restoredProps=linkedMapOf<String,String>()
+                props.keys().forEach { id -> restoredProps[id]=props.optString(id) }
+                val validProps=KotlinEquipmentSelection.validate(restoredProps,propCatalog.indices.map { propId(it) }.toSet(),selectedActors.toSet()) && restoredProps.keys.all { id -> runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false) }
+                if(validProps) selectedProps.putAll(restoredProps)
+                automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && (!validProps || !saved.optBoolean("equipment_confirmed",false))
+
             }
             fun saveDraft() {
-                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).put("actors",JSONArray(selectedActors.toList())).put("outfit",presenterOutfit.selectedItemPosition).put("genre",secondaryGenre.selectedId).put("confirmed_cast",selectedActors.isNotEmpty() && !castProposalPending && suggestedRoles.keys.containsAll(selectedActors)).toString()).commit()
+                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).put("actors",JSONArray(selectedActors.toList())).put("outfit",presenterOutfit.selectedItemPosition).put("genre",secondaryGenre.selectedId).put("roles",JSONObject(suggestedRoles.toMap())).put("props",JSONObject(selectedProps.toMap())).put("equipment_confirmed",!automaticEquipmentUnresolved && selectedActors.isNotEmpty() && suggestedRoles.keys.containsAll(selectedActors)).put("confirmed_cast",selectedActors.isNotEmpty() && !castProposalPending && suggestedRoles.keys.containsAll(selectedActors)).toString()).commit()
             }
             saveDraft()
             createDialog.setOnDismissListener { if(prefs.contains(draftKey)) saveDraft() }
