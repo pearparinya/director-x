@@ -8824,15 +8824,16 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             var readyToCreate=false
-            var submitting=false
+            val workflow=StoryWorkflowState()
+            fun storyReady()=secondaryGenre.ready && (!needsFacts || premise.text.toString().isNotBlank())
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
-                    if(submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
+                    if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
                     if(!readyToCreate) {
-                        if(!secondaryGenre.ready) { notice("กรุณาตรวจแนวรองก่อน"); return@setOnClickListener }
+                        if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         startAutomatic.performClick(); return@setOnClickListener
                     }
-                    submitting=true
+                    if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
                     runCatching {
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
@@ -8908,7 +8909,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
                         prefs.edit().putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
-                    }.onFailure { submitting=false; readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
+                    }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
         }
         }
