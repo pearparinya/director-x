@@ -7,5 +7,14 @@
   },
   {
     "lesson": "Restore display configuration in finally; use fresh ActivityScenario per configuration."
+  },
+  {
+    "lesson": "Qualify android.view.View in StudioActivity; unresolved View caused debug and release Kotlin compilation failure.",
+    "evidence": "9db4ba9",
+    "fix": "4824914"
+  },
+  {
+    "lesson": "Control Center PR report is a point-in-time snapshot; recheck live exact-head CI before release.",
+    "evidence": "artifact 15494055196"
   }
 ]
