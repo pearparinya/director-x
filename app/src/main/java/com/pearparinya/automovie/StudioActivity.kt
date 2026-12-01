@@ -8829,11 +8829,18 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             if(sameDraft) {
                 premise.setText(saved.optString("facts"))
                 episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))
+                presenterOutfit.setSelection(saved.optInt("outfit",0).coerceIn(0,presenterOutfit.count-1))
+                val restored=saved.optJSONArray("actors") ?: JSONArray()
+                val catalog=runCatching { storyCastingCatalog() }.getOrDefault(JSONArray())
+                val valid=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { row -> runCatching { val file=castingSource(row); file.isFile && MasterLibrary.digest(file.readBytes())==row.getString("sha256") }.getOrDefault(false) }.map { it.optString("id") }.toSet()
+                val ids=(0 until restored.length()).map { restored.optString(it) }.filter { it in valid }
+                if(ids.isNotEmpty()) { selectedActors.clear(); selectedActors.addAll(ids); castSummary.text="กู้คืนตัวละคร ${ids.size} ตัว • ตรวจสอบ MASTER แล้ว" }
             }
             fun saveDraft() {
-                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).toString()).commit()
+                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).put("actors",JSONArray(selectedActors.toList())).put("outfit",presenterOutfit.selectedItemPosition).toString()).commit()
             }
             saveDraft()
+            createDialog.setOnDismissListener { if(prefs.contains(draftKey)) saveDraft() }
             premise.addTextChangedListener(object: android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { saveDraft() }
