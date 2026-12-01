@@ -17,7 +17,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug
+      - name: Development diagnostics regression
+        run: python3 -m unittest discover -s scripts -p 'test_development_diagnostics.py'
+      - name: Profile unit tests and debug build
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build/development
+          python3 scripts/development_profiler.py build/development/profile.json gradle :app:testDebugUnitTest :app:assembleDebug | tee build/development/build.log
+      - name: Classify build failures
+        if: failure()
+        run: |
+          if test -f build/development/build.log; then
+            python3 scripts/development_diagnostics.py diagnose build/development/build.log >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload performance measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: development-performance
+          path: build/development/profile.json
+          if-no-files-found: warn
   instrumentation:
     runs-on: ubuntu-latest
     timeout-minutes: 45
