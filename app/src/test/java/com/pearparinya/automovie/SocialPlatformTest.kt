@@ -83,7 +83,7 @@ class SocialPlatformTest {
         val b = SocialPostText.platform(story(),0,SocialPostText.Field.FACEBOOK,1)
         assertNotEquals(a,b)
         assertTrue(b.contains("ข้อมูลแรก"))
-        assertTrue(b.length <= 350)
+        assertTrue(b.length <= SocialPostText.Field.FACEBOOK.limit)
     }
     @Test fun categoryToneAndNoMutation() {
         for(category in ChannelCatalog.allCategories) {
@@ -109,5 +109,29 @@ class SocialPlatformTest {
         val b=SocialPostText.platform(s,0,SocialPostText.Field.FACEBOOK,1)
         assertTrue(a.indexOf("ข้อมูลแรก") < a.indexOf("ค้นหาข้อมูล"))
         assertTrue(b.indexOf("ค้นหาข้อมูล") < b.indexOf("ข้อมูลแรก"))
+    }
+    @Test fun sceneGroundedPlatformCaptions() {
+        val s=story()
+        val ep=s.getJSONArray("episodes").getJSONObject(0)
+        ep.put("title","ตอนที่ 1").put("scenes",JSONArray()
+            .put(JSONObject().put("end_state","มานะพบจดหมายลึกลับในบ้าน").put("action","Camera zoom"))
+            .put(JSONObject().put("end_state","มานะตัดสินใจตามหาเจ้าของจดหมาย"))
+            .put(JSONObject().put("end_state","เปิดเผยว่าเจ้าของจดหมายคือเพื่อน"))
+            .put(JSONObject().put("end_state","ความลับของเจ้าของจดหมาย")))
+        val before=s.toString()
+        val fields=listOf(SocialPostText.Field.FACEBOOK,SocialPostText.Field.TIKTOK,SocialPostText.Field.DESCRIPTION,SocialPostText.Field.INSTAGRAM)
+        val captions=fields.map { field ->
+            SocialPostText.platform(s,0,field).also {
+                assertTrue(it,it.contains("มานะพบจดหมายลึกลับในบ้าน"))
+                assertTrue(it,it.contains("มานะตัดสินใจตามหาเจ้าของจดหมาย"))
+                assertFalse(it.contains("ตอน ตอนที่"))
+                assertFalse(it.contains("Camera zoom"))
+                assertFalse(it.contains("ความลับของเจ้าของจดหมาย"))
+                assertFalse(it.contains("ข้อมูลสอง"))
+                assertTrue(it.length<=field.limit)
+            }
+        }
+        assertEquals(4,captions.distinct().size)
+        assertEquals(before,s.toString())
     }
 }
