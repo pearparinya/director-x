@@ -52,6 +52,30 @@ class StoryJobStatusTest {
                     }
                     check(root)
                 }
+            }
+                shell("wm size ${(400*density).toInt()}x${height}")
+                shell("settings put system font_scale 1.0")
+                Thread.sleep(1500)
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    val labels=setOf("ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ภาพปก • ภาพฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ")
+                    val tiles=mutableListOf<android.view.View>()
+                    fun collect(v: android.view.View) {
+                        if(v.contentDescription?.toString() in labels) tiles.add(v)
+                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                    }
+                    collect(root)
+                    assertEquals(4,tiles.size)
+                    assertTrue(tiles.all { it.height>0 })
+                    assertEquals(tiles[0].height,tiles[1].height)
+                    assertEquals(tiles[2].height,tiles[3].height)
+                }
+                }
+                shell("wm size ${width}x${height}")
+                shell("settings put system font_scale 1.3")
+                Thread.sleep(1500)
                 fun scroll(node: android.view.accessibility.AccessibilityNodeInfo, forward: Boolean): Boolean {
                     if(node.isScrollable && node.performAction(if(forward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true
                     for(i in 0 until node.childCount) if(node.getChild(i)?.let { scroll(it,forward) }==true) return true
@@ -74,9 +98,25 @@ class StoryJobStatusTest {
                     }
                     fail("Cannot open dashboard menu: $label")
                 }
-                val labels=listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO","ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ภาพปก • ภาพฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ","📚 เรื่องที่บันทึก","🧰 เครื่องมือเพิ่มเติม","⚙️ ตั้งค่า","🎬 สร้างเรื่องใหม่")
-                for(label in labels) {
-                    scenario.recreate()
+                val destinations=linkedMapOf(
+                    "ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO" to "SMART SOCIAL SEO",
+                    "ตัวละคร • จัดการ MASTER" to "คลัง MASTER • เลือกหมวด",
+                    "บทละคร • เขียน • ตรวจบท" to "ตรวจคำสั่ง • ",
+                    "สร้างภาพ • ภาพปก • ภาพฉาก" to "🎬 สร้างภาพ",
+                    "คำสั่ง Flow • สร้างคำสั่งวิดีโอ" to "🎬 คำสั่ง Flow",
+                    "▤ เรื่องที่บันทึก" to "📚 เลือกชื่อช่อง",
+                    "＋ เครื่องมือเพิ่มเติม" to "🧰 เครื่องมือเพิ่มเติม",
+                    "⚙ ตั้งค่า" to "ตั้งค่า DIRECTOR X",
+                    "🎬 สร้างเรื่องใหม่" to "ขั้นแรก • เลือกชื่อช่อง"
+                )
+                fun destinationVisible(node: android.view.accessibility.AccessibilityNodeInfo, expected: String): Boolean {
+                    val title=node.text?.toString().orEmpty()
+                    if(node.isVisibleToUser && (title==expected || (expected.endsWith(" ") && title.startsWith(expected)))) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { destinationVisible(it,expected) }==true) return true
+                    return false
+                }
+                for((label,expected) in destinations) {
+                    androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     instrumentation.waitForIdleSync()
                     open(label)
                     instrumentation.waitForIdleSync()
@@ -84,10 +124,10 @@ class StoryJobStatusTest {
                     assertNotNull("No window after opening $label",window)
                     assertEquals(context.packageName,window.packageName.toString())
                     assertTrue("Empty menu $label",window.childCount>0)
-                    shell("input keyevent 4")
+                    assertTrue("Wrong destination for $label; expected $expected",destinationVisible(window,expected))
                     instrumentation.waitForIdleSync()
+                    }
                 }
-            }
         } finally {
             prefs.edit().putString("project",oldProject).commit()
             folder.deleteRecursively()

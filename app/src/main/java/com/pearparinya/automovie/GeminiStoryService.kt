@@ -230,9 +230,17 @@ class GeminiStoryService : Service() {
                     if(e is AutoDirectorContent.AwaitingOutline) e.message.orEmpty() else if(cancelled || e is CancellationException) "หยุดแล้ว • บันทึกช่วงที่เสร็จไว้ กดทำต่อได้" else safeError(e))
             } finally {
                 StoryHttpAttempts.unbind()
-                synchronized(statusLock) { running=false; pulse?.shutdownNow(); pulse=null }
-                clients=emptyList(); projectId=null
-                stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+                synchronized(statusLock) { pulse?.shutdownNow(); pulse=null }
+                // Serialize terminal cleanup with onStartCommand on the main looper.
+                // Publish idle only after the old worker can no longer reject a new start.
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    worker=null
+                    clients=emptyList()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                    projectId=null
+                    running=false
+                }
             }
         }.apply { name="director-gemini-writer"; start() }
         return START_NOT_STICKY

@@ -120,9 +120,10 @@ class StudioActivity : AppCompatActivity() {
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             miniStoryPercent?.text="${MiniStoryProgress.percent(status)}%"
+            miniStoryPercent?.setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else Color.rgb(255,194,76))
             miniStoryTime?.text=if(MiniStoryRecovery.needsAttention(status,alive))
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
+                "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
             geminiLiveDialog?.text=geminiStatusText(status,true)+if(status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
@@ -2000,7 +2001,12 @@ class StudioActivity : AppCompatActivity() {
             adjustViewBounds=true
             contentDescription="DIRECTOR X • ภาพผู้กำกับในโรงภาพยนตร์"
         }
+        hero.maxHeight=dp(160)
         root.addView(hero,LinearLayout.LayoutParams(-1,-2))
+        // The header scrolls out with content; avoid changing measured height during scrolling.
+        scroll.setOnScrollChangeListener { _,_,y,_,_ ->
+            hero.alpha=(1f-y.toFloat()/dp(160).coerceAtLeast(1)).coerceIn(0f,1f)
+        }
         val versionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
@@ -2060,7 +2066,7 @@ class StudioActivity : AppCompatActivity() {
     }
     private fun splitActions(left: String, right: String, leftAction: () -> Unit, rightAction: () -> Unit, colors: List<IntArray> = listOf(menuColors[1], menuColors[2])) {
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL; isBaselineAligned=false
             layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(3); bottomMargin = dp(3) }
         }
         listOf(left to leftAction, right to rightAction).forEachIndexed { index, item ->
@@ -2071,7 +2077,7 @@ class StudioActivity : AppCompatActivity() {
                 setPadding(dp(4),dp(5),dp(4),dp(5))
                 backgroundTintList = null
                 background = backdrop(Color.rgb(25,25,28),Color.rgb(19,19,22),Color.rgb(63,55,39))
-                layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { if (index == 0) marginEnd = dp(3) else marginStart = dp(3) }
+                layoutParams = LinearLayout.LayoutParams(0,-1,1f).apply { if (index == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 setOnClickListener { if (!importing) item.second() }
             })
         }
@@ -5860,6 +5866,7 @@ $context"""
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n$channel"
             textSize=12f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+            if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
         })
         card.addView(TextView(this).apply {
@@ -5945,7 +5952,24 @@ $context"""
                 val value="$label\n$detail"
                 text=android.text.SpannableString(value).apply {
                     setSpan(android.text.style.StyleSpan(Typeface.BOLD),0,label.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ForegroundColorSpan(if(complete) Color.rgb(105,225,165) else goldLight),label.length+1,value.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    var offset=label.length+1
+                    detail.split('\n').forEach { line ->
+                        val match=Regex("(\\d+)/(\\d+)").find(line)
+                        val done=match?.let { it.groupValues[2].toIntOrNull()?.let { total -> total>0 && it.groupValues[1].toIntOrNull()==total } }==true
+                        val color=when {
+                            line.startsWith("นักแสดง") -> Color.WHITE
+                            line.startsWith("MASTER") && done -> Color.rgb(105,225,165)
+                            line.startsWith("ชุด ") -> cyan
+                            complete -> Color.rgb(105,225,165)
+                            else -> goldLight
+                        }
+                        if(line.isNotEmpty()) setSpan(android.text.style.ForegroundColorSpan(color),offset,offset+line.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if(line.startsWith("ชุด ") && line.contains("ยืนยันแล้ว")) {
+                            val start=offset+line.indexOf("ยืนยันแล้ว")
+                            setSpan(android.text.style.ForegroundColorSpan(if(done) Color.rgb(105,225,165) else goldLight),start,offset+line.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        offset+=line.length+1
+                    }
                 }
                 textSize=11f; setTextColor(ice)
                 setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -6004,11 +6028,12 @@ $context"""
             top.addView(geminiStatusView,LinearLayout.LayoutParams(0,-2,1f))
             miniStoryPercent=TextView(this).apply {
                 text="${MiniStoryProgress.percent(status)}%"
-                textSize=14f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+                textSize=14f; setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else goldLight); setTypeface(null,Typeface.BOLD)
                 gravity=Gravity.END
             }
             top.addView(miniStoryPercent,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
             mini.addView(top)
+            if(status?.optString("state")=="complete" && scriptComplete) mini.addView(TextView(this).apply { text="บันทึกบท ${scenes.size} ฉาก"; textSize=11f; setTextColor(Color.rgb(105,225,165)) })
             miniStoryBar=RainbowStoryProgress(this).apply {
                 show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             }
@@ -6016,7 +6041,7 @@ $context"""
             miniStoryTime=TextView(this).apply {
                 text=if(MiniStoryRecovery.needsAttention(status,alive))
                     "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                    "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
+                    "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
                 textSize=10f; setTextColor(muted)
                 
                 setPadding(0,dp(3),0,0)
@@ -6072,14 +6097,14 @@ $context"""
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
-        button("🎬 สร้างเรื่องใหม่",true) { flowPlanning() }
+        button("🎬 สร้างเรื่องใหม่",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
             text="เครื่องมือผู้กำกับ"; textSize=17f; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
         })
         fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
             val compact=resources.configuration.screenWidthDp<360 || resources.configuration.fontScale>=1.2f
-            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; isBaselineAligned=false }
             items.forEachIndexed { index,item ->
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -6093,20 +6118,20 @@ $context"""
                 tile.addView(ImageView(this).apply {
                     setImageResource(item.first); scaleType=ImageView.ScaleType.CENTER_CROP
                     contentDescription=null
-                },LinearLayout.LayoutParams(dp(57),dp(68)))
+                },LinearLayout.LayoutParams(dp(48),dp(60)))
                 tile.addView(LinearLayout(this).apply {
                     orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.first; textSize=18f; setTextColor(Color.WHITE)
+                        text=item.second.first; textSize=if(compact) 18f else 16f; setTextColor(Color.WHITE)
                         setTypeface(null,Typeface.BOLD)
 
                     })
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=13f; setTextColor(ice)
+                        text=item.second.second; textSize=12f; setTextColor(ice)
 
                     })
                 },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,-2,if(compact) 0f else 1f).apply {
+                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,if(compact) -2 else -1,if(compact) 0f else 1f).apply {
                     if(compact) bottomMargin=dp(8) else if(index==0) marginEnd=dp(5) else marginStart=dp(5)
                 })
             }
@@ -6122,10 +6147,10 @@ $context"""
             } ?: notice("เปิดเรื่องที่มีบทก่อน") }),
             Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
         ))
-        splitActions("▶ ทำงานต่อ","📚 เรื่องที่บันทึก",
+        splitActions("▶ ทำงานต่อ","▤ เรื่องที่บันทึก",
             { if(job) geminiJobMenu() else if(current!=null) productionCheckMenu(current) else flowPlanning() },
             { storiesMenu() })
-        splitActions("🧰 เครื่องมือเพิ่มเติม","⚙️ ตั้งค่า",
+        splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
             { extraToolsMenu(current) },{ flowSettings() })
     }
     private fun flowSettings() {

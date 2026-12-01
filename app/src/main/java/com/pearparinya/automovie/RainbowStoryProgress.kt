@@ -87,5 +87,11 @@ internal object MiniStoryProgress {
     fun waiting(status: JSONObject?): Boolean =
         status?.optString("state") == "running" && status.optString("phase") in setOf("waiting","retry_wait")
     fun percent(status: JSONObject?): Int=status?.optInt("percent")?.coerceIn(0,100) ?: 0
+    fun preciseElapsed(status: JSONObject?): String {
+        if(status==null || !status.has("elapsed_ms") || status.isNull("elapsed_ms")) return "ไม่มีข้อมูลเวลา"
+        val ms=status.optLong("elapsed_ms",-1)
+        if(ms<0) return "ไม่มีข้อมูลเวลา"
+        return StoryStatusText.duration(ms)+"."+ (ms%1000).toString().padStart(3,'0')
+    }
     fun elapsed(status: JSONObject?): String=StoryStatusText.duration((status?.optLong("elapsed_ms") ?: 0L).coerceAtLeast(0L))
 }
