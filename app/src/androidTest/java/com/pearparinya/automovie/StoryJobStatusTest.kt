@@ -97,8 +97,24 @@ class StoryJobStatusTest {
                     }
                     fail("Cannot open dashboard menu: $label")
                 }
-                val labels=listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO","ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ภาพปก • ภาพฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ","▤ เรื่องที่บันทึก","＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า","🎬 สร้างเรื่องใหม่")
-                for(label in labels) {
+                val destinations=linkedMapOf(
+                    "ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO" to "SMART SOCIAL SEO",
+                    "ตัวละคร • จัดการ MASTER" to "คลัง MASTER • เลือกหมวด",
+                    "บทละคร • เขียน • ตรวจบท" to "ตรวจคำสั่ง • ",
+                    "สร้างภาพ • ภาพปก • ภาพฉาก" to "🎬 สร้างภาพ",
+                    "คำสั่ง Flow • สร้างคำสั่งวิดีโอ" to "🎬 คำสั่ง Flow",
+                    "▤ เรื่องที่บันทึก" to "📚 เลือกชื่อช่อง",
+                    "＋ เครื่องมือเพิ่มเติม" to "🧰 เครื่องมือเพิ่มเติม",
+                    "⚙ ตั้งค่า" to "ตั้งค่า DIRECTOR X",
+                    "🎬 สร้างเรื่องใหม่" to "ขั้นแรก • เลือกชื่อช่อง"
+                )
+                fun destinationVisible(node: android.view.accessibility.AccessibilityNodeInfo, expected: String): Boolean {
+                    val title=node.text?.toString().orEmpty()
+                    if(node.isVisibleToUser && (title==expected || (expected.endsWith(" ") && title.startsWith(expected)))) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { destinationVisible(it,expected) }==true) return true
+                    return false
+                }
+                for((label,expected) in destinations) {
                     scenario.recreate()
                     instrumentation.waitForIdleSync()
                     open(label)
@@ -107,6 +123,7 @@ class StoryJobStatusTest {
                     assertNotNull("No window after opening $label",window)
                     assertEquals(context.packageName,window.packageName.toString())
                     assertTrue("Empty menu $label",window.childCount>0)
+                    assertTrue("Wrong destination for $label; expected $expected",destinationVisible(window,expected))
                     shell("input keyevent 4")
                     instrumentation.waitForIdleSync()
                 }
