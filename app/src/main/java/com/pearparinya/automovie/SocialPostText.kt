@@ -180,7 +180,7 @@ internal object SocialPostText {
         var result=heading
         if(plot.isNotEmpty() && field!=Field.DESCRIPTION) {
             val lead=if(field==Field.TIKTOK) "เรื่องราวจะเป็นอย่างไรต่อไป?" else if(field==Field.INSTAGRAM) "ร่วมติดตามจุดเปลี่ยนของเรื่องราว" else "เมื่อเรื่องราวเริ่มเปลี่ยนไป จะเกิดอะไรขึ้นต่อ?"
-            if(lead.length+2+heading.length+ctaReserve<bodyLimit) result=lead+"\n\n"+heading
+            if(lead.length+2+heading.length+cta.length+2<bodyLimit) result=lead+"\n\n"+heading
         }
         val ctaReserve=if(cta.isNotBlank() && bodyLimit-heading.length>cta.length+15) cta.length+2 else 0
         for(line in body+extra) {
