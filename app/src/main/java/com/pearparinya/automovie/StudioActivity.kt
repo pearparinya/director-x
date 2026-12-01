@@ -8905,7 +8905,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
                     }
-                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty(),!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
+                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
                     if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
                     runCatching {
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
