@@ -52,10 +52,11 @@ class StoryJobStatusTest {
                     }
                     check(root)
                 }
+            }
                 shell("wm size ${(400*density).toInt()}x${height}")
                 shell("settings put system font_scale 1.0")
                 Thread.sleep(1500)
-                scenario.recreate()
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
@@ -71,10 +72,10 @@ class StoryJobStatusTest {
                     assertEquals(tiles[0].height,tiles[1].height)
                     assertEquals(tiles[2].height,tiles[3].height)
                 }
+                }
                 shell("wm size ${width}x${height}")
                 shell("settings put system font_scale 1.3")
                 Thread.sleep(1500)
-                scenario.recreate()
                 fun scroll(node: android.view.accessibility.AccessibilityNodeInfo, forward: Boolean): Boolean {
                     if(node.isScrollable && node.performAction(if(forward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true
                     for(i in 0 until node.childCount) if(node.getChild(i)?.let { scroll(it,forward) }==true) return true
@@ -115,7 +116,7 @@ class StoryJobStatusTest {
                     return false
                 }
                 for((label,expected) in destinations) {
-                    scenario.recreate()
+                    androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     instrumentation.waitForIdleSync()
                     open(label)
                     instrumentation.waitForIdleSync()
@@ -124,8 +125,8 @@ class StoryJobStatusTest {
                     assertEquals(context.packageName,window.packageName.toString())
                     assertTrue("Empty menu $label",window.childCount>0)
                     assertTrue("Wrong destination for $label; expected $expected",destinationVisible(window,expected))
-                    shell("input keyevent 4")
                     instrumentation.waitForIdleSync()
+                    }
                 }
             }
         } finally {
