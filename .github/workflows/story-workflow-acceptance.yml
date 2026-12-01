@@ -25,7 +25,17 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryWorkflowRecoveryInstrumentedTest
+          script: |
+            gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryWorkflowRecoveryInstrumentedTest
+            gradle :app:installDebug :app:installDebugAndroidTest
+            mkdir -p app/build/outputs/androidTest-results/process
+            set -o pipefail
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#writeProductionDraft' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/write.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/write.txt
+            adb shell am force-stop com.pearparinya.automovie
+            if adb shell pidof com.pearparinya.automovie; then exit 1; fi
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#readProductionDraft' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/read.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/read.txt
       - name: Verify expected tests actually executed
         run: |
           python3 - <<'PY'
