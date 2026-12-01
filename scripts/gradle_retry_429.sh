@@ -8,10 +8,10 @@ for attempt in 1 2 3 4; do
     else
         status=${PIPESTATUS[0]}
     fi
-    if ! grep -Eq 'Received status code 429|HTTP (status )?429|429 Too Many Requests' "$log" || [ "$attempt" -eq 4 ]; then
+    if ! grep -Eq 'Received status code 429|HTTP (status )?429|429 Too Many Requests|Could not find org\.jetbrains\.kotlin:kotlin-stdlib-common:1\.9\.20\.' "$log" || [ "$attempt" -eq 4 ]; then
         exit "$status"
     fi
     delay=$((30 * 2 ** (attempt - 1)))
-    echo "Maven HTTP 429: retry $((attempt + 1))/4 after ${delay}s"
+    echo "Maven dependency resolution: retry $((attempt + 1))/4 after ${delay}s"
     sleep "$delay"
 done
