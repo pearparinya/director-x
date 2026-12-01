@@ -11,5 +11,9 @@ internal class StoryWorkflowState {
         submitting = true
         return true
     }
+    // Restored selections must be revalidated against the current story and MASTER library.
+    fun canResume(storyReady: Boolean, castReady: Boolean, equipmentReady: Boolean, busy: Boolean): Boolean =
+        !busy && !submitting && equipmentReady && step(storyReady, castReady) == Step.CREATE
+
     fun retry() { submitting = false }
 }
