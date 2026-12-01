@@ -5882,10 +5882,12 @@ $context"""
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
             setPadding(0,dp(6),0,dp(2))
         }
+        val flowEpisodes=scenes.map { it.optInt("ep") }.filter { it>0 }.distinct()
+        val flowReady=flowEpisodes.count { verifiedFlowFile(it) }
         listOf(
             "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
             "ภาพฉาก $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
-            "Flow • รอตรวจ" to false
+            "Flow $flowReady/${flowEpisodes.size}" to (flowEpisodes.isNotEmpty() && flowReady==flowEpisodes.size)
         ).forEachIndexed { index,item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
@@ -5949,10 +5951,10 @@ $context"""
         }
         fun statusLine(label: String,detail: String,complete: Boolean=false,onTap: ()->Unit) {
             summary.addView(TextView(this).apply {
-                val value="$label\n$detail"
+                val value="$label  ›\n$detail"
                 text=android.text.SpannableString(value).apply {
                     setSpan(android.text.style.StyleSpan(Typeface.BOLD),0,label.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    var offset=label.length+1
+                    var offset=label.length+4
                     detail.split('\n').forEach { line ->
                         val match=Regex("(\\d+)/(\\d+)").find(line)
                         val done=match?.let { it.groupValues[2].toIntOrNull()?.let { total -> total>0 && it.groupValues[1].toIntOrNull()==total } }==true
@@ -5972,7 +5974,7 @@ $context"""
                     }
                 }
                 textSize=11f; setTextColor(ice)
-                setPadding(dp(3),dp(3),dp(3),dp(3))
+                setPadding(dp(3),dp(5),dp(3),dp(5))
                 isClickable=true; isFocusable=true
                 setOnClickListener { onTap() }
             })
@@ -6142,7 +6144,7 @@ $context"""
             Triple(R.drawable.menu_script,"บทละคร" to "เขียน • ตรวจบท",{ current?.let { productionCheckMenu(it) } ?: notice("เปิดเรื่องที่มีบทก่อน") })
         ))
         menuRow(listOf(
-            Triple(R.drawable.menu_cover,"สร้างภาพ" to "ภาพปก • ภาพฉาก",{ current?.let { story ->
+            Triple(R.drawable.menu_cover,"สร้างภาพ" to "ปก • ฉาก",{ current?.let { story ->
                 imageDashboard(story)
             } ?: notice("เปิดเรื่องที่มีบทก่อน") }),
             Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
