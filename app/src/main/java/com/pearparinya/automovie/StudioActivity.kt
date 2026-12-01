@@ -8228,7 +8228,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         var chosenChannel=originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
-            chooseClip { format, seconds ->
+            val openPlan: (String,Int) -> Unit = { format, seconds ->
+            val draftKey="story_workflow_draft_"+autoDirector
+            val saved=runCatching { JSONObject(prefs.getString(draftKey,"{}").orEmpty()) }.getOrDefault(JSONObject())
+            val sameDraft=saved.optString("channel")==chosenChannel && saved.optInt("category",-1)==index && saved.optString("topic")==selectedStoryTopic && saved.optString("format")==format && saved.optInt("seconds")==seconds
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
             panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
@@ -8823,6 +8826,23 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            if(sameDraft) {
+                premise.setText(saved.optString("facts"))
+                episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))
+            }
+            fun saveDraft() {
+                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).toString()).commit()
+            }
+            saveDraft()
+            premise.addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { saveDraft() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            episodes.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { saveDraft() }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
             var readyToCreate=false
             val workflow=StoryWorkflowState()
             fun storyReady()=secondaryGenre.ready && (!needsFacts || premise.text.toString().isNotBlank())
@@ -8908,10 +8928,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         } }
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
-                        prefs.edit().putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
+                        prefs.edit().remove(draftKey).putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
                     }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
         }
+            val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
+            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
         chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
     }
