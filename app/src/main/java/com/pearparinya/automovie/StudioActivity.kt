@@ -8584,7 +8584,14 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
                 AlertDialog.Builder(this).setTitle("เลือกภาพ MASTER ตัวละคร").setView(ScrollView(this).apply { addView(grid) }).setPositiveButton("ใช้รายการที่เลือก") { _,_ ->
                     if(draft.size>15) { notice("เลือกตัวละครได้สูงสุด 15 คน กรุณาเลือกใหม่"); return@setPositiveButton }
+                    val castChanged=selectedActors.toSet()!=draft.toSet()
                     selectedActors.clear(); selectedActors.addAll(draft)
+                    suggestedRoles.keys.retainAll(selectedActors)
+                    if(castChanged) {
+                        selectedProps.clear()
+                        proposedProps.clear()
+                        automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel)
+                    }
                     castProposalPending=false
                     persistWorkflowDraft()
                     castButton.text=if(selectedActors.isEmpty()) "②.2 ตรวจและเลือกตัวละครจาก MASTER" else "②.2 เลือกแล้ว ${selectedActors.size} ตัว • แตะเพื่อแก้"
