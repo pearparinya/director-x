@@ -98,4 +98,52 @@ class StoryWorkflowRecoveryInstrumentedTest {
             else shell("settings put system font_scale " + originalFont)
         }
     }
+    @Test fun productionDraftSurvivesActivityRecreation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("studio", 0)
+        val key = "story_workflow_draft_true"
+        val previous = prefs.getString(key, null)
+        val marker = "verified acceptance draft"
+        try {
+            prefs.edit().remove(key).commit()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                fun open(activity: StudioActivity, check: (androidx.appcompat.app.AlertDialog) -> Unit) {
+                    val method = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
+                    method.isAccessible = true
+                    val category = ChannelCatalog.allCategories.indexOfFirst { it.id == "pia_benefits" }
+                    assertTrue(category >= 0)
+                    method.invoke(activity, true, category, check)
+                }
+                fun facts(dialog: androidx.appcompat.app.AlertDialog): android.widget.EditText {
+                    fun find(v: android.view.View): android.widget.EditText? {
+                        if (v is android.widget.EditText && v.hint?.toString() == "ข้อมูลจริงและแหล่งอ้างอิงที่ตรวจสอบแล้ว") return v
+                        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
+                        return null
+                    }
+                    return requireNotNull(find(dialog.window!!.decorView))
+                }
+                scenario.onActivity { activity ->
+                    open(activity) { dialog ->
+                        try {
+                            facts(dialog).setText("")
+                            assertFalse(dialog.getButton(-1).isEnabled && dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_2").alpha == 1f)
+                            facts(dialog).setText(marker)
+                            assertEquals(marker, org.json.JSONObject(prefs.getString(key, "{}")!!).getString("facts"))
+                        } finally { dialog.dismiss() }
+                    }
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    open(activity) { dialog ->
+                        try { assertEquals(marker, facts(dialog).text.toString()) }
+                        finally { dialog.dismiss() }
+                    }
+                }
+            }
+        } finally {
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(key) else edit.putString(key, previous)
+            edit.commit()
+        }
+    }
 }
