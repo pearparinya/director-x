@@ -128,7 +128,6 @@ class StoryJobStatusTest {
                     instrumentation.waitForIdleSync()
                     }
                 }
-            }
         } finally {
             prefs.edit().putString("project",oldProject).commit()
             folder.deleteRecursively()
