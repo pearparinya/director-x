@@ -1,0 +1,15 @@
+package com.pearparinya.automovie
+
+internal class StoryWorkflowState {
+    enum class Step { STORY, CAST, CREATE }
+    var submitting = false
+        private set
+    fun step(storyReady: Boolean, castReady: Boolean): Step =
+        if (!storyReady) Step.STORY else if (!castReady) Step.CAST else Step.CREATE
+    fun begin(storyReady: Boolean, castReady: Boolean, busy: Boolean): Boolean {
+        if (busy || submitting || step(storyReady, castReady) != Step.CREATE) return false
+        submitting = true
+        return true
+    }
+    fun retry() { submitting = false }
+}
