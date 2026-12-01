@@ -64,10 +64,11 @@ internal class GeminiSettings(context: Context,private val provider: StoryProvid
 }
 
 internal object GeminiStoryFiles {
-    fun write(file: File,obj: JSONObject) {
+    // AtomicFile does not provide mutual exclusion; openRead can remove an in-flight .new file.
+    @Synchronized fun write(file: File,obj: JSONObject) {
         file.parentFile!!.mkdirs(); val atomic=AtomicFile(file); val stream=atomic.startWrite()
         try { stream.write(obj.toString(2).toByteArray(Charsets.UTF_8)); atomic.finishWrite(stream) }
         catch(e: Exception) { atomic.failWrite(stream); throw e }
     }
-    fun read(file: File): JSONObject = JSONObject(AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
+    @Synchronized fun read(file: File): JSONObject = JSONObject(AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
 }

@@ -353,6 +353,36 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun atomicStatusPollingCannotDiscardWrites() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val file=java.io.File(context.cacheDir,"atomic-status-"+java.util.UUID.randomUUID()+".json")
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+        val done=java.util.concurrent.atomic.AtomicBoolean(false)
+        try {
+            GeminiStoryFiles.write(file,JSONObject().put("sequence",0))
+            val reader=pool.submit {
+                var previous=0
+                while(!done.get()) {
+                    val current=GeminiStoryFiles.read(file).getInt("sequence")
+                    check(current>=previous)
+                    previous=current
+                }
+            }
+            val writer=pool.submit {
+                try {
+                    for(i in 1..100) GeminiStoryFiles.write(file,JSONObject().put("sequence",i).put("payload","ก".repeat(4096)))
+                } finally { done.set(true) }
+            }
+            writer.get(30,java.util.concurrent.TimeUnit.SECONDS)
+            reader.get(30,java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(100,GeminiStoryFiles.read(file).getInt("sequence"))
+        } finally {
+            done.set(true)
+            pool.shutdownNow()
+            file.delete()
+        }
+    }
+
     @Test fun kotlinStoryServiceWritesCompleteDraftWithoutProviderRequests() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

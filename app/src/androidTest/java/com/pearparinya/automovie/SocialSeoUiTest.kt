@@ -125,15 +125,15 @@ class SocialSeoUiTest {
             set("ตอนสองแยกข้อมูล")
             click("ก่อนหน้า"); expect("ข้อความทดสอบ INSTAGRAM CAPTION")
             click("Facebook"); expect("ข้อความทดสอบ FACEBOOK POST")
-            for ((sample, expected) in listOf("ทดสอบ" to 5, "ภาษาไทย" to 7, "" to 0, "ก".repeat(285) to 285, "ก".repeat(351) to 351)) {
+            for ((sample, expected) in listOf("ทดสอบ" to 5, "ภาษาไทย" to 7, "" to 0, "ก".repeat(279) to 279, "ก".repeat(280) to 280, "ก".repeat(1200) to 1200, "ก".repeat(1201) to 1201)) {
                 set(sample)
                 main {
                     val labels=views(dialog!!.window!!.decorView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
-                    assertTrue("Expected counter $expected / 350; visible labels: $labels", labels.contains("$expected / 350 ตัวอักษร"))
+                    assertTrue("Expected counter $expected / 1200; visible labels: $labels", labels.contains("$expected / 1200 ตัวอักษร"))
                     val progress=views(dialog!!.window!!.decorView).filterIsInstance<android.widget.ProgressBar>().single()
-                    assertEquals(350,progress.max)
-                    assertEquals(expected.coerceAtMost(350),progress.progress)
-                    val color=if(expected>350) android.graphics.Color.rgb(255,90,90) else if(expected>=280) android.graphics.Color.rgb(80,210,140) else android.graphics.Color.rgb(80,180,255)
+                    assertEquals(1200,progress.max)
+                    assertEquals(expected.coerceAtMost(1200),progress.progress)
+                    val color=if(expected>1200) android.graphics.Color.rgb(255,90,90) else if(expected>=280) android.graphics.Color.rgb(80,210,140) else android.graphics.Color.rgb(80,180,255)
                     assertEquals(color,progress.progressTintList!!.defaultColor)
                 }
             }
