@@ -8892,11 +8892,17 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             fun refreshStepLock() {
                 val story=storyReady()
                 val cast=story && selectedActors.isNotEmpty() && !castProposalPending && !automaticEquipmentUnresolved && selectedActors.all { !suggestedRoles[it].isNullOrBlank() }
-                stepRows["2"]?.alpha=if(story) 1f else 0.45f
-                stepRows["3"]?.alpha=if(cast) 1f else 0.45f
+                stepRows["2"]?.apply { alpha=if(story) 1f else 0.45f; isEnabled=story }
+                stepRows["3"]?.apply { alpha=if(cast) 1f else 0.45f; isEnabled=cast }
                 createDialog.getButton(-1).isEnabled=story && !autoRunning && !workflow.submitting && !GeminiStoryService.running
             }
             panel.viewTreeObserver.addOnGlobalLayoutListener { refreshStepLock() }
+            persistWorkflowDraft={ saveDraft(); refreshStepLock() }
+            premise.addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshStepLock() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
             refreshStepLock()
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
