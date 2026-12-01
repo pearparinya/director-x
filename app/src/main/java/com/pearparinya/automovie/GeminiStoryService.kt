@@ -106,6 +106,17 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
+                        if(spec.optBoolean("kotlin_story")) {
+                            val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
+                                synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
+                                status("running",percent,message,"preparing")
+                            }.run(spec)
+                            if(cancelled) throw CancellationException()
+                            val target=File(folder.parentFile,"story.json")
+                            if(!target.exists()) GeminiStoryFiles.write(target,story)
+                            status("complete",100,"Kotlin เขียนบทครบแล้ว • ${story.getInt("scene_count")} ซีน")
+                            return@Thread
+                        }
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
                         hybrid=spec.optBoolean("hybrid")
                         val automatic=spec.optBoolean("auto_pipeline")

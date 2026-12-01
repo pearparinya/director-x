@@ -5112,7 +5112,7 @@ $context"""
                         }
                     }
                     else if(scene==null && action==2) editProductionCover(story)
-                    else if(scene!=null && (images && action==2 || !images && action==3)) suggestLongerSpeech(scene)
+                    else if(scene!=null && (images && action==2 || !images && action==3)) polishSceneSpeech(scene)
                     else if(action==2 && scene!=null && !images) {
                         val modes=listOf("อัตโนมัติตามซีน","ซูมเข้าอย่างช้า ๆ","แพนกล้อง","เคลื่อนตามการกระทำ","กล้องนิ่ง")
                         val keys=listOf("","push_in","pan","track","locked")
@@ -8194,7 +8194,6 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         var chosenChannel=originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
-            if(!StoryProvider.ready(this)) { geminiSettings { flowPlanning(autoDirector) }; return@configure }
             chooseClip { format, seconds ->
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
@@ -8216,10 +8215,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.setTypeface(null,Typeface.BOLD)
                 button.minHeight=dp(52)
             }
-            stepHeader("1","AI คิดเรื่องจากแนวที่เลือก",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • AI จะคิดเรื่องจากหมวดและสถานการณ์ที่เลือก"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            stepHeader("1","วางเรื่องจากแนวที่เลือก",Color.rgb(34,105,160))
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • Kotlin จะเขียนบทจากหมวดและสถานการณ์ที่เลือก"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
-            val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic)
+            val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
                 hint="ข้อมูลจริงและแหล่งอ้างอิงที่ตรวจสอบแล้ว"
                 maxLines=4
@@ -8334,13 +8333,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             stepHeader("2","Kotlin เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
-            val castModeKey="casting_api_assist_"+project.name
-            var castUseAi=prefs.getBoolean(castModeKey,false)
-            panel.addView(Button(this).apply {
-                fun refresh() { text=if(castUseAi) "โหมดคัดเลือก MASTER: AI + Kotlin" else "โหมดคัดเลือก MASTER: Kotlin" }
-                refresh()
-                setOnClickListener { castUseAi=!castUseAi; prefs.edit().putBoolean(castModeKey,castUseAi).apply(); refresh() }
-            })
+            val castUseAi=false
             val analyzeCast=Button(this).apply {
                 text="②.1 ✨ วิเคราะห์และเสนอตัวละคร"
                 setOnClickListener {
@@ -8785,16 +8778,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 text="✂️ วาดกรอบใบหน้า / ล็อกหน้า"
                 setOnClickListener { choosePiaFace.performClick() }
             })
-            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","ให้ AI เลือก 4–7 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
+            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
-            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nทั้งสองช่องใช้ API เขียนบทชุดเดียวกันที่ตั้งค่าไว้ • ระบบเลือกค่ายอัตโนมัติจากคีย์ที่พร้อม • เนื้อหาอาจถูกส่งไปยังค่ายที่รับช่วง • โควตาและค่าบริการขึ้นอยู่กับแต่ละบัญชี • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("4","AI สร้างบทต่อให้อัตโนมัติ",Color.rgb(157,101,26))
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย ${StoryProvider.label(this@StudioActivity)}")
+            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nKotlin สร้างบทในเครื่องโดยไม่ใช้ API • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
+            stepHeader("4","Kotlin เขียนบทอัตโนมัติ",Color.rgb(157,101,26))
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("สร้างบทในแอป",null)
                 .setNeutralButton(if(autoDirector) "กลับเมนู DIRECTOR X" else "ใช้แชร์ไฟล์แทน") { _,_ -> if(autoDirector) autoDirectorMenu() else flowPlanningShare() }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
-            if (productButton != null && getSharedPreferences("product_assist", MODE_PRIVATE).getString("shared_link", "").isNullOrBlank()) {
-                createDialog.window?.decorView?.post { if (createDialog.isShowing && !isFinishing && !isDestroyed) ProductAssist.show(this@StudioActivity,premise,selectedStoryTopic,true) }
-            }
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) createDialog.getButton(-1).performClick() }
             createDialog.getButton(-1).setOnClickListener {
                     runCatching {
@@ -8869,8 +8859,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             val n=propCatalog.indices.first { propId(it)==id }
                             put(JSONObject().put("prop_id",id).put("name",propCatalog[n]).put("owner_library_id",owner))
                         } }
-                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),StoryProvider.configure(this,ClipPlan.apply(JSONObject(),format,seconds).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
-                            .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count)))
+                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
+                            .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
                         prefs.edit().putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
                     }.onFailure { notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
@@ -8942,7 +8932,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
     private fun flowSceneMenu(s: JSONObject) {
         if(plan?.optString("aspect_ratio","16:9")!="9:16") { landscapeCopyMenu(); return }
-        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("1. สร้างภาพฉากจาก MASTER","3. สร้างวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพจาก Gemini / Flow","นำเข้าคลิป MP4","2. เทียบ MASTER / ยืนยันภาพ","ดูคลิป","เวอร์ชันไฟล์","เสนอขยายบทสั้น • ตรวจยืนยันก่อนบันทึก")) { i -> when(i) {
+        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("1. สร้างภาพฉากจาก MASTER","3. สร้างวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพจาก Gemini / Flow","นำเข้าคลิป MP4","2. เทียบ MASTER / ยืนยันภาพ","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก")) { i -> when(i) {
             0 -> if(plan?.optString("content_profile")==AutoDirectorContent.profile) {
                 val issues=AutoDirectorWardrobe.issues(AutoDirectorWardrobe.shots(plan!!))
                 if(issues.isNotEmpty()) notice(issues.take(12).joinToString("\n")) else showFlowCode("IMAGE PROMPT • Gemini",AutoDirectorContent.sceneImage(plan!!,s),"AD_${key(s)}_IMAGE_GEMINI.txt")
@@ -8955,41 +8945,37 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             5 -> compareScene(s)
             6 -> playVideo(s)
             7 -> versionsMenu(s)
-            8 -> suggestLongerSpeech(s)
+            8 -> polishSceneSpeech(s)
         } }
     }
 
-    private fun suggestLongerSpeech(scene: JSONObject) {
-        if(ProductionCommandCheck.dialogueTurns(scene).isNotEmpty()) return notice("ขณะนี้ให้แก้บทหลายคนในเมนูแก้บททีละช่วงก่อน")
+    private fun polishSceneSpeech(scene: JSONObject) {
+        val turns=ProductionCommandCheck.dialogueTurns(scene)
+        val multi=turns.isNotEmpty()
         val field=if(scene.optString("dialogue").trim().let { it.isNotBlank() && it !in listOf("ไม่มี","none") }) "dialogue" else "narration"
-        val original=scene.optString(field).trim()
-        if(original.isBlank() || original in listOf("ไม่มี","none","ไม่มีเสียงบรรยาย")) return notice("ฉากนี้ไม่มีบทพูดหรือบรรยายให้ขยาย")
-        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if(providers.isEmpty()) return notice("ตั้งค่า API เขียนบทก่อนใช้ระบบเสนอขยายบท")
+        val original=if(multi) turns.joinToString("\n") { it.text } else scene.optString(field).trim()
+        if(original.isBlank() || original in listOf("ไม่มี","none","ไม่มีเสียงบรรยาย")) return notice("ฉากนี้ไม่มีบทพูดหรือบรรยายให้เกลา")
+        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
+            ?: return notice("ตั้งค่า API เขียนบทก่อนใช้ระบบเกลาบทพูด")
         val snapshot=scene.toString()
         val projectId=project.name
-        val sceneContext=JSONObject().put("action",scene.optString("action")).put("speaker",scene.optString("speaker")).put("location",scene.optString("location")).put("speech",original)
+        val sceneContext=JSONObject().put("action",scene.optString("action").take(320)).put("speaker",scene.optString("speaker")).put("location",scene.optString("location").take(120)).put("speech",original).put("dialogue_turns",scene.optJSONArray("dialogue_turns") ?: JSONArray())
         val back = takeMenuBack()
-        val progress = AlertDialog.Builder(this).setMessage("กำลังเสนอขยายบท • บทเดิมยังไม่เปลี่ยน")
+        val progress = AlertDialog.Builder(this).setMessage("กำลังเกลาบทพูด • บทเดิมยังไม่เปลี่ยน")
             .setNegativeButton("ย้อนกลับ", null).showNavigationDirector(back)
         val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
         Thread {
             val schema=JSONObject().put("type","object").put("properties",JSONObject().put("text",JSONObject().put("type","string"))).put("required",JSONArray().put("text"))
-            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Expand the original only where the meaning and events support it; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. Scene: $sceneContext"""
-            var result: String?=null
-            for(provider in providers) {
-                if (stopped.get()) break
-                result=runCatching {
-                    val client = StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                    active.set(client)
-                    if (stopped.get()) throw java.util.concurrent.CancellationException()
-                    client.generate(prompt,schema).optString("text").trim()
-                }.getOrNull()?.takeIf { it.isNotBlank() }
-                if(result!=null) break
+            val prompt="""Suggest a natural Thai ${if(field=="dialogue") "dialogue line" else "narration"} for an eight-second scene based only on the supplied scene. Polish the original wording while preserving its meaning and speaker; do not add facts, characters, plot events or stage directions. Keep it naturally speakable without rushing. Return JSON with a single text field. The user must review it before saving. ${if(multi) "Return text containing exactly one line per original turn, in the same order, without speaker labels. Never merge or split turns." else ""} Scene: $sceneContext"""
+            val proposal=SceneSpeechPolish.request {
+                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),
+                    { stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                active.set(client)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                client.generate(prompt,schema).optString("text").trim()
             }
-            val proposal=result
             runOnUiThread {
                 if (!progress.isShowing || stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null)
@@ -9004,7 +8990,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     private fun showSpeechProposal(scene: JSONObject, field: String, original: String, proposal: String,
         projectId: String, snapshot: String, back: (() -> Unit)?) {
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
-        panel.addView(TextView(this).apply { text="บทเดิม:\n$original\n\nตรวจความหมาย เหตุการณ์ และทดลองอ่านให้เหมาะกับ 8 วินาที ก่อนยืนยัน" })
+        panel.addView(TextView(this).apply { text="บทเดิม:\n${if(ProductionCommandCheck.dialogueTurns(scene).isNotEmpty()) ProductionCommandCheck.dialogueTurns(scene).joinToString("\n") { "${it.speaker}: ${it.text}" } else original}\n\nตรวจความหมาย เหตุการณ์ และทดลองอ่านให้เหมาะกับ 8 วินาที ก่อนยืนยัน" })
         panel.isFocusableInTouchMode=true
         panel.descendantFocusability=android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         val edit=EditText(this).apply { setText(proposal); minLines=3; panel.addView(this) }
@@ -9047,8 +9033,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val value=edit.text.toString().trim()
             if(value.isBlank()) { notice("กรุณาระบุบทหรือเลือกใช้บทเดิม"); return@setOnClickListener }
             if(project.name!=projectId || scene.toString()!=snapshot || plan?.let { current -> rows(current).none { it===scene } } != false) { dialog.dismiss(); notice("ซีนเปลี่ยนแล้ว กรุณาขอข้อเสนอใหม่"); return@setOnClickListener }
-            scene.put(field,value); scene.put("user_review","needs_revision"); scene.remove("flow_image_revision")
-            saveStory(); confirmed=true; dialog.dismiss(); render(); notice("บันทึกบทที่ยืนยันแล้ว • โปรดตรวจภาพและคำสั่ง Flow อีกครั้ง")
+            val saved=runCatching { SceneSpeechPolish.confirm(scene,field,value) { saveStory() } }
+            if(saved.isFailure) {
+                notice(saved.exceptionOrNull()?.message ?: "บันทึกข้อเสนอไม่ได้ • ใช้บทเดิม")
+                return@setOnClickListener
+            }
+            confirmed=true; dialog.dismiss(); render()
+            notice("บันทึกบทที่ยืนยันแล้ว • โปรดตรวจภาพและคำสั่ง Flow อีกครั้ง")
         }
     }
 

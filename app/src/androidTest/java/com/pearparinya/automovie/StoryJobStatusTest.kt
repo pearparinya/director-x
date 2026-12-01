@@ -9,6 +9,269 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val settings=GeminiSettings(context,StoryProvider.GROQ)
+        val oldKey=settings.key()
+        val oldModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val id="polish-ui-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id").apply { mkdirs() }
+        val cast=listOf(JSONObject().put("name","A").put("master","CHARACTER_1.png"),
+            JSONObject().put("name","B").put("master","CHARACTER_2.png"))
+        val author=KotlinStoryAuthor(JSONObject().put("premise","ซองบนโต๊ะ"),1,1,cast,false)
+        val scene=author.batch(1,1,1).getJSONArray("scenes").getJSONObject(0)
+            .put("ep",1).put("dialogue_turns",org.json.JSONArray()
+                .put(JSONObject().put("speaker","A").put("text","มาแล้ว"))
+                .put(JSONObject().put("speaker","B").put("text","ดีเลย")))
+            .put("user_review","approved").put("flow_image_revision",2)
+        val before=scene.getJSONArray("dialogue_turns").toString()
+        val story=java.io.File(folder,"story.json")
+        val plan=author.outline().put("character_mode","new").put("category","แนว")
+            .put("channel","ช่อง").put("characters",org.json.JSONArray(cast))
+        plan.getJSONArray("episodes").getJSONObject(0).put("scenes",org.json.JSONArray().put(scene))
+        story.writeText(plan.toString())
+        val originalBytes=story.readBytes()
+        val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val posts=java.util.concurrent.atomic.AtomicInteger()
+        val error=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val responder=Thread {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout=10000
+                    val input=socket.getInputStream()
+                    val header=java.io.ByteArrayOutputStream()
+                    while(!header.toString("US-ASCII").endsWith("\r\n\r\n")) {
+                        val b=input.read(); check(b>=0); header.write(b)
+                    }
+                    val headers=header.toString("US-ASCII")
+                    check(headers.startsWith("POST "))
+                    val length=Regex("(?im)^Content-Length: ([0-9]+)").find(headers)!!.groupValues[1].toInt()
+                    repeat(length) { check(input.read()>=0) }
+                    posts.incrementAndGet()
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
+                        flush()
+                    }
+                }
+            } catch(t: Throwable) { error.set(t) }
+        }
+        try {
+            settings.save("ci-fixture-not-a-real-api-key",GroqClient.MODELS.first())
+            StoryProvider.setAllowed(context,setOf("groq"))
+            prefs.edit().putString("project",id).commit()
+            StoryClientFactory.debugGroqConnection={
+                java.net.URL("http://127.0.0.1:"+server.localPort+"/polish").openConnection() as java.net.HttpURLConnection
+            }
+            responder.start()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method=StudioActivity::class.java.getDeclaredMethod("polishSceneSpeech",JSONObject::class.java)
+                    method.isAccessible=true
+                    val planField=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }
+                    val loaded=planField.get(activity) as JSONObject
+                    val actual=loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0)
+                    assertEquals(before,actual.getJSONArray("dialogue_turns").toString())
+                    method.invoke(activity,actual)
+                }
+                val deadline=android.os.SystemClock.elapsedRealtime()+25000
+                var found=false
+                while(android.os.SystemClock.elapsedRealtime()<deadline && !found) {
+                    instrumentation.waitForIdleSync()
+                    val root=instrumentation.uiAutomation.rootInActiveWindow
+                    found=root?.findAccessibilityNodeInfosByText("ไม่สามารถขอข้อเสนอบทได้ กรุณาตรวจ API แล้วลองใหม่")?.isNotEmpty()==true
+                    if(!found) Thread.sleep(100)
+                }
+                assertTrue("Expected production failure dialog",found)
+                responder.join(1000)
+                assertNull(error.get())
+                assertEquals(1,posts.get())
+                scenario.onActivity { activity ->
+                    val loaded=StudioActivity::class.java.getDeclaredField("plan").apply { isAccessible=true }.get(activity) as JSONObject
+                    assertEquals(before,loaded.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).getJSONArray("dialogue_turns").toString())
+                }
+                assertArrayEquals(originalBytes,story.readBytes())
+                server.soTimeout=1500
+                try { server.accept().close(); fail("Unexpected retry after HTTP 503") }
+                catch(expected: java.net.SocketTimeoutException) { }
+            }
+        } finally {
+            StoryClientFactory.debugGroqConnection=null
+            server.close()
+            responder.join(1000)
+            if(oldKey.isBlank()) settings.clear() else settings.save(oldKey,oldModel)
+            StoryProvider.setAllowed(context,allowed)
+            prefs.edit().putString("project",oldProject).commit()
+            folder.deleteRecursively()
+        }
+    }
+
+
+
+    @Test fun speechPolishPreservesSpeakerOrderAndRejectsInvalidTurns() {
+        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val before=scene.toString()
+        var saves=0
+        assertTrue(runCatching { SceneSpeechPolish.confirm(scene,"dialogue","บรรทัดเดียว") { saves++ } }.isFailure)
+        assertEquals(before,scene.toString())
+        assertTrue(runCatching { SceneSpeechPolish.confirm(scene,"dialogue","คำพูดยาวมาก".repeat(100)+"\nดี") { saves++ } }.isFailure)
+        assertEquals(before,scene.toString())
+        assertEquals(0,saves)
+        SceneSpeechPolish.confirm(scene,"dialogue","มาแล้วนะ\nดีจัง") { saves++ }
+        val turns=ProductionCommandCheck.dialogueTurns(scene)
+        assertEquals(listOf("A","B"),turns.map { it.speaker })
+        assertEquals(listOf("มาแล้วนะ","ดีจัง"),turns.map { it.text })
+        assertEquals(1,saves)
+        assertEquals("needs_revision",scene.getString("user_review"))
+        assertFalse(scene.has("flow_image_revision"))
+    }
+
+    @Test fun speechPolishFailedProviderAndFailedSaveKeepOriginal() {
+        val scene=JSONObject("""{"dialogue_turns":[{"speaker":"A","text":"มาแล้ว"},{"speaker":"B","text":"ดีเลย"}],"user_review":"approved","flow_image_revision":2}""")
+        val before=scene.toString()
+        var calls=0
+        val proposal=SceneSpeechPolish.request { calls++; throw java.io.IOException("HTTP 503") }
+        assertNull(proposal)
+        assertEquals(1,calls)
+        assertEquals(before,scene.toString())
+        assertTrue(runCatching {
+            SceneSpeechPolish.confirm(scene,"dialogue","มาแล้วนะ\nดีจัง") { throw java.io.IOException("disk full") }
+        }.isFailure)
+        assertEquals(before,scene.toString())
+    }
+
+
+
+
+
+    @Test fun createNewStoryFromHomeUsesNoStoryApi() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val oldChannel=prefs.getString("selected_story_channel",null)
+        val allowed=StoryProvider.allowedIds(context)
+        val base=java.io.File(context.filesDir,"studio")
+        val before=base.listFiles().orEmpty().toSet()
+        val requests=GeminiStoryService.generationRequests.get()
+        val posts=StoryHttpAttempts.total()
+        fun scrollForward(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+            if(node.isScrollable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            for(i in 0 until node.childCount) {
+                if(node.getChild(i)?.let(::scrollForward)==true) return true
+            }
+            return false
+        }
+        fun click(text: String, scroll: Boolean = false) {
+            val deadline=android.os.SystemClock.elapsedRealtime()+12000
+            while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                instrumentation.waitForIdleSync()
+                val window=instrumentation.uiAutomation.rootInActiveWindow
+                for (match in window?.findAccessibilityNodeInfosByText(text).orEmpty()) {
+                    if (match.text?.toString()?.contains(text)!=true) continue
+                    var node: android.view.accessibility.AccessibilityNodeInfo?=match
+                    while(node!=null) {
+                        if(node.isClickable && node.isVisibleToUser &&
+                            node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
+                        node=node.parent
+                    }
+                }
+                if(scroll && window!=null) scrollForward(window)
+                Thread.sleep(if(scroll) 350 else 100)
+            }
+            fail("Could not click Studio control: $text")
+        }
+        try {
+            val providers=context.getSharedPreferences("story_provider",android.content.Context.MODE_PRIVATE)
+            assertTrue(providers.edit().putStringSet("allowed_providers",emptySet()).commit())
+            assertTrue(StoryProvider.eligible(context).isEmpty())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
+                click("สร้างเรื่องใหม่")
+                click(ChannelCatalog.channel)
+                click(category.menuLabel)
+                click(ChannelCatalog.shortTopics(category.id).first())
+                click("คลิปสั้น")
+                click("แนะนำเริ่มต้น")
+                click("กดครั้งเดียว",scroll=true)
+                val deadline=android.os.SystemClock.elapsedRealtime()+45000
+                var job: java.io.File?=null
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    job=(base.listFiles().orEmpty().toSet()-before)
+                        .map { project -> java.io.File(project,"gemini_job") }
+                        .firstOrNull { folder -> java.io.File(folder.parentFile,"story.json").isFile }
+                    if(job!=null) break
+                    Thread.sleep(100)
+                }
+                val folder=requireNotNull(job) { "The Create Story screen did not save a complete draft" }
+                val story=GeminiStoryFiles.read(java.io.File(folder.parentFile,"story.json"))
+                val spec=GeminiStoryFiles.read(java.io.File(folder,"spec.json"))
+                val status=GeminiStoryFiles.read(java.io.File(folder,"status.json"))
+                assertEquals(ClipPlan.count(spec),story.getInt("scene_count"))
+                assertEquals(0L,status.getLong("logical_requests"))
+                assertEquals(0L,status.getLong("http_post_attempts"))
+                assertEquals(requests,GeminiStoryService.generationRequests.get())
+                assertEquals(posts,StoryHttpAttempts.total())
+            }
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel).commit()
+            StoryProvider.setAllowed(context,allowed)
+            (base.listFiles().orEmpty().toSet()-before).filter { java.io.File(it,"gemini_job/spec.json").isFile }
+                .forEach { it.deleteRecursively() }
+        }
+    }
+
+    @Test fun kotlinStoryServiceWritesCompleteDraftWithoutProviderRequests() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val id="offline-story-"+java.util.UUID.randomUUID()
+        val root=java.io.File(context.filesDir,"studio/$id")
+        val folder=java.io.File(root,"gemini_job")
+        val requests=GeminiStoryService.generationRequests.get()
+        val posts=StoryHttpAttempts.total()
+        val spec=ClipPlan.apply(JSONObject().put("category","แนว").put("channel","ช่อง")
+            .put("episodes",1).put("premise","ซองบนโต๊ะ").put("kotlin_story",true)
+            .put("provider","groq").put("auto_pipeline",true)
+            .put("story_clock_version",1).put("performance_version",1)
+            .put("audio_version",1).put("command_version",1),"short",30)
+        try {
+            assertFalse(GeminiStoryService.running)
+            GeminiStoryFiles.write(java.io.File(folder,"spec.json"),spec)
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.startService(android.content.Intent(activity,GeminiStoryService::class.java)
+                        .setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",id)
+                        .putExtra(GeminiStoryService.VISIBLE_START,true))
+                }
+                val status=java.io.File(folder,"status.json")
+                val deadline=android.os.SystemClock.elapsedRealtime()+30000
+                var result=JSONObject()
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    result=runCatching { GeminiStoryFiles.read(status) }.getOrDefault(JSONObject())
+                    if(result.optString("state") in setOf("complete","failed")) break
+                    Thread.sleep(50)
+                }
+                assertEquals(result.toString(),"complete",result.optString("state"))
+                assertEquals(0L,result.getLong("logical_requests"))
+                assertEquals(0L,result.getLong("http_post_attempts"))
+                val story=GeminiStoryFiles.read(java.io.File(root,"story.json"))
+                val scenes=story.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+                assertEquals(ClipPlan.count(spec),scenes.length())
+                assertTrue(scenes.getJSONObject(0).getString("dialogue").isNotBlank())
+                assertEquals(requests,GeminiStoryService.generationRequests.get())
+                assertEquals(posts,StoryHttpAttempts.total())
+            }
+        } finally {
+            instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun realLoopbackPostDuringServiceAndActivityReopen() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
