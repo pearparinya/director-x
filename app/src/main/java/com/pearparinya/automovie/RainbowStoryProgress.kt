@@ -14,9 +14,7 @@ internal class RainbowStoryProgress(context: Context) : View(context) {
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect=RectF()
     private val palette=intArrayOf(
-        Color.rgb(29,190,112), Color.rgb(156,218,57), Color.rgb(255,211,56),
-        Color.rgb(255,130,43), Color.rgb(244,73,83), Color.rgb(251,81,158),
-        Color.rgb(173,90,231), Color.rgb(60,147,255), Color.rgb(39,206,233)
+        Color.rgb(255,194,76), Color.rgb(173,90,231), Color.rgb(60,147,255), Color.rgb(39,206,233)
     )
     var percent: Int=0
         private set
@@ -81,6 +79,10 @@ internal object MiniStoryProgress {
         status.optString("phase")=="requesting" -> "กำลังรอคำตอบ AI"
         status.optString("phase")=="saved" -> "บันทึกบทแล้ว"
         else -> "กำลังเขียนบท"
+    }
+    fun requests(status: JSONObject?): String {
+        fun count(key: String) = if(status?.has(key)==true) status.optLong(key).toString() else "—"
+        return "API ${count("logical_requests")} • HTTP POST ${count("http_post_attempts")}"
     }
     fun waiting(status: JSONObject?): Boolean =
         status?.optString("state") == "running" && status.optString("phase") in setOf("waiting","retry_wait")

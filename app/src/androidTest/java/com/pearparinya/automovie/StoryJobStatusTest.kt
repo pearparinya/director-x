@@ -9,6 +9,93 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryJobStatusTest {
 
+    @Test fun dashboardFitsNarrowScreenAndLargeFont() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val automation=instrumentation.uiAutomation
+        fun shell(command: String): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
+        val originalSize=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val originalScale=shell("settings get system font_scale")
+        val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
+        val oldProject=prefs.getString("project",null)
+        val id="layout-ui-"+java.util.UUID.randomUUID()
+        val folder=java.io.File(context.filesDir,"studio/$id").apply { mkdirs() }
+        val cast=listOf(JSONObject().put("name","A").put("master","CHARACTER_1.png"),JSONObject().put("name","B").put("master","CHARACTER_2.png"))
+        val author=KotlinStoryAuthor(JSONObject().put("premise","ซองบนโต๊ะ"),1,1,cast,false)
+        val plan=author.outline().put("character_mode","new").put("aspect_ratio","9:16").put("characters",org.json.JSONArray(cast))
+        plan.getJSONArray("episodes").getJSONObject(0).put("scenes",author.batch(1,1,1).getJSONArray("scenes"))
+        java.io.File(folder,"story.json").writeText(plan.toString())
+        prefs.edit().putString("project",id).commit()
+        try {
+            val density=context.resources.displayMetrics.density
+            val width=(320*density).toInt()
+            val height=(720*density).toInt()
+            shell("wm size ${width}x${height}")
+            shell("settings put system font_scale 1.3")
+            Thread.sleep(1500)
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertTrue(activity.resources.configuration.screenWidthDp<=360)
+                    assertTrue(activity.resources.configuration.fontScale>=1.2f)
+                    val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    fun check(view: android.view.View) {
+                        if(view.visibility!=android.view.View.VISIBLE) return
+                        if(view is android.widget.TextView && view.width>0 && view.height>0) {
+                            val layout=view.layout
+                            if(layout!=null && view.maxLines==Int.MAX_VALUE) {
+                                assertTrue("Text exceeds available height: "+view.text,
+                                    layout.height<=view.height-view.compoundPaddingTop-view.compoundPaddingBottom+2)
+                            }
+                        }
+                        if(view is android.view.ViewGroup) for(i in 0 until view.childCount) check(view.getChildAt(i))
+                    }
+                    check(root)
+                }
+                fun scroll(node: android.view.accessibility.AccessibilityNodeInfo, forward: Boolean): Boolean {
+                    if(node.isScrollable && node.performAction(if(forward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { scroll(it,forward) }==true) return true
+                    return false
+                }
+                fun open(label: String) {
+                    repeat(20) {
+                        instrumentation.waitForIdleSync()
+                        val root=automation.rootInActiveWindow ?: return@repeat
+                        for(match in root.findAccessibilityNodeInfosByText(label)) {
+                            if(match.text?.toString()!=label && match.contentDescription?.toString()!=label) continue
+                            var node: android.view.accessibility.AccessibilityNodeInfo?=match
+                            while(node!=null) {
+                                if(node.isVisibleToUser && node.isClickable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
+                                node=node.parent
+                            }
+                        }
+                        scroll(root,true)
+                        Thread.sleep(150)
+                    }
+                    fail("Cannot open dashboard menu: $label")
+                }
+                val labels=listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO","ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ภาพปก • ภาพฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ","📚 เรื่องที่บันทึก","🧰 เครื่องมือเพิ่มเติม","⚙️ ตั้งค่า","🎬 สร้างเรื่องใหม่")
+                for(label in labels) {
+                    scenario.recreate()
+                    instrumentation.waitForIdleSync()
+                    open(label)
+                    instrumentation.waitForIdleSync()
+                    val window=automation.rootInActiveWindow
+                    assertNotNull("No window after opening $label",window)
+                    assertEquals(context.packageName,window.packageName.toString())
+                    assertTrue("Empty menu $label",window.childCount>0)
+                    shell("input keyevent 4")
+                    instrumentation.waitForIdleSync()
+                }
+            }
+        } finally {
+            prefs.edit().putString("project",oldProject).commit()
+            folder.deleteRecursively()
+            shell(if(originalSize==null) "wm size reset" else "wm size $originalSize")
+            shell(if(originalScale=="null") "settings delete system font_scale" else "settings put system font_scale $originalScale")
+        }
+    }
+
     @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

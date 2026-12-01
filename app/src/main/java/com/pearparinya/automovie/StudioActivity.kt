@@ -122,7 +122,7 @@ class StudioActivity : AppCompatActivity() {
             miniStoryPercent?.text="${MiniStoryProgress.percent(status)}%"
             miniStoryTime?.text=if(MiniStoryRecovery.needsAttention(status,alive))
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                "⏱ ${MiniStoryProgress.elapsed(status)}  •  แตะเพื่อดูรายละเอียด"
+                "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
             geminiLiveDialog?.text=geminiStatusText(status,true)+if(status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
@@ -270,8 +270,8 @@ class StudioActivity : AppCompatActivity() {
                     textSize=if(index==0) 20f else if(line.startsWith("เรื่อง:")) 15f else if(line.startsWith("หมวดหมู่:")) 14f else if(line.startsWith("EP.")) 15f else 13f
                     setTextColor(if(index==0) gold else if(index==lines.lastIndex) Color.rgb(143,231,180) else ice)
                     setTypeface(null,if(index==0) Typeface.BOLD else Typeface.NORMAL)
-                    maxLines=if(index==0) 1 else 2
-                    ellipsize=android.text.TextUtils.TruncateAt.END
+                    
+                    
                     setPadding(0,0,0,dp(if(index==lines.lastIndex) 7 else 2))
                 })
             }
@@ -352,10 +352,10 @@ class StudioActivity : AppCompatActivity() {
             if((title=="ตั้งค่าคีย์ API • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                labels.addView(TextView(this).apply { text=parts[0]; textSize=if(title.startsWith("หมวดช่อง")) 14f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); maxLines=1
+                labels.addView(TextView(this).apply { text=parts[0]; textSize=if(title.startsWith("หมวดช่อง")) 14f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); 
                     if(title.startsWith("หมวดช่อง")) androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP) })
                 labels.addView(TextView(this).apply {
-                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); maxLines=1
+                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); 
                     androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,8,12,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 },LinearLayout.LayoutParams(-1,-2))
                 row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
@@ -5556,7 +5556,7 @@ $context"""
             .distinctBy { referenceId(it.optString("master")).ifBlank { it.optString("name") } }
         val ready = actors.count { it.optString("master").isNotBlank() && masterFor(it).isFile }
         val approved = people.count { castOutfit(it).attachment(project)!=null }
-        return "นักแสดง ${actors.size} คน • MASTER พร้อม $ready/${actors.size}\nชุด ${people.size} รายการ • ยืนยันแล้ว $approved/${people.size}"
+        return "นักแสดง ${actors.size} คน\nMASTER พร้อม $ready/${actors.size}\nชุด ${people.size} รายการ • ยืนยันแล้ว $approved/${people.size}"
     }
 
     private fun appearanceKey(person: JSONObject): String =
@@ -5858,13 +5858,13 @@ $context"""
             background=backdrop(Color.rgb(16,43,78),Color.rgb(10,21,42),Color.rgb(55,186,228))
         }
         card.addView(TextView(this).apply {
-            text="🎬  กำลังทำงาน  •  $channel"
+            text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n$channel"
             textSize=12f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
-            maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+            
         })
         card.addView(TextView(this).apply {
             text=title; textSize=24f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
-            maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
+            
             setPadding(0,dp(4),0,dp(2))
         })
         card.addView(TextView(this).apply {
@@ -5883,7 +5883,7 @@ $context"""
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
                 textSize=11f; gravity=Gravity.CENTER
-                maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 setTextColor(if(item.second) cyan else muted)
             },LinearLayout.LayoutParams(0,dp(28),if(index==2) 1.2f else if(index==1) 1.1f else 0.9f))
@@ -5893,7 +5893,7 @@ $context"""
         if(current!=null) root.addView(LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
-            minimumHeight=dp(76)
+            minimumHeight=dp(64)
             setPadding(dp(14),dp(8),dp(14),dp(8))
             background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(0,67,165),Color.rgb(80,35,160))).apply {
                 cornerRadius=dp(18).toFloat()
@@ -5942,10 +5942,9 @@ $context"""
         }
         fun statusLine(label: String,detail: String,onTap: ()->Unit) {
             summary.addView(TextView(this).apply {
-                text="$label  •  $detail"
+                text="$label\n$detail"
                 textSize=11f; setTextColor(ice)
                 setPadding(dp(3),dp(5),dp(3),dp(5))
-                maxLines=2
                 isClickable=true; isFocusable=true
                 setOnClickListener { onTap() }
             })
@@ -6004,7 +6003,7 @@ $context"""
                 textSize=14f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
                 gravity=Gravity.END
             }
-            top.addView(miniStoryPercent,LinearLayout.LayoutParams(dp(50),-2))
+            top.addView(miniStoryPercent,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
             mini.addView(top)
             miniStoryBar=RainbowStoryProgress(this).apply {
                 show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
@@ -6013,7 +6012,7 @@ $context"""
             miniStoryTime=TextView(this).apply {
                 text=if(MiniStoryRecovery.needsAttention(status,alive))
                     "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                    "⏱ ${MiniStoryProgress.elapsed(status)}  •  แตะเพื่อดูรายละเอียด"
+                    "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
                 textSize=10f; setTextColor(muted)
                 maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
                 setPadding(0,dp(3),0,0)
@@ -6075,7 +6074,8 @@ $context"""
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
         })
         fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            val compact=resources.configuration.screenWidthDp<360 || resources.configuration.fontScale>=1.2f
+            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
             items.forEachIndexed { index,item ->
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -6094,16 +6094,16 @@ $context"""
                     orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
                     addView(TextView(this@StudioActivity).apply {
                         text=item.second.first; textSize=18f; setTextColor(Color.WHITE)
-                        setTypeface(null,Typeface.BOLD); maxLines=1
-                        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,13,18,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                        setTypeface(null,Typeface.BOLD)
+
                     })
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=13f; setTextColor(ice); maxLines=2
-                        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                        text=item.second.second; textSize=13f; setTextColor(ice)
+
                     })
                 },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply {
-                    if(index==0) marginEnd=dp(5) else marginStart=dp(5)
+                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,-2,if(compact) 0f else 1f).apply {
+                    if(compact) bottomMargin=dp(8) else if(index==0) marginEnd=dp(5) else marginStart=dp(5)
                 })
             }
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
@@ -6630,7 +6630,10 @@ $context"""
                 }.start()
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
-    private fun readGeminiStatus(): JSONObject? = runCatching { GeminiStoryFiles.read(File(project,"gemini_job/status.json")) }.getOrNull()
+    private fun readGeminiStatus(): JSONObject? = runCatching { GeminiStoryFiles.read(File(project,"gemini_job/status.json")) }.getOrNull()?.apply {
+        val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
+        if(spec?.optBoolean("kotlin_story")==true) { put("provider","kotlin"); put("hybrid",false) }
+    }
     private fun geminiStatusText(status: JSONObject?,details: Boolean=false): String {
         if(status==null) return "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
         val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
