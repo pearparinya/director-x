@@ -1,0 +1,17 @@
+[
+  {
+    "id": "SW-617-UI",
+    "description": "Smart Workflow real dialog 320dp/130% and step lock acceptance",
+    "status": "open"
+  },
+  {
+    "id": "SW-617-RECOVERY",
+    "description": "Production draft recovery after force-stop and changed inputs",
+    "status": "open"
+  },
+  {
+    "id": "SW-617-RELEASE",
+    "description": "Exact-head production gates, merge, official signed APK and SHA-256",
+    "status": "blocked"
+  }
+]
