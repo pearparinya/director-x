@@ -120,9 +120,10 @@ class StudioActivity : AppCompatActivity() {
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             miniStoryPercent?.text="${MiniStoryProgress.percent(status)}%"
+            miniStoryPercent?.setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else Color.rgb(255,194,76))
             miniStoryTime?.text=if(MiniStoryRecovery.needsAttention(status,alive))
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
+                "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
             geminiLiveDialog?.text=geminiStatusText(status,true)+if(status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
@@ -5860,6 +5861,7 @@ $context"""
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n$channel"
             textSize=12f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+            if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
         })
         card.addView(TextView(this).apply {
@@ -6004,7 +6006,7 @@ $context"""
             top.addView(geminiStatusView,LinearLayout.LayoutParams(0,-2,1f))
             miniStoryPercent=TextView(this).apply {
                 text="${MiniStoryProgress.percent(status)}%"
-                textSize=14f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+                textSize=14f; setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else goldLight); setTypeface(null,Typeface.BOLD)
                 gravity=Gravity.END
             }
             top.addView(miniStoryPercent,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
@@ -6016,7 +6018,7 @@ $context"""
             miniStoryTime=TextView(this).apply {
                 text=if(MiniStoryRecovery.needsAttention(status,alive))
                     "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
-                    "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
+                    "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
                 textSize=10f; setTextColor(muted)
                 
                 setPadding(0,dp(3),0,0)
@@ -6079,7 +6081,7 @@ $context"""
         })
         fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
             val compact=resources.configuration.screenWidthDp<360 || resources.configuration.fontScale>=1.2f
-            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; isBaselineAligned=false }
             items.forEachIndexed { index,item ->
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -6093,20 +6095,20 @@ $context"""
                 tile.addView(ImageView(this).apply {
                     setImageResource(item.first); scaleType=ImageView.ScaleType.CENTER_CROP
                     contentDescription=null
-                },LinearLayout.LayoutParams(dp(57),dp(68)))
+                },LinearLayout.LayoutParams(dp(48),dp(60)))
                 tile.addView(LinearLayout(this).apply {
                     orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.first; textSize=18f; setTextColor(Color.WHITE)
+                        text=item.second.first; textSize=if(compact) 18f else 16f; setTextColor(Color.WHITE)
                         setTypeface(null,Typeface.BOLD)
 
                     })
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=13f; setTextColor(ice)
+                        text=item.second.second; textSize=12f; setTextColor(ice)
 
                     })
                 },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,-2,if(compact) 0f else 1f).apply {
+                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,if(compact) -2 else -1,if(compact) 0f else 1f).apply {
                     if(compact) bottomMargin=dp(8) else if(index==0) marginEnd=dp(5) else marginStart=dp(5)
                 })
             }
