@@ -71,6 +71,22 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     val root = activity.window.decorView
                     assertTrue(root.width > 0)
                     assertTrue(root.height > 0)
+                    val method = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
+                    method.isAccessible = true
+                    var inspected = false
+                    val inspect: (android.app.AlertDialog) -> Unit = { dialog ->
+                        try {
+                            val decor = dialog.window!!.decorView
+                            for (step in 1..3) assertNotNull(decor.findViewWithTag<android.view.View>("story_workflow_step_"+step))
+                            val button = dialog.getButton(-1)
+                            assertEquals(android.view.View.VISIBLE, button.visibility)
+                            assertTrue(button.text.isNotBlank())
+                            inspected = true
+                        } finally { dialog.dismiss() }
+                    }
+                    method.invoke(activity, true, 0, inspect)
+                    assertTrue("Production workflow dialog must open", inspected)
+
                 }
             }
         } finally {
