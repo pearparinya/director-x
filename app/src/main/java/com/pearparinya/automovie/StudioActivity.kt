@@ -8873,6 +8873,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { saveDraft() }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             }
+            presenterOutfit.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { saveDraft() }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
             var readyToCreate=false
             val workflow=StoryWorkflowState()
             val restoredFacts=premise.text.toString()
