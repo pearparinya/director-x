@@ -8857,7 +8857,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 val catalog=runCatching { storyCastingCatalog() }.getOrDefault(JSONArray())
                 val valid=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { row -> runCatching { val file=castingSource(row); file.isFile && MasterLibrary.digest(file.readBytes())==row.getString("sha256") }.getOrDefault(false) }.map { it.optString("id") }.toSet()
                 val ids=(0 until restored.length()).map { restored.optString(it) }.filter { it in valid }
-                if(ids.isNotEmpty()) { selectedActors.clear(); selectedActors.addAll(ids); castSummary.text="กู้คืนตัวละคร ${ids.size} ตัว • ตรวจสอบ MASTER แล้ว" }
+                selectedActors.clear(); selectedActors.addAll(ids)
+                if(ids.isNotEmpty()) { castSummary.text="กู้คืนตัวละคร ${ids.size} ตัว • ตรวจสอบ MASTER แล้ว" }
+                castProposalPending=ids.size!=restored.length() || !saved.optBoolean("confirmed_cast",false)
                 val roles=saved.optJSONObject("roles") ?: JSONObject()
                 roles.keys().forEach { id -> if(id in selectedActors) suggestedRoles[id]=roles.optString(id) }
                 val props=saved.optJSONObject("props") ?: JSONObject()
