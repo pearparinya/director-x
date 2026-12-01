@@ -52,4 +52,13 @@ class MiniStoryProgressTest {
         assertEquals(StoryStatusText.duration(0L),MiniStoryProgress.elapsed(JSONObject().put("elapsed_ms",-100L)))
         assertFalse(MiniStoryProgress.waiting(null))
     }
+    @Test fun kotlinStatusAndCountersReflectPersistedValues() {
+        val job=JSONObject().put("provider","kotlin").put("state","complete")
+            .put("logical_requests",0L).put("http_post_attempts",0L)
+        assertEquals("Kotlin",MiniStoryProgress.provider(job))
+        assertEquals("API 0 • HTTP POST 0",MiniStoryProgress.requests(job))
+        assertEquals("API — • HTTP POST —",MiniStoryProgress.requests(null))
+        job.put("logical_requests",2L).put("http_post_attempts",3L)
+        assertEquals("API 2 • HTTP POST 3",MiniStoryProgress.requests(job))
+    }
 }
