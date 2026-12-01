@@ -74,7 +74,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     val method = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
                     method.isAccessible = true
                     var inspected = false
-                    val inspect: (android.app.AlertDialog) -> Unit = { dialog ->
+                    val inspect: (androidx.appcompat.app.AlertDialog) -> Unit = { dialog ->
                         try {
                             val decor = dialog.window!!.decorView
                             for (step in 1..3) assertNotNull(decor.findViewWithTag<android.view.View>("story_workflow_step_"+step))
