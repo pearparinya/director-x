@@ -1,5 +1,7 @@
 name: DIRECTOR X Development Control Center
 on:
+  pull_request:
+    branches: [main]
   workflow_run:
     workflows: ["On-demand Android verification", "DIRECTOR X Gate Regression", "Studio validation", "Episode video export validation", "Pia category contract", "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate"]
     types: [completed]
