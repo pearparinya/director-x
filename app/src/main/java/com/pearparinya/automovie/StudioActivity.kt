@@ -2003,6 +2003,10 @@ class StudioActivity : AppCompatActivity() {
         }
         hero.maxHeight=dp(160)
         root.addView(hero,LinearLayout.LayoutParams(-1,-2))
+        // The header scrolls out with content; avoid changing measured height during scrolling.
+        scroll.setOnScrollChangeListener { _,_,y,_,_ ->
+            hero.alpha=(1f-y.toFloat()/dp(160).coerceAtLeast(1)).coerceIn(0f,1f)
+        }
         val versionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
@@ -2062,7 +2066,7 @@ class StudioActivity : AppCompatActivity() {
     }
     private fun splitActions(left: String, right: String, leftAction: () -> Unit, rightAction: () -> Unit, colors: List<IntArray> = listOf(menuColors[1], menuColors[2])) {
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL; isBaselineAligned=false
             layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(3); bottomMargin = dp(3) }
         }
         listOf(left to leftAction, right to rightAction).forEachIndexed { index, item ->
@@ -2073,7 +2077,7 @@ class StudioActivity : AppCompatActivity() {
                 setPadding(dp(4),dp(5),dp(4),dp(5))
                 backgroundTintList = null
                 background = backdrop(Color.rgb(25,25,28),Color.rgb(19,19,22),Color.rgb(63,55,39))
-                layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { if (index == 0) marginEnd = dp(3) else marginStart = dp(3) }
+                layoutParams = LinearLayout.LayoutParams(0,-1,1f).apply { if (index == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 setOnClickListener { if (!importing) item.second() }
             })
         }
@@ -6143,10 +6147,10 @@ $context"""
             } ?: notice("เปิดเรื่องที่มีบทก่อน") }),
             Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
         ))
-        splitActions("▶ ทำงานต่อ","📚 เรื่องที่บันทึก",
+        splitActions("▶ ทำงานต่อ","▤ เรื่องที่บันทึก",
             { if(job) geminiJobMenu() else if(current!=null) productionCheckMenu(current) else flowPlanning() },
             { storiesMenu() })
-        splitActions("🧰 เครื่องมือเพิ่มเติม","⚙️ ตั้งค่า",
+        splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
             { extraToolsMenu(current) },{ flowSettings() })
     }
     private fun flowSettings() {
