@@ -39,6 +39,17 @@ class StoryWorkflowProcessAcceptanceTest {
             assertEquals(0.45f, dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").alpha, 0.01f)
             assertFalse(dialog.getButton(-1).isEnabled)
             facts.setText(marker)
+            val step2 = dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_2")
+            val step3 = dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3")
+            assertTrue(step2.isEnabled)
+            assertFalse(step3.isEnabled)
+            assertTrue(dialog.getButton(-1).isEnabled)
+            facts.setText("")
+            assertFalse(step2.isEnabled)
+            assertFalse(step3.isEnabled)
+            assertFalse(dialog.getButton(-1).isEnabled)
+            facts.setText(marker)
+            assertTrue(step2.isEnabled)
         }
         assertEquals(marker, org.json.JSONObject(prefs.getString("story_workflow_draft_true", "{}")!!).getString("facts"))
     }
