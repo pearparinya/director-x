@@ -33,4 +33,15 @@ class StoryWorkflowStateTest {
         state.retry()
         assertTrue(state.canResume(true,true,true,false))
     }
+    @Test fun restoredAutoSkipRequiresRolesAndEquipment() {
+        val state=StoryWorkflowState()
+        assertTrue(state.canSkipRestored(true,true,true,true,true))
+        assertFalse(state.canSkipRestored(false,true,true,true,true))
+        assertFalse(state.canSkipRestored(true,false,true,true,true))
+        assertFalse(state.canSkipRestored(true,true,false,true,true))
+        assertFalse(state.canSkipRestored(true,true,true,false,true))
+        assertFalse(state.canSkipRestored(true,true,true,true,false))
+        assertTrue(state.begin(true,true,false))
+        assertFalse(state.canSkipRestored(true,true,true,true,true))
+    }
 }
