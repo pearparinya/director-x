@@ -35,9 +35,9 @@ internal object SocialPostText {
     }
 
     enum class Field(val label: String, val limit: Int) {
-        FACEBOOK("FACEBOOK POST",350), TIKTOK("TIKTOK CAPTION",200),
-        TITLE("SEO TITLE",100), DESCRIPTION("DESCRIPTION",350),
-        TAGS("SEO TAGS",500), INSTAGRAM("INSTAGRAM CAPTION",250)
+        FACEBOOK("FACEBOOK POST",1200), TIKTOK("TIKTOK CAPTION",600),
+        TITLE("SEO TITLE",100), DESCRIPTION("DESCRIPTION",1500),
+        TAGS("SEO TAGS",500), INSTAGRAM("INSTAGRAM CAPTION",800)
     }
     private val hashtag = Regex("#[\\p{L}\\p{M}\\p{N}_]+")
     private fun clean(s: String) = hashtag.replace(s,"").replace(Regex("\\s+")," ").trim()
@@ -87,6 +87,28 @@ internal object SocialPostText {
         Regex("ชีวิต|ครอบครัว|สังคม|อบอุ่น|ดราม่า|รัก").containsMatchIn(category) -> "ร่วมติดตามเรื่องราวและมุมมองชีวิต" to "ชวนติดตามเรื่องราวและข้อคิด"
         else -> "ติดตามเรื่องราว" to "ร่วมรับชมไปด้วยกัน"
     }
+    // Inspect every scene, but publish only early/middle narrative states, never the resolution.
+    private fun sceneSynopsis(story: JSONObject, episode: JSONObject?): List<String> {
+        val groups=if(episode!=null) listOf(episode) else {
+            val eps=story.optJSONArray("episodes")
+            if(eps==null || eps.length()==0) listOf(story) else (0 until eps.length()).mapNotNull { eps.optJSONObject(it) }
+        }
+        val facts=mutableListOf<String>()
+        for(group in groups) {
+            val scenes=group.optJSONArray("scenes") ?: continue
+            val candidates=(0 until scenes.length()).mapNotNull { i ->
+                val scene=scenes.optJSONObject(i) ?: return@mapNotNull null
+                val text=genreNames(story,safe(value(scene,"end_state")))
+                if(i >= (scenes.length()+1)/2 || scenes.length()==1 || text.length<8 ||
+                    !text.any { it in '\u0E00'..'\u0E7F' } ||
+                    Regex("กล้อง|ซูม|แพน|มุมภาพ|เฟรม|camera|zoom|cut to",RegexOption.IGNORE_CASE).containsMatchIn(text)) null
+                else text
+            }
+            facts.addAll(unique(candidates).take(4))
+        }
+        return unique(facts).take(8)
+    }
+
     fun platform(story: JSONObject, index: Int, field: Field, variant: Int = 0): String {
         val episodes=story.optJSONArray("episodes")
         val ep=if(index<0) null else episodes?.optJSONObject(index)
@@ -105,7 +127,8 @@ internal object SocialPostText {
         val hook=genreNames(story,safe(value(source,"tagline")))
         val scenes=source.optJSONArray("scenes")
         val opening=if((scenes?.length() ?: 0)>1) scenes?.optJSONObject(0) else null
-        val action="" // Visual scene directions are not public synopsis metadata.
+        val plot = sceneSynopsis(story, ep)
+        val action = plot.joinToString(" • ")
         val location=safe(value(opening,"location"))
         val speaker=safe(value(opening,"speaker"))
         val dialogue=safe(value(opening,"dialogue"))
@@ -119,7 +142,7 @@ internal object SocialPostText {
             return selected.joinToString(", ")
         }
         val suffix=if(ep!=null) " | EP."+ep.optInt("ep",index+1) else ""
-        val tail=if(epTitle.isNotBlank()) " ตอน "+epTitle else ""
+        val tail=if(epTitle.isNotBlank() && !Regex("^ตอนที่\\s*"+(ep?.optInt("ep",index+1) ?: 0)+"$").matches(epTitle)) (if(epTitle.startsWith("ตอน")) " " else " ตอน ")+epTitle else ""
         val headingLimit=if(field!=Field.TITLE && tags.isNotEmpty() && title.length+suffix.length+tail.length>field.limit) (field.limit-tags.first().length-3).coerceAtLeast(field.limit/2) else field.limit
         val heading=if(title.length+suffix.length+tail.length<=headingLimit) title+suffix+tail else {
             val room=(headingLimit-suffix.length).coerceAtLeast(0)
@@ -133,7 +156,15 @@ internal object SocialPostText {
         val (ctaA,ctaB)=tone(categoryName+" "+styles.joinToString(" "))
         val alternate=variant%2!=0
         val cta=if(context.isEmpty()) "" else if(alternate) ctaB else ctaA
-        val body=if(alternate) context.reversed() else context
+        val body=if(plot.isEmpty()) { if(alternate) context.reversed() else context } else {
+            val facts=unique(plot+context.filter { it!=action })
+            when(field) {
+                Field.TIKTOK -> facts.take(3)
+                Field.INSTAGRAM -> facts.take(4)
+                Field.FACEBOOK -> facts.take(6)
+                else -> facts.take(8)
+            }
+        }
         val extra=emptyList<String>()
         val selected=mutableListOf<String>()
         val tagBudget=minOf(field.limit/3,(field.limit-heading.length-4).coerceAtLeast(0))
@@ -147,6 +178,10 @@ internal object SocialPostText {
         val tagLine=selected.joinToString(" ")
         val bodyLimit=field.limit-(if(tagLine.isBlank()) 0 else tagLine.length+2)
         var result=heading
+        if(plot.isNotEmpty() && field!=Field.DESCRIPTION) {
+            val lead=if(field==Field.TIKTOK) "เรื่องราวจะเป็นอย่างไรต่อไป?" else if(field==Field.INSTAGRAM) "ร่วมติดตามจุดเปลี่ยนของเรื่องราว" else "เมื่อเรื่องราวเริ่มเปลี่ยนไป จะเกิดอะไรขึ้นต่อ?"
+            if(lead.length+2+heading.length+ctaReserve<bodyLimit) result=lead+"\n\n"+heading
+        }
         val ctaReserve=if(cta.isNotBlank() && bodyLimit-heading.length>cta.length+15) cta.length+2 else 0
         for(line in body+extra) {
             val remaining=bodyLimit-result.length-ctaReserve-(if(result.isEmpty()) 0 else 2)
