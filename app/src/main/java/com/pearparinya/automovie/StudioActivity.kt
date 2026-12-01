@@ -1984,7 +1984,7 @@ class StudioActivity : AppCompatActivity() {
         host.addView(TextView(this).apply {
             text = "Veo 3.1 Lite • ${plan?.optInt("duration_seconds",8) ?: 8} วินาที • ${plan?.optString("aspect_ratio","9:16") ?: "9:16"}\nพัฒนาโดย : นายปริญญา จันทร์จักษุ"
             textSize = 11f; gravity = Gravity.CENTER; setTextColor(muted)
-            setPadding(dp(10),dp(6),dp(10),dp(6))
+            setPadding(dp(10),dp(2),dp(10),dp(2))
             background = backdrop(navy,navy)
         })
         setContentView(host)
@@ -5854,7 +5854,7 @@ $context"""
         val cyan=Color.rgb(59,214,246)
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(15),dp(13),dp(15),dp(13))
+            setPadding(dp(15),dp(10),dp(15),dp(10))
             background=backdrop(Color.rgb(16,43,78),Color.rgb(10,21,42),Color.rgb(55,186,228))
         }
         card.addView(TextView(this).apply {
@@ -5873,7 +5873,7 @@ $context"""
         })
         val progress=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-            setPadding(0,dp(10),0,dp(3))
+            setPadding(0,dp(6),0,dp(2))
         }
         listOf(
             "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
@@ -5885,7 +5885,7 @@ $context"""
                 textSize=11f; gravity=Gravity.CENTER
                 
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-                setTextColor(if(item.second) cyan else muted)
+                setTextColor(if(item.second) Color.rgb(105,225,165) else goldLight)
             },LinearLayout.LayoutParams(0,dp(28),if(index==2) 1.2f else if(index==1) 1.1f else 0.9f))
         }
         card.addView(progress)
@@ -5940,11 +5940,15 @@ $context"""
             setPadding(dp(12),dp(8),dp(12),dp(8))
             background=backdrop(Color.rgb(19,37,59),Color.rgb(12,24,41),Color.rgb(63,104,148))
         }
-        fun statusLine(label: String,detail: String,onTap: ()->Unit) {
+        fun statusLine(label: String,detail: String,complete: Boolean=false,onTap: ()->Unit) {
             summary.addView(TextView(this).apply {
-                text="$label\n$detail"
+                val value="$label\n$detail"
+                text=android.text.SpannableString(value).apply {
+                    setSpan(android.text.style.StyleSpan(Typeface.BOLD),0,label.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ForegroundColorSpan(if(complete) Color.rgb(105,225,165) else goldLight),label.length+1,value.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
                 textSize=11f; setTextColor(ice)
-                setPadding(dp(3),dp(5),dp(3),dp(5))
+                setPadding(dp(3),dp(3),dp(3),dp(3))
                 isClickable=true; isFocusable=true
                 setOnClickListener { onTap() }
             })
@@ -5952,13 +5956,13 @@ $context"""
         statusLine("🎭 Character Studio",current?.let { castingStatus(it) } ?: "รอสร้างบท") {
             current?.let { characterStudioMenu(it) } ?: notice("รอสร้างบท")
         }
-        statusLine("ตรวจชุดตัวละคร",wardrobeDetail) {
+        statusLine("ตรวจชุดตัวละคร",wardrobeDetail,wardrobe=="ยืนยันชุดในบทแล้ว") {
             current?.let { wardrobeMenu(it) } ?: notice("รอสร้างบท")
         }
-        statusLine("ตรวจอุปกรณ์ประกอบฉาก","ตรวจผ่าน $reviewed/${scenes.size} ฉาก  •  ${if(current!=null && reviewed==scenes.size && scenes.isNotEmpty()) "ตรวจครบแล้ว" else "รอตรวจ"}") {
+        statusLine("ตรวจอุปกรณ์ประกอบฉาก","ตรวจผ่าน $reviewed/${scenes.size} ฉาก  •  ${if(current!=null && reviewed==scenes.size && scenes.isNotEmpty()) "ตรวจครบแล้ว" else "รอตรวจ"}",scenes.isNotEmpty() && reviewed==scenes.size) {
             current?.let { reviewSceneProps(it) } ?: notice("รอสร้างบท")
         }
-        if(current!=null) statusLine("ส่งออกบท",exportDetail) { productionCheckMenu(current) }
+        if(current!=null) statusLine("ส่งออกบท",exportDetail,exportCurrent) { productionCheckMenu(current) }
         root.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         for (imageJob in listOf(true,false)) {
             val panel=progressPanel()
@@ -5995,7 +5999,7 @@ $context"""
             geminiStatusView=TextView(this).apply {
                 text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
                 textSize=12f; setTextColor(ice); setTypeface(null,Typeface.BOLD)
-                maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                
             }
             top.addView(geminiStatusView,LinearLayout.LayoutParams(0,-2,1f))
             miniStoryPercent=TextView(this).apply {
@@ -6014,7 +6018,7 @@ $context"""
                     "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                     "⏱ ${MiniStoryProgress.elapsed(status)}\n${MiniStoryProgress.requests(status)}"
                 textSize=10f; setTextColor(muted)
-                maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                
                 setPadding(0,dp(3),0,0)
             }
             mini.addView(miniStoryTime)
