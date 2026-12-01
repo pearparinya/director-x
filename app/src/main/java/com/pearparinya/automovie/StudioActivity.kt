@@ -8223,14 +8223,19 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             choiceMenu(if(format==0) "เวลาเนื้อหาคลิปสั้น • ไม่รวมปก" else "เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==if(format==0) 30 else 300) " • แนะนำเริ่มต้น" else "") }) { index -> done(if(format==0) "short" else "long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false) {
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
         piaStoryMasterOverride=null
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         var chosenChannel=originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
-            chooseClip { format, seconds ->
+            val openPlan: (String,Int) -> Unit = { format, seconds ->
+            val draftKey="story_workflow_draft_"+autoDirector
+            val saved=runCatching { JSONObject(prefs.getString(draftKey,"{}").orEmpty()) }.getOrDefault(JSONObject())
+            val sameDraft=saved.optString("channel")==chosenChannel && saved.optInt("category",-1)==index && saved.optString("topic")==selectedStoryTopic && saved.optString("format")==format && saved.optInt("seconds")==seconds
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+            panel.setBackgroundColor(Color.rgb(12,30,49))
             panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
+            val stepRows=linkedMapOf<String,android.view.View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL
@@ -8240,6 +8245,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
                 row.addView(TextView(this).apply { text=number; textSize=30f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
                 row.addView(TextView(this).apply { text=label; textSize=17f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+                row.tag="story_workflow_step_"+number
+                stepRows[number]=row
                 panel.addView(row,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10); bottomMargin=dp(6) })
             }
             fun colorAction(button: Button, color: Int, darkText: Boolean=false) {
@@ -8249,7 +8256,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.setTypeface(null,Typeface.BOLD)
                 button.minHeight=dp(52)
             }
-            stepHeader("1","วางเรื่องจากแนวที่เลือก",Color.rgb(34,105,160))
+            stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
             panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • Kotlin จะเขียนบทจากหมวดและสถานการณ์ที่เลือก"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
@@ -8355,7 +8362,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val selectedActors=linkedSetOf<String>().apply { if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenters.length()>0) add(piaActorId) }
             val selectedProps=linkedMapOf<String,String>()
             val proposedProps=linkedMapOf<String,String>()
-            var automaticEquipmentUnresolved=false
+            var automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel)
             val propSummary=TextView(this).apply { text="ไม่บังคับ • ข้ามได้หากเรื่องไม่ใช้อุปกรณ์"; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(28,62,95)) }
             var automaticPropsPending=false
             var automaticPropsStart: (() -> Unit)?=null
@@ -8364,9 +8371,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             var automaticCreate: (() -> Unit)?=null
             val castButton=Button(this).apply { text=if(chosenChannel=="นายเปีย บ้านคลองขุด") "②.2 ตรวจและเลือกตัวละคร • นายเปียเป็นตัวหลัก" else "②.2 ตรวจและเลือกตัวละครจาก MASTER" }
             val castSummary=TextView(this).apply { text="ยังไม่ได้ยืนยันตัวละคร"; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(146,57,38)) }
-            stepHeader("2","Kotlin เลือกตัวละครจาก MASTER",Color.rgb(19,116,80))
+            stepHeader("2","ตัวละคร • ตรวจ MASTER",Color.rgb(19,116,80))
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
+            var persistWorkflowDraft: () -> Unit = {}
             val castUseAi=false
             val analyzeCast=Button(this).apply {
                 text="②.1 ✨ วิเคราะห์และเสนอตัวละคร"
@@ -8410,16 +8418,20 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
                                 selectedProps.clear(); proposedProps.clear()
                                 castProposalPending=false
+                                persistWorkflowDraft()
                                 automaticEquipmentUnresolved=false
+                                persistWorkflowDraft()
                                 castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                 if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
                                     automaticEquipmentUnresolved=true
+                                    persistWorkflowDraft()
                                     autoRunning=true
                                     automaticPropsStart?.invoke()
                                 } else automaticCreate?.invoke()
                             } else {
                                 castProposalPending=true
+                                persistWorkflowDraft()
                                 castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
@@ -8479,6 +8491,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                     dialog.setPositiveButton("ใช้ $label และสร้างบทต่อ") { _,_ ->
                                         selectedActors.add(piaActorId)
                                         castProposalPending=false
+                                        persistWorkflowDraft()
                                         castSummary.text="✓ ยืนยันตัวละครแล้ว ${selectedActors.size} ตัว • ตัวเอก $label"
                                         castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                         automaticCreate?.invoke()
@@ -8499,17 +8512,20 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
                                 selectedProps.clear(); proposedProps.clear()
                                 automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(channel)
+                                persistWorkflowDraft()
                                 if(automaticEquipmentUnresolved) propSummary.text="กำลังวิเคราะห์อุปกรณ์ • รอผลก่อนสร้างบท"
                                 castProposalPending=false
+                                persistWorkflowDraft()
                                 val names=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                                     .map { "${it.optString("display_name").ifBlank { it.optString("id") }} • ${it.optString("id")} • ${suggestedRoles[it.optString("id")].orEmpty()}" }
                                 castButton.text="②.2 AI เลือกแล้ว ${selectedActors.size} ตัว • แตะเพื่อแก้"
                                 castSummary.text="✓ AI เลือกอัตโนมัติ ${names.size} ตัว:\n"+names.joinToString("\n")
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                 if(ChannelFeaturePolicy.hasFantasyTools(channel)) automaticPropsStart?.invoke()
-                                else { autoRunning=false; automaticCreate?.invoke() }
+                                else { autoRunning=false; persistWorkflowDraft(); automaticCreate?.invoke() }
                             } else {
                                 castProposalPending=true
+                                persistWorkflowDraft()
                                 castSummary.text="ระบบเสนอ ${suggestedRoles.size} ตัว • รอตรวจภาพและยืนยัน"
                                 castSummary.setBackgroundColor(Color.rgb(146,57,38))
                                 castButton.performClick()
@@ -8518,7 +8534,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }.start()
                 }
             }
-            panel.addView(Button(this).apply {
+            val startAutomatic=Button(this).apply {
                 text="✨ กดครั้งเดียว • Kotlin เริ่มก่อน แล้วสร้างบท"
                 colorAction(this,Color.rgb(18,139,89))
                 setOnClickListener {
@@ -8526,7 +8542,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     if(needsFacts && premise.text.toString().trim().isEmpty()) { notice("หมวดนี้ต้องระบุข้อมูลจริงที่ตรวจสอบแล้วก่อน"); return@setOnClickListener }
                     autoRunning=true; automaticCastPending=true; analyzeCast.performClick()
                 }
-            })
+            }
+            startAutomatic.visibility=android.view.View.GONE
             colorAction(analyzeCast,Color.rgb(224,143,30),true)
             colorAction(castButton,Color.rgb(244,192,57),true)
             analyzeCast.visibility=android.view.View.GONE; castButton.visibility=android.view.View.GONE
@@ -8567,8 +8584,16 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
                 AlertDialog.Builder(this).setTitle("เลือกภาพ MASTER ตัวละคร").setView(ScrollView(this).apply { addView(grid) }).setPositiveButton("ใช้รายการที่เลือก") { _,_ ->
                     if(draft.size>15) { notice("เลือกตัวละครได้สูงสุด 15 คน กรุณาเลือกใหม่"); return@setPositiveButton }
+                    val castChanged=selectedActors.toSet()!=draft.toSet()
                     selectedActors.clear(); selectedActors.addAll(draft)
+                    suggestedRoles.keys.retainAll(selectedActors)
+                    if(castChanged) {
+                        selectedProps.clear()
+                        proposedProps.clear()
+                        automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel)
+                    }
                     castProposalPending=false
+                    persistWorkflowDraft()
                     castButton.text=if(selectedActors.isEmpty()) "②.2 ตรวจและเลือกตัวละครจาก MASTER" else "②.2 เลือกแล้ว ${selectedActors.size} ตัว • แตะเพื่อแก้"
                     val names=(0 until choices.length()).map { choices.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         .map { "${it.optString("display_name").ifBlank { it.optString("id") }} • ${it.optString("id")}" }
@@ -8576,11 +8601,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     castSummary.setBackgroundColor(if(names.isEmpty()) Color.rgb(146,57,38) else Color.rgb(19,112,72))
                 }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
             }
-            if(!ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
-                stepHeader("3","อุปกรณ์ • ยังไม่มีตัวเลือกในช่องนี้",Color.rgb(181,99,30))
-            }
             if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
-                stepHeader("3","อุปกรณ์ • AI เลือกให้เมื่อจำเป็น",Color.rgb(181,99,30))
+
                 val chooseProps=Button(this).apply { text="③.2 ตรวจและเลือกอุปกรณ์จาก MASTER" }
                 val analyzeProps=Button(this).apply {
                     text="③.1 ✨ วิเคราะห์และเสนออุปกรณ์"
@@ -8608,6 +8630,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 }
                                 selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
+                                persistWorkflowDraft()
                                 propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
                                 autoRunning=false; automaticCreate?.invoke()
                             } else {
@@ -8661,6 +8684,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                     if(proposedProps.size!=assignments.length()) { autoRunning=false; notice("ข้อเสนออุปกรณ์บางรายการจับคู่ไม่ได้ • กรุณาตรวจเอง"); return@runOnUiThread }
                                     selectedProps.clear(); selectedProps.putAll(proposedProps)
                                     automaticEquipmentUnresolved=false
+                                    persistWorkflowDraft()
                                     proposedProps.clear()
                                     val names=selectedProps.map { (id,owner) ->
                                         val n=propCatalog.indices.first { propId(it)==id }
@@ -8685,7 +8709,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 advancedControls.add(analyzeProps); advancedControls.add(chooseProps)
                 panel.addView(analyzeProps)
                 panel.addView(chooseProps)
-                panel.addView(propSummary)
+                propSummary.visibility=android.view.View.GONE
+                advancedControls.add(propSummary); panel.addView(propSummary)
                 chooseProps.setOnClickListener {
                     val choices=runCatching { castingCatalog() }.getOrElse { notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                     val actors=(0 until choices.length()).map { choices.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
@@ -8726,6 +8751,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             }
                             selectedProps.clear(); selectedProps.putAll(draft)
                             automaticEquipmentUnresolved=false
+                            persistWorkflowDraft()
                             proposedProps.clear()
                             val names=selectedProps.map { (id,owner) -> val i=propCatalog.indices.first { propId(it)==id }; "${propCatalog[i]} • $id • "+(actors.firstOrNull { it.optString("id")==owner }?.optString("display_name") ?: "ยังไม่ระบุผู้ใช้") }
                             propSummary.text=if(names.isEmpty()) "ไม่ได้เลือกอุปกรณ์ • ข้ามได้" else "✓ อุปกรณ์ที่เลือก ${names.size} ชิ้น:\n"+names.joinToString("\n")
@@ -8733,6 +8759,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
                 }
             }
+            val referenceControlsStart=panel.childCount
             val presenterOutfits=listOf("เลือกชุดตามเนื้อเรื่อง", "สูทกรมท่า เนกไทลายฟ้า", "ชุดช่างสีเขียวเข้ม", "ชุดช่างสีกรมท่าส้ม", "ชุดช่างสีเทาเข้ม", "ชุดช่างสีน้ำเงิน", "เสื้อเชิ้ตสีครีม กางเกงเขียว", "เสื้อเชิ้ตสีฟ้า กางเกงกรมท่า", "เสื้อเชิ้ตสีขาว กางเกงดำ", "เสื้อเชิ้ตสีดำ กางเกงเทา", "เสื้อช่างกรม กางเกงเทา ถุงมือ", "ชุดทำสวนสีครีม หมวกและรองเท้าบูท", "ชุดทำสวนกรมท่า หมวกคลุมต้นคอและรองเท้าบูท", "ชุดดำลำลอง • 3 มุมมอง")
             // Keep slot indices compatible with the existing picker and story snapshot.
             val presenterOutfit=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,presenterOutfits) }
@@ -8812,15 +8839,89 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 text="✂️ วาดกรอบใบหน้า / ล็อกหน้า"
                 setOnClickListener { choosePiaFace.performClick() }
             })
+            for(i in referenceControlsStart until panel.childCount) {
+                panel.getChildAt(i).let { it.visibility=android.view.View.GONE; advancedControls.add(it) }
+            }
             val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
             panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nKotlin สร้างบทในเครื่องโดยไม่ใช้ API • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("4","Kotlin เขียนบทอัตโนมัติ",Color.rgb(157,101,26))
+            stepHeader("3","สร้างบท • Kotlin",Color.rgb(157,101,26))
             val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
-                .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("สร้างบทในแอป",null)
-                .setNeutralButton(if(autoDirector) "กลับเมนู DIRECTOR X" else "ใช้แชร์ไฟล์แทน") { _,_ -> if(autoDirector) autoDirectorMenu() else flowPlanningShare() }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
-            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) createDialog.getButton(-1).performClick() }
+                .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
+                .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            if(sameDraft) {
+                premise.setText(saved.optString("facts"))
+                episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))
+                presenterOutfit.setSelection(saved.optInt("outfit",0).coerceIn(0,presenterOutfit.count-1))
+                val restored=saved.optJSONArray("actors") ?: JSONArray()
+                val catalog=runCatching { storyCastingCatalog() }.getOrDefault(JSONArray())
+                val valid=(0 until catalog.length()).map { catalog.getJSONObject(it) }.filter { row -> runCatching { val file=castingSource(row); file.isFile && MasterLibrary.digest(file.readBytes())==row.getString("sha256") }.getOrDefault(false) }.map { it.optString("id") }.toSet()
+                val ids=(0 until restored.length()).map { restored.optString(it) }.filter { it in valid }
+                selectedActors.clear(); selectedActors.addAll(ids)
+                if(ids.isNotEmpty()) { castSummary.text="กู้คืนตัวละคร ${ids.size} ตัว • ตรวจสอบ MASTER แล้ว" }
+                castProposalPending=ids.size!=restored.length() || !saved.optBoolean("confirmed_cast",false)
+                val roles=saved.optJSONObject("roles") ?: JSONObject()
+                roles.keys().forEach { id -> if(id in selectedActors) suggestedRoles[id]=roles.optString(id) }
+                val props=saved.optJSONObject("props") ?: JSONObject()
+                val restoredProps=linkedMapOf<String,String>()
+                props.keys().forEach { id -> restoredProps[id]=props.optString(id) }
+                val validProps=KotlinEquipmentSelection.validate(restoredProps,propCatalog.indices.map { propId(it) }.toSet(),selectedActors.toSet()) && restoredProps.keys.all { id -> runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false) }
+                if(validProps) selectedProps.putAll(restoredProps)
+                automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && (!validProps || !saved.optBoolean("equipment_confirmed",false))
+
+            }
+            fun saveDraft() {
+                prefs.edit().putString(draftKey,JSONObject().put("channel",chosenChannel).put("category",index).put("topic",selectedStoryTopic).put("format",format).put("seconds",seconds).put("facts",premise.text.toString()).put("episodes",episodes.selectedItemPosition).put("actors",JSONArray(selectedActors.toList())).put("outfit",presenterOutfit.selectedItemPosition).put("genre",secondaryGenre.selectedId).put("roles",JSONObject(suggestedRoles.toMap())).put("props",JSONObject(selectedProps.toMap())).put("equipment_confirmed",!automaticEquipmentUnresolved && selectedActors.isNotEmpty() && suggestedRoles.keys.containsAll(selectedActors)).put("confirmed_cast",selectedActors.isNotEmpty() && !castProposalPending && suggestedRoles.keys.containsAll(selectedActors)).toString()).commit()
+            }
+            persistWorkflowDraft={ saveDraft() }
+            saveDraft()
+            createDialog.setOnDismissListener { if(prefs.contains(draftKey)) saveDraft() }
+            premise.addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { saveDraft() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            episodes.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { saveDraft() }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
+            presenterOutfit.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { saveDraft() }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
+            var readyToCreate=false
+            val workflow=StoryWorkflowState()
+            val restoredFacts=premise.text.toString()
+            val restoredGenre=secondaryGenre.selectedId
+            val restoredCast=selectedActors.toSet()
+            val restoredConfirmed=workflow.canSkipRestored(sameDraft && saved.optBoolean("confirmed_cast",false),saved.optString("genre")==restoredGenre,restoredCast.isNotEmpty() && saved.optJSONArray("actors")?.length()==restoredCast.size,restoredCast.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved)
+            val restoredEquipment=selectedProps.toMap()
+            val restoredRoles=suggestedRoles.toMap()
+            fun storyReady()=secondaryGenre.ready && (!needsFacts || premise.text.toString().isNotBlank())
+            fun refreshStepLock() {
+                val story=storyReady()
+                val cast=story && selectedActors.isNotEmpty() && !castProposalPending && !automaticEquipmentUnresolved && selectedActors.all { !suggestedRoles[it].isNullOrBlank() }
+                stepRows["2"]?.apply { alpha=if(story) 1f else 0.45f; isEnabled=story }
+                stepRows["3"]?.apply { alpha=if(cast) 1f else 0.45f; isEnabled=cast }
+                createDialog.getButton(-1).isEnabled=story && !autoRunning && !workflow.submitting && !GeminiStoryService.running
+            }
+            panel.viewTreeObserver.addOnGlobalLayoutListener { refreshStepLock() }
+            persistWorkflowDraft={ saveDraft(); refreshStepLock() }
+            premise.addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshStepLock() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            refreshStepLock()
+            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
+                    if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
+                    if(!readyToCreate) {
+                        if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
+                        if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
+                    }
+                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
+                    if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
                     runCatching {
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
@@ -8895,12 +8996,16 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         } }
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
-                        prefs.edit().putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
-                    }.onFailure { notice(it.message ?: "เริ่มงานไม่ได้") }
+                        prefs.edit().remove(draftKey).putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
+                    }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
+            onDialog?.invoke(createDialog)
         }
+            if(directCategory!=null) { openPlan("short",30); return@configure }
+            val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
+            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
-        chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
+        if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
     }
     private fun flowPlanningShare() {
         chooseStoryChannel { channel ->

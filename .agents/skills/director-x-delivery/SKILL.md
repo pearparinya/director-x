@@ -33,3 +33,7 @@ Before implementation, consult the following verified lessons and apply only tho
 
 ### Round closure
 Record the symptom, exact commit/run, diagnosis, implementation, regression result and remaining uncertainty for material lessons. Keep proven results separate from pending hypotheses. Inspect screenshots and shared UI impact without inventing measurements. Reuse stable fixes; avoid scope creep and needless commits. Verify official APK provenance independently of candidate hashes or screenshots. Follow AGENTS.md v8.6 and retain all earlier gates.
+
+
+## Development Control Center 1.0
+Read `development/task-queue.json` and `development/error-memory.json` at session start. Use the latest Development Control Center Actions artifact as read-only evidence; verify its exact HEAD against GitHub before acting. Update task status only with concrete acceptance evidence. Reports never replace the production release gate or authorize a merge. Continue application development alongside reporting; do not stop at status narration when a safe implementation step remains.

@@ -72,11 +72,23 @@ try:
     assert posts[0]["messages"][0]["content"] == "recovery-probe"
     original_prompt_utf8 = posts[0]["messages"][0]["content"].encode("utf-8")
     original_request_utf8 = raw_posts[0]
+    draft_key = "story_workflow_draft_true"
+    draft = {"facts": "CI recovery fixture", "actors": ["ci-master"], "roles": {"ci-master": "lead"}, "props": {}, "confirmed_cast": True}
+    import xml.etree.ElementTree as ET
+    root = ET.Element("map")
+    ET.SubElement(root, "string", name="project").text = PROJECT
+    ET.SubElement(root, "string", name=draft_key).text = json.dumps(draft)
+    xml = ET.tostring(root, encoding="unicode")
+    adb("shell", "am", "force-stop", PACKAGE)
+    import shlex
+    app("printf %s " + shlex.quote(xml) + " > shared_prefs/studio.xml")
     launch()
     adb("shell", "am", "force-stop", PACKAGE)
     assert subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True).returncode != 0
     launch()
     time.sleep(5)
+    restored = ET.fromstring(app("cat shared_prefs/studio.xml"))
+    assert json.loads(restored.find(f"./string[@name='{draft_key}']").text) == draft, "Workflow draft changed after process death"
     after = snapshot()
     assert after["state"] == "paused", after
     assert after["http_post_attempts"] == count() == 1, after

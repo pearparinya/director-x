@@ -42,7 +42,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Run unit tests
-        run: gradle --no-daemon --stacktrace testDebugUnitTest
+        run: bash scripts/gradle_retry_429.sh --no-daemon --stacktrace testDebugUnitTest
       - name: Enable KVM access
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -55,10 +55,10 @@ jobs:
           arch: x86_64
           script: |
             adb logcat -c
-            gradle --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
+            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
             adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
             grep -F 'mock baseline calls=' director-prompt-metrics.txt
-            gradle --no-daemon --stacktrace assembleDebug
+            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.pearparinya.automovie
             python3 scripts/check_story_process_reopen.py
@@ -94,7 +94,7 @@ jobs:
           retention-days: 7
       - name: Compile debug APK when requested
         if: ${{ inputs.build_debug_apk }}
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
       - name: Upload debug APK
         if: ${{ inputs.build_debug_apk }}
         uses: actions/upload-artifact@v4

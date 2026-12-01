@@ -259,3 +259,7 @@ The owner explicitly confirms standing authorization to use all available, conne
 - Classify CI failures using exact logs: dependency throttling (HTTP 429) may justify bounded retries, but assertion failures require diagnosis and regression coverage. Never retry indefinitely or weaken tests to obtain green checks.
 - Once exact-head acceptance and all required gates pass, perform authorized ready/merge and verify official release, original signer, version/package, upgrade data and official asset SHA-256. Distinguish observed installed version, candidate and official asset. If publication cannot be invoked or verified, state the specific blocker.
 - Update the repository skill when a lesson materially improves future execution; batch documentation with related work when appropriate. Do not bump app version for skill-only changes or claim changes to ChatGPT's model, global skills or permissions.
+
+
+## Development Control Center 1.0
+Read `development/task-queue.json` and `development/error-memory.json` at session start. Use the latest Development Control Center Actions artifact as read-only evidence; verify its exact HEAD against GitHub before acting. Update task status only with concrete acceptance evidence. Reports never replace the production release gate or authorize a merge. Continue application development alongside reporting; do not stop at status narration when a safe implementation step remains.
