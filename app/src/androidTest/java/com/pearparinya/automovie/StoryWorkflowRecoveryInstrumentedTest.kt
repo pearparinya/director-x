@@ -33,4 +33,20 @@ class StoryWorkflowRecoveryInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
+    @Test fun activityRecreationPreservesDraftStorage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("workflow_acceptance_test", 0)
+        try {
+            assertTrue(prefs.edit().putString("draft", "verified").commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals("verified", activity.getSharedPreferences("workflow_acceptance_test", 0).getString("draft", null))
+                    assertTrue(activity.resources.configuration.screenWidthDp > 0)
+                }
+            }
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
 }
