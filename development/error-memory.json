@@ -1,0 +1,11 @@
+[
+  {
+    "lesson": "A successful workflow is not proof of every functional acceptance criterion."
+  },
+  {
+    "lesson": "Do not reuse CI evidence from an earlier HEAD."
+  },
+  {
+    "lesson": "Restore display configuration in finally; use fresh ActivityScenario per configuration."
+  }
+]
