@@ -74,7 +74,8 @@ class SocialPlatformTest {
     }
     @Test fun episodeTitleAndSafeMetadata() {
         val result = SocialPostText.platform(story(),1,SocialPostText.Field.FACEBOOK)
-        assertTrue(result.contains("EP.2 ตอน ตอนสอง"))
+        assertTrue(result.contains("EP.2 ตอนสอง"))
+        assertFalse(result.contains("ตอน ตอน"))
         assertTrue(result.contains("ข้อมูลสอง"))
         assertFalse(result.contains("ความลับตอนจบ"))
     }
