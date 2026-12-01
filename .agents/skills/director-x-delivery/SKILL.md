@@ -17,3 +17,19 @@ Read AGENTS.md first. Recover main, active PR, exact head, version, CI, acceptan
 7. Report in Thai: actual actions, evidence, unresolved gaps and next action. No estimated completion percentages. If waiting alone is sufficient, say so; never imply background execution without a configured mechanism.
 
 Use supported tools only. Repository instructions do not install tools or grant permissions. Keep secrets out of reports and commits.
+
+
+## v8.6 — Continuous learning checklist
+
+Before implementation, consult the following verified lessons and apply only those relevant to the agreed scope.
+
+| Lesson | Evidence | Reusable practice |
+| --- | --- | --- |
+| ActivityScenario reuse across configuration changes can fail with DESTROYED instead of RESUMED | PR 614, 33c72a5 failed; f809457 Studio validation passed | Close scenarios before changing configuration; launch fresh scenarios per configuration and menu; restore device settings in finally. Keep destination assertions. |
+| Story service idle/cleanup ordering can race with immediate project switching | PR 614, f809457 Episode validation failed; 0cb8247 all seven workflows passed | Serialize terminal cleanup on main looper, clear worker before publishing idle, use start-ID-aware stop. Test start/cancel/resume/switch and persisted HTTP counters. This is a verified regression outcome, not proof that every possible race is eliminated. |
+| Maven HTTP 429 is a dependency retrieval failure, distinct from application assertions | PR 614, run 46572481334 | Inspect exact failure, use bounded retry for transient dependency failures; do not bypass gates or change dependencies without evidence. |
+| UI and local generation observations on installed 6.84 Build 1300 | Owner screenshots show 15 saved scenes, displayed 302 ms, API 0, HTTP POST 0, MASTER 2/2 and aligned menu rows | Preserve visual hierarchy, data and Kotlin-first performance; distinguish displayed values from independently measured latency and verify actual menu destinations. |
+| 6.85 dashboard polish | PR 615, 7a3cc7a; acceptance pending at time of recording | Shorten labels, show tap affordances, derive Flow counts from verified project files. Check exact-head CI, UI wrapping, status semantics and upgrade before claiming success. |
+
+### Round closure
+Record the symptom, exact commit/run, diagnosis, implementation, regression result and remaining uncertainty for material lessons. Keep proven results separate from pending hypotheses. Inspect screenshots and shared UI impact without inventing measurements. Reuse stable fixes; avoid scope creep and needless commits. Verify official APK provenance independently of candidate hashes or screenshots. Follow AGENTS.md v8.6 and retain all earlier gates.

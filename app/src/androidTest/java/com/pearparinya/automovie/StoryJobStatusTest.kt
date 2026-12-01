@@ -60,7 +60,7 @@ class StoryJobStatusTest {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-                    val labels=setOf("ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ภาพปก • ภาพฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ")
+                    val labels=setOf("ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ปก • ฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ")
                     val tiles=mutableListOf<android.view.View>()
                     fun collect(v: android.view.View) {
                         if(v.contentDescription?.toString() in labels) tiles.add(v)
@@ -102,7 +102,7 @@ class StoryJobStatusTest {
                     "ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO" to "SMART SOCIAL SEO",
                     "ตัวละคร • จัดการ MASTER" to "คลัง MASTER • เลือกหมวด",
                     "บทละคร • เขียน • ตรวจบท" to "ตรวจคำสั่ง • ",
-                    "สร้างภาพ • ภาพปก • ภาพฉาก" to "🎬 สร้างภาพ",
+                    "สร้างภาพ • ปก • ฉาก" to "🎬 สร้างภาพ",
                     "คำสั่ง Flow • สร้างคำสั่งวิดีโอ" to "🎬 คำสั่ง Flow",
                     "▤ เรื่องที่บันทึก" to "📚 เลือกชื่อช่อง",
                     "＋ เครื่องมือเพิ่มเติม" to "🧰 เครื่องมือเพิ่มเติม",
