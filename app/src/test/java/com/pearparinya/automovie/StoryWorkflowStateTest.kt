@@ -21,4 +21,16 @@ class StoryWorkflowStateTest {
         state.retry()
         assertTrue(state.begin(true,true,false))
     }
+    @Test fun recoveryRevalidatesReadinessAndRejectsBusyWork() {
+        val state=StoryWorkflowState()
+        assertTrue(state.canResume(true,true,true,false))
+        assertFalse(state.canResume(false,true,true,false))
+        assertFalse(state.canResume(true,false,true,false))
+        assertFalse(state.canResume(true,true,false,false))
+        assertFalse(state.canResume(true,true,true,true))
+        assertTrue(state.begin(true,true,false))
+        assertFalse(state.canResume(true,true,true,false))
+        state.retry()
+        assertTrue(state.canResume(true,true,true,false))
+    }
 }
