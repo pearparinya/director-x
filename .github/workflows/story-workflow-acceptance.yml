@@ -36,6 +36,8 @@ jobs:
             if adb shell pidof com.pearparinya.automovie; then exit 1; fi
             adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#readProductionDraft' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/read.txt
             grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/read.txt
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#stepThreeVerifiedMasterRecovery' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/step-three.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/step-three.txt
       - name: Verify expected tests actually executed
         run: |
           python3 - <<'PY'
