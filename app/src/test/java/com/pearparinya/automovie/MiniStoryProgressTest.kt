@@ -61,4 +61,10 @@ class MiniStoryProgressTest {
         job.put("logical_requests",2L).put("http_post_attempts",3L)
         assertEquals("API 2 • HTTP POST 3",MiniStoryProgress.requests(job))
     }
+    @Test fun preciseElapsedDistinguishesMissingAndMeasuredTime() {
+        assertEquals("ไม่มีข้อมูลเวลา",MiniStoryProgress.preciseElapsed(null))
+        assertEquals("ไม่มีข้อมูลเวลา",MiniStoryProgress.preciseElapsed(JSONObject()))
+        assertEquals("00:00:00.000",MiniStoryProgress.preciseElapsed(JSONObject().put("elapsed_ms",0)))
+        assertEquals("00:00:01.234",MiniStoryProgress.preciseElapsed(JSONObject().put("elapsed_ms",1234)))
+    }
 }
