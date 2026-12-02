@@ -240,6 +240,14 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val fixtureId="CHAR_1941000041"
         var pending: String?=null
         try {
+            val standStore=com.pearparinya.automovie.stand.StandMasterStore(context.filesDir,com.pearparinya.automovie.stand.VerifiedStandMasters.records)
+            for (record in com.pearparinya.automovie.stand.VerifiedStandMasters.records) {
+                if (standStore.verifiedFile(record.standId)==null) {
+                    val imported=runCatching { InstrumentationRegistry.getInstrumentation().context.assets.open("stand_masters/${record.standId}.master").use { standStore.importOriginal(record.standId,it) } }.getOrDefault(false)
+                    assertTrue("Missing or invalid original MASTER: ${record.standId}",imported)
+                }
+            }
+            assertTrue("All 16 original stand masters must pass SHA-256",standStore.ready())
             fixture.parentFile!!.mkdirs()
             fixture.writeBytes(fixtureBytes)
             val catalog=previousCatalog?.let { org.json.JSONObject(String(it,Charsets.UTF_8)) } ?: org.json.JSONObject().put("records",org.json.JSONArray())
