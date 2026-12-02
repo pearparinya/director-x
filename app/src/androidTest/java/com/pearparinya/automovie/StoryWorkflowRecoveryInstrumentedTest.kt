@@ -279,8 +279,10 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertNotEquals(old,pending)
                 val deadline=android.os.SystemClock.elapsedRealtime()+90000L
                 while(prefs.getString("project",null)!=pending && android.os.SystemClock.elapsedRealtime()<deadline) android.os.SystemClock.sleep(250)
-                assertEquals("Stand story must become active",pending,prefs.getString("project",null))
                 val folder=java.io.File(context.filesDir,"studio/"+requireNotNull(pending))
+                val statusFile=java.io.File(folder,"gemini_job/status.json")
+                val status=if(statusFile.isFile) org.json.JSONObject(statusFile.readText()) else org.json.JSONObject()
+                assertEquals("Stand story must become active (state=${status.optString("state")}, phase=${status.optString("phase")}, message=${status.optString("message")})",pending,prefs.getString("project",null))
                 val story=org.json.JSONObject(java.io.File(folder,"story.json").readText())
                 val episodes=story.getJSONArray("episodes")
                 assertEquals(1,episodes.length())
