@@ -71,8 +71,17 @@ class HumanMasterMenuTest {
                         .apply { isAccessible = true }.invoke(activity, false)
                 }
                 node("ลบรายการที่เลือก")
-                fun archivedRows() = ins.uiAutomation.rootInActiveWindow
-                    .findAccessibilityNodeInfosByText("• ถังขยะ").filter { it.isCheckable && it.isVisibleToUser }
+                fun archivedRows(): List<AccessibilityNodeInfo> {
+                    val deadline = SystemClock.elapsedRealtime() + 5000
+                    do {
+                        val root = ins.uiAutomation.rootInActiveWindow
+                        if (root != null && root.findAccessibilityNodeInfosByText("เลือก 0 รายการ").isNotEmpty()) {
+                            return root.findAccessibilityNodeInfosByText("• ถังขยะ").filter { it.isCheckable && it.isVisibleToUser }
+                        }
+                        SystemClock.sleep(100)
+                    } while (SystemClock.elapsedRealtime() < deadline)
+                    error("Presenter management window unavailable")
+                }
                 assertTrue(archivedRows().isEmpty())
                 click("เปิดถังขยะ MASTER นายเปีย")
                 node("กู้คืนรายการที่เลือก")
