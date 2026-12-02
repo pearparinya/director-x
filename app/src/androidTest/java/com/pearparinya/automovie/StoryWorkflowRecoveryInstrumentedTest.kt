@@ -363,4 +363,16 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun presenterSourceAliasesPreserveH003AndH041WithoutRenumbering() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val file=java.io.File(context.cacheDir,"alias-regression-"+java.util.UUID.randomUUID()+".json")
+        try {
+            file.writeText(org.json.JSONObject().put("CHAR_1999999999","H003").put("CUSTOM_SUIT","H041").toString())
+            val aliases=ShortCatalogIds(file).assign(listOf("PIA_BLACK_OUTFIT" to "มนุษย์","CUSTOM_SUIT" to "มนุษย์"))
+            assertEquals("H003",aliases[presenterSourceIdentity("original","CHAR_1999999999")])
+            assertEquals("H041",aliases[presenterSourceIdentity("CUSTOM_SUIT","CHAR_1999999999")])
+            assertTrue(aliases["PIA_BLACK_OUTFIT"] !in setOf("H003","H041"))
+        } finally { file.delete() }
+    }
+
 }
