@@ -251,7 +251,12 @@ internal object ClipPlan {
     fun count(value: JSONObject): Int = if(value.optInt("clip_plan_version")==1) {
         val seconds=value.getInt("target_seconds")
         require(value.getString("clip_format") in listOf("short","long"))
-        require(seconds in if(value.getString("clip_format")=="short") shortSeconds else longSeconds)
+        val shortClip = value.getString("clip_format") == "short"
+        val targets = if (shortClip) shortSeconds else longSeconds
+        // Saved short drafts may contain the rendered duration (8 scenes × 8 seconds).
+        require(seconds in targets || (shortClip && seconds == 64)) {
+            "Unsupported clip duration: $seconds seconds for ${value.getString("clip_format")}"
+        }
         val expected=scenes(seconds)
         require(value.optInt("scenes_per_episode",expected)==expected)
         expected
