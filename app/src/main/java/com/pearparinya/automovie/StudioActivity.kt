@@ -8979,7 +8979,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val standCategoryId=ChannelCatalog.allCategories[index].id
                         val standBrief=if(standCategoryId in setOf("pia_stand","cinema_stand")) {
                             val store=com.pearparinya.automovie.stand.StandMasterStore(filesDir,com.pearparinya.automovie.stand.VerifiedStandMasters.records)
-                            require(store.ready()) { "กรุณาตรวจ MASTER สแตนด์ทั้ง 16 ตัวให้ผ่าน SHA-256 ก่อนสร้างบท" }
+                            val invalidStandMasters=store.audit().filter { it.status!=com.pearparinya.automovie.stand.StandMasterStatus.VERIFIED }
+                            require(invalidStandMasters.isEmpty()) { "MASTER สแตนด์ยังไม่ผ่าน SHA-256 จำนวน ${invalidStandMasters.size} ตัว\n"+invalidStandMasters.joinToString("\n") { "${it.standId}: ${it.status}" }+"\nกรุณานำเข้าไฟล์ต้นฉบับในคลัง MASTER สแตนด์ แล้วลองสร้างบทอีกครั้ง" }
                             val roster=com.pearparinya.automovie.stand.StandCatalog.all.joinToString("\n") { stand ->
                                 val profile=com.pearparinya.automovie.stand.StandCombatCatalog.profile(stand.id)
                                 val effect=com.pearparinya.automovie.stand.StandUniqueAbility.effect(stand.id)
