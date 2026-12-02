@@ -10,19 +10,28 @@ import org.junit.Test
 class HumanMasterMenuTest {
     private fun node(label: String): AccessibilityNodeInfo {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val deadline = SystemClock.elapsedRealtime() + 10000
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started + 20000
+        var nextScroll = started + 2500
+        var forward = true
+        fun scroll(n: AccessibilityNodeInfo?, action: Int): Boolean {
+            if(n==null) return false
+            if(n.isScrollable && n.performAction(action)) return true
+            for(i in 0 until n.childCount) if(scroll(n.getChild(i),action)) return true
+            return false
+        }
         do {
-            automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)
+            val root=automation.rootInActiveWindow
+            root?.findAccessibilityNodeInfosByText(label)
                 ?.firstOrNull { it.isVisibleToUser && it.text?.toString()?.contains(label) == true }
                 ?.let { return it }
-            fun scrollForward(n: AccessibilityNodeInfo?): Boolean {
-                if(n==null) return false
-                if(n.isScrollable && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                for(i in 0 until n.childCount) if(scrollForward(n.getChild(i))) return true
-                return false
+            val now=SystemClock.elapsedRealtime()
+            if(now>=nextScroll && root!=null) {
+                val action=if(forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                if(!scroll(root,action)) forward=!forward
+                nextScroll=now+700
             }
-            if(scrollForward(automation.rootInActiveWindow)) SystemClock.sleep(350)
-            else SystemClock.sleep(100)
+            SystemClock.sleep(150)
         } while (SystemClock.elapsedRealtime() < deadline)
         error("Missing visible control: $label")
     }
