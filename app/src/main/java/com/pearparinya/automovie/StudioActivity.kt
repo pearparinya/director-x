@@ -6125,17 +6125,7 @@ $context"""
             if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
         })
-        card.addView(TextView(this).apply {
-            text="หมวดหมู่ : ${category.ifBlank { "ยังไม่ระบุหมวดหมู่" }}"
-            textSize=14f; setTextColor(cyan); setSingleLine(false)
-            setPadding(0,dp(4),0,0)
-        })
-        card.addView(TextView(this).apply {
-            text="ชื่อเรื่อง : $title"; textSize=20f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
-            setSingleLine(false)
-            
-            setPadding(0,dp(4),0,dp(2))
-        })
+        HomeStoryLabels.rows(this,category,title).forEach { card.addView(it) }
         card.addView(TextView(this).apply {
             text=if(current==null) "เริ่มสร้างเรื่องใหม่ หรือเปิดเรื่องที่บันทึก" else "$episodes ตอน  •  ${scenes.size} ฉาก  •  ${current.optString("aspect_ratio","9:16")}  •  ${if(scriptComplete) "มีข้อมูลบท" else "ตรวจข้อมูลบท"}"
             textSize=12f; setTextColor(ice)
