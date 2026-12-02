@@ -231,8 +231,21 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val category=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
         assertTrue(category>=0)
         val topic="การค้นพบพลังครั้งแรก"
+        val masterKey="pia_channel_master_lock_v1"
+        val previousMaster=prefs.getString(masterKey,null)
+        val catalogFile=java.io.File(context.filesDir,"actor_catalog_v2.json")
+        val previousCatalog=if(catalogFile.isFile) catalogFile.readBytes() else null
+        val fixture=java.io.File(context.filesDir,"actor_master_v2/ci_h041_fixture.png")
+        val fixtureBytes=context.assets.open("pia_outfits/01.png").use { it.readBytes() }
+        val fixtureId="CHAR_1941000041"
         var pending: String?=null
         try {
+            fixture.parentFile!!.mkdirs()
+            fixture.writeBytes(fixtureBytes)
+            val catalog=previousCatalog?.let { org.json.JSONObject(String(it,Charsets.UTF_8)) } ?: org.json.JSONObject().put("records",org.json.JSONArray())
+            catalog.getJSONArray("records").put(org.json.JSONObject().put("id",fixtureId).put("display_name","นายเปีย บ้านคลองขุด").put("file",fixture.name).put("sha256",MasterLibrary.digest(fixtureBytes)).put("character_type","human"))
+            catalogFile.writeText(catalog.toString())
+            assertTrue(prefs.edit().putString(masterKey,fixtureId).commit())
             val draft=org.json.JSONObject().put("channel","นายเปีย บ้านคลองขุด")
                 .put("category",category).put("topic",topic).put("format","short").put("seconds",64)
                 .put("confirmed_cast",false).put("equipment_confirmed",false)
@@ -261,9 +274,13 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertEquals(1,episodes.length())
                 assertEquals(8,episodes.getJSONObject(0).getJSONArray("scenes").length())
                 assertFalse(prefs.contains("pending_kotlin_project"))
+                assertEquals(MasterLibrary.digest(fixtureBytes),MasterLibrary.digest(java.io.File(folder,"master_candidates/PIA_PRESENTER.png").readBytes()))
             }
         } finally {
+            if(previousCatalog==null) catalogFile.delete() else catalogFile.writeBytes(previousCatalog)
+            fixture.delete()
             val edit=prefs.edit()
+            if(previousMaster==null) edit.remove(masterKey) else edit.putString(masterKey,previousMaster)
             if(previous==null) edit.remove(key) else edit.putString(key,previous)
             if(old==null) edit.remove("project") else edit.putString("project",old)
             edit.commit()
