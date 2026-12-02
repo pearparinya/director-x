@@ -8950,7 +8950,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
                     }
-                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
+                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) { readyToCreate=false; showMenuNotice("ยังสร้างบทไม่ได้ • ตรวจการยืนยันตัวละคร บทบาท และอุปกรณ์อีกครั้ง",null); return@setOnClickListener }
                     if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
                     runCatching {
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
@@ -9037,7 +9037,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
             onDialog?.invoke(createDialog)
         }
-            if(directCategory!=null) { openPlan("short",30); return@configure }
+            if(directCategory!=null) {
+                val directDraft=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
+                val directSeconds=directDraft.optInt("seconds",30)
+                openPlan("short",if(directDraft.optInt("category",-1)==index && directDraft.optString("topic")==selectedStoryTopic && directDraft.optString("format")=="short" && directSeconds>0) directSeconds else 30)
+                return@configure
+            }
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
             if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
