@@ -135,13 +135,15 @@ class StudioActivity : AppCompatActivity() {
             state !in setOf("failed","paused","complete") && started>0L && age in 0L..15000L
         if(waiting) return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
-            Toast.makeText(this,"งานสร้างบทใหม่หยุดหรือไม่สมบูรณ์ • เก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว",Toast.LENGTH_LONG).show()
+            showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null)
     }
     private val storyPoll=object: Runnable { override fun run() {
         if(!isFinishing) {
             reconcilePendingKotlinProject()
-            val status=readGeminiStatus()
-            val alive=GeminiStoryService.running && GeminiStoryService.projectId==project.name
+            val pendingId=prefs.getString("pending_kotlin_project",null)
+            val progressId=pendingId ?: project.name
+            val status=if(pendingId==null) readGeminiStatus() else runCatching { GeminiStoryFiles.read(File(base,"$pendingId/gemini_job/status.json")) }.getOrNull()
+            val alive=GeminiStoryService.running && GeminiStoryService.projectId==progressId
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             miniStoryPercent?.text="${MiniStoryProgress.percent(status)}%"
@@ -8638,7 +8640,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val automatic=automaticPropsPending
                         automaticPropsPending=false
 
-                        val all=runCatching { castingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
+                        val all=runCatching { storyCastingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                         val actors=(0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) id to name else null }
                         if(available.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="ไม่พบ MASTER อุปกรณ์ • กรุณาตรวจหรือเลือกเอง" }; notice("ไม่พบภาพ MASTER อุปกรณ์ • กรุณาตรวจคลัง"); return@setOnClickListener }
@@ -9030,7 +9032,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             error("เริ่มบริการสร้างบทไม่ได้ • เก็บข้อมูลร่างไว้แล้ว")
                         }
                         createDialog.dismiss()
-                        notice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ")
+                        showMenuNotice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ",null)
                     }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
             onDialog?.invoke(createDialog)
