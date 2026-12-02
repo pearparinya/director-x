@@ -941,7 +941,22 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }
     }
-    private fun importCharacterMaster(human: Boolean = false) {
+    private fun importMasterForCategory(category: String) {
+        val types=when(category) {
+            "มนุษย์" -> setOf("human","child")
+            "สัตว์" -> setOf("animal")
+            "อสูรและสัตว์ประหลาด" -> setOf("creature","demon")
+            "เทพและผู้พิทักษ์" -> setOf("deity","knight")
+            "ผี วิญญาณ และภูต" -> setOf("ghost","spirit","fairy")
+            "ยังไม่ระบุประเภท" -> setOf("other")
+            "อาวุธและอุปกรณ์","สแตนด์และพลังพิเศษ" -> {
+                notice("หมวดนี้ต้องนำเข้าผ่านทะเบียนเฉพาะเพื่อรักษา SHA-256 และกฎการสร้างบท"); return
+            }
+            else -> null
+        }
+        importCharacterMaster(allowedTypes=types)
+    }
+    private fun importCharacterMaster(human: Boolean = false, allowedTypes: Set<String>? = null) {
         val labels=listOf("มนุษย์", "เด็ก", "เทพ / ผู้ใช้พลัง", "อัศวิน", "สัตว์", "อสูร", "อื่น ๆ", "ปีศาจ", "ผี", "วิญญาณ", "ภูต")
         val types=listOf("human", "child", "deity", "knight", "animal", "creature", "other", "demon", "ghost", "spirit", "fairy")
         val openForm: (Int) -> Unit = { index ->
@@ -970,7 +985,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 actorImagePicker.launch(arrayOf("image/*"))
             }
         }
-        if (human) openForm(0) else choiceMenu("เลือกประเภทตัวละคร", labels, action = openForm)
+        if (human) openForm(0) else {
+            val allowed=types.indices.filter { allowedTypes==null || types[it] in allowedTypes }
+            if(allowed.size==1) openForm(allowed.first()) else choiceMenu("เลือกประเภทตัวละคร",allowed.map { labels[it] }) { openForm(allowed[it]) }
+        }
     }
     private fun actorCatalogMenu() {
         runCatching {
@@ -1659,19 +1677,23 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 panel.addView(search); panel.addView(count)
                 panel.addView(ScrollView(this).apply { addView(grid) },LinearLayout.LayoutParams(-1,dp(420)))
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
-                if (category == "มนุษย์") {
+                run {
                     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     actions.addView(Button(this).apply {
                         text = "เพิ่ม MASTER"
-                        setOnClickListener { dialog.dismiss(); importCharacterMaster(human = true) }
+                        setOnClickListener { dialog.dismiss(); importMasterForCategory(category) }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     actions.addView(Button(this).apply {
                         text = "ลบ MASTER"
                         setOnClickListener {
                             dialog.dismiss()
-                            manageLibraryMasters(all.filter { it.category == category }, false)
+                            manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category == category }, false)
                         }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
+                    actions.addView(Button(this).apply {
+                        text="ถังขยะ"
+                        setOnClickListener { dialog.dismiss(); manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category==category },true) }
+                    },LinearLayout.LayoutParams(0,-2,1f))
                     panel.addView(actions, 0)
                 }
                 fun show(query: String) {
