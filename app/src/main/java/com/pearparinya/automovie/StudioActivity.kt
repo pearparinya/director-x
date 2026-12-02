@@ -25,6 +25,12 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+internal fun presenterSourceIdentity(selection: String, presenterId: String): String = when(selection) {
+    "original" -> presenterId
+    "black" -> "PIA_BLACK_OUTFIT"
+    else -> selection
+}
+
 internal fun buildChatShareIntent(text: String, uris: ArrayList<Uri>): Intent =
     Intent(if (uris.size <= 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
         type = if (uris.isEmpty()) "text/plain" else {
@@ -572,7 +578,8 @@ class StudioActivity : AppCompatActivity() {
     private fun actorCatalog(): JSONArray = if(!actorCatalogFile.exists()) JSONArray() else JSONObject(actorCatalogFile.readText()).getJSONArray("records")
     private fun fantasyCatalog(): JSONArray = JSONObject(assets.open("fantasy_masters/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
     // Include the bundled legacy references and user-created actors without changing either catalog.
-    private fun castingCatalog(): JSONArray {
+    private fun castingCatalog(): JSONArray = castingCatalog(false)
+    private fun castingCatalog(includeHidden: Boolean): JSONArray {
         val legacy=JSONObject(assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
         val custom=actorCatalog()
         val result=JSONArray()
@@ -580,7 +587,7 @@ class StudioActivity : AppCompatActivity() {
         for (rows in listOf(legacy,custom,fantasyCatalog())) for (i in 0 until rows.length()) {
             val row=JSONObject(rows.getJSONObject(i).toString())
             require(ids.add(row.getString("id"))) { "รหัส MASTER ซ้ำในคลัง: ${row.getString("id")}" }
-            result.put(row)
+            if(includeHidden || row.getString("id") !in hiddenPiaMasters()) result.put(row)
         }
         return result
     }
@@ -588,7 +595,58 @@ class StudioActivity : AppCompatActivity() {
     // Only the นายเปีย channel uses this preference. Other channels retain normal casting.
     private val piaChannelMasterKey = "pia_channel_master_lock_v1"
     private var piaStoryMasterOverride: String? = null
-    private fun piaMasterChoices(): List<Pair<String,File>> {
+        private val piaHiddenMasterKey = "pia_hidden_master_keys_v1"
+    private fun hiddenPiaMasters(): Set<String> = prefs.getStringSet(piaHiddenMasterKey,emptySet()).orEmpty().toSet()
+    private fun managePiaMasters() {
+        val all=piaMasterChoices(true).filter { it.second.isFile }
+        val hidden=hiddenPiaMasters()
+        val active=prefs.getString(piaChannelMasterKey,"original")
+        val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(navy) }
+        val selected=mutableSetOf<String>()
+        val count=TextView(this).apply { setTextColor(Color.WHITE); text="เลือก 0 รายการ" }
+        panel.addView(count)
+        all.forEach { (key,file) ->
+            val row=LinearLayout(this).apply { orientation=0; gravity=Gravity.CENTER_VERTICAL }
+            row.addView(ImageView(this).apply { setImageBitmap(castingThumbnail(file)); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(85),dp(110)))
+            row.addView(CheckBox(this).apply {
+                text=piaMasterLabel(key)+(if(key in hidden) " • ถังขยะ" else if(key==active) " • กำลังใช้งาน" else "")
+                setTextColor(Color.WHITE)
+                setOnCheckedChangeListener { _,checked -> if(checked) selected.add(key) else selected.remove(key); count.text="เลือก ${selected.size} รายการ" }
+            },LinearLayout.LayoutParams(0,-2,1f))
+            panel.addView(row)
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("จัดการ MASTER นายเปีย").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
+        panel.addView(Button(this).apply {
+            text="ลบรายการที่เลือก"; backgroundTintList=ColorStateList.valueOf(Color.rgb(170,45,55))
+            setOnClickListener {
+                val remove=selected-hidden
+                val remaining=all.filter { it.first !in hidden && it.first !in remove }
+                if(remove.isEmpty() || remaining.isEmpty() || active in remove && remaining.size!=1) {
+                    notice("เลือกภาพที่จะลบ และเก็บ MASTER อย่างน้อยหนึ่งภาพ • หากลบภาพที่ใช้งาน ให้เลือกตัวแทนก่อน")
+                } else AlertDialog.Builder(this@StudioActivity).setTitle("ยืนยันนำออกจากคลัง")
+                    .setMessage(remove.joinToString("\n") { piaMasterLabel(it) })
+                    .setPositiveButton("ยืนยันลบ") { _,_ ->
+                        val edit=prefs.edit().putStringSet(piaHiddenMasterKey,hidden+remove)
+                        if(active in remove || remaining.size==1) edit.putString(piaChannelMasterKey,remaining.first().first)
+                        if(edit.commit()) { piaStoryMasterOverride=null; dialog.dismiss(); managePiaMasters() }
+                    }.setNegativeButton("ยกเลิก",null).show()
+            }
+        })
+        panel.addView(Button(this).apply { text="กู้คืนรายการที่เลือก"; setOnClickListener {
+            if(prefs.edit().putStringSet(piaHiddenMasterKey,hidden-selected).commit()) { dialog.dismiss(); managePiaMasters() }
+        } })
+        dialog.show()
+    }
+    private fun piaMasterLabel(key: String): String = when(key) {
+        "original" -> (shortCatalogLabel(piaActorId) ?: piaActorId)+" • นายเปีย บ้านคลองขุด"
+        "black" -> (shortCatalogLabel("PIA_BLACK_OUTFIT") ?: "PIA_BLACK_OUTFIT")+" • นายเปีย • ชุดดำ 3 มุมมอง"
+        else -> {
+            val records=actorCatalog()
+            val row=(0 until records.length()).map { records.getJSONObject(it) }.firstOrNull { it.optString("id")==key }
+            (shortCatalogLabel(key) ?: key)+" • "+(row?.optString("display_name") ?: "นายเปีย")
+        }
+    }
+private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,File>> {
         val original=if(piaIdentityFile.isFile) piaIdentityFile else File(filesDir,"pia_presenter_master.png").also { target ->
             if(!target.isFile) assets.open("pia_outfits/01.png").use { input -> target.outputStream().use { input.copyTo(it) } }
         }
@@ -605,7 +663,7 @@ class StudioActivity : AppCompatActivity() {
                     result.add(row.getString("id") to source)
             }
         }
-        return result
+        return if(includeHidden) result else result.filter { it.first !in hiddenPiaMasters() }
     }
     private fun piaSelectedMaster(): File {
         val choices=piaMasterChoices()
@@ -627,6 +685,7 @@ class StudioActivity : AppCompatActivity() {
             val dialog=AlertDialog.Builder(this).setTitle("🎭 ตั้งค่า MASTER ประจำช่อง • นายเปีย")
                 .setView(ScrollView(this).apply { addView(grid) })
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            if(onStoryOnly==null) grid.addView(Button(this).apply { text="จัดการ / ลบ MASTER"; setOnClickListener { dialog.dismiss(); managePiaMasters() } })
             var row: LinearLayout?=null
             choices.forEachIndexed { index, (key,file) ->
                 if(index%2==0) {
@@ -639,11 +698,7 @@ class StudioActivity : AppCompatActivity() {
                     info.outWidth>0 && info.outHeight>0
                 }.getOrDefault(false)
                 val active=key==selectedKey
-                val label=when(key) {
-                    "original" -> "MASTER ประจำช่องเดิม"
-                    "black" -> "H003 • นายเปียชุดดำ"
-                    else -> (shortCatalogLabel(key) ?: "MASTER ใหม่")+" • นายเปียชุดสูท"
-                }
+                val label=piaMasterLabel(key)
                 val accent=when { !ready -> Color.rgb(75,79,88); active -> Color.rgb(232,181,74); else -> Color.rgb(23,75,114) }
                 val ink=if(active && ready) Color.rgb(10,33,61) else Color.WHITE
                 val card=LinearLayout(this).apply {
@@ -707,14 +762,15 @@ class StudioActivity : AppCompatActivity() {
             notice("บันทึก MASTER นายเปียแล้ว • เปิดหน้าสร้างเรื่องใหม่เพื่อตรวจภาพและเลือกกรอบใบหน้าอีกครั้ง")
         }.onFailure { notice("บันทึก MASTER ไม่สำเร็จ: ${it.message}") }
     }
-    private fun piaCatalog(includeAllTypes: Boolean = false): JSONArray {
+    private fun piaCatalog(includeAllTypes: Boolean = false): JSONArray = piaCatalog(includeAllTypes,false)
+    private fun piaCatalog(includeAllTypes: Boolean, includeHidden: Boolean): JSONArray {
         val migrationPrefs=getSharedPreferences("pia_master_updates", MODE_PRIVATE)
         if(!migrationPrefs.getBoolean("identity_431",false)) {
             val bytes=assets.open("pia_identity_431.png").use { it.readBytes() }
             PiaMasterUpdate.install(piaIdentityFile,bytes)
             check(migrationPrefs.edit().putBoolean("identity_431",true).commit()) { "บันทึกสถานะ MASTER ไม่สำเร็จ" }
         }
-        val catalog=castingCatalog()
+        val catalog=castingCatalog(includeHidden)
         require((0 until catalog.length()).none { catalog.getJSONObject(it).optString("id")==piaActorId }) { "รหัสตัวละครนายเปียซ้ำ" }
         val bytes=piaSelectedMaster().readBytes()
         val row=JSONObject().put("id",piaActorId).put("display_name","นายเปีย บ้านคลองขุด")
@@ -1532,7 +1588,7 @@ class StudioActivity : AppCompatActivity() {
                 val file=File(filesDir,"character_masters/$id.master")
                 all.add(UnifiedMasterItem(name,id.uppercase()+"_MASTER","มนุษย์",file,{ presetMaster(id,name) }))
             }
-            val records=piaCatalog(includeAllTypes=true)
+            val records=piaCatalog(includeAllTypes=true,includeHidden=true)
             val oldEntries=masterLibrary.entries().associateBy { it.id }
             for(i in 0 until records.length()) {
                 val item=records.getJSONObject(i)
@@ -1557,7 +1613,7 @@ class StudioActivity : AppCompatActivity() {
             }
             installPiaDefaults()
             val blackReference=presenterOutfitFile(piaActorId,13)
-            all.add(UnifiedMasterItem("นายเปีย • ชุดดำ 3 มุมมอง", "PIA_BLACK_OUTFIT", "มนุษย์", blackReference, {
+            if("black" !in hiddenPiaMasters()) all.add(UnifiedMasterItem("นายเปีย • ชุดดำ 3 มุมมอง", "PIA_BLACK_OUTFIT", "มนุษย์", blackReference, {
                 if(blackReference.isFile) fullImage(blackReference,"นายเปีย • ชุดดำ 3 มุมมอง") else notice("ไม่พบภาพอ้างอิงชุดดำ")
             }))
             propCatalog.forEachIndexed { index,name ->
@@ -1580,13 +1636,14 @@ class StudioActivity : AppCompatActivity() {
                     else notice("ไม่พบ MASTER ที่ผ่าน SHA-256 ของ " + stand.name + " • " + stand.id)
                 }))
             }
-            // The black outfit is another view of the presenter, not another person.
-            fun legacyKey(item: UnifiedMasterItem) = if(item.id=="PIA_BLACK_OUTFIT") piaActorId else item.id
-            val shortIds=ShortCatalogIds(File(filesDir,"short_catalog_ids.json")).assign(all.filter { it.category != standCategory }.map { legacyKey(it) to it.category })
+            fun legacyKey(item: UnifiedMasterItem) = if(item.id==piaActorId) presenterSourceIdentity(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty(),piaActorId) else item.id
+            val shortIds=ShortCatalogIds(File(filesDir,"short_catalog_ids.json")).assign(all.filter { it.category != standCategory }.map { legacyKey(it) to it.category }+listOf(piaActorId to "มนุษย์","PIA_BLACK_OUTFIT" to "มนุษย์"))
             val categories=listOf("ทั้งหมด","มนุษย์","สัตว์","อสูรและสัตว์ประหลาด","เทพและผู้พิทักษ์","ผี วิญญาณ และภูต","อาวุธและอุปกรณ์",standCategory,"ยังไม่ระบุประเภท")
-            choiceMenu("คลัง MASTER • เลือกหมวด",categories+listOf("➕ เพิ่มตัวละคร","🎭 ตัวละครของเรื่องที่เปิด")) { selected ->
+            choiceMenu("คลัง MASTER • เลือกหมวด",categories+listOf("➕ เพิ่มตัวละคร","🎭 ตัวละครของเรื่องที่เปิด","จัดการ / ลบ MASTER","ถังขยะ MASTER","ตรวจสอบ MASTER Identity")) { selected ->
                 if(selected==categories.size) { actorCatalogMenu(); return@choiceMenu }
                 if(selected==categories.size+1) { if(plan!=null) castMenu() else notice("เปิดเรื่องที่มีบทก่อน"); return@choiceMenu }
+                if(selected==categories.size+4) { showMasterIdentityAudit(all,records,shortIds); return@choiceMenu }
+                if(selected>=categories.size+2) { manageLibraryMasters(all,selected==categories.size+3); return@choiceMenu }
                 val category=categories[selected]
                 val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)) }
                 val search=EditText(this).apply { hint="ค้นหาชื่อหรือรหัสสั้น"; isSingleLine=true }
@@ -1597,14 +1654,14 @@ class StudioActivity : AppCompatActivity() {
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
                 fun show(query: String) {
                     grid.removeAllViews()
-                    val found=all.filter { (category=="ทั้งหมด" || it.category==category) && (it.name+" "+it.id+" "+shortIds[legacyKey(it)].orEmpty()).contains(query,ignoreCase=true) }
+                    val found=all.filter { it.id !in hiddenPiaMasters() && (category=="ทั้งหมด" || it.category==category) && (it.name+" "+it.id+" "+shortIds[legacyKey(it)].orEmpty()).contains(query,ignoreCase=true) }
                     count.text=if(found.isEmpty()) "ไม่พบรายการ • เพิ่มหรือเลือกหมวดอื่นได้" else "พบ ${found.size} รายการ • แตะเพื่อดู"
                     var row: LinearLayout?=null
                     found.forEachIndexed { index,entry ->
                         if(index%2==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
                         val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(4),dp(6),dp(4),dp(6)) }
                         row?.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
-                        val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+entry.name+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
+                        val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+(if(entry.id==piaActorId) piaMasterLabel(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()).substringAfter(" • ") else entry.name)+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
                         if(entry.file?.isFile==true) cell.addView(ImageView(this).apply {
                             setImageBitmap(castingThumbnail(entry.file)); adjustViewBounds=true
                             contentDescription=label; setOnClickListener { dialog.dismiss(); entry.open() }
@@ -1620,6 +1677,63 @@ class StudioActivity : AppCompatActivity() {
                 show(""); dialog.show()
             }
         }.onFailure { notice("เปิดคลังไม่ได้: ${it.message}") }
+    }
+    private fun showMasterIdentityAudit(all: List<UnifiedMasterItem>, records: JSONArray, aliases: Map<String,String>) {
+        val expected=(0 until records.length()).map { records.getJSONObject(it) }.associateBy { it.getString("id") }
+        val selected=piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()
+        val lines=all.map { item ->
+            val sourceId=if(item.id==piaActorId) presenterSourceIdentity(selected,piaActorId) else item.id
+            val hash=runCatching { item.file?.takeIf { it.isFile }?.let { MasterLibrary.digest(it.readBytes()) } }.getOrNull()
+            val registered=expected[item.id]?.optString("sha256")?.takeIf { it.isNotBlank() }
+            val state=when { hash==null -> "ไม่พบ"; registered==null -> "ไม่มี SHA-256 อ้างอิง"; hash==registered -> "ผ่าน"; else -> "ไม่ผ่าน" }
+            "${aliases[sourceId] ?: sourceId} • ${item.name}\nCharacter ID: ${item.id}\nSource ID: $sourceId\nSHA-256: ${hash ?: "-"}\n$state"
+        }
+        val report="ตรวจ ${all.size} รายการ • มนุษย์ ${all.count { it.category=="มนุษย์" }} รายการ\n\n"+lines.joinToString("\n\n")
+        val view=TextView(this).apply { text=report; setTextIsSelectable(true); setPadding(dp(12),dp(12),dp(12),dp(12)) }
+        AlertDialog.Builder(this).setTitle("MASTER Identity Audit").setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("คัดลอกผลตรวจ") { _,_ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(ClipData.newPlainText("MASTER Identity Audit",report)) }
+            .setNegativeButton("ย้อนกลับ",null).showNavigationDirector()
+    }
+    private fun manageLibraryMasters(all: List<UnifiedMasterItem>, trash: Boolean) {
+        val hidden=hiddenPiaMasters()
+        // Presenter alternatives have their own manager; required presets, props and STAND integrity assets are protected.
+        val eligible=(0 until castingCatalog(true).length()).let { range ->
+            val records=castingCatalog(true)
+            range.map { records.getJSONObject(it).getString("id") }.toSet()
+        }
+        val items=all.filter { it.id in eligible && (it.id in hidden)==trash }
+        val selected=mutableSetOf<String>()
+        val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(navy) }
+        val count=TextView(this).apply { text="เลือก 0 รายการ"; setTextColor(Color.WHITE) }
+        panel.addView(count)
+        panel.addView(Button(this).apply { text="จัดการ MASTER นายเปีย"; setOnClickListener { managePiaMasters() } })
+        panel.addView(TextView(this).apply { text="MASTER ที่จำเป็นต่อระบบและภาพประจำช่องต้องจัดการแยก"; setTextColor(Color.WHITE) })
+        items.forEach { item ->
+            val row=LinearLayout(this).apply { orientation=0; gravity=Gravity.CENTER_VERTICAL }
+            item.file?.takeIf { it.isFile }?.let { file -> row.addView(ImageView(this).apply { setImageBitmap(castingThumbnail(file)); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(75),dp(95))) }
+            row.addView(CheckBox(this).apply {
+                text=(shortCatalogLabel(item.id) ?: item.id)+" • "+item.name+"\n"+item.category
+                setTextColor(Color.WHITE)
+                setOnCheckedChangeListener { _,checked -> if(checked) selected.add(item.id) else selected.remove(item.id); count.text="เลือก ${selected.size} รายการ" }
+            },LinearLayout.LayoutParams(0,-2,1f))
+            panel.addView(row)
+        }
+        val dialog=AlertDialog.Builder(this).setTitle(if(trash) "ถังขยะ MASTER" else "จัดการคลัง MASTER").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
+        panel.addView(Button(this).apply {
+            text=if(trash) "กู้คืนรายการที่เลือก" else "ลบรายการที่เลือก"
+            if(!trash) backgroundTintList=ColorStateList.valueOf(Color.rgb(170,45,55))
+            setOnClickListener {
+                if(selected.isEmpty()) { notice("กรุณาเลือกรายการ"); return@setOnClickListener }
+                if(!trash && prefs.getString(piaChannelMasterKey,"original") in selected) { notice("เปลี่ยน MASTER ประจำช่องก่อนลบ"); return@setOnClickListener }
+                AlertDialog.Builder(this@StudioActivity).setTitle(if(trash) "ยืนยันกู้คืน" else "ยืนยันนำออกจากคลัง")
+                    .setMessage(items.filter { it.id in selected }.joinToString("\n") { it.name })
+                    .setPositiveButton("ยืนยัน") { _,_ ->
+                        val current=hiddenPiaMasters()
+                        if(prefs.edit().putStringSet(piaHiddenMasterKey,if(trash) current-selected else current+selected).commit()) { dialog.dismiss(); unifiedMasterMenu() }
+                    }.setNegativeButton("ยกเลิก",null).show()
+            }
+        })
+        dialog.show()
     }
     private fun sendProductionMaster(id: String, name: String, file: File) {
         if(!file.exists()) { notice("เพิ่ม MASTER ก่อน"); return }

@@ -4,6 +4,17 @@ package=com.pearparinya.automovie
 runner="$package.test/androidx.test.runner.AndroidJUnitRunner"
 fixture="$(cat /proc/sys/kernel/random/uuid)"
 previous="$(find "$RUNNER_TEMP/previous" -name '*.apk')"
+# The release checksum is published alongside the baseline APK.
+baseline_name="$(basename "$previous")"
+baseline_tag="${baseline_name#DIRECTOR-X-}"
+baseline_tag="${baseline_tag%.apk}"
+[[ "$baseline_tag" =~ ^v[0-9.]+-build[0-9]+$ ]]
+reference="$(curl --fail --silent --show-error --location --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$baseline_tag/$baseline_name.sha256")"
+expected="$(awk '{print $1}' <<< "$reference")"
+[[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+printf '%s  %s\n' "$expected" "$previous" | sha256sum --check
+sha256sum "$previous" "$RUNNER_TEMP/candidate.apk"
+(cd "$RUNNER_TEMP" && sha256sum --check candidate.apk.sha256)
 adb install "$previous"
 adb install -t "$RUNNER_TEMP/upgrade-test.apk"
 verify() {
@@ -21,8 +32,21 @@ social_verify() {
 }
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
+snapshot() {
+    local output fingerprint
+    output="$(adb shell am instrument -w -r -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
+    grep -Fq 'OK (1 test)' <<< "$output" || return 1
+    fingerprint="$(sed -nE 's/^INSTRUMENTATION_STATUS: upgrade_snapshot=([1-9][0-9]*:[a-f0-9]{64})[[:space:]]*$/\1/p' <<< "$output")"
+    [[ "$fingerprint" =~ ^[1-9][0-9]*:[a-f0-9]{64}$ ]] || return 1
+    printf '%s\n' "$fingerprint"
+}
+adb shell am force-stop "$package"
+before="$(snapshot)"
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
+after="$(snapshot)"
+printf 'Persistent files (count:SHA-256) before=%s after=%s\n' "$before" "$after"
+test "$before" = "$after"
 verify "${CANDIDATE_BUILD:-1246}" verify
 social_verify restart
 adb shell am force-stop "$package"

@@ -333,4 +333,90 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun archivedCatalogRecordsExcludedFromCastingAndRestoredWithoutDeletingFiles() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="pia_hidden_master_keys_v1"
+        val previous=prefs.getStringSet(key,null)?.toSet()
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method=activity.javaClass.getDeclaredMethod("castingCatalog",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+                    fun rows(includeHidden: Boolean): List<org.json.JSONObject> {
+                        val array=method.invoke(activity,includeHidden) as org.json.JSONArray
+                        return (0 until array.length()).map { array.getJSONObject(it) }
+                    }
+                    val original=rows(true)
+                    val ids=original.take(2).map { it.getString("id") }.toSet()
+                    assertEquals(2,ids.size)
+                    assertTrue(prefs.edit().putStringSet(key,ids).commit())
+                    assertTrue(rows(false).none { it.getString("id") in ids })
+                    assertEquals(original.map { it.toString() },rows(true).map { it.toString() })
+                    assertTrue(prefs.edit().remove(key).commit())
+                    assertTrue(rows(false).map { it.getString("id") }.containsAll(ids))
+                }
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            edit.commit()
+        }
+    }
+
+    @Test fun presenterSourceAliasesPreserveH003AndH041WithoutRenumbering() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val file=java.io.File(context.cacheDir,"alias-regression-"+java.util.UUID.randomUUID()+".json")
+        try {
+            file.writeText(org.json.JSONObject().put("CHAR_1999999999","H003").put("CUSTOM_SUIT","H041").toString())
+            val aliases=ShortCatalogIds(file).assign(listOf("PIA_BLACK_OUTFIT" to "มนุษย์","CUSTOM_SUIT" to "มนุษย์"))
+            assertEquals("H003",aliases[presenterSourceIdentity("original","CHAR_1999999999")])
+            assertEquals("H041",aliases[presenterSourceIdentity("CUSTOM_SUIT","CHAR_1999999999")])
+            assertTrue(aliases["PIA_BLACK_OUTFIT"] !in setOf("H003","H041"))
+        } finally { file.delete() }
+    }
+
+    @Test fun archiveStateSurvivesActivityRecreationAndPreservesProjectBytes() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="pia_hidden_master_keys_v1"
+        val previous=prefs.getStringSet(key,null)?.toSet()
+        val folder=java.io.File(context.filesDir,"studio/archive-regression-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        val reference=java.io.File(folder,"reference.master")
+        val bytes=context.assets.open("pia_outfits/13.webp").use { it.readBytes() }
+        reference.writeBytes(bytes)
+        val digest=MasterLibrary.digest(bytes)
+        try {
+            var ids=emptySet<String>()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                fun catalog(activity: StudioActivity, includeHidden: Boolean): Set<String> {
+                    val method=activity.javaClass.getDeclaredMethod("castingCatalog",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+                    val rows=method.invoke(activity,includeHidden) as org.json.JSONArray
+                    return (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }.toSet()
+                }
+                scenario.onActivity { activity ->
+                    ids=catalog(activity,true).take(2).toSet()
+                    assertEquals(2,ids.size)
+                    assertTrue(prefs.edit().putStringSet(key,ids).commit())
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals(ids,prefs.getStringSet(key,null))
+                    assertTrue(catalog(activity,false).intersect(ids).isEmpty())
+                    assertEquals(digest,MasterLibrary.digest(reference.readBytes()))
+                    assertTrue(prefs.edit().remove(key).commit())
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertTrue(catalog(activity,false).containsAll(ids))
+                    assertEquals(digest,MasterLibrary.digest(reference.readBytes()))
+                }
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            edit.commit()
+            folder.deleteRecursively()
+        }
+    }
+
 }
