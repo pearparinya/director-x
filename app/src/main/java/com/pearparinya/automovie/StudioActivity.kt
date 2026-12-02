@@ -1630,17 +1630,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     else notice("ไม่พบ MASTER ที่ผ่าน SHA-256 ของ " + stand.name + " • " + stand.id)
                 }))
             }
-            // The black outfit is another view of the presenter, not another person.
-            fun legacyKey(item: UnifiedMasterItem) = when(item.id) {
-                piaActorId -> piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()
-                "PIA_BLACK_OUTFIT" -> "black"
-                else -> item.id
-            }.let { if(it=="original") piaActorId else if(it=="black") "PIA_BLACK_OUTFIT" else it }
-            val shortIds=ShortCatalogIds(File(filesDir,"short_catalog_ids.json")).assign(all.filter { it.category != standCategory }.map { legacyKey(it) to it.category })
+            fun legacyKey(item: UnifiedMasterItem) = if(item.id==piaActorId) presenterSourceIdentity(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty(),piaActorId) else item.id
+            val shortIds=ShortCatalogIds(File(filesDir,"short_catalog_ids.json")).assign(all.filter { it.category != standCategory }.map { legacyKey(it) to it.category }+listOf(piaActorId to "มนุษย์","PIA_BLACK_OUTFIT" to "มนุษย์"))
             val categories=listOf("ทั้งหมด","มนุษย์","สัตว์","อสูรและสัตว์ประหลาด","เทพและผู้พิทักษ์","ผี วิญญาณ และภูต","อาวุธและอุปกรณ์",standCategory,"ยังไม่ระบุประเภท")
-            choiceMenu("คลัง MASTER • เลือกหมวด",categories+listOf("➕ เพิ่มตัวละคร","🎭 ตัวละครของเรื่องที่เปิด","จัดการ / ลบ MASTER","ถังขยะ MASTER")) { selected ->
+            choiceMenu("คลัง MASTER • เลือกหมวด",categories+listOf("➕ เพิ่มตัวละคร","🎭 ตัวละครของเรื่องที่เปิด","จัดการ / ลบ MASTER","ถังขยะ MASTER","ตรวจสอบ MASTER Identity")) { selected ->
                 if(selected==categories.size) { actorCatalogMenu(); return@choiceMenu }
                 if(selected==categories.size+1) { if(plan!=null) castMenu() else notice("เปิดเรื่องที่มีบทก่อน"); return@choiceMenu }
+                if(selected==categories.size+4) { showMasterIdentityAudit(all,records,shortIds); return@choiceMenu }
                 if(selected>=categories.size+2) { manageLibraryMasters(all,selected==categories.size+3); return@choiceMenu }
                 val category=categories[selected]
                 val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)) }
@@ -1675,6 +1671,22 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 show(""); dialog.show()
             }
         }.onFailure { notice("เปิดคลังไม่ได้: ${it.message}") }
+    }
+    private fun showMasterIdentityAudit(all: List<UnifiedMasterItem>, records: JSONArray, aliases: Map<String,String>) {
+        val expected=(0 until records.length()).map { records.getJSONObject(it) }.associateBy { it.getString("id") }
+        val selected=piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()
+        val lines=all.map { item ->
+            val sourceId=if(item.id==piaActorId) presenterSourceIdentity(selected,piaActorId) else item.id
+            val hash=runCatching { item.file?.takeIf { it.isFile }?.let { MasterLibrary.digest(it.readBytes()) } }.getOrNull()
+            val registered=expected[item.id]?.optString("sha256")?.takeIf { it.isNotBlank() }
+            val state=when { hash==null -> "ไม่พบ"; registered==null -> "ไม่มี SHA-256 อ้างอิง"; hash==registered -> "ผ่าน"; else -> "ไม่ผ่าน" }
+            "${aliases[sourceId] ?: sourceId} • ${item.name}\nCharacter ID: ${item.id}\nSource ID: $sourceId\nSHA-256: ${hash ?: "-"}\n$state"
+        }
+        val report="ตรวจ ${all.size} รายการ • มนุษย์ ${all.count { it.category=="มนุษย์" }} รายการ\n\n"+lines.joinToString("\n\n")
+        val view=TextView(this).apply { text=report; setTextIsSelectable(true); setPadding(dp(12),dp(12),dp(12),dp(12)) }
+        AlertDialog.Builder(this).setTitle("MASTER Identity Audit").setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("คัดลอกผลตรวจ") { _,_ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(ClipData.newPlainText("MASTER Identity Audit",report)) }
+            .setNegativeButton("ย้อนกลับ",null).showNavigationDirector()
     }
     private fun manageLibraryMasters(all: List<UnifiedMasterItem>, trash: Boolean) {
         val hidden=hiddenPiaMasters()
