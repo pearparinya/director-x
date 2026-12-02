@@ -8660,9 +8660,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 }
                                 selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
+                                autoRunning=false
                                 persistWorkflowDraft()
                                 propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
-                                autoRunning=false; automaticCreate?.invoke()
+                                automaticCreate?.invoke()
                             } else {
                                 propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
                                 chooseProps.performClick()
@@ -8943,7 +8944,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             refreshStepLock()
-            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
+            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
                     if(!readyToCreate) {
