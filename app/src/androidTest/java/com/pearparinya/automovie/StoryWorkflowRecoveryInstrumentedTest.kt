@@ -176,7 +176,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         requireNotNull(find(dialog.window!!.decorView)).setText("CI verified local story fixture")
                         dialog.dismiss()
                     }
-                    val catalog = activity.javaClass.getDeclaredMethod("castingCatalog").apply { isAccessible = true }.invoke(activity) as org.json.JSONArray
+                    val catalog = activity.javaClass.getDeclaredMethod("piaCatalog", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(activity, true) as org.json.JSONArray
                     val source = activity.javaClass.getDeclaredMethod("castingSource", org.json.JSONObject::class.java).apply { isAccessible = true }
                     val row = (0 until catalog.length()).map { catalog.getJSONObject(it) }.first { record ->
                         runCatching {
@@ -184,6 +184,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             file.isFile && MasterLibrary.digest(file.readBytes()) == record.getString("sha256")
                         }.getOrDefault(false)
                     }
+                    assertEquals("PIA_PRESENTER.png", row.getString("file"))
                     val id = row.getString("id")
                     val draft = org.json.JSONObject(requireNotNull(prefs.getString(key, null)))
                         .put("actors", org.json.JSONArray().put(id))
@@ -217,6 +218,75 @@ class StoryWorkflowRecoveryInstrumentedTest {
             val edit = prefs.edit()
             if (previous == null) edit.remove(key) else edit.putString(key, previous)
             if (oldProject == null) edit.remove("project") else edit.putString("project", oldProject)
+            edit.commit()
+        }
+    }
+
+
+    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="story_workflow_draft_true"
+        val previous=prefs.getString(key,null)
+        val old=prefs.getString("project",null)
+        val category=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
+        assertTrue(category>=0)
+        val topic="การค้นพบพลังครั้งแรก"
+        val masterKey="pia_channel_master_lock_v1"
+        val previousMaster=prefs.getString(masterKey,null)
+        val h003Bytes=context.assets.open("pia_outfits/13.webp").use { it.readBytes() }
+        var pending: String?=null
+        try {
+            val standStore=com.pearparinya.automovie.stand.StandMasterStore(context.filesDir,com.pearparinya.automovie.stand.VerifiedStandMasters.records)
+            for (record in com.pearparinya.automovie.stand.VerifiedStandMasters.records) {
+                if (standStore.verifiedFile(record.standId)==null) {
+                    val imported=runCatching { InstrumentationRegistry.getInstrumentation().context.assets.open("stand_masters/${record.standId}.master").use { standStore.importOriginal(record.standId,it) } }.getOrDefault(false)
+                    assertTrue("Missing or invalid original MASTER: ${record.standId}",imported)
+                }
+            }
+            assertTrue("All 16 original stand masters must pass SHA-256",standStore.ready())
+            assertTrue(prefs.edit().putString(masterKey,"black").commit())
+            val draft=org.json.JSONObject().put("channel","นายเปีย บ้านคลองขุด")
+                .put("category",category).put("topic",topic).put("format","short").put("seconds",64)
+                .put("confirmed_cast",false).put("equipment_confirmed",false)
+            assertTrue(prefs.edit().putString(key,draft.toString()).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredField("selectedStoryTopic").apply { isAccessible=true }.set(activity,topic)
+                    val method=activity.javaClass.getDeclaredMethod("flowPlanning",Boolean::class.javaPrimitiveType,Integer::class.java,kotlin.jvm.functions.Function1::class.java).apply { isAccessible=true }
+                    val click: (androidx.appcompat.app.AlertDialog)->Unit = { dialog ->
+                        assertFalse(dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").isEnabled)
+                        assertTrue(dialog.getButton(-1).isEnabled)
+                        dialog.getButton(-1).performClick()
+                        assertEquals(old,prefs.getString("project",null))
+                    }
+                    method.invoke(activity,true,category,click)
+                }
+                val startDeadline=android.os.SystemClock.elapsedRealtime()+30000L
+                while(pending==null && android.os.SystemClock.elapsedRealtime()<startDeadline) {
+                    pending=prefs.getString("pending_kotlin_project",null) ?: prefs.getString("project",null)?.takeIf { it!=old }
+                    if(pending==null) android.os.SystemClock.sleep(100)
+                }
+                assertNotNull("Unconfirmed stand cast must start a real job",pending)
+                assertNotEquals(old,pending)
+                val deadline=android.os.SystemClock.elapsedRealtime()+90000L
+                while(prefs.getString("project",null)!=pending && android.os.SystemClock.elapsedRealtime()<deadline) android.os.SystemClock.sleep(250)
+                val folder=java.io.File(context.filesDir,"studio/"+requireNotNull(pending))
+                val statusFile=java.io.File(folder,"gemini_job/status.json")
+                val status=if(statusFile.isFile) org.json.JSONObject(statusFile.readText()) else org.json.JSONObject()
+                assertEquals("Stand story must become active (state=${status.optString("state")}, phase=${status.optString("phase")}, message=${status.optString("message")})",pending,prefs.getString("project",null))
+                val story=org.json.JSONObject(java.io.File(folder,"story.json").readText())
+                val episodes=story.getJSONArray("episodes")
+                assertEquals(1,episodes.length())
+                assertEquals(8,episodes.getJSONObject(0).getJSONArray("scenes").length())
+                assertFalse(prefs.contains("pending_kotlin_project"))
+                assertEquals(MasterLibrary.digest(h003Bytes),MasterLibrary.digest(java.io.File(folder,"master_candidates/PIA_PRESENTER.png").readBytes()))
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previousMaster==null) edit.remove(masterKey) else edit.putString(masterKey,previousMaster)
+            if(previous==null) edit.remove(key) else edit.putString(key,previous)
+            if(old==null) edit.remove("project") else edit.putString("project",old)
             edit.commit()
         }
     }

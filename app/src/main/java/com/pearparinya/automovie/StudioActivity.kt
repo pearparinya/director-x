@@ -135,13 +135,15 @@ class StudioActivity : AppCompatActivity() {
             state !in setOf("failed","paused","complete") && started>0L && age in 0L..15000L
         if(waiting) return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
-            Toast.makeText(this,"งานสร้างบทใหม่หยุดหรือไม่สมบูรณ์ • เก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว",Toast.LENGTH_LONG).show()
+            showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null)
     }
     private val storyPoll=object: Runnable { override fun run() {
         if(!isFinishing) {
             reconcilePendingKotlinProject()
-            val status=readGeminiStatus()
-            val alive=GeminiStoryService.running && GeminiStoryService.projectId==project.name
+            val pendingId=prefs.getString("pending_kotlin_project",null)
+            val progressId=pendingId ?: project.name
+            val status=if(pendingId==null) readGeminiStatus() else runCatching { GeminiStoryFiles.read(File(base,"$pendingId/gemini_job/status.json")) }.getOrNull()
+            val alive=GeminiStoryService.running && GeminiStoryService.projectId==progressId
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             miniStoryPercent?.text="${MiniStoryProgress.percent(status)}%"
@@ -8254,7 +8256,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         reconcilePendingKotlinProject()
         if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
         if(GeminiStoryService.running) { geminiJobMenu(); return }
-        var chosenChannel=originalChannel
+        val directId = directCategory?.let { ChannelCatalog.allCategories[it].id }
+        var chosenChannel = if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
+            "นายเปีย บ้านคลองขุด" else originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
             val openPlan: (String,Int) -> Unit = { format, seconds ->
             val draftKey="story_workflow_draft_"+autoDirector
@@ -8463,7 +8467,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
-                        }.onFailure { notice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก"); castButton.performClick() }
+                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
@@ -8638,7 +8642,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val automatic=automaticPropsPending
                         automaticPropsPending=false
 
-                        val all=runCatching { castingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
+                        val all=runCatching { storyCastingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                         val actors=(0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
                         val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) id to name else null }
                         if(available.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="ไม่พบ MASTER อุปกรณ์ • กรุณาตรวจหรือเลือกเอง" }; notice("ไม่พบภาพ MASTER อุปกรณ์ • กรุณาตรวจคลัง"); return@setOnClickListener }
@@ -8658,9 +8662,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 }
                                 selectedProps.clear(); selectedProps.putAll(merged); proposedProps.clear()
                                 automaticEquipmentUnresolved=false
+                                autoRunning=false
                                 persistWorkflowDraft()
                                 propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
-                                autoRunning=false; automaticCreate?.invoke()
+                                automaticCreate?.invoke()
                             } else {
                                 propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
                                 chooseProps.performClick()
@@ -8941,14 +8946,14 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             refreshStepLock()
-            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; createDialog.getButton(-1).performClick() } }
+            automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
                     if(!readyToCreate) {
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
                     }
-                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) return@setOnClickListener
+                    if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) { readyToCreate=false; showMenuNotice("ยังสร้างบทไม่ได้ • ตรวจการยืนยันตัวละคร บทบาท และอุปกรณ์อีกครั้ง",null); return@setOnClickListener }
                     if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
                     runCatching {
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
@@ -8976,7 +8981,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val standCategoryId=ChannelCatalog.allCategories[index].id
                         val standBrief=if(standCategoryId in setOf("pia_stand","cinema_stand")) {
                             val store=com.pearparinya.automovie.stand.StandMasterStore(filesDir,com.pearparinya.automovie.stand.VerifiedStandMasters.records)
-                            require(store.ready()) { "กรุณาตรวจ MASTER สแตนด์ทั้ง 16 ตัวให้ผ่าน SHA-256 ก่อนสร้างบท" }
+                            val invalidStandMasters=store.audit().filter { it.status!=com.pearparinya.automovie.stand.StandMasterStatus.VERIFIED }
+                            require(invalidStandMasters.isEmpty()) { "MASTER สแตนด์ยังไม่ผ่าน SHA-256 จำนวน ${invalidStandMasters.size} ตัว\n"+invalidStandMasters.joinToString("\n") { "${it.standId}: ${it.status}" }+"\nกรุณานำเข้าไฟล์ต้นฉบับในคลัง MASTER สแตนด์ แล้วลองสร้างบทอีกครั้ง" }
                             val roster=com.pearparinya.automovie.stand.StandCatalog.all.joinToString("\n") { stand ->
                                 val profile=com.pearparinya.automovie.stand.StandCombatCatalog.profile(stand.id)
                                 val effect=com.pearparinya.automovie.stand.StandUniqueAbility.effect(stand.id)
@@ -9030,12 +9036,17 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             error("เริ่มบริการสร้างบทไม่ได้ • เก็บข้อมูลร่างไว้แล้ว")
                         }
                         createDialog.dismiss()
-                        notice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ")
-                    }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
+                        showMenuNotice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ",null)
+                    }.onFailure { workflow.retry(); readyToCreate=false; autoRunning=false; refreshStepLock(); showMenuNotice(it.message ?: "เริ่มงานไม่ได้",null); android.util.Log.e("StoryWorkflow","Create failed",it) }
                 }
             onDialog?.invoke(createDialog)
         }
-            if(directCategory!=null) { openPlan("short",30); return@configure }
+            if(directCategory!=null) {
+                val directDraft=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
+                val directSeconds=directDraft.optInt("seconds",30)
+                openPlan("short",if(directDraft.optInt("category",-1)==index && directDraft.optString("topic")==selectedStoryTopic && directDraft.optString("format")=="short" && directSeconds>0) directSeconds else 30)
+                return@configure
+            }
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
             if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
