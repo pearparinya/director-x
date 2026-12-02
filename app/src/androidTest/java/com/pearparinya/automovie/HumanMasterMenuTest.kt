@@ -113,4 +113,36 @@ class HumanMasterMenuTest {
             node("เลือกภาพ")
         }
     }
+
+    @Test fun customEquipmentPersistsAndRejectsTamperedImage() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val registry="custom_prop_registry_v1"
+        val previous=prefs.getString(registry,null)
+        var id=""
+        try {
+            val bytes=context.assets.open("prop_masters/PROP_01_MASTER.png").use { it.readBytes() }
+            ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val save=activity.javaClass.getDeclaredMethod("saveCustomPropMaster",String::class.java,ByteArray::class.java).apply { isAccessible=true }
+                    id=save.invoke(activity,"Acceptance equipment "+SystemClock.elapsedRealtime(),bytes) as String
+                    val open=activity.javaClass.getDeclaredMethod("openPropMaster",String::class.java).apply { isAccessible=true }
+                    org.junit.Assert.assertArrayEquals(bytes,(open.invoke(activity,id) as java.io.InputStream).use { it.readBytes() })
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val open=activity.javaClass.getDeclaredMethod("openPropMaster",String::class.java).apply { isAccessible=true }
+                    org.junit.Assert.assertArrayEquals(bytes,(open.invoke(activity,id) as java.io.InputStream).use { it.readBytes() })
+                    java.io.File(context.filesDir,"custom_prop_masters/$id.master").writeBytes(byteArrayOf(1,2,3))
+                    val failure=runCatching { open.invoke(activity,id) }.exceptionOrNull()
+                    assertTrue(failure is java.lang.reflect.InvocationTargetException && failure.cause is IllegalArgumentException)
+                }
+            }
+        } finally {
+            if(id.isNotBlank()) java.io.File(context.filesDir,"custom_prop_masters/$id.master").delete()
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(registry) else edit.putString(registry,previous)
+            assertTrue(edit.commit())
+        }
+    }
 }
