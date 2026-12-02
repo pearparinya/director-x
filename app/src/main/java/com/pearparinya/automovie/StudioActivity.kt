@@ -6099,8 +6099,9 @@ $context"""
     }
     private fun flowHome() {
         val current=plan
-        val category=current?.optString("category").orEmpty().trim()
         val rawTitle=current?.optString("title").orEmpty().trim()
+        val spec=if(current!=null) runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull() else null
+        val category=HomeStoryLabels.category(current?.optString("category").orEmpty(), spec?.optString("story_situation").orEmpty(), rawTitle)
         val title=HomeStoryLabels.title(category, rawTitle)
         val channel=current?.optString("channel")?.takeIf { it.isNotBlank() } ?: "เริ่มสร้างภาพยนตร์เรื่องแรก"
         val episodes=current?.optJSONArray("episodes")?.length() ?: 0
