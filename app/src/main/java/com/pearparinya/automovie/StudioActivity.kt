@@ -8256,7 +8256,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         reconcilePendingKotlinProject()
         if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
         if(GeminiStoryService.running) { geminiJobMenu(); return }
-        var chosenChannel=originalChannel
+        val directId = directCategory?.let { ChannelCatalog.allCategories[it].id }
+        var chosenChannel = if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
+            "นายเปีย บ้านคลองขุด" else originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
             val openPlan: (String,Int) -> Unit = { format, seconds ->
             val draftKey="story_workflow_draft_"+autoDirector
