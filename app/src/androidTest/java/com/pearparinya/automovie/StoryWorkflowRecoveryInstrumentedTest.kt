@@ -375,4 +375,48 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally { file.delete() }
     }
 
+    @Test fun archiveStateSurvivesActivityRecreationAndPreservesProjectBytes() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="pia_hidden_master_keys_v1"
+        val previous=prefs.getStringSet(key,null)?.toSet()
+        val folder=java.io.File(context.filesDir,"studio/archive-regression-"+java.util.UUID.randomUUID()).apply { mkdirs() }
+        val reference=java.io.File(folder,"reference.master")
+        val bytes=context.assets.open("pia_outfits/13.webp").use { it.readBytes() }
+        reference.writeBytes(bytes)
+        val digest=MasterLibrary.digest(bytes)
+        try {
+            var ids=emptySet<String>()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                fun catalog(activity: StudioActivity, includeHidden: Boolean): Set<String> {
+                    val method=activity.javaClass.getDeclaredMethod("castingCatalog",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+                    val rows=method.invoke(activity,includeHidden) as org.json.JSONArray
+                    return (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }.toSet()
+                }
+                scenario.onActivity { activity ->
+                    ids=catalog(activity,true).take(2).toSet()
+                    assertEquals(2,ids.size)
+                    assertTrue(prefs.edit().putStringSet(key,ids).commit())
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals(ids,prefs.getStringSet(key,null))
+                    assertTrue(catalog(activity,false).intersect(ids).isEmpty())
+                    assertEquals(digest,MasterLibrary.digest(reference.readBytes()))
+                    assertTrue(prefs.edit().remove(key).commit())
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertTrue(catalog(activity,false).containsAll(ids))
+                    assertEquals(digest,MasterLibrary.digest(reference.readBytes()))
+                }
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            edit.commit()
+            folder.deleteRecursively()
+        }
+    }
+
 }
