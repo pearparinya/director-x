@@ -19,7 +19,33 @@ internal class KotlinStoryAuthor(
     private val facts = spec.optString("local_verified_facts").split(Regex("[\\n.!?]+"))
         .map(String::trim).filter(String::isNotEmpty)
     private val total = episodes * scenesPerEpisode
-    private val title = if (factual) "ข้อเท็จจริงที่ควรรู้" else "เมื่อถึงเวลาตัดสินใจ"
+    private data class Thread(val objectName: String, val detail: String)
+    private val topic = spec.optString("story_situation").trim().ifBlank {
+        facts.firstOrNull() ?: situation
+    }.take(60)
+    private val contextKey = listOf(spec.optString("creative_seed"), spec.optString("channel"),
+        spec.optString("category"), topic).joinToString("|")
+    private val random = kotlin.random.Random(contextKey.hashCode())
+    private val careStory = listOf("รัก", "ครอบครัว", "ชีวิต", "น้ำใจ", "ชุมชน").any { it in topic || it in spec.optString("category") }
+    private val threads = when {
+        "สแตนด์" in spec.optString("category") || "พลัง" in topic -> listOf(
+            Thread("รอยเงา", "ทิศที่เงาหัน"), Thread("กระจก", "ภาพสะท้อนที่มาช้า"),
+            Thread("นาฬิกา", "เข็มที่หยุดเดิน"), Thread("แผ่นโลหะ", "เสียงสั่น"),
+            Thread("หลอดไฟ", "จังหวะกะพริบ"), Thread("ประตู", "รอยบนบานพับ"))
+        careStory -> listOf(
+            Thread("ข้าวกล่อง", "ชื่อบนฝา"), Thread("เสื้อกันฝน", "กระเป๋าข้างที่ขาด"),
+            Thread("กระติกน้ำ", "รอยบุบ"), Thread("ถุงผ้า", "หูหิ้วที่หลุด"),
+            Thread("เสื้อคลุม", "กระดุมที่หาย"), Thread("รองเท้าคู่เก่า", "พื้นรองเท้าที่เปิด"))
+        else -> listOf(
+            Thread("จดหมาย", "ลายมือ"), Thread("รูปถ่าย", "เงาในภาพ"),
+            Thread("ใบเสร็จ", "เวลาในใบเสร็จ"), Thread("กุญแจ", "หมายเลขที่ด้าม"),
+            Thread("สมุดนัด", "วันที่ถูกแก้"), Thread("กล่องฝากของ", "รอยบนฝา"))
+    }.shuffled(random)
+    private val lead = cast.firstOrNull()?.optString("name").orEmpty()
+    private val firstClue = threads.first()
+    private val title = if (factual) topic else "$topic • ${firstClue.detail}"
+    private val findings = listOf("ผิดจากคำบอกเล่า", "ตรงกับที่จำได้", "มีส่วนที่ถูกมองข้าม",
+        "ช่วยยืนยันลำดับเหตุการณ์", "โยงกับเหตุที่เกิดก่อนหน้า").shuffled(random)
 
     init {
         require(cast.isNotEmpty()) { "กรุณาเลือกตัวละครจากคลัง MASTER" }
@@ -32,20 +58,37 @@ internal class KotlinStoryAuthor(
             return Beat("ทบทวนข้อมูลที่ผู้ใช้ยืนยัน: $fact", "แยกข้อมูลยืนยันออกจากข้อสงสัย",
                 if (index == 0) "เรามาดูข้อมูลที่ยืนยันแล้ว" else "")
         }
-        return when (index) {
-            0 -> Beat("หยุดสิ่งที่กำลังทำเมื่อเกิดเหตุ: $situation", "เห็นว่ามีเรื่องที่ต้องตัดสินใจ", "ขอฟังให้ครบก่อนนะ")
-            total - 1 -> Beat("บอกการตัดสินใจและลงมือรับผลต่อหน้าทุกคน", "ข้อขัดแย้งคลี่คลาย", "คราวนี้เรารับผิดชอบด้วยกัน")
-            else -> when (minOf(3, index * 4 / total)) {
-                0 -> Beat("ขอให้คนที่อยู่ในเหตุการณ์อธิบายสิ่งที่เห็น", "รู้ว่ามีข้อมูลที่ยังขาด", "ตอนนั้นคุณเห็นอะไร")
-                1 -> Beat("ตรวจสิ่งที่ได้ยินเทียบกับเหตุการณ์ตรงหน้า", "พบว่าการด่วนสรุปทำให้เข้าใจผิด", "เราคิดเร็วไปหรือเปล่า")
-                2 -> Beat("ยอมรับส่วนที่ตนเข้าใจผิดและเปิดให้คนอื่นเสนอทางออก", "มีทางเลือกที่ทุกฝ่ายพิจารณาได้", "ฟังทางของเขาบ้างเถอะ")
-                else -> Beat("เลือกทางออกที่แก้ผลกระทบและอธิบายเหตุผลให้คนอื่นฟัง", "พร้อมยืนยันทางออกต่อทุกคน", "ตกลงแบบนี้ได้ไหม")
+        if (careStory) {
+            val item = threads[(index / 4) % threads.size]
+            if (index == 0) return Beat("วาง${item.objectName}ไว้ให้หลังเหตุการณ์ $topic",
+                "ยังไม่มีใครกล้ารับของ", "ฝากไว้ก่อนนะ เผื่อจำเป็น")
+            if (index == total - 1) return Beat("ยื่น${firstClue.objectName}ให้กันอีกครั้ง",
+                "ทั้งสองฝ่ายยอมเปิดใจเรื่อง $topic", "คราวนี้ฉันรับไว้ ขอบคุณนะ")
+            return when (index % 4) {
+                0 -> Beat("มองเห็น${item.objectName}ที่อีกฝ่ายเก็บไว้", "จำ${item.detail}ได้", "ยังเก็บไว้อีกเหรอ")
+                1 -> Beat("ใช้นิ้วแตะ${item.detail}เบา ๆ", "ตัดสินใจพูดเรื่องที่ติดอยู่ในใจ", "ตอนนั้นฉันไม่กล้าถาม")
+                2 -> Beat("วาง${item.objectName}ไว้ตรงกลางแล้วรอฟัง", "อีกฝ่ายมีเวลาพูดจนจบ", "ทีนี้ฉันฟังอยู่")
+                else -> Beat("หยิบ${item.objectName}ขึ้นมาด้วยกัน", "ยอมรับความช่วยเหลือทีละน้อย", "ช่วยจับตรงนี้ให้ที")
             }
+        }
+        if (index == 0) return Beat("พบ${firstClue.objectName}ระหว่างเหตุการณ์ $topic",
+            "สังเกตเห็น${firstClue.detail}", "ดูตรงนี้สิ เห็นเหมือนกันไหม")
+        if (index == total - 1) return Beat("ใช้${firstClue.detail}อธิบายสิ่งที่เกิดขึ้นในเรื่อง $topic",
+            "$lead ไขข้อสงสัยเรื่อง${firstClue.objectName}ได้", "ตอนนี้รู้แล้ว ว่าต้องทำอย่างไร")
+        val turn = (index - 1) / 4
+        val clue = threads[turn % threads.size]
+        val next = threads[(turn + 1) % threads.size]
+        val finding = findings[turn % findings.size]
+        return when ((index - 1) % 4) {
+            0 -> Beat("หยิบ${clue.objectName}ขึ้นมาตรวจ${clue.detail}", "พบว่า${clue.detail}$finding", "ลองดู${clue.detail}ให้ชัด")
+            1 -> Beat("ชี้จุดที่${clue.detail}$finding", "เริ่มสงสัยว่า${next.objectName}เกี่ยวข้อง", "แล้ว${next.objectName}มาอยู่ตรงนี้ได้ยังไง")
+            2 -> Beat("นำ${next.objectName}มาเทียบกับ${clue.objectName}", "เห็น${next.detail}ชัดขึ้น", "ตรงนี้ไง ที่เรายังขาด")
+            else -> Beat("บอกสิ่งที่อนุมานได้จาก${next.detail}", "ตกลงกันว่าจะตรวจ${next.objectName}ต่อ", "ขอเช็ก${next.objectName}อีกครั้ง")
         }
     }
 
     fun outline(): JSONObject = JSONObject().put("title", title)
-        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else "คำตอบอยู่ที่การฟังกันให้ครบ")
+        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else "คำตอบอยู่ที่${firstClue.detail}")
         .put("episodes", JSONArray().apply {
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)

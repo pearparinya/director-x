@@ -153,7 +153,10 @@ class StudioActivity : AppCompatActivity() {
             .setView(panel).setCancelable(false).create()
         dialog.show()
         pendingStoryPanel=dialog
+        val previousPage = root
+        previousPage.visibility = android.view.View.INVISIBLE
         dialog.setOnDismissListener {
+            previousPage.visibility = android.view.View.VISIBLE
             if(geminiLiveDialog===live) geminiLiveDialog=null
             if(pendingStoryPanel===dialog) pendingStoryPanel=null
         }
