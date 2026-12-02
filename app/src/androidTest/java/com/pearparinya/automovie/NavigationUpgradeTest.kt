@@ -69,6 +69,36 @@ class NavigationUpgradeTest {
         }
     }
 
+    /** Host compares this digest on the same emulator before and after adb install -r. */
+    @Test fun fingerprintPersistentData() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val roots = listOf("files", "shared_prefs", "databases", "no_backup")
+        val data = context.dataDir
+        val files = roots.flatMap { File(data, it).walkTopDown().filter(File::isFile).toList() }
+            .sortedBy { it.relativeTo(data).invariantSeparatorsPath }
+        val manifest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(32768)
+        for (file in files) {
+            val name = file.relativeTo(data).invariantSeparatorsPath
+            manifest.update(name.toByteArray(Charsets.UTF_8))
+            manifest.update(0.toByte())
+            file.inputStream().use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            manifest.update(digest.digest())
+        }
+        val hash = manifest.digest().joinToString("") { "%02x".format(it) }
+        val result = android.os.Bundle().apply {
+            putString("upgrade_snapshot", "${files.size}:$hash")
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, result)
+    }
+
     @Test fun retainsProjectAndMasterBytes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val args = InstrumentationRegistry.getArguments()
