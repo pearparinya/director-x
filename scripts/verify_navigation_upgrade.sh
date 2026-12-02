@@ -34,10 +34,10 @@ verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
 snapshot() {
     local output fingerprint
-    output="$(adb shell am instrument -w -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
-    grep -Fq 'OK (1 test)' <<< "$output"
+    output="$(adb shell am instrument -w -r -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
+    grep -Fq 'OK (1 test)' <<< "$output" || return 1
     fingerprint="$(sed -nE 's/^INSTRUMENTATION_STATUS: upgrade_snapshot=([1-9][0-9]*:[a-f0-9]{64})[[:space:]]*$/\1/p' <<< "$output")"
-    test -n "$fingerprint"
+    [[ "$fingerprint" =~ ^[1-9][0-9]*:[a-f0-9]{64}$ ]] || return 1
     printf '%s\n' "$fingerprint"
 }
 adb shell am force-stop "$package"
