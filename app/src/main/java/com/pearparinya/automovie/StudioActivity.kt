@@ -3701,6 +3701,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         prefs.edit().remove("pending_custom_prop_name").apply()
         if(uri!=null && name!=null) runCatching {
             val bytes=requireNotNull(contentResolver.openInputStream(uri)).use { it.readBytes() }
+            saveCustomPropMaster(name,bytes)
+        }.onSuccess { notice("เพิ่ม MASTER อุปกรณ์สำเร็จ") }.onFailure { notice(it.message ?: "เพิ่ม MASTER ไม่สำเร็จ") }
+    }
+    private fun saveCustomPropMaster(name: String, bytes: ByteArray): String {
             val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
             android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
             require(bounds.outWidth>0 && bounds.outHeight>0) { "ไฟล์ไม่ใช่ภาพ" }
@@ -3715,7 +3719,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 rows.put(JSONObject().put("id",id).put("name",name).put("sha256",MasterLibrary.digest(bytes)))
                 check(prefs.edit().putString("custom_prop_registry_v1",rows.toString()).commit()) { "บันทึกทะเบียนไม่ได้" }
             } catch(e: Exception) { file.delete(); throw e }
-        }.onSuccess { notice("เพิ่ม MASTER อุปกรณ์สำเร็จ") }.onFailure { notice(it.message ?: "เพิ่ม MASTER ไม่สำเร็จ") }
+            return id
     }
     private fun importCustomPropMaster() {
         val name=EditText(this).apply { hint="ชื่ออาวุธหรืออุปกรณ์"; isSingleLine=true }
