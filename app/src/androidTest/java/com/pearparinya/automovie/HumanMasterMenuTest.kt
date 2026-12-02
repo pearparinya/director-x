@@ -162,43 +162,58 @@ class HumanMasterMenuTest {
         }
     }
 
-    @Test fun equipmentArchiveAndRestoreThroughRealControls() {
-        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("studio",0)
-        val key="pia_hidden_master_keys_v1"
-        val previous=prefs.getStringSet(key,null)?.toSet()
-        val id="PROP_01_MASTER"
-        val name="ดาบเงาจันทรา"
+    @Test fun everyCategoryArchivesAndRestoresThroughRealControls() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        val context = ins.targetContext
+        val prefs = context.getSharedPreferences("studio", 0)
+        val key = "pia_hidden_master_keys_v1"
+        val previous = prefs.getStringSet(key, null)?.toSet()
+        val catalog = java.io.File(context.filesDir, "actor_catalog_v2.json")
+        val saved = catalog.takeIf { it.isFile }?.readBytes()
+        val unknown = "CHAR_1988776600"
+        val entries = org.json.JSONObject(saved?.toString(Charsets.UTF_8) ?: """{"records":[]}""")
+        val rows = entries.getJSONArray("records")
+        check((0 until rows.length()).none { rows.getJSONObject(it).optString("id") == unknown })
+        rows.put(org.json.JSONObject().put("id", unknown).put("display_name", "Upgrade unclassified")
+            .put("file", "unclassified-test.master").put("character_type", "other"))
+        val cases = listOf(
+            Triple("มนุษย์", "CHAR_103", "กวิน"),
+            Triple("สัตว์", "CHAR_1900000029", "อัคนี มังกรเพลิง"),
+            Triple("อสูรและสัตว์ประหลาด", "CHAR_1900000004", "ศิลา อสูรผู้พิทักษ์"),
+            Triple("เทพและผู้พิทักษ์", "CHAR_1900000001", "อาเรีย ผู้พิทักษ์แสง"),
+            Triple("ผี วิญญาณ และภูต", "CHAR_1900000041", "วิญญาณหญิงชุดน้ำเงิน"),
+            Triple("อาวุธและอุปกรณ์", "PROP_01_MASTER", "ดาบเงาจันทรา"),
+            Triple("สแตนด์และพลังพิเศษ", "CHAR_170", "VIOLET EMPEROR"),
+            Triple("ยังไม่ระบุประเภท", unknown, "Upgrade unclassified"),
+            Triple("ทั้งหมด", "PROP_01_MASTER", "ดาบเงาจันทรา")
+        )
         try {
-            assertTrue(prefs.edit().putStringSet(key,previous.orEmpty()-id).commit())
-            ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
+            catalog.writeText(entries.toString())
+            for ((category, id, name) in cases) {
+                val baseline = previous.orEmpty() - id
+                assertTrue(prefs.edit().putStringSet(key, baseline).commit())
+                for (restore in listOf(false, true)) {
+                    ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                        scenario.onActivity { activity ->
+                            activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
+                        }
+                        click(category)
+                        val action = if (restore) "กู้คืนรายการที่เลือก" else "ลบรายการที่เลือก"
+                        click(if (restore) "ถังขยะ" else "ลบ MASTER")
+                        click(name)
+                        click(action)
+                        node(if (restore) "ยืนยันกู้คืน" else "ยืนยันนำออกจากคลัง")
+                        click("ยืนยัน")
+                        node("คลัง MASTER • เลือกหมวด")
+                        org.junit.Assert.assertEquals(category, if (restore) baseline else baseline + id,
+                            prefs.getStringSet(key, emptySet()))
+                    }
                 }
-                click("อาวุธและอุปกรณ์")
-                click("ลบ MASTER")
-                click(name)
-                click("ลบรายการที่เลือก")
-                node("ยืนยันนำออกจากคลัง")
-                click("ยืนยัน")
-                node("คลัง MASTER • เลือกหมวด")
-                assertTrue(id in prefs.getStringSet(key,emptySet()).orEmpty())
-            }
-            ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
-                }
-                click("อาวุธและอุปกรณ์")
-                click("ถังขยะ")
-                click(name)
-                click("กู้คืนรายการที่เลือก")
-                node("ยืนยันกู้คืน")
-                click("ยืนยัน")
-                node("คลัง MASTER • เลือกหมวด")
-                assertTrue(id !in prefs.getStringSet(key,emptySet()).orEmpty())
             }
         } finally {
-            val edit=prefs.edit()
-            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            if (saved == null) catalog.delete() else catalog.writeBytes(saved)
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(key) else edit.putStringSet(key, previous)
             assertTrue(edit.commit())
         }
     }
