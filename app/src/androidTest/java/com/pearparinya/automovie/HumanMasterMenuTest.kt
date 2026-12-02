@@ -68,4 +68,33 @@ class HumanMasterMenuTest {
             }
         }
     }
+
+    @Test fun everyCategoryExposesArchiveAndTrash() {
+        val categories=listOf("มนุษย์","สัตว์","อสูรและสัตว์ประหลาด","เทพและผู้พิทักษ์","ผี วิญญาณ และภูต","อาวุธและอุปกรณ์","สแตนด์และพลังพิเศษ","ยังไม่ระบุประเภท")
+        for(category in categories) {
+            for((action,title) in listOf("ลบ MASTER" to "จัดการคลัง MASTER","ถังขยะ" to "กู้คืนรายการที่เลือก")) {
+                ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
+                    }
+                    click(category)
+                    node("เพิ่ม MASTER")
+                    click(action)
+                    node(title)
+                }
+            }
+        }
+    }
+
+    @Test fun equipmentImportOpensDedicatedRegistryForm() {
+        ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
+            }
+            click("อาวุธและอุปกรณ์")
+            click("เพิ่ม MASTER")
+            node("นำเข้า MASTER • อาวุธและอุปกรณ์")
+            node("เลือกภาพ")
+        }
+    }
 }
