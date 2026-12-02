@@ -144,7 +144,8 @@ class StudioActivity : AppCompatActivity() {
         val live=progressLine(panel,15f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
-            .setView(panel).setCancelable(false).showNavigationDirector()
+            .setView(panel).setCancelable(false).create()
+        dialog.show()
         pendingStoryPanel=dialog
         dialog.setOnDismissListener {
             if(geminiLiveDialog===live) geminiLiveDialog=null
