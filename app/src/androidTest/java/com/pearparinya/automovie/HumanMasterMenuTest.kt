@@ -145,4 +145,45 @@ class HumanMasterMenuTest {
             assertTrue(edit.commit())
         }
     }
+
+    @Test fun equipmentArchiveAndRestoreThroughRealControls() {
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("studio",0)
+        val key="pia_hidden_master_keys_v1"
+        val previous=prefs.getStringSet(key,null)?.toSet()
+        val id="PROP_01_MASTER"
+        val name="ดาบเงาจันทรา"
+        try {
+            assertTrue(prefs.edit().putStringSet(key,previous.orEmpty()-id).commit())
+            ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
+                }
+                click("อาวุธและอุปกรณ์")
+                click("ลบ MASTER")
+                click(name)
+                click("ลบรายการที่เลือก")
+                node("ยืนยันนำออกจากคลัง")
+                click("ยืนยัน")
+                node("คลัง MASTER • เลือกหมวด")
+                assertTrue(id in prefs.getStringSet(key,emptySet()).orEmpty())
+            }
+            ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible=true }.invoke(activity)
+                }
+                click("อาวุธและอุปกรณ์")
+                click("ถังขยะ")
+                click(name)
+                click("กู้คืนรายการที่เลือก")
+                node("ยืนยันกู้คืน")
+                click("ยืนยัน")
+                node("คลัง MASTER • เลือกหมวด")
+                assertTrue(id !in prefs.getStringSet(key,emptySet()).orEmpty())
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            assertTrue(edit.commit())
+        }
+    }
 }
