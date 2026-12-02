@@ -572,7 +572,8 @@ class StudioActivity : AppCompatActivity() {
     private fun actorCatalog(): JSONArray = if(!actorCatalogFile.exists()) JSONArray() else JSONObject(actorCatalogFile.readText()).getJSONArray("records")
     private fun fantasyCatalog(): JSONArray = JSONObject(assets.open("fantasy_masters/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
     // Include the bundled legacy references and user-created actors without changing either catalog.
-    private fun castingCatalog(includeHidden: Boolean = false): JSONArray {
+    private fun castingCatalog(): JSONArray = castingCatalog(false)
+    private fun castingCatalog(includeHidden: Boolean): JSONArray {
         val legacy=JSONObject(assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
         val custom=actorCatalog()
         val result=JSONArray()
@@ -631,8 +632,8 @@ class StudioActivity : AppCompatActivity() {
         dialog.show()
     }
     private fun piaMasterLabel(key: String): String = when(key) {
-        "original" -> "MASTER ประจำช่องเดิม"
-        "black" -> "นายเปียชุดดำ • ภาพทางเลือก"
+        "original" -> (shortCatalogLabel(piaActorId) ?: piaActorId)+" • นายเปีย บ้านคลองขุด"
+        "black" -> (shortCatalogLabel("PIA_BLACK_OUTFIT") ?: "PIA_BLACK_OUTFIT")+" • นายเปีย • ชุดดำ 3 มุมมอง"
         else -> {
             val records=actorCatalog()
             val row=(0 until records.length()).map { records.getJSONObject(it) }.firstOrNull { it.optString("id")==key }
@@ -755,7 +756,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             notice("บันทึก MASTER นายเปียแล้ว • เปิดหน้าสร้างเรื่องใหม่เพื่อตรวจภาพและเลือกกรอบใบหน้าอีกครั้ง")
         }.onFailure { notice("บันทึก MASTER ไม่สำเร็จ: ${it.message}") }
     }
-    private fun piaCatalog(includeAllTypes: Boolean = false, includeHidden: Boolean = false): JSONArray {
+    private fun piaCatalog(includeAllTypes: Boolean = false): JSONArray = piaCatalog(includeAllTypes,false)
+    private fun piaCatalog(includeAllTypes: Boolean, includeHidden: Boolean): JSONArray {
         val migrationPrefs=getSharedPreferences("pia_master_updates", MODE_PRIVATE)
         if(!migrationPrefs.getBoolean("identity_431",false)) {
             val bytes=assets.open("pia_identity_431.png").use { it.readBytes() }
@@ -1629,7 +1631,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 }))
             }
             // The black outfit is another view of the presenter, not another person.
-            fun legacyKey(item: UnifiedMasterItem) = if(item.id=="PIA_BLACK_OUTFIT") piaActorId else item.id
+            fun legacyKey(item: UnifiedMasterItem) = when(item.id) {
+                piaActorId -> piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()
+                "PIA_BLACK_OUTFIT" -> "black"
+                else -> item.id
+            }.let { if(it=="original") piaActorId else if(it=="black") "PIA_BLACK_OUTFIT" else it }
             val shortIds=ShortCatalogIds(File(filesDir,"short_catalog_ids.json")).assign(all.filter { it.category != standCategory }.map { legacyKey(it) to it.category })
             val categories=listOf("ทั้งหมด","มนุษย์","สัตว์","อสูรและสัตว์ประหลาด","เทพและผู้พิทักษ์","ผี วิญญาณ และภูต","อาวุธและอุปกรณ์",standCategory,"ยังไม่ระบุประเภท")
             choiceMenu("คลัง MASTER • เลือกหมวด",categories+listOf("➕ เพิ่มตัวละคร","🎭 ตัวละครของเรื่องที่เปิด","จัดการ / ลบ MASTER","ถังขยะ MASTER")) { selected ->
@@ -1653,7 +1659,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         if(index%2==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
                         val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(4),dp(6),dp(4),dp(6)) }
                         row?.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
-                        val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+entry.name+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
+                        val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+(if(entry.id==piaActorId) piaMasterLabel(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()).substringAfter(" • ") else entry.name)+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
                         if(entry.file?.isFile==true) cell.addView(ImageView(this).apply {
                             setImageBitmap(castingThumbnail(entry.file)); adjustViewBounds=true
                             contentDescription=label; setOnClickListener { dialog.dismiss(); entry.open() }
