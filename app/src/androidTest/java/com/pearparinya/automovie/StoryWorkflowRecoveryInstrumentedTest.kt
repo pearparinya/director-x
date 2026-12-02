@@ -176,7 +176,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         requireNotNull(find(dialog.window!!.decorView)).setText("CI verified local story fixture")
                         dialog.dismiss()
                     }
-                    val catalog = activity.javaClass.getDeclaredMethod("castingCatalog").apply { isAccessible = true }.invoke(activity) as org.json.JSONArray
+                    val catalog = activity.javaClass.getDeclaredMethod("piaCatalog", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(activity, true) as org.json.JSONArray
                     val source = activity.javaClass.getDeclaredMethod("castingSource", org.json.JSONObject::class.java).apply { isAccessible = true }
                     val row = (0 until catalog.length()).map { catalog.getJSONObject(it) }.first { record ->
                         runCatching {
@@ -184,6 +184,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             file.isFile && MasterLibrary.digest(file.readBytes()) == record.getString("sha256")
                         }.getOrDefault(false)
                     }
+                    assertEquals("PIA_PRESENTER.png", row.getString("file"))
                     val id = row.getString("id")
                     val draft = org.json.JSONObject(requireNotNull(prefs.getString(key, null)))
                         .put("actors", org.json.JSONArray().put(id))
