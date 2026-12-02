@@ -6099,7 +6099,10 @@ $context"""
     }
     private fun flowHome() {
         val current=plan
-        val title=current?.optString("title")?.takeIf { it.isNotBlank() } ?: "ยังไม่มีเรื่องที่เปิด"
+        val rawTitle=current?.optString("title").orEmpty().trim()
+        val spec=if(current!=null) runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull() else null
+        val category=HomeStoryLabels.category(current?.optString("category").orEmpty(), spec?.optString("story_situation").orEmpty(), rawTitle)
+        val title=HomeStoryLabels.title(category, rawTitle)
         val channel=current?.optString("channel")?.takeIf { it.isNotBlank() } ?: "เริ่มสร้างภาพยนตร์เรื่องแรก"
         val episodes=current?.optJSONArray("episodes")?.length() ?: 0
         val scenes=current?.let { rows(it) }.orEmpty()
@@ -6122,11 +6125,7 @@ $context"""
             if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
         })
-        card.addView(TextView(this).apply {
-            text=title; textSize=24f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
-            
-            setPadding(0,dp(4),0,dp(2))
-        })
+        HomeStoryLabels.rows(this,category,title).forEach { card.addView(it) }
         card.addView(TextView(this).apply {
             text=if(current==null) "เริ่มสร้างเรื่องใหม่ หรือเปิดเรื่องที่บันทึก" else "$episodes ตอน  •  ${scenes.size} ฉาก  •  ${current.optString("aspect_ratio","9:16")}  •  ${if(scriptComplete) "มีข้อมูลบท" else "ตรวจข้อมูลบท"}"
             textSize=12f; setTextColor(ice)
