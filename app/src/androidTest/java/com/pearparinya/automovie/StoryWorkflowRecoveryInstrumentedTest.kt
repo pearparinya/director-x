@@ -146,4 +146,79 @@ class StoryWorkflowRecoveryInstrumentedTest {
             edit.commit()
         }
     }
+
+    @Test fun realCreateButtonOpensOnlyCompletedNewKotlinProject() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val key = "story_workflow_draft_true"
+        val previous = prefs.getString(key, null)
+        val oldProject = prefs.getString("project", null)
+        val category = ChannelCatalog.allCategories.indexOfFirst { it.id == "pia_benefits" }
+        assertTrue(category >= 0)
+        var newProject: String? = null
+        try {
+            assertTrue(prefs.edit().remove(key).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                fun open(activity: StudioActivity, callback: (androidx.appcompat.app.AlertDialog) -> Unit) {
+                    val method = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
+                    method.isAccessible = true
+                    method.invoke(activity, true, category, callback)
+                }
+                var original: String? = null
+                scenario.onActivity { activity ->
+                    original = prefs.getString("project", null)
+                    open(activity) { dialog ->
+                        fun find(v: android.view.View): android.widget.EditText? {
+                            if (v is android.widget.EditText && v.hint?.toString() == "ข้อมูลจริงและแหล่งอ้างอิงที่ตรวจสอบแล้ว") return v
+                            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
+                            return null
+                        }
+                        requireNotNull(find(dialog.window!!.decorView)).setText("CI verified local story fixture")
+                        dialog.dismiss()
+                    }
+                    val catalog = activity.javaClass.getDeclaredMethod("castingCatalog").apply { isAccessible = true }.invoke(activity) as org.json.JSONArray
+                    val source = activity.javaClass.getDeclaredMethod("castingSource", org.json.JSONObject::class.java).apply { isAccessible = true }
+                    val row = (0 until catalog.length()).map { catalog.getJSONObject(it) }.first { record ->
+                        runCatching {
+                            val file = source.invoke(activity, record) as java.io.File
+                            file.isFile && MasterLibrary.digest(file.readBytes()) == record.getString("sha256")
+                        }.getOrDefault(false)
+                    }
+                    val id = row.getString("id")
+                    val draft = org.json.JSONObject(requireNotNull(prefs.getString(key, null)))
+                        .put("actors", org.json.JSONArray().put(id))
+                        .put("roles", org.json.JSONObject().put(id, "lead"))
+                        .put("props", org.json.JSONObject())
+                        .put("confirmed_cast", true).put("equipment_confirmed", true)
+                    assertTrue(prefs.edit().putString(key, draft.toString()).commit())
+                    open(activity) { dialog ->
+                        assertTrue(dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").isEnabled)
+                        val button = dialog.getButton(-1)
+                        assertTrue(button.isEnabled)
+                        button.performClick()
+                        newProject = prefs.getString("pending_kotlin_project", null)
+                        assertNotNull("Real create button must start a pending project", newProject)
+                        assertNotEquals(original, newProject)
+                        assertEquals(original, prefs.getString("project", null))
+                        assertTrue(prefs.contains(key))
+                        button.performClick()
+                        assertEquals(newProject, prefs.getString("pending_kotlin_project", null))
+                    }
+                }
+                val deadline = android.os.SystemClock.elapsedRealtime() + 90000L
+                while (prefs.getString("project", null) != newProject && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    android.os.SystemClock.sleep(250)
+                }
+                assertEquals("Completed local story must become active", newProject, prefs.getString("project", null))
+                assertFalse(prefs.contains("pending_kotlin_project"))
+                assertFalse(prefs.contains(key))
+            }
+        } finally {
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(key) else edit.putString(key, previous)
+            if (oldProject == null) edit.remove("project") else edit.putString("project", oldProject)
+            edit.commit()
+        }
+    }
+
 }
