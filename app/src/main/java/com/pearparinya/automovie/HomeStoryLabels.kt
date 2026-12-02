@@ -1,6 +1,27 @@
 package com.pearparinya.automovie
 
 internal object HomeStoryLabels {
+    fun rows(context: android.content.Context, category: String, title: String): List<android.widget.TextView> {
+        val dp = { n: Int -> (n * context.resources.displayMetrics.density + 0.5f).toInt() }
+        return listOf(
+            android.widget.TextView(context).apply {
+                text = "หมวดหมู่ : ${category.ifBlank { "ยังไม่ระบุหมวดหมู่" }}"
+                textSize = 14f
+                setTextColor(android.graphics.Color.rgb(59,214,246))
+                setSingleLine(false)
+                setPadding(0,dp(4),0,0)
+            },
+            android.widget.TextView(context).apply {
+                text = "ชื่อเรื่อง : $title"
+                textSize = 20f
+                setTextColor(android.graphics.Color.WHITE)
+                setTypeface(null,android.graphics.Typeface.BOLD)
+                setSingleLine(false)
+                setPadding(0,dp(4),0,dp(2))
+            }
+        )
+    }
+
     fun category(savedCategory: String, situation: String, rawTitle: String): String {
         val topic = situation.trim()
         val stored = rawTitle.trim()
