@@ -37,9 +37,25 @@ class HumanMasterMenuTest {
     }
 
     private fun click(label: String) {
-        var target = node(label)
-        while (!target.isClickable) target = requireNotNull(target.parent)
-        assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline=SystemClock.elapsedRealtime()+20000
+        do {
+            node(label)
+            val candidates=automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
+                .filter { it.isVisibleToUser && it.text?.toString()?.contains(label)==true }
+                .sortedWith(compareByDescending<AccessibilityNodeInfo> { it.text?.toString()==label }
+                    .thenByDescending { it.isClickable })
+            for(candidate in candidates) {
+                var target: AccessibilityNodeInfo?=candidate
+                while(target!=null) {
+                    if(target.isVisibleToUser && target.isEnabled && target.isClickable &&
+                        target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                    target=target.parent
+                }
+            }
+            SystemClock.sleep(150)
+        } while(SystemClock.elapsedRealtime()<deadline)
+        error("No enabled clickable accessibility target: $label")
     }
 
     @Test fun archivedPresenterIsVisibleOnlyInTrash() {
