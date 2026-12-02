@@ -935,10 +935,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }
     }
-    private fun importCharacterMaster() {
+    private fun importCharacterMaster(human: Boolean = false) {
         val labels=listOf("มนุษย์", "เด็ก", "เทพ / ผู้ใช้พลัง", "อัศวิน", "สัตว์", "อสูร", "อื่น ๆ", "ปีศาจ", "ผี", "วิญญาณ", "ภูต")
         val types=listOf("human", "child", "deity", "knight", "animal", "creature", "other", "demon", "ghost", "spirit", "fairy")
-        choiceMenu("เลือกประเภทตัวละคร", labels) { index ->
+        val openForm: (Int) -> Unit = { index ->
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             val name=EditText(this).apply { hint="ชื่อตัวละคร"; panel.addView(this) }
             val age=EditText(this).apply { hint="อายุสมมติ 0–1,000 ปี (0 = ต่ำกว่า 1 ปี)"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; panel.addView(this) }
@@ -964,6 +964,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 actorImagePicker.launch(arrayOf("image/*"))
             }
         }
+        if (human) openForm(0) else choiceMenu("เลือกประเภทตัวละคร", labels, action = openForm)
     }
     private fun actorCatalogMenu() {
         runCatching {
@@ -1652,6 +1653,21 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 panel.addView(search); panel.addView(count)
                 panel.addView(ScrollView(this).apply { addView(grid) },LinearLayout.LayoutParams(-1,dp(420)))
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
+                if (category == "มนุษย์") {
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    actions.addView(Button(this).apply {
+                        text = "เพิ่ม MASTER"
+                        setOnClickListener { dialog.dismiss(); importCharacterMaster(human = true) }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    actions.addView(Button(this).apply {
+                        text = "ลบ MASTER"
+                        setOnClickListener {
+                            dialog.dismiss()
+                            manageLibraryMasters(all.filter { it.category == category }, false)
+                        }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    panel.addView(actions, 0)
+                }
                 fun show(query: String) {
                     grid.removeAllViews()
                     val found=all.filter { it.id !in hiddenPiaMasters() && (category=="ทั้งหมด" || it.category==category) && (it.name+" "+it.id+" "+shortIds[legacyKey(it)].orEmpty()).contains(query,ignoreCase=true) }
