@@ -226,6 +226,9 @@ class GeminiStoryService : Service() {
                     } finally { lock.release() }
                 }
             } catch(e: Exception) {
+                if (e is IllegalArgumentException) {
+                    android.util.Log.e("StoryWorkflow", "Story validation failed at " + e.stackTrace.take(8).joinToString(" <- "))
+                }
                 if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused) "paused" else "failed",lastPercent,
                     if(e is AutoDirectorContent.AwaitingOutline) e.message.orEmpty() else if(cancelled || e is CancellationException) "หยุดแล้ว • บันทึกช่วงที่เสร็จไว้ กดทำต่อได้" else safeError(e))
             } finally {
