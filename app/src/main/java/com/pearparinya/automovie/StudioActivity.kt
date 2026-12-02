@@ -6099,7 +6099,9 @@ $context"""
     }
     private fun flowHome() {
         val current=plan
-        val title=current?.optString("title")?.takeIf { it.isNotBlank() } ?: "ยังไม่มีเรื่องที่เปิด"
+        val category=current?.optString("category").orEmpty().trim()
+        val rawTitle=current?.optString("title").orEmpty().trim()
+        val title=HomeStoryLabels.title(category, rawTitle)
         val channel=current?.optString("channel")?.takeIf { it.isNotBlank() } ?: "เริ่มสร้างภาพยนตร์เรื่องแรก"
         val episodes=current?.optJSONArray("episodes")?.length() ?: 0
         val scenes=current?.let { rows(it) }.orEmpty()
@@ -6123,7 +6125,13 @@ $context"""
             
         })
         card.addView(TextView(this).apply {
-            text=title; textSize=24f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
+            text="หมวดหมู่ : ${category.ifBlank { "ยังไม่ระบุหมวดหมู่" }}"
+            textSize=14f; setTextColor(cyan); setSingleLine(false)
+            setPadding(0,dp(4),0,0)
+        })
+        card.addView(TextView(this).apply {
+            text="ชื่อเรื่อง : $title"; textSize=20f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
+            setSingleLine(false)
             
             setPadding(0,dp(4),0,dp(2))
         })
