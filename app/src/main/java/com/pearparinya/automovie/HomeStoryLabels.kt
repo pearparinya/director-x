@@ -1,0 +1,12 @@
+package com.pearparinya.automovie
+
+internal object HomeStoryLabels {
+    fun title(category: String, rawTitle: String): String {
+        val stored = rawTitle.trim()
+        val prefix = category.trim()
+        val marker = "$prefix • "
+        return if (prefix.isNotEmpty() && stored.startsWith(marker)) {
+            stored.removePrefix(marker).trim().ifBlank { stored }
+        } else stored.ifBlank { "ยังไม่มีเรื่องที่เปิด" }
+    }
+}
