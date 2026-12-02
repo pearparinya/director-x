@@ -25,6 +25,12 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+internal fun presenterSourceIdentity(selection: String, presenterId: String): String = when(selection) {
+    "original" -> presenterId
+    "black" -> "PIA_BLACK_OUTFIT"
+    else -> selection
+}
+
 internal fun buildChatShareIntent(text: String, uris: ArrayList<Uri>): Intent =
     Intent(if (uris.size <= 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
         type = if (uris.isEmpty()) "text/plain" else {
