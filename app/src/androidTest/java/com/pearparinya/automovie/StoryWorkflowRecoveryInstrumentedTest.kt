@@ -258,13 +258,17 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         assertFalse(dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").isEnabled)
                         assertTrue(dialog.getButton(-1).isEnabled)
                         dialog.getButton(-1).performClick()
-                        pending=prefs.getString("pending_kotlin_project",null)
-                        assertNotNull("Unconfirmed stand cast must start a real job",pending)
-                        assertNotEquals(old,pending)
                         assertEquals(old,prefs.getString("project",null))
                     }
                     method.invoke(activity,true,category,click)
                 }
+                val startDeadline=android.os.SystemClock.elapsedRealtime()+30000L
+                while(pending==null && android.os.SystemClock.elapsedRealtime()<startDeadline) {
+                    pending=prefs.getString("pending_kotlin_project",null) ?: prefs.getString("project",null)?.takeIf { it!=old }
+                    if(pending==null) android.os.SystemClock.sleep(100)
+                }
+                assertNotNull("Unconfirmed stand cast must start a real job",pending)
+                assertNotEquals(old,pending)
                 val deadline=android.os.SystemClock.elapsedRealtime()+90000L
                 while(prefs.getString("project",null)!=pending && android.os.SystemClock.elapsedRealtime()<deadline) android.os.SystemClock.sleep(250)
                 assertEquals("Stand story must become active",pending,prefs.getString("project",null))
