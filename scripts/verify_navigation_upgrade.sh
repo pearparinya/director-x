@@ -76,3 +76,8 @@ for suite in CharacterAliasRegistryTest AutomaticStoryRouterTest; do
     grep -Eq 'OK \([1-9][0-9]* tests?\)' <<< "$output"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' <<< "$output"; then exit 1; fi
 done
+
+# Exercise the category controls on the installed release-signed upgraded app.
+output="$(adb shell am instrument -w -e class "$package.HumanMasterMenuTest#everyCategoryArchivesAndRestoresThroughRealControls" "$runner")"
+echo "$output"
+grep -Fq 'OK (1 test)' <<< "$output"
