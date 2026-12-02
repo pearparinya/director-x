@@ -291,4 +291,46 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun upgradedPendingProjectSurvivesDelayedServiceAndActivityRecreation() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val keys=listOf("project","pending_kotlin_project","pending_kotlin_draft","pending_kotlin_started")
+        val saved=prefs.all.filterKeys { it in keys }
+        val id=java.util.UUID.randomUUID().toString()
+        val folder=java.io.File(context.filesDir,"studio/$id")
+        val job=java.io.File(folder,"gemini_job").apply { mkdirs() }
+        val old=prefs.getString("project",null) ?: "draft"
+        try {
+            java.io.File(job,"spec.json").writeText("{}")
+            assertTrue(prefs.edit().putString("project",old).putString("pending_kotlin_project",id)
+                .remove("pending_kotlin_draft").putLong("pending_kotlin_started",System.currentTimeMillis()-20000L).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                fun verifyPending() {
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredMethod("reconcilePendingKotlinProject").apply { isAccessible=true }.invoke(activity)
+                        activity.javaClass.getDeclaredMethod("showPendingStoryProgress").apply { isAccessible=true }.invoke(activity)
+                        val dialog=activity.javaClass.getDeclaredField("pendingStoryPanel").apply { isAccessible=true }.get(activity) as androidx.appcompat.app.AlertDialog
+                        assertTrue(dialog.isShowing)
+                        assertFalse("No visible acknowledgement button",dialog.getButton(-1)?.isShown == true)
+                        assertFalse("No visible navigation button",dialog.getButton(-2)?.isShown == true)
+                        assertEquals(id,prefs.getString("pending_kotlin_project",null))
+                        assertEquals(old,prefs.getString("project",null))
+                    }
+                }
+                verifyPending()
+                scenario.recreate()
+                verifyPending()
+            }
+        } finally {
+            val edit=prefs.edit()
+            keys.forEach { edit.remove(it) }
+            saved.forEach { (key,value) -> when(value) {
+                is String -> edit.putString(key,value)
+                is Long -> edit.putLong(key,value)
+            } }
+            edit.commit()
+            folder.deleteRecursively()
+        }
+    }
+
 }

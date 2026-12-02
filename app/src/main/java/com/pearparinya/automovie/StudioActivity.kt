@@ -124,7 +124,7 @@ class StudioActivity : AppCompatActivity() {
             if(story?.optJSONArray("episodes")?.length()?.let { it>0 } == true) {
                 val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
                 prefs.getString("pending_kotlin_draft",null)?.let { edit.remove(it) }
-                if(edit.commit()) render()
+                if(edit.commit()) { pendingStoryPanel?.dismiss(); render() }
                 return
             }
         }
@@ -132,15 +132,31 @@ class StudioActivity : AppCompatActivity() {
         val started=prefs.getLong("pending_kotlin_started",0L)
         val age=System.currentTimeMillis()-started
         val waiting=valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true &&
-            state !in setOf("failed","paused","complete") && started>0L && age in 0L..15000L
+            state !in setOf("failed","paused","complete") && started>0L && age in 0L..120000L
         if(waiting) return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
-            showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null)
+            { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
+    }
+    private var pendingStoryPanel: AlertDialog? = null
+    private fun showPendingStoryProgress() {
+        if(pendingStoryPanel?.isShowing==true) return
+        val panel=progressPanel()
+        val live=progressLine(panel,15f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
+        geminiLiveDialog=live
+        val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
+            .setView(panel).setCancelable(false).create()
+        dialog.show()
+        pendingStoryPanel=dialog
+        dialog.setOnDismissListener {
+            if(geminiLiveDialog===live) geminiLiveDialog=null
+            if(pendingStoryPanel===dialog) pendingStoryPanel=null
+        }
     }
     private val storyPoll=object: Runnable { override fun run() {
         if(!isFinishing) {
             reconcilePendingKotlinProject()
             val pendingId=prefs.getString("pending_kotlin_project",null)
+            if(pendingId!=null) showPendingStoryProgress()
             val progressId=pendingId ?: project.name
             val status=if(pendingId==null) readGeminiStatus() else runCatching { GeminiStoryFiles.read(File(base,"$pendingId/gemini_job/status.json")) }.getOrNull()
             val alive=GeminiStoryService.running && GeminiStoryService.projectId==progressId
@@ -9036,7 +9052,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             error("เริ่มบริการสร้างบทไม่ได้ • เก็บข้อมูลร่างไว้แล้ว")
                         }
                         createDialog.dismiss()
-                        showMenuNotice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ",null)
+                        showPendingStoryProgress()
                     }.onFailure { workflow.retry(); readyToCreate=false; autoRunning=false; refreshStepLock(); showMenuNotice(it.message ?: "เริ่มงานไม่ได้",null); android.util.Log.e("StoryWorkflow","Create failed",it) }
                 }
             onDialog?.invoke(createDialog)
