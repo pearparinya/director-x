@@ -810,6 +810,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             if(source!=null) {
                 val profile=com.pearparinya.automovie.stand.StandCombatCatalog.profile(stand.id)
                 val castingId=standCastingId(stand.id)
+                if(castingId in hiddenPiaMasters()) return@forEach
                 require((0 until result.length()).none { result.getJSONObject(it).optString("id")==castingId }) { "รหัส MASTER ซ้ำ: $castingId" }
                 result.put(JSONObject().put("id",castingId).put("stand_id",stand.id).put("display_name",stand.name)
                     .put("file",stand.id+".master").put("sha256",MasterLibrary.digest(source.readBytes()))
@@ -949,7 +950,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             "เทพและผู้พิทักษ์" -> setOf("deity","knight")
             "ผี วิญญาณ และภูต" -> setOf("ghost","spirit","fairy")
             "ยังไม่ระบุประเภท" -> setOf("other")
-            "อาวุธและอุปกรณ์","สแตนด์และพลังพิเศษ" -> {
+            "สแตนด์และพลังพิเศษ" -> { standMasterMenu(); return }
+            "อาวุธและอุปกรณ์" -> {
                 notice("หมวดนี้ต้องนำเข้าผ่านทะเบียนเฉพาะเพื่อรักษา SHA-256 และกฎการสร้างบท"); return
             }
             else -> null
@@ -1496,7 +1498,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             .setTitle("MASTER สแตนด์ ${verified}/${entries.size}")
                             .setItems(labels) { _, index ->
                                 pendingStandMasterId = entries[index].id
-                                standMasterPicker.launch(arrayOf("image/png"))
+                                standMasterPicker.launch(arrayOf("image/*"))
                             }.setNegativeButton("กลับ", null).showNavigationDirector()
                     }
                 }
@@ -1745,7 +1747,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val records=castingCatalog(true)
             range.map { records.getJSONObject(it).getString("id") }.toSet()
         }
-        val items=all.filter { it.id in eligible && (it.id in hidden)==trash }
+        val items=all.filter { (it.id in eligible || it.category in setOf("สแตนด์และพลังพิเศษ","อาวุธและอุปกรณ์")) && (it.id in hidden)==trash }
         val selected=mutableSetOf<String>()
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(navy) }
         val count=TextView(this).apply { text="เลือก 0 รายการ"; setTextColor(Color.WHITE) }
@@ -1755,7 +1757,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             text = if (trash) "ถังขยะ MASTER นายเปีย" else "จัดการ MASTER นายเปีย"
             setOnClickListener { dialog.dismiss(); managePiaMasters(trash) }
         })
-        panel.addView(TextView(this).apply { text="MASTER ที่จำเป็นต่อระบบและภาพประจำช่องต้องจัดการแยก"; setTextColor(Color.WHITE) })
+        panel.addView(TextView(this).apply { text="ภาพประจำช่องจัดการแยก • การนำออกจากคลังไม่ลบไฟล์ต้นฉบับ"; setTextColor(Color.WHITE) })
         items.forEach { item ->
             val row=LinearLayout(this).apply { orientation=0; gravity=Gravity.CENTER_VERTICAL }
             item.file?.takeIf { it.isFile }?.let { file -> row.addView(ImageView(this).apply { setImageBitmap(castingThumbnail(file)); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(75),dp(95))) }
@@ -8822,7 +8824,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
 
                         val all=runCatching { storyCastingCatalog() }.getOrElse { if(automatic) autoRunning=false; notice("เปิดคลังตัวละครไม่ได้"); return@setOnClickListener }
                         val actors=(0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("id") in selectedActors }
-                        val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) id to name else null }
+                        val available=propCatalog.mapIndexedNotNull { n,name -> val id=propId(n); if((id !in hiddenPiaMasters() && runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false))) id to name else null }
                         if(available.isEmpty()) { if(automatic) { autoRunning=false; propSummary.text="ไม่พบ MASTER อุปกรณ์ • กรุณาตรวจหรือเลือกเอง" }; notice("ไม่พบภาพ MASTER อุปกรณ์ • กรุณาตรวจคลัง"); return@setOnClickListener }
                         val topic=selectedStoryTopic; val details=premise.text.toString(); val category=categories[index]
                         val actorSnapshot=selectedActors.toSet()
@@ -8932,7 +8934,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     grid.addView(TextView(this).apply { text="ตรวจภาพและเลือกเฉพาะอุปกรณ์ที่เกี่ยวข้อง • ผู้ใช้กำหนดภายหลังได้ • แตะภาพเพื่อขยาย" })
                     propCatalog.forEachIndexed { index,name ->
                         val id=propId(index)
-                        val available=runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)
+                        val available=(id !in hiddenPiaMasters() && runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false))
                         val box=android.widget.CheckBox(this).apply { text="$name • $id"+if(available) "" else " • ไม่พบภาพ MASTER"; isChecked=id in draft; isEnabled=available; grid.addView(this) }
                         val owner=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,actorNames); setSelection(actorIds.indexOf(draft[id]).coerceAtLeast(0)); grid.addView(this) }
                         val image=ImageView(this).apply { adjustViewBounds=true; layoutParams=LinearLayout.LayoutParams(-1,dp(150)); visibility=if(box.isChecked) android.view.View.VISIBLE else android.view.View.GONE; grid.addView(this) }
@@ -8954,7 +8956,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     AlertDialog.Builder(this).setTitle("เลือก MASTER อุปกรณ์").setView(ScrollView(this).apply { addView(grid) })
                         .setPositiveButton("ยืนยันรายการ") { _,_ ->
                             val availableIds=propCatalog.indices.map { propId(it) }.filter { id ->
-                                runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)
+                                (id !in hiddenPiaMasters() && runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false))
                             }.toSet()
                             if(!KotlinEquipmentSelection.validate(draft,availableIds,selectedActors.toSet())) {
                                 notice("รายการอุปกรณ์หรือเจ้าของไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง")
@@ -9076,7 +9078,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 val props=saved.optJSONObject("props") ?: JSONObject()
                 val restoredProps=linkedMapOf<String,String>()
                 props.keys().forEach { id -> restoredProps[id]=props.optString(id) }
-                val validProps=KotlinEquipmentSelection.validate(restoredProps,propCatalog.indices.map { propId(it) }.toSet(),selectedActors.toSet()) && restoredProps.keys.all { id -> runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false) }
+                val validProps=KotlinEquipmentSelection.validate(restoredProps,propCatalog.indices.map { propId(it) }.toSet(),selectedActors.toSet()) && restoredProps.keys.all { id -> (id !in hiddenPiaMasters() && runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) }
                 if(validProps) selectedProps.putAll(restoredProps)
                 automaticEquipmentUnresolved=ChannelFeaturePolicy.hasFantasyTools(chosenChannel) && (!validProps || !saved.optBoolean("equipment_confirmed",false))
 
@@ -9149,7 +9151,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         } else if(presenter.selectedItemPosition>0) presenters.getJSONObject(presenter.selectedItemPosition-1).getString("id") else ""
                         require(presenterId.isBlank() || selectedActors.isEmpty() || presenterId in selectedActors) { "ตัวละครหลักที่เลือกไม่อยู่ในภาพที่ติ๊ก กรุณาติ๊กเพิ่มหรือเลือกตัวละครหลักใหม่" }
                         require(KotlinEquipmentSelection.validate(selectedProps, propCatalog.indices.map { propId(it) }.toSet(), selectedActors.toSet())) { "ผู้ใช้อุปกรณ์ไม่อยู่ในตัวละครที่เลือก กรุณาตรวจรายการอุปกรณ์อีกครั้ง" }
-                        selectedProps.keys.forEach { id -> require(runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false)) { "ไม่พบภาพ MASTER อุปกรณ์ $id" } }
+                        selectedProps.keys.forEach { id -> require((id !in hiddenPiaMasters() && runCatching { assets.open("prop_masters/$id.png").use { it.read()>=0 } }.getOrDefault(false))) { "ไม่พบภาพ MASTER อุปกรณ์ $id" } }
                         val reviewedProps=selectedProps.map { (id,owner) ->
                             val n=propCatalog.indices.first { propId(it)==id }
                             val who=(0 until allCatalog.length()).map { allCatalog.getJSONObject(it) }.firstOrNull { it.optString("id")==owner }?.optString("display_name").orEmpty()
