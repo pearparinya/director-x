@@ -333,4 +333,34 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun archivedCatalogRecordsExcludedFromCastingAndRestoredWithoutDeletingFiles() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="pia_hidden_master_keys_v1"
+        val previous=prefs.getStringSet(key,null)?.toSet()
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method=activity.javaClass.getDeclaredMethod("castingCatalog",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+                    fun rows(includeHidden: Boolean): List<org.json.JSONObject> {
+                        val array=method.invoke(activity,includeHidden) as org.json.JSONArray
+                        return (0 until array.length()).map { array.getJSONObject(it) }
+                    }
+                    val original=rows(true)
+                    val ids=original.take(2).map { it.getString("id") }.toSet()
+                    assertEquals(2,ids.size)
+                    assertTrue(prefs.edit().putStringSet(key,ids).commit())
+                    assertTrue(rows(false).none { it.getString("id") in ids })
+                    assertEquals(original.map { it.toString() },rows(true).map { it.toString() })
+                    assertTrue(prefs.edit().remove(key).commit())
+                    assertTrue(rows(false).map { it.getString("id") }.containsAll(ids))
+                }
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putStringSet(key,previous)
+            edit.commit()
+        }
+    }
+
 }
