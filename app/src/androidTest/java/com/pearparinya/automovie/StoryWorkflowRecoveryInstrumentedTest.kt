@@ -311,7 +311,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         activity.javaClass.getDeclaredMethod("showPendingStoryProgress").apply { isAccessible=true }.invoke(activity)
                         val dialog=activity.javaClass.getDeclaredField("pendingStoryPanel").apply { isAccessible=true }.get(activity) as androidx.appcompat.app.AlertDialog
                         assertTrue(dialog.isShowing)
-                        assertNull("No acknowledgement button",dialog.getButton(-1))
+                        assertFalse("No visible acknowledgement button",dialog.getButton(-1)?.isShown == true)
+                        assertFalse("No visible navigation button",dialog.getButton(-2)?.isShown == true)
                         assertEquals(id,prefs.getString("pending_kotlin_project",null))
                         assertEquals(old,prefs.getString("project",null))
                     }
