@@ -113,8 +113,33 @@ class StudioActivity : AppCompatActivity() {
     private var miniStoryPercent: TextView?=null
     private var miniStoryTime: TextView?=null
     private var geminiLiveDialog: TextView?=null
+    private fun reconcilePendingKotlinProject() {
+        val id=prefs.getString("pending_kotlin_project",null) ?: return
+        val valid=Regex("[a-zA-Z0-9-]+").matches(id)
+        val target=if(valid) File(base,id) else null
+        val status=target?.let { runCatching { GeminiStoryFiles.read(File(it,"gemini_job/status.json")) }.getOrNull() }
+        val state=status?.optString("state")
+        if(state=="complete" && target!=null) {
+            val story=runCatching { GeminiStoryFiles.read(File(target,"story.json")) }.getOrNull()
+            if(story?.optJSONArray("episodes")?.length()?.let { it>0 } == true) {
+                val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
+                prefs.getString("pending_kotlin_draft",null)?.let { edit.remove(it) }
+                if(edit.commit()) render()
+                return
+            }
+        }
+        if(GeminiStoryService.running && GeminiStoryService.projectId==id) return
+        val started=prefs.getLong("pending_kotlin_started",0L)
+        val age=System.currentTimeMillis()-started
+        val waiting=valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true &&
+            state !in setOf("failed","paused","complete") && started>0L && age in 0L..15000L
+        if(waiting) return
+        if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
+            Toast.makeText(this,"งานสร้างบทใหม่หยุดหรือไม่สมบูรณ์ • เก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว",Toast.LENGTH_LONG).show()
+    }
     private val storyPoll=object: Runnable { override fun run() {
         if(!isFinishing) {
+            reconcilePendingKotlinProject()
             val status=readGeminiStatus()
             val alive=GeminiStoryService.running && GeminiStoryService.projectId==project.name
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
@@ -6959,12 +6984,12 @@ $context"""
                 .onFailure { Toast.makeText(this,it.message ?: "บันทึกไม่ได้",Toast.LENGTH_LONG).show() }
         }
     }
-    private fun startGeminiJob(folder: File) {
-        if(GeminiStoryService.running) { notice("มีงานเขียนบทกำลังทำงานอยู่ กรุณารอหรือหยุดงานเดิมก่อน"); return }
+    private fun startGeminiJob(folder: File): Boolean {
+        if(GeminiStoryService.running) { notice("มีงานเขียนบทกำลังทำงานอยู่ กรุณารอหรือหยุดงานเดิมก่อน"); return false }
         val intent=Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.START_EXPLICIT).putExtra("project",folder.name)
         val foregroundFailure=runCatching {
             checkNotNull(androidx.core.content.ContextCompat.startForegroundService(this,intent))
-        }.exceptionOrNull() ?: return
+        }.exceptionOrNull() ?: return true
         val fallback=runCatching {
             check(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
             checkNotNull(startService(intent.putExtra(GeminiStoryService.VISIBLE_START,true)))
@@ -6978,6 +7003,7 @@ $context"""
                 .setPositiveButton("ลองเริ่มเรื่องเดิม") { _,_ -> startGeminiJob(folder) }
                 .setNegativeButton("ปิด",null).showNavigationDirector()
         }
+        return fallback.isSuccess
     }
     private fun resolvePendingCharacterName() {
         if(GeminiStoryService.running) { notice("กรุณาหยุดงานก่อนแก้ชื่อ"); return }
@@ -8225,6 +8251,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
     private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
         piaStoryMasterOverride=null
+        reconcilePendingKotlinProject()
+        if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         var chosenChannel=originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
@@ -8996,7 +9024,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         } }
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
-                        prefs.edit().remove(draftKey).putString("project",folder.name).putBoolean("casting_api_assist_"+folder.name,castUseAi).apply(); createDialog.dismiss(); render(); startGeminiJob(folder)
+                        require(prefs.edit().putString("pending_kotlin_project",folder.name).putString("pending_kotlin_draft",draftKey).putLong("pending_kotlin_started",System.currentTimeMillis()).putBoolean("casting_api_assist_"+folder.name,castUseAi).commit()) { "บันทึกงานใหม่ไม่สำเร็จ" }
+                        if(!startGeminiJob(folder)) {
+                            prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit()
+                            error("เริ่มบริการสร้างบทไม่ได้ • เก็บข้อมูลร่างไว้แล้ว")
+                        }
+                        createDialog.dismiss()
+                        notice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ")
                     }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
                 }
             onDialog?.invoke(createDialog)
