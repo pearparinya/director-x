@@ -221,4 +221,53 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+
+    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="story_workflow_draft_true"
+        val previous=prefs.getString(key,null)
+        val old=prefs.getString("project",null)
+        val category=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
+        assertTrue(category>=0)
+        val topic="การค้นพบพลังครั้งแรก"
+        var pending: String?=null
+        try {
+            val draft=org.json.JSONObject().put("channel","นายเปีย บ้านคลองขุด")
+                .put("category",category).put("topic",topic).put("format","short").put("seconds",64)
+                .put("confirmed_cast",false).put("equipment_confirmed",false)
+            assertTrue(prefs.edit().putString(key,draft.toString()).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredField("selectedStoryTopic").apply { isAccessible=true }.set(activity,topic)
+                    val method=activity.javaClass.getDeclaredMethod("flowPlanning",Boolean::class.javaPrimitiveType,Integer::class.java,kotlin.jvm.functions.Function1::class.java).apply { isAccessible=true }
+                    val click: (androidx.appcompat.app.AlertDialog)->Unit = { dialog ->
+                        assertFalse(dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").isEnabled)
+                        assertTrue(dialog.getButton(-1).isEnabled)
+                        dialog.getButton(-1).performClick()
+                        pending=prefs.getString("pending_kotlin_project",null)
+                        assertNotNull("Unconfirmed stand cast must start a real job",pending)
+                        assertNotEquals(old,pending)
+                        assertEquals(old,prefs.getString("project",null))
+                    }
+                    method.invoke(activity,true,category,click)
+                }
+                val deadline=android.os.SystemClock.elapsedRealtime()+90000L
+                while(prefs.getString("project",null)!=pending && android.os.SystemClock.elapsedRealtime()<deadline) android.os.SystemClock.sleep(250)
+                assertEquals("Stand story must become active",pending,prefs.getString("project",null))
+                val folder=java.io.File(context.filesDir,"studio/"+requireNotNull(pending))
+                val story=org.json.JSONObject(java.io.File(folder,"story.json").readText())
+                val episodes=story.getJSONArray("episodes")
+                assertEquals(1,episodes.length())
+                assertEquals(8,episodes.getJSONObject(0).getJSONArray("scenes").length())
+                assertFalse(prefs.contains("pending_kotlin_project"))
+            }
+        } finally {
+            val edit=prefs.edit()
+            if(previous==null) edit.remove(key) else edit.putString(key,previous)
+            if(old==null) edit.remove("project") else edit.putString("project",old)
+            edit.commit()
+        }
+    }
+
 }
