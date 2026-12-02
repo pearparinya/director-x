@@ -8465,7 +8465,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
-                        }.onFailure { notice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก"); castButton.performClick() }
+                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
@@ -9034,7 +9034,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         }
                         createDialog.dismiss()
                         showMenuNotice("กำลังสร้างบทใหม่ • ระบบจะเปิดเรื่องใหม่เมื่อสร้างสำเร็จ",null)
-                    }.onFailure { workflow.retry(); readyToCreate=false; notice(it.message ?: "เริ่มงานไม่ได้") }
+                    }.onFailure { workflow.retry(); readyToCreate=false; autoRunning=false; refreshStepLock(); showMenuNotice(it.message ?: "เริ่มงานไม่ได้",null); android.util.Log.e("StoryWorkflow","Create failed",it) }
                 }
             onDialog?.invoke(createDialog)
         }
