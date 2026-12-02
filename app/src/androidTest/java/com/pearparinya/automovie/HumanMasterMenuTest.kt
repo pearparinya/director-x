@@ -15,7 +15,14 @@ class HumanMasterMenuTest {
             automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)
                 ?.firstOrNull { it.isVisibleToUser && it.text?.toString()?.contains(label) == true }
                 ?.let { return it }
-            SystemClock.sleep(100)
+            fun scrollForward(n: AccessibilityNodeInfo?): Boolean {
+                if(n==null) return false
+                if(n.isScrollable && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                for(i in 0 until n.childCount) if(scrollForward(n.getChild(i))) return true
+                return false
+            }
+            if(scrollForward(automation.rootInActiveWindow)) SystemClock.sleep(350)
+            else SystemClock.sleep(100)
         } while (SystemClock.elapsedRealtime() < deadline)
         error("Missing visible control: $label")
     }
