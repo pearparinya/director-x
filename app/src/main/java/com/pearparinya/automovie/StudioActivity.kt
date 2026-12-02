@@ -943,7 +943,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun importMasterForCategory(category: String) {
         val types=when(category) {
-            "มนุษย์" -> setOf("human","child")
+            "มนุษย์" -> { importCharacterMaster(human=true); return }
             "สัตว์" -> setOf("animal")
             "อสูรและสัตว์ประหลาด" -> setOf("creature","demon")
             "เทพและผู้พิทักษ์" -> setOf("deity","knight")
