@@ -597,7 +597,7 @@ class StudioActivity : AppCompatActivity() {
     private var piaStoryMasterOverride: String? = null
         private val piaHiddenMasterKey = "pia_hidden_master_keys_v1"
     private fun hiddenPiaMasters(): Set<String> = prefs.getStringSet(piaHiddenMasterKey,emptySet()).orEmpty().toSet()
-    private fun managePiaMasters() {
+    private fun managePiaMasters(trash: Boolean = false) {
         val all=piaMasterChoices(true).filter { it.second.isFile }
         val hidden=hiddenPiaMasters()
         val active=prefs.getString(piaChannelMasterKey,"original")
@@ -605,7 +605,9 @@ class StudioActivity : AppCompatActivity() {
         val selected=mutableSetOf<String>()
         val count=TextView(this).apply { setTextColor(Color.WHITE); text="เลือก 0 รายการ" }
         panel.addView(count)
-        all.forEach { (key,file) ->
+        val visible = all.filter { (key, _) -> (key in hidden) == trash }
+        if (visible.isEmpty()) panel.addView(TextView(this).apply { text = "ไม่มีรายการ"; setTextColor(Color.WHITE) })
+        visible.forEach { (key,file) ->
             val row=LinearLayout(this).apply { orientation=0; gravity=Gravity.CENTER_VERTICAL }
             row.addView(ImageView(this).apply { setImageBitmap(castingThumbnail(file)); scaleType=ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(85),dp(110)))
             row.addView(CheckBox(this).apply {
@@ -615,8 +617,8 @@ class StudioActivity : AppCompatActivity() {
             },LinearLayout.LayoutParams(0,-2,1f))
             panel.addView(row)
         }
-        val dialog=AlertDialog.Builder(this).setTitle("จัดการ MASTER นายเปีย").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
-        panel.addView(Button(this).apply {
+        val dialog=AlertDialog.Builder(this).setTitle(if (trash) "ถังขยะ MASTER นายเปีย" else "จัดการ MASTER นายเปีย").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
+        if (!trash) panel.addView(Button(this).apply {
             text="ลบรายการที่เลือก"; backgroundTintList=ColorStateList.valueOf(Color.rgb(170,45,55))
             setOnClickListener {
                 val remove=selected-hidden
@@ -632,9 +634,13 @@ class StudioActivity : AppCompatActivity() {
                     }.setNegativeButton("ยกเลิก",null).show()
             }
         })
-        panel.addView(Button(this).apply { text="กู้คืนรายการที่เลือก"; setOnClickListener {
-            if(prefs.edit().putStringSet(piaHiddenMasterKey,hidden-selected).commit()) { dialog.dismiss(); managePiaMasters() }
+        if (trash) panel.addView(Button(this).apply { text="กู้คืนรายการที่เลือก"; setOnClickListener {
+            if(prefs.edit().putStringSet(piaHiddenMasterKey,hiddenPiaMasters()-selected).commit()) { dialog.dismiss(); managePiaMasters(true) }
         } })
+        panel.addView(Button(this).apply {
+            text = if (trash) "กลับรายการที่ใช้งาน" else "เปิดถังขยะ MASTER นายเปีย"
+            setOnClickListener { dialog.dismiss(); managePiaMasters(!trash) }
+        })
         dialog.show()
     }
     private fun piaMasterLabel(key: String): String = when(key) {
@@ -1722,7 +1728,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(navy) }
         val count=TextView(this).apply { text="เลือก 0 รายการ"; setTextColor(Color.WHITE) }
         panel.addView(count)
-        panel.addView(Button(this).apply { text="จัดการ MASTER นายเปีย"; setOnClickListener { managePiaMasters() } })
+        lateinit var dialog: AlertDialog
+        panel.addView(Button(this).apply {
+            text = if (trash) "ถังขยะ MASTER นายเปีย" else "จัดการ MASTER นายเปีย"
+            setOnClickListener { dialog.dismiss(); managePiaMasters(trash) }
+        })
         panel.addView(TextView(this).apply { text="MASTER ที่จำเป็นต่อระบบและภาพประจำช่องต้องจัดการแยก"; setTextColor(Color.WHITE) })
         items.forEach { item ->
             val row=LinearLayout(this).apply { orientation=0; gravity=Gravity.CENTER_VERTICAL }
@@ -1734,7 +1744,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             },LinearLayout.LayoutParams(0,-2,1f))
             panel.addView(row)
         }
-        val dialog=AlertDialog.Builder(this).setTitle(if(trash) "ถังขยะ MASTER" else "จัดการคลัง MASTER").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
+        dialog=AlertDialog.Builder(this).setTitle(if(trash) "ถังขยะ MASTER" else "จัดการคลัง MASTER").setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ",null).create()
         panel.addView(Button(this).apply {
             text=if(trash) "กู้คืนรายการที่เลือก" else "ลบรายการที่เลือก"
             if(!trash) backgroundTintList=ColorStateList.valueOf(Color.rgb(170,45,55))
