@@ -144,6 +144,14 @@ class StudioActivity : AppCompatActivity() {
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
             { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
     }
+    private fun refreshPendingControls(dialog: AlertDialog, status: JSONObject?, alive: Boolean) {
+        val age=System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)
+        val state=status?.optString("state")
+        val canResume=!GeminiStoryService.running && !alive && state!="complete" &&
+            (state in setOf("paused","failed") || age>120000L)
+        dialog.getButton(-1)?.apply { isEnabled=canResume; visibility=if(canResume) android.view.View.VISIBLE else android.view.View.GONE }
+        dialog.getButton(-2)?.apply { isEnabled=alive; visibility=if(alive) android.view.View.VISIBLE else android.view.View.GONE }
+    }
     private var pendingStoryPanel: AlertDialog? = null
     private fun showPendingStoryProgress() {
         if(pendingStoryPanel?.isShowing==true) return
@@ -165,6 +173,8 @@ class StudioActivity : AppCompatActivity() {
             if(GeminiStoryService.running && GeminiStoryService.projectId==id) startService(Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.CANCEL).putExtra("project",id))
         }
         pendingStoryPanel=dialog
+        val pendingId=prefs.getString("pending_kotlin_project",null)
+        refreshPendingControls(dialog,pendingId?.let { readGeminiStatus(File(base,it)) },GeminiStoryService.running && GeminiStoryService.projectId==pendingId)
         val previousPage = root
         previousPage.visibility = android.view.View.INVISIBLE
         dialog.setOnDismissListener {
@@ -190,8 +200,7 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
-            pendingStoryPanel?.getButton(-1)?.isEnabled=!GeminiStoryService.running && !alive && status?.optString("state")!="complete" && (status?.optString("state") in setOf("paused","failed") || System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)>120000L)
-            pendingStoryPanel?.getButton(-2)?.isEnabled=alive
+            pendingStoryPanel?.let { refreshPendingControls(it,status,alive) }
             geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
