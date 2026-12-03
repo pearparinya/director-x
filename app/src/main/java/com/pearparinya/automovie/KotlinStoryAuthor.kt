@@ -110,11 +110,31 @@ internal class KotlinStoryAuthor(
         val registeredGenre = GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
         val actors = if (registeredGenre && !factual && cast.size > 2) {
             val leadActor = cast.first()
-            val partner = cast[1 + index % (cast.size - 1)]
-            if (index == 0) listOf(leadActor)
-            else if (index == total - 1 || index % 4 == 2)
-                listOf(leadActor, partner, cast[1 + (index + 1) % (cast.size - 1)]).distinct()
-            else listOf(leadActor, partner)
+            val supporting = cast.drop(1)
+            val incident = beat.action + " " + beat.result + " " + beat.dialogue
+            val named = supporting.filter { actor ->
+                listOf("name", "genre_name", "genre_reading").any { key ->
+                    actor.optString(key).let { it.isNotBlank() && incident.contains(it, ignoreCase = true) }
+                }
+            }
+            val opponent = supporting.firstOrNull { actor ->
+                listOf("ศัตรู", "ขัดแย้ง", "คู่แข่ง", "antagonist", "rival").any {
+                    actor.optString("role").contains(it, ignoreCase = true)
+                }
+            } ?: supporting.first()
+            val ally = supporting.firstOrNull { actor ->
+                actor != opponent && listOf("พันธมิตร", "ช่วย", "เพื่อน", "ally", "support").any {
+                    actor.optString("role").contains(it, ignoreCase = true)
+                }
+            } ?: supporting.firstOrNull { it != opponent }
+            val phase = index.toDouble() / (total - 1).coerceAtLeast(1)
+            val participants = when {
+                index == 0 -> emptyList()
+                phase < 0.35 -> listOfNotNull(ally)
+                phase < 0.65 -> listOf(opponent)
+                else -> listOfNotNull(opponent, ally)
+            }
+            (listOf(leadActor) + named + participants).distinct().take(3)
         } else listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
         val speaker = actors.first().optString("name")
         val speech = beat.dialogue.takeIf { index == 0 || it != beat(index - 1).dialogue }.orEmpty()
