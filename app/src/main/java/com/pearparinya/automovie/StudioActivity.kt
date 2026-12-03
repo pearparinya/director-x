@@ -9133,6 +9133,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             val actionBar = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as LinearLayout
+            @android.annotation.SuppressLint("RestrictedApi")
+            val nativeButtonBar = actionBar as? androidx.appcompat.widget.ButtonBarLayout
+            nativeButtonBar?.setAllowStacking(false)
             actionBar.findViewById<android.view.View>(androidx.appcompat.R.id.spacer)?.visibility = android.view.View.GONE
             for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
                 createDialog.getButton(which).apply {
