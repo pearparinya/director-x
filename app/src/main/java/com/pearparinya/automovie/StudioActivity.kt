@@ -9137,6 +9137,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setSingleLine(false)
                     ellipsize = null
                     minHeight = dp(48)
+                    // AppCompat reserves its button bar minimum without child vertical margins.
+                    val margins = layoutParams as android.view.ViewGroup.MarginLayoutParams
+                    margins.setMargins(margins.leftMargin, 0, margins.rightMargin, 0)
+                    layoutParams = margins
                 }
             }
             if(sameDraft) {
