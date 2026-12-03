@@ -1,0 +1,27 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class RegistryCostumeRegressionTest {
+    @Test fun allRegisteredCostumesResolveAndSurviveKotlinScenes() {
+        val entries = listOf(GenreCharacterNames.presenter) + GenreCharacterNames.entries.values
+        assertEquals(25, entries.size)
+        assertEquals(25, CharacterCostumeRegistry.outfits.size)
+        entries.forEach { entry ->
+            val outfit = requireNotNull(CharacterCostumeRegistry.outfit(entry.alias))
+            AutoDirectorWardrobe.parts(outfit)
+            val actor = JSONObject().put("name", entry.reading).put("master", "TEST_MASTER")
+                .put("genre_name", entry.alias).put("signature_outfit", outfit)
+            val spec = JSONObject().put("category", ChannelCatalog.piaStand.name)
+                .put("story_situation", "การค้นพบพลังครั้งแรก")
+            val scene = KotlinStoryAuthor(spec, 1, 8, listOf(actor), false)
+                .batch(1, 1, 1).getJSONArray("scenes").getJSONObject(0)
+            val person = scene.getJSONArray("characters").getJSONObject(0)
+            assertEquals(outfit, person.getString("outfit"))
+            assertEquals(outfit, person.getString("signature_outfit"))
+            assertEquals(entry.alias, person.getString("genre_name"))
+        }
+    }
+}
