@@ -40,4 +40,23 @@ class RegistryCostumeRegressionTest {
 
         }
     }
+    @Test fun explicitlyNamedEnsembleIsNotTruncatedToThree() {
+        val entries = (listOf(GenreCharacterNames.presenter) + GenreCharacterNames.entries.values).take(5)
+        val actors = entries.mapIndexed { i, entry ->
+            JSONObject().put("name", entry.reading).put("master", "TEST_${i}_MASTER")
+                .put("genre_name", entry.alias).put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
+        }
+        val spec = JSONObject().put("category", ChannelCatalog.piaStand.name)
+            .put("story_situation", entries.joinToString(" ") { it.reading })
+        val author = KotlinStoryAuthor(spec, 2, 8, actors, false)
+        val people = author.batch(1, 1, 1).getJSONArray("scenes").getJSONObject(0).getJSONArray("characters")
+        assertEquals(5, people.length())
+        val positions = (0 until people.length()).map { people.getJSONObject(it).getString("screen_position") }
+        assertEquals(5, positions.distinct().size)
+        for (i in 0 until people.length()) {
+            val person = people.getJSONObject(i)
+            assertEquals(CharacterCostumeRegistry.outfit(person.getString("genre_name")), person.getString("outfit"))
+        }
+    }
+
 }
