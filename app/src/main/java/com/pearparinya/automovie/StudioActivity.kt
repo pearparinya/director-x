@@ -9132,15 +9132,18 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            val actionBar = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as LinearLayout
+            actionBar.findViewById<android.view.View>(androidx.appcompat.R.id.spacer)?.visibility = android.view.View.GONE
             for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
                 createDialog.getButton(which).apply {
                     setSingleLine(false)
                     ellipsize = null
                     minHeight = dp(48)
-                    // AppCompat reserves its button bar minimum without child vertical margins.
-                    val margins = layoutParams as android.view.ViewGroup.MarginLayoutParams
-                    margins.setMargins(margins.leftMargin, 0, margins.rightMargin, 0)
-                    layoutParams = margins
+                    // Keep both native actions on one row. Labels can wrap within their own width.
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT,
+                        if (which == AlertDialog.BUTTON_POSITIVE) 2f else 1f).apply {
+                        setMargins(dp(2), 0, dp(2), 0)
+                    }
                 }
             }
             if(sameDraft) {
