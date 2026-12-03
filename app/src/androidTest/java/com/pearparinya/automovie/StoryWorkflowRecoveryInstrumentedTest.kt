@@ -213,6 +213,36 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertEquals("Completed local story must become active", newProject, prefs.getString("project", null))
                 assertFalse(prefs.contains("pending_kotlin_project"))
                 assertFalse(prefs.contains(key))
+                // Reuse the validated production spec and MASTER inputs, not the completed story.
+                val context=instrumentation.targetContext
+                val completed=java.io.File(context.filesDir,"studio/"+requireNotNull(newProject))
+                val resumedId=java.util.UUID.randomUUID().toString()
+                val resumed=java.io.File(context.filesDir,"studio/$resumedId")
+                val job=java.io.File(resumed,"gemini_job").apply { mkdirs() }
+                try {
+                    java.io.File(completed,"master_candidates").copyRecursively(java.io.File(resumed,"master_candidates"),true)
+                    val spec=org.json.JSONObject(java.io.File(completed,"gemini_job/spec.json").readText())
+                    spec.put("creative_seed",java.util.UUID.randomUUID().toString())
+                    java.io.File(job,"spec.json").writeText(spec.toString())
+                    java.io.File(job,"status.json").writeText(org.json.JSONObject().put("state","paused").put("provider","kotlin").toString())
+                    assertTrue(prefs.edit().putString("pending_kotlin_project",resumedId).putLong("pending_kotlin_started",System.currentTimeMillis()).commit())
+                    scenario.recreate()
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredMethod("showPendingStoryProgress").apply { isAccessible=true }.invoke(activity)
+                        val dialog=activity.javaClass.getDeclaredField("pendingStoryPanel").apply { isAccessible=true }.get(activity) as androidx.appcompat.app.AlertDialog
+                        assertTrue(dialog.getButton(-1).isEnabled)
+                        dialog.getButton(-1).performClick()
+                    }
+                    val resumeDeadline=android.os.SystemClock.elapsedRealtime()+90000L
+                    while(prefs.getString("project",null)!=resumedId && android.os.SystemClock.elapsedRealtime()<resumeDeadline) android.os.SystemClock.sleep(250)
+                    assertEquals("Resumed Kotlin project must complete",resumedId,prefs.getString("project",null))
+                    assertTrue(org.json.JSONObject(java.io.File(resumed,"story.json").readText()).getJSONArray("episodes").length()>0)
+                    assertFalse(prefs.contains("pending_kotlin_project"))
+                    assertTrue(java.io.File(completed,"story.json").isFile)
+                } finally {
+                    if(!GeminiStoryService.running) resumed.deleteRecursively()
+                    prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_started").commit()
+                }
             }
         } finally {
             val edit = prefs.edit()
