@@ -9132,6 +9132,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
                 .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
+                createDialog.getButton(which).apply {
+                    setSingleLine(false)
+                    ellipsize = null
+                    minHeight = dp(48)
+                }
+            }
             if(sameDraft) {
                 premise.setText(saved.optString("facts"))
                 episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))
