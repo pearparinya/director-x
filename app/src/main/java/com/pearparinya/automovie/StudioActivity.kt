@@ -140,6 +140,7 @@ class StudioActivity : AppCompatActivity() {
         val waiting=valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true &&
             state !in setOf("failed","paused","complete") && started>0L && age in 0L..120000L
         if(waiting) return
+        if(valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true && state!="complete") return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
             { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
     }
@@ -147,11 +148,22 @@ class StudioActivity : AppCompatActivity() {
     private fun showPendingStoryProgress() {
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,15f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
+        val live=progressLine(panel,14f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
-            .setView(panel).setCancelable(false).create()
+            .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
+            .setPositiveButton("ทำต่อ",null).setNegativeButton("พักงาน",null).create()
         dialog.show()
+        dialog.getButton(-1).setOnClickListener {
+            val id=prefs.getString("pending_kotlin_project",null) ?: return@setOnClickListener
+            if(!Regex("[a-zA-Z0-9-]+").matches(id) || GeminiStoryService.running) return@setOnClickListener
+            val folder=File(base,id)
+            if(File(folder,"gemini_job/spec.json").isFile && startGeminiJob(folder)) prefs.edit().putLong("pending_kotlin_started",System.currentTimeMillis()).apply()
+        }
+        dialog.getButton(-2).setOnClickListener {
+            val id=prefs.getString("pending_kotlin_project",null) ?: return@setOnClickListener
+            if(GeminiStoryService.running && GeminiStoryService.projectId==id) startService(Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.CANCEL).putExtra("project",id))
+        }
         pendingStoryPanel=dialog
         val previousPage = root
         previousPage.visibility = android.view.View.INVISIBLE
@@ -178,6 +190,8 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
+            pendingStoryPanel?.getButton(-1)?.isEnabled=!GeminiStoryService.running && !alive && status?.optString("state")!="complete" && (status?.optString("state") in setOf("paused","failed") || System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)>120000L)
+            pendingStoryPanel?.getButton(-2)?.isEnabled=alive
             geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
