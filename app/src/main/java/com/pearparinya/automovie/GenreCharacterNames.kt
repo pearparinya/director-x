@@ -61,7 +61,7 @@ internal object GenreCharacterNames {
             "PIA_STAND", "UNIVERSE_STAND") }
 
     fun apply(category: String, categoryId: String, cast: JSONArray, presenterId: String) {
-        if (!enabled(category, categoryId)) return
+        if (!enabled(category, categoryId) && !standEnabled(category, categoryId)) return
         for (i in 0 until cast.length()) {
             val actor = cast.getJSONObject(i)
             val id = actor.optString("library_id")
