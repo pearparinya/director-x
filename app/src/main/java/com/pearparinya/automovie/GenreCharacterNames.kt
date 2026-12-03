@@ -81,6 +81,7 @@ internal object GenreCharacterNames {
                 actor.put("stand_owner_id", binding.humanId)
                     .put("costume_id", binding.costumeId)
                     .put("stand_id", binding.standId.orEmpty())
+                    .put("stand_power_contract", binding.standId?.let { UnifiedPowerRegistry.standDirection(it) }.orEmpty())
                     .put("preferred_stand_name", binding.standId?.let {
                         com.pearparinya.automovie.stand.StandCatalog.find(it)?.name
                     }.orEmpty())
