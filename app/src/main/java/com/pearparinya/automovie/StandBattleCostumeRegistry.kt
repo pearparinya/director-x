@@ -30,7 +30,11 @@ internal object StandBattleCostumeRegistry {
         "ISOLDE|ice blue silver crescent shield armor #B9E4F3|navy padded leggings|blue boots|moon brooch"
     ).associate { row ->
         val p = row.split('|')
-        p[0] to "Top: ${p[1]}; Bottom: ${p[2]}; Shoes: ${p[3]}; Accessories: ${p[4]}"
+        val legacy = requireNotNull(CharacterCostumeRegistry.outfit(p[0]))
+        val sections = legacy.split("; ")
+        fun shade(index: Int): String = requireNotNull(Regex("shade=[^#]+#[0-9A-Fa-f]{6}").find(sections[index])).value
+        val sleeves = if (p[0] == "LUCIEN") "sleeveless" else "long-sleeve"
+        p[0] to "Top: ${p[1]} ${shade(0)} sleeves=$sleeves; Bottom: ${p[2]} ${shade(1)}; Shoes: ${p[3]} ${shade(2)}; Accessories: ${p[4]}"
     }
     fun outfit(alias: String): String? = outfits[alias.uppercase(java.util.Locale.ROOT)]
 }
