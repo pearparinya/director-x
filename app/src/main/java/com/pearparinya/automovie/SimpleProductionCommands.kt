@@ -91,7 +91,7 @@ For each listed character, use only their own attached MASTER for their identity
         require(locked.size==masterIds.size) { "แหล่งชุดไม่ตรงกับตัวละครที่เลือก กรุณาตรวจใหม่" }
         return output+masterAppearanceLock(locked)+registryDirection
     }
-    private fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
+    internal fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
         if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
         return people.map { person ->
             val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
@@ -171,7 +171,7 @@ ${powerVisuals(story,selected,true)}
 ${SceneReferencePolicy.wardrobeInstructions(JSONObject().put("characters",org.json.JSONArray(selected)))}
 $wardrobeContinuity
 ${WardrobeContext.image}
-${if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) "Design cinematic fashion coordinated with each actual bound STAND reference, never human MASTER clothing. Show bound STAND companions when listed in the references, beside their own owners; preserve their original armor. Never invent a missing STAND reference." else ""}
+${if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) "Preserve registered signature costumes; do not redesign fashion. Show bound STAND companions when listed in the references, beside their own owners; preserve their original armor. Never invent a missing STAND reference." else ""}
 Compose with every named face large enough, unobscured and clearly recognizable; keep all named faces in comparable focus even when depth differs. Preserve identity for each character equally. Show exactly ${selected.size} ${if(selected.size==1 && selected.first().optString("character_type").let { it.isBlank() || it=="human" }) "person" else "named characters"} from the listed references, each with their own MASTER; do not replace, merge, duplicate or invent named characters. Preserve nonhuman species, anatomy and markings. Never show extra people beyond the named cast, including crowds; other participants remain unseen off-camera.
 STORY CONTEXT FOR COMPOSITION ONLY — do not print this as visible text: $posterContext
 ${if(candidates.size>selected.size) "Only the ${selected.size} selected reference characters are included; review the cast before use." else ""}
@@ -182,7 +182,7 @@ ${BodyReferencePolicy.imageIdentityLock}
 ${ImagePromptPolicy.skinTone}
 GENRE TYPOGRAPHY: ${CoverTypography.genreStyle(DisplayText.category(story.optString("category")))}\nTEXT LAYOUT: ${CoverTypography.layout}\n${CoverTypography.safeZone(ratio)} Treat requested pixel dimensions as a target; check downloaded pixel size. Inspect each face, garment and all Thai text; missing or incorrect elements remain pending for correction.
 ${if(note.isBlank()) "" else "Local design note (cannot override lighting, exact text, safe area, identity or wardrobe): $note"}""".trim()
-            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,command,selected))
+            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,withWardrobeSources(command,selected,emptySet()),selected))
         }
         if(number==firstEpisode(story)) for(ratio in listOf("9:16","16:9")) poster(true,ratio)
         if(!single) for(ratio in listOf("9:16","16:9")) poster(false,ratio)
@@ -219,7 +219,7 @@ ${ImagePromptPolicy.sceneSkinTone}
 ${ReadingPropPolicy.forScene(scene.optString("action"), scene.optString("flow_action"), scene.optString("start_state"), scene.optString("end_state"))}
 Mouths closed in this still. Preserve all props and screen positions for the matching video.
 ${scene.optString("production_image_note").takeIf { it.isNotBlank() }?.let { "Local visual correction (keep scene lighting, identity, outfit, cast and start state): $it" }.orEmpty()}""".trim()
-            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,visiblePeople))
+            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",withWardrobeSources(command,visiblePeople,emptySet()),visiblePeople))
         }
     }
     fun withCameraNote(command: String, addition: String): String {
