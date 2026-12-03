@@ -78,7 +78,8 @@ internal object GenreCharacterNames {
             if (standEnabled(category, categoryId)) {
                 val ownerId = if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id
                 val binding = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.find(ownerId))
-                actor.put("stand_owner_id", binding.humanId)
+                actor.put("signature_outfit", requireNotNull(StandBattleCostumeRegistry.outfit(entry.alias)))
+                    .put("stand_owner_id", binding.humanId)
                     .put("costume_id", binding.costumeId)
                     .put("stand_id", binding.standId.orEmpty())
                     .put("stand_power_contract", binding.standId?.let { UnifiedPowerRegistry.standDirection(it) }.orEmpty())
