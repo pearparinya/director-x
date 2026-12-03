@@ -167,7 +167,8 @@ class StudioActivity : AppCompatActivity() {
             val pendingId=prefs.getString("pending_kotlin_project",null)
             if(pendingId!=null) showPendingStoryProgress()
             val progressId=pendingId ?: project.name
-            val status=if(pendingId==null) readGeminiStatus() else runCatching { GeminiStoryFiles.read(File(base,"$pendingId/gemini_job/status.json")) }.getOrNull()
+            val progressFolder=if(pendingId==null) project else File(base,pendingId)
+            val status=readGeminiStatus(progressFolder)
             val alive=GeminiStoryService.running && GeminiStoryService.projectId==progressId
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
@@ -177,7 +178,7 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
-            geminiLiveDialog?.text=geminiStatusText(status,true)+if(status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
+            geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
         }
@@ -6913,19 +6914,21 @@ $context"""
                 }.start()
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
-    private fun readGeminiStatus(): JSONObject? = runCatching { GeminiStoryFiles.read(File(project,"gemini_job/status.json")) }.getOrNull()?.apply {
-        val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
+    private fun readGeminiStatus(folder: File=project): JSONObject? = runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/status.json")) }.getOrNull()?.apply {
+        val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
         if(spec?.optBoolean("kotlin_story")==true) { put("provider","kotlin"); put("hybrid",false) }
     }
-    private fun geminiStatusText(status: JSONObject?,details: Boolean=false): String {
-        if(status==null) return "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
-        val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
-        val outline=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/outline.json")) }.getOrNull()
-        val saved=runCatching { GeminiStoryFiles.read(File(project,"story.json")) }.getOrNull()
+    private fun geminiStatusText(status: JSONObject?,details: Boolean=false,folder: File=project): String {
+        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "Kotlin • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
+        val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
+        val outline=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/outline.json")) }.getOrNull()
+        val saved=runCatching { GeminiStoryFiles.read(File(folder,"story.json")) }.getOrNull()
         val channel=spec?.optString("channel")?.takeIf { it.isNotBlank() } ?: saved?.optString("channel")?.takeIf { it.isNotBlank() } ?: "ยังไม่ระบุ"
         val title=outline?.optString("title")?.takeIf { it.isNotBlank() } ?: saved?.optString("title")?.takeIf { it.isNotBlank() } ?: "กำลังตั้งชื่อเรื่อง"
         val category=spec?.optString("category")?.takeIf { it.isNotBlank() } ?: saved?.optString("category")?.takeIf { it.isNotBlank() } ?: "ยังไม่ระบุ"
-        return "ช่อง: $channel\nหมวด: ${DisplayText.category(category)}\nเรื่อง: $title\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==project.name,details=details)
+        val topic=spec?.optString("story_situation").orEmpty().trim()
+        val storyTitle=HomeStoryLabels.title(HomeStoryLabels.category(category,topic,title),title)
+        return "ช่อง: $channel\nหมวดหลัก: ${DisplayText.category(category)}\nหมวดเรื่อง: ${topic.ifBlank { "ยังไม่ระบุ" }}\nชื่อเรื่อง: $storyTitle\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==folder.name,details=details)
     }
     private fun geminiSettings(afterSave: (() -> Unit)?=null) {
         val providers=StoryProvider.activeProviders
