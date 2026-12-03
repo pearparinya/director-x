@@ -29,6 +29,14 @@ class RegistryCostumeRegressionTest {
             assertTrue(prompt.contains(outfit))
             assertTrue(prompt.contains("PERMANENT REGISTERED COSTUMES"))
             assertFalse(prompt.contains("ORIGINAL MASTER APPEARANCE"))
+            val flow = SimpleProductionCommands.registeredFlowWardrobe("Start frame", resolved)
+            assertTrue(flow.contains(outfit))
+            assertTrue(flow.contains("do not redesign"))
+            val later = KotlinStoryAuthor(spec, 2, 8, listOf(actor), false)
+                .batch(2, 1, 1).getJSONArray("scenes").getJSONObject(0)
+                .getJSONArray("characters").getJSONObject(0)
+            assertEquals(outfit, later.getString("outfit"))
+            assertEquals(entry.alias, later.getString("genre_name"))
 
         }
     }
