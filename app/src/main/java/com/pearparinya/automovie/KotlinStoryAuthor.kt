@@ -157,7 +157,7 @@ internal class KotlinStoryAuthor(
                 .put("outfit", outfit).put("visual_description", appearance)
                 .put("screen_position", position).put("performance", performance)
             // Preserve registry bindings through local scene checkpoints and downstream exports.
-            listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract").forEach { key ->
+            listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract", "stand_owner_id", "stand_id", "costume_id").forEach { key ->
                 if (actor.has(key)) person.put(key, actor.get(key))
             }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
