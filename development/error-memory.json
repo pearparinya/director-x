@@ -16,5 +16,10 @@
   {
     "lesson": "Control Center PR report is a point-in-time snapshot; recheck live exact-head CI before release.",
     "evidence": "artifact 15494055196"
+  },
+  {
+    "lesson": "Changing the facts of a confirmed workflow draft must invalidate cast confirmation before persistence while retaining the actor selection.",
+    "evidence": "SW-617-RECOVERY / stepThreeVerifiedMasterRecovery",
+    "status": "6.98/1314 implementation and reopen regression added. Local release configuration and three diagnostic tests passed. Device regression, exact-head CI, signed upgrade and delivery pending."
   }
 ]

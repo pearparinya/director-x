@@ -9161,7 +9161,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             createDialog.setOnDismissListener { if(prefs.contains(draftKey)) saveDraft() }
             premise.addTextChangedListener(object: android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { saveDraft() }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    castProposalPending = true
+                    saveDraft()
+                }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             episodes.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
@@ -9201,7 +9204,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
                     if(!readyToCreate) {
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
-                        if(restoredConfirmed && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
+                        if(restoredConfirmed && !castProposalPending && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
                     }
                     if(!workflow.canResume(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !castProposalPending && selectedActors.all { !suggestedRoles[it].isNullOrBlank() },!automaticEquipmentUnresolved,autoRunning || GeminiStoryService.running)) { readyToCreate=false; showMenuNotice("ยังสร้างบทไม่ได้ • ตรวจการยืนยันตัวละคร บทบาท และอุปกรณ์อีกครั้ง",null); return@setOnClickListener }
                     if(!workflow.begin(storyReady(),readyToCreate && selectedActors.isNotEmpty() && !automaticEquipmentUnresolved,autoRunning)) return@setOnClickListener
