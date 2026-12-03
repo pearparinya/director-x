@@ -22,6 +22,14 @@ class RegistryCostumeRegressionTest {
             assertEquals(outfit, person.getString("outfit"))
             assertEquals(outfit, person.getString("signature_outfit"))
             assertEquals(entry.alias, person.getString("genre_name"))
+            val resolved = SimpleProductionCommands.permanentCast(spec, listOf(JSONObject(person.toString()).put("outfit", "wrong outfit").put("wardrobe_source", "MASTER_OUTFIT")))
+            assertEquals(outfit, resolved.single().getString("outfit"))
+            assertTrue(resolved.single().getBoolean("registry_costume_locked"))
+            val prompt = SimpleProductionCommands.withWardrobeSources("Image or poster", resolved, setOf("TEST_MASTER"))
+            assertTrue(prompt.contains(outfit))
+            assertTrue(prompt.contains("PERMANENT REGISTERED COSTUMES"))
+            assertFalse(prompt.contains("ORIGINAL MASTER APPEARANCE"))
+
         }
     }
 }
