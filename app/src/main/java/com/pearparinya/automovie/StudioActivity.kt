@@ -9129,26 +9129,32 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
             panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nKotlin สร้างบทในเครื่องโดยไม่ใช้ API • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
             stepHeader("3","สร้างบท • Kotlin",Color.rgb(157,101,26))
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
-                .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
-                .setNegativeButton("ยกเลิก",null).showNavigationDirector()
-            val actionBar = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as LinearLayout
-            @android.annotation.SuppressLint("RestrictedApi")
-            val nativeButtonBar = actionBar as? androidx.appcompat.widget.ButtonBarLayout
-            nativeButtonBar?.setAllowStacking(false)
-            actionBar.findViewById<android.view.View>(androidx.appcompat.R.id.spacer)?.visibility = android.view.View.GONE
-            for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
-                createDialog.getButton(which).apply {
-                    setSingleLine(false)
-                    ellipsize = null
-                    minHeight = dp(48)
-                    // Keep both native actions on one row. Labels can wrap within their own width.
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT,
-                        if (which == AlertDialog.BUTTON_POSITIVE) 2f else 1f).apply {
-                        setMargins(dp(2), 0, dp(2), 0)
-                    }
-                }
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ScrollView(context).apply { addView(panel) },
+                    LinearLayout.LayoutParams(-1, 0, 1f))
             }
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                content.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
+                .setView(content).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
+                .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+            val nativeActions = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as android.view.ViewGroup
+            for (which in listOf(AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE)) {
+                val button = createDialog.getButton(which)
+                nativeActions.removeView(button)
+                button.setSingleLine(false)
+                button.ellipsize = null
+                button.minHeight = dp(48)
+                actions.addView(button, LinearLayout.LayoutParams(0, -2,
+                    if (which == AlertDialog.BUTTON_POSITIVE) 2f else 1f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                })
+            }
+            nativeActions.visibility = android.view.View.GONE
             if(sameDraft) {
                 premise.setText(saved.optString("facts"))
                 episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))
