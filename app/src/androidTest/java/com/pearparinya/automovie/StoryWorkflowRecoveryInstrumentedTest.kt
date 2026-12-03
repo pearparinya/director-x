@@ -320,6 +320,20 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 verifyPending()
                 scenario.recreate()
                 verifyPending()
+                java.io.File(job,"status.json").writeText(org.json.JSONObject().put("state","paused").put("provider","kotlin").toString())
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredMethod("reconcilePendingKotlinProject").apply { isAccessible=true }.invoke(activity)
+                    activity.javaClass.getDeclaredMethod("showPendingStoryProgress").apply { isAccessible=true }.invoke(activity)
+                    val dialog=activity.javaClass.getDeclaredField("pendingStoryPanel").apply { isAccessible=true }.get(activity) as androidx.appcompat.app.AlertDialog
+                    assertTrue(dialog.isShowing)
+                    assertTrue("Paused project must expose resume",dialog.getButton(-1).isShown)
+                    assertTrue(dialog.getButton(-1).isEnabled)
+                    assertFalse(dialog.getButton(-2).isShown)
+                    assertEquals(id,prefs.getString("pending_kotlin_project",null))
+                    assertEquals(old,prefs.getString("project",null))
+                    assertEquals("paused",org.json.JSONObject(java.io.File(job,"status.json").readText()).getString("state"))
+                }
             }
         } finally {
             val edit=prefs.edit()
