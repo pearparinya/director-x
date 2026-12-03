@@ -23,9 +23,6 @@ object StandCatalog {
 
     fun permitsOwner(channel: StandChannel, standId: String, ownerId: String): Boolean {
         if (find(standId) == null || ownerId.isBlank()) return false
-        if (channel == StandChannel.PIA) {
-            return (standId == SUPREME_ID) == (ownerId == PIEROS)
-        }
-        return true
+        return StandOwnershipRegistry.find(ownerId)?.standId == standId
     }
 }
