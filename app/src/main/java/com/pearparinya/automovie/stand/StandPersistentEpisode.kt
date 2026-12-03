@@ -37,7 +37,7 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
                 StandPlotJson.plots(item.optJSONArray("plots") ?: JSONArray()),
                 decodeBeats(item.optJSONArray("beats") ?: JSONArray())).also {
                     require(it.number == index + 1)
-                    val ownership = StandOwnership.restore(project, it.owners)
+                    val ownership = StandOwnership.restoreHistorical(project, it.owners)
                     require(it.beats.isEmpty() || StandStoryRules.validate(ownership, it.beats.map { beat -> beat.scene }))
                 }
         }
@@ -46,7 +46,7 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
         require(episode > 0)
         var state = emptyMap<String, WeaponStateMachine.State>()
         for (entry in history(project).filter { it.number < episode }) {
-            state = SceneWeaponLedger.replayBeats(StandOwnership.restore(project, entry.owners), entry.beats, state)
+            state = SceneWeaponLedger.replayBeats(StandOwnership.restoreHistorical(project, entry.owners), entry.beats, state)
         }
         return state
     }
