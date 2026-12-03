@@ -87,8 +87,15 @@ class StoryWorkflowProcessAcceptanceTest {
             inspect { dialog, facts ->
                 val step3 = dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3")
                 assertTrue("Verified MASTER must unlock step three", step3.isEnabled)
-                facts.setText("")
-                assertFalse(step3.isEnabled)
+                facts.setText("$marker edited")
+                assertFalse("Changed facts require a fresh cast review", step3.isEnabled)
+            }
+            inspect { dialog, facts ->
+                assertEquals("$marker edited", facts.text.toString())
+                assertFalse(dialog.window!!.decorView.findViewWithTag<android.view.View>("story_workflow_step_3").isEnabled)
+                val restored = org.json.JSONObject(requireNotNull(prefs.getString(key, null)))
+                assertFalse(restored.getBoolean("confirmed_cast"))
+                assertEquals(masterId, restored.getJSONArray("actors").getString(0))
             }
             seed("MISSING_MASTER_ACCEPTANCE")
             inspect { dialog, _ ->
