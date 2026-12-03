@@ -244,6 +244,11 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
         """.trimIndent()
     }
     private fun xml(value: String): String = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+    internal fun registeredFlowWardrobe(command: String, people: List<JSONObject>): String {
+        val locked = people.filter { it.optBoolean("registry_costume_locked") }
+        return if (locked.isEmpty()) command else command + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " +
+            locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
+    }
     fun videoTasks(story: JSONObject,number: Int): List<Task> {
         val weaponFrames = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) SceneWeaponLedger.replay(story) else emptyMap()
         val rows=episode(story,number).getJSONArray("scenes")
@@ -259,8 +264,7 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
             val baseCommand=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
             val originalPeople = FlowReferencePrompt.people(scene)
             val lockedPeople = permanentCast(story, originalPeople)
-            val locked = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) lockedPeople.filter { it.optString("outfit").isNotBlank() } else emptyList()
-            val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
+            val command = registeredFlowWardrobe(baseCommand, lockedPeople)
             Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",listOf(command,powerVisuals(story,lockedPeople),SceneWeaponLedger.direction(weaponFrames[number to n],lockedPeople,true)).filter { it.isNotBlank() }.joinToString("\n"))
         }
     }
