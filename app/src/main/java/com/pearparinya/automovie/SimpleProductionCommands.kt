@@ -56,7 +56,13 @@ $bindings
 For each listed character, use only their own attached MASTER for their identity, visible body, hairstyle, outfit, armor, headwear and accessories. Reproduce the distinctive colors, silhouette and details shown in that MASTER. If a helmet or mask covers the face, keep it closed: do not remove it, invent a visible face, or substitute an unhelmeted person. A covered face does not need a readable expression. Each three-view image shows ONE character, not multiple people. Never exchange identities or clothing between characters. This per-character instruction overrides generic face-only, scene outfit, wardrobe and expression instructions for the listed characters only. Follow the scene for action and pose without changing those appearances. Follow the supplied image order and generate directly. Visually compare each character to their own reference; similarity cannot be guaranteed."""
     }
     /** Resolve each character to one wardrobe source without changing the stored story. */
-    fun withWardrobeSources(command: String, people: List<JSONObject>, masterIds: Set<String>): String {
+    fun withWardrobeSources(command: String, people: List<JSONObject>, requestedMasterIds: Set<String>): String {
+        val registered = people.filter { it.optBoolean("registry_costume_locked") }
+        val masterIds = requestedMasterIds.filterNot { id ->
+            registered.any { referenceId(it.optString("master")).equals(id, true) }
+        }.toSet()
+        val registryDirection = if (registered.isEmpty()) "" else "\n\nPERMANENT REGISTERED COSTUMES — highest wardrobe priority; preserve these exact outfits, colors and accessories in every image. MASTER controls identity, not clothing for these characters:\n" +
+            registered.joinToString("\n") { it.getString("name") + ": " + it.getString("outfit") }
         val sceneOverrides=people.filter { person ->
             person.optString("wardrobe_source").equals("MASTER_OUTFIT",true) &&
                 masterIds.none { it.equals(referenceId(person.optString("master")),true) }
@@ -64,7 +70,7 @@ For each listed character, use only their own attached MASTER for their identity
         val resolved=command.lineSequence().filterNot { line ->
             sceneOverrides.any { line.startsWith("$it: MASTER_OUTFIT —") }
         }.joinToString("\n")
-        if(masterIds.isEmpty()) return resolved
+        if(masterIds.isEmpty()) return resolved+registryDirection
         var output=resolved.replace("Scene Outfit overrides MASTER clothing.","Use the per-character wardrobe source specified below.")
             .replace("Preserve each character’s hairstyle and recognizable physical features from their own MASTER. The scene controls clothing, pose and setting; do not copy MASTER clothing.","Preserve each character’s hairstyle and recognizable physical features from their own MASTER. The selected wardrobe source controls clothing; the scene controls pose and setting.")
             .replace("Use each approved Scene Outfit, not MASTER clothing.","Use the wardrobe source specified for each character below.")
@@ -83,16 +89,20 @@ For each listed character, use only their own attached MASTER for their identity
             locked.add(name to id)
         }
         require(locked.size==masterIds.size) { "แหล่งชุดไม่ตรงกับตัวละครที่เลือก กรุณาตรวจใหม่" }
-        return output+masterAppearanceLock(locked)
+        return output+masterAppearanceLock(locked)+registryDirection
     }
-    private fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
+    internal fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
         if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
         return people.map { person ->
             val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
-            val alias = GenreCharacterNames.entries[id]?.alias ?: person.optString("genre_name").ifBlank { person.optString("name") }
-            val outfit = CharacterCostumeRegistry.outfit(alias) ?: return@map person
-            if (person.optString("wardrobe_source").equals("MASTER_OUTFIT", true)) return@map person
-            JSONObject(person.toString()).put("outfit", outfit)
+            val alias = GenreCharacterNames.entries[id]?.alias
+                ?: person.optString("genre_name").ifBlank { person.optString("english_name") }.ifBlank { person.optString("name") }
+            val outfit = CharacterCostumeRegistry.outfit(alias)
+                ?: (listOf(GenreCharacterNames.presenter) + GenreCharacterNames.entries.values)
+                    .firstOrNull { it.reading == alias }?.let { CharacterCostumeRegistry.outfit(it.alias) }
+                ?: return@map person
+            JSONObject(person.toString()).put("outfit", outfit).put("signature_outfit", outfit)
+                .put("wardrobe_source", "SCENE_OUTFIT").put("registry_costume_locked", true)
         }
     }
     private fun cast(people: List<JSONObject>,poster: Boolean=false)=people.mapIndexed { i,p ->
@@ -161,7 +171,7 @@ ${powerVisuals(story,selected,true)}
 ${SceneReferencePolicy.wardrobeInstructions(JSONObject().put("characters",org.json.JSONArray(selected)))}
 $wardrobeContinuity
 ${WardrobeContext.image}
-${if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) "Design cinematic fashion coordinated with each actual bound STAND reference, never human MASTER clothing. Show bound STAND companions when listed in the references, beside their own owners; preserve their original armor. Never invent a missing STAND reference." else ""}
+${if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) "Preserve registered signature costumes; do not redesign fashion. Show bound STAND companions when listed in the references, beside their own owners; preserve their original armor. Never invent a missing STAND reference." else ""}
 Compose with every named face large enough, unobscured and clearly recognizable; keep all named faces in comparable focus even when depth differs. Preserve identity for each character equally. Show exactly ${selected.size} ${if(selected.size==1 && selected.first().optString("character_type").let { it.isBlank() || it=="human" }) "person" else "named characters"} from the listed references, each with their own MASTER; do not replace, merge, duplicate or invent named characters. Preserve nonhuman species, anatomy and markings. Never show extra people beyond the named cast, including crowds; other participants remain unseen off-camera.
 STORY CONTEXT FOR COMPOSITION ONLY — do not print this as visible text: $posterContext
 ${if(candidates.size>selected.size) "Only the ${selected.size} selected reference characters are included; review the cast before use." else ""}
@@ -172,7 +182,7 @@ ${BodyReferencePolicy.imageIdentityLock}
 ${ImagePromptPolicy.skinTone}
 GENRE TYPOGRAPHY: ${CoverTypography.genreStyle(DisplayText.category(story.optString("category")))}\nTEXT LAYOUT: ${CoverTypography.layout}\n${CoverTypography.safeZone(ratio)} Treat requested pixel dimensions as a target; check downloaded pixel size. Inspect each face, garment and all Thai text; missing or incorrect elements remain pending for correction.
 ${if(note.isBlank()) "" else "Local design note (cannot override lighting, exact text, safe area, identity or wardrobe): $note"}""".trim()
-            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,command,selected))
+            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,if(selected.any { it.optBoolean("registry_costume_locked") }) withWardrobeSources(command,selected,emptySet()) else command,selected))
         }
         if(number==firstEpisode(story)) for(ratio in listOf("9:16","16:9")) poster(true,ratio)
         if(!single) for(ratio in listOf("9:16","16:9")) poster(false,ratio)
@@ -209,7 +219,7 @@ ${ImagePromptPolicy.sceneSkinTone}
 ${ReadingPropPolicy.forScene(scene.optString("action"), scene.optString("flow_action"), scene.optString("start_state"), scene.optString("end_state"))}
 Mouths closed in this still. Preserve all props and screen positions for the matching video.
 ${scene.optString("production_image_note").takeIf { it.isNotBlank() }?.let { "Local visual correction (keep scene lighting, identity, outfit, cast and start state): $it" }.orEmpty()}""".trim()
-            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",command,visiblePeople))
+            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",if(visiblePeople.any { it.optBoolean("registry_costume_locked") }) withWardrobeSources(command,visiblePeople,emptySet()) else command,visiblePeople))
         }
     }
     fun withCameraNote(command: String, addition: String): String {
@@ -234,6 +244,11 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
         """.trimIndent()
     }
     private fun xml(value: String): String = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+    internal fun registeredFlowWardrobe(command: String, people: List<JSONObject>): String {
+        val locked = people.filter { it.optBoolean("registry_costume_locked") }
+        return if (locked.isEmpty()) command else command + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " +
+            locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
+    }
     fun videoTasks(story: JSONObject,number: Int): List<Task> {
         val weaponFrames = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) SceneWeaponLedger.replay(story) else emptyMap()
         val rows=episode(story,number).getJSONArray("scenes")
@@ -249,8 +264,7 @@ Return two separate images named ${vertical.id}.png and ${horizontal.id}.png. Re
             val baseCommand=runCatching { ShortFlowPrompt.build(spec,camera) }.getOrElse { "Flow prompt needs review: non-English scene direction." }
             val originalPeople = FlowReferencePrompt.people(scene)
             val lockedPeople = permanentCast(story, originalPeople)
-            val locked = if (GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) lockedPeople.filter { it.optString("outfit").isNotBlank() } else emptyList()
-            val command = if (locked.isEmpty()) baseCommand else baseCommand + "\nPreserve the reviewed start frame. Permanent wardrobe, do not redesign: " + locked.joinToString("; ") { it.getString("name") + ": " + it.getString("outfit") }
+            val command = registeredFlowWardrobe(baseCommand, lockedPeople)
             Task(id,"EP.$number | ซีน %03d | วิดีโอ 9:16 | 8 วินาที".format(n),"9:16",listOf(command,powerVisuals(story,lockedPeople),SceneWeaponLedger.direction(weaponFrames[number to n],lockedPeople,true)).filter { it.isNotBlank() }.joinToString("\n"))
         }
     }

@@ -2753,9 +2753,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val sourceKey=wardrobeSourceKey(project.name,id,masterDigests[id].orEmpty(),person)
             masterAppearance[id]=android.widget.CheckBox(this).apply {
                 val approved=castOutfit(person).attachment(project)!=null
-                isChecked=!approved && prefs.getBoolean(sourceKey,WardrobeEvidence.masterSelectedByDefault(person))
-                isEnabled=!approved
-                fun refreshSourceLabel() { text=if(isChecked) "แหล่งชุด: MASTER ของตัวละครนี้ ✓\nแตะเพื่อเปลี่ยนเป็นชุดตามบท" else "แหล่งชุด: ตามบท ✓\nแตะเพื่อใช้ชุดจาก MASTER" }
+                val registryLocked=person.optBoolean("registry_costume_locked")
+                isChecked=!registryLocked && !approved && prefs.getBoolean(sourceKey,WardrobeEvidence.masterSelectedByDefault(person))
+                isEnabled=!registryLocked && !approved
+                fun refreshSourceLabel() { text=if(registryLocked) "แหล่งชุด: ชุดประจำตัวจาก Registry (ล็อกแล้ว)" else if(isChecked) "แหล่งชุด: MASTER ของตัวละครนี้ ✓\nแตะเพื่อเปลี่ยนเป็นชุดตามบท" else "แหล่งชุด: ตามบท ✓\nแตะเพื่อใช้ชุดจาก MASTER" }
                 refreshSourceLabel()
                 setOnCheckedChangeListener { _,_ -> refreshSourceLabel() }
                 panel.addView(this)

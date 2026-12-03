@@ -107,12 +107,40 @@ internal class KotlinStoryAuthor(
     private fun scene(episode: Int, number: Int): JSONObject {
         val index = (episode - 1) * scenesPerEpisode + number - 1
         val beat = beat(index)
-        val actors = listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
+        val registeredGenre = GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
+        val actors = if (registeredGenre && !factual && cast.size > 2) {
+            val leadActor = cast.first()
+            val supporting = cast.drop(1)
+            val incident = beat.action + " " + beat.result + " " + beat.dialogue
+            val named = supporting.filter { actor ->
+                listOf("name", "genre_name", "genre_reading").any { key ->
+                    actor.optString(key).let { it.isNotBlank() && incident.contains(it, ignoreCase = true) }
+                }
+            }
+            val opponent = supporting.firstOrNull { actor ->
+                listOf("ศัตรู", "ขัดแย้ง", "คู่แข่ง", "antagonist", "rival").any {
+                    actor.optString("role").contains(it, ignoreCase = true)
+                }
+            } ?: supporting.first()
+            val ally = supporting.firstOrNull { actor ->
+                actor != opponent && listOf("พันธมิตร", "ช่วย", "เพื่อน", "ally", "support").any {
+                    actor.optString("role").contains(it, ignoreCase = true)
+                }
+            } ?: supporting.firstOrNull { it != opponent }
+            val phase = index.toDouble() / (total - 1).coerceAtLeast(1)
+            val participants = when {
+                index == 0 -> emptyList()
+                phase < 0.35 -> listOfNotNull(ally)
+                phase < 0.65 -> listOf(opponent)
+                else -> listOfNotNull(opponent, ally)
+            }
+            (listOf(leadActor) + named + participants).distinct()
+        } else listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
         val speaker = actors.first().optString("name")
         val speech = beat.dialogue.takeIf { index == 0 || it != beat(index - 1).dialogue }.orEmpty()
         val people = JSONArray()
         val descriptions = actors.mapIndexed { i, actor ->
-            val position = if (i == 0) "left foreground" else "right midground"
+            val position = when (i) { 0 -> "left foreground"; 1 -> "right midground"; 2 -> "center background"; else -> "distinct ensemble position ${i + 1}" }
             val outfit = actor.optString("signature_outfit").takeIf {
                 runCatching { AutoDirectorWardrobe.parts(it) }.isSuccess
             } ?: "Top: cotton shirt shade=cream #E9DFC8 sleeves=long-sleeve; Bottom: straight trousers shade=navy #253149; Shoes: flat sneakers shade=black #252525; Accessories: none"
@@ -128,6 +156,10 @@ internal class KotlinStoryAuthor(
             val person = JSONObject().put("name", actor.getString("name")).put("master", actor.getString("master"))
                 .put("outfit", outfit).put("visual_description", appearance)
                 .put("screen_position", position).put("performance", performance)
+            // Preserve registry bindings through local scene checkpoints and downstream exports.
+            listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract").forEach { key ->
+                if (actor.has(key)) person.put(key, actor.get(key))
+            }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
             people.put(person)
             "${actor.getString("name")} (${actor.getString("master")}): $appearance; $position; $outfit"

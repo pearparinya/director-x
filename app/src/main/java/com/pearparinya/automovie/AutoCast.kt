@@ -235,12 +235,14 @@ internal object AutoCast {
             }
             // A broad dramatic premise may not name any actors yet. Select registered
             // human leads locally before creative writing, without inventing MASTER IDs.
-            if (used.size < StoryCastPolicy.minimum) {
+            val registeredGenre = GenreCharacterNames.enabled(category, category)
+            val target = if (registeredGenre) 3 else StoryCastPolicy.minimum
+            if (used.size < target) {
                 val candidates=rows.filter { it.optString("id") !in used && it.optString("character_type") in setOf("","human") }
                     .sortedWith(compareByDescending<JSONObject> { matchingScore(it,premise,category) }.thenBy { it.getString("id") })
                 for (row in candidates) {
-                    if (used.size >= StoryCastPolicy.minimum) break
-                    add(row,if(used.isEmpty()) "ตัวละครหลัก" else "ตัวละครคู่ขัดแย้ง")
+                    if (used.size >= target) break
+                    add(row,when (used.size) { 0 -> "ตัวละครหลัก"; 1 -> "ตัวละครคู่ขัดแย้ง"; else -> "พันธมิตรผู้ช่วยคลี่คลายเหตุการณ์" })
                 }
             }
             StoryCastPolicy.requireCast(used)
