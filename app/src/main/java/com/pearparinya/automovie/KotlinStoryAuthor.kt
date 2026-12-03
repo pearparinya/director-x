@@ -128,6 +128,10 @@ internal class KotlinStoryAuthor(
             val person = JSONObject().put("name", actor.getString("name")).put("master", actor.getString("master"))
                 .put("outfit", outfit).put("visual_description", appearance)
                 .put("screen_position", position).put("performance", performance)
+            // Preserve registry bindings through local scene checkpoints and downstream exports.
+            listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract").forEach { key ->
+                if (actor.has(key)) person.put(key, actor.get(key))
+            }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
             people.put(person)
             "${actor.getString("name")} (${actor.getString("master")}): $appearance; $position; $outfit"
