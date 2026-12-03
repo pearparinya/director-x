@@ -140,19 +140,40 @@ class StudioActivity : AppCompatActivity() {
         val waiting=valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true &&
             state !in setOf("failed","paused","complete") && started>0L && age in 0L..120000L
         if(waiting) return
+        if(valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true && state!="complete") return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
             { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
+    }
+    private fun refreshPendingControls(dialog: AlertDialog, status: JSONObject?, alive: Boolean) {
+        val age=System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)
+        val state=status?.optString("state")
+        val canResume=!GeminiStoryService.running && !alive && state!="complete" &&
+            (state in setOf("paused","failed") || age>120000L)
+        dialog.getButton(-1)?.apply { isEnabled=canResume; visibility=if(canResume) android.view.View.VISIBLE else android.view.View.GONE }
+        dialog.getButton(-2)?.apply { isEnabled=alive; visibility=if(alive) android.view.View.VISIBLE else android.view.View.GONE }
     }
     private var pendingStoryPanel: AlertDialog? = null
     private fun showPendingStoryProgress() {
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,15f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
+        val live=progressLine(panel,14f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
-            .setView(panel).setCancelable(false).create()
-        dialog.show()
+            .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
+            .setPositiveButton("ทำต่อ",null).setNegativeButton("พักงาน",null).showDirector()
+        dialog.getButton(-1).setOnClickListener {
+            val id=prefs.getString("pending_kotlin_project",null) ?: return@setOnClickListener
+            if(!Regex("[a-zA-Z0-9-]+").matches(id) || GeminiStoryService.running) return@setOnClickListener
+            val folder=File(base,id)
+            if(File(folder,"gemini_job/spec.json").isFile && startGeminiJob(folder)) prefs.edit().putLong("pending_kotlin_started",System.currentTimeMillis()).apply()
+        }
+        dialog.getButton(-2).setOnClickListener {
+            val id=prefs.getString("pending_kotlin_project",null) ?: return@setOnClickListener
+            if(GeminiStoryService.running && GeminiStoryService.projectId==id) startService(Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.CANCEL).putExtra("project",id))
+        }
         pendingStoryPanel=dialog
+        val pendingId=prefs.getString("pending_kotlin_project",null)
+        refreshPendingControls(dialog,pendingId?.let { readGeminiStatus(File(base,it)) },GeminiStoryService.running && GeminiStoryService.projectId==pendingId)
         val previousPage = root
         previousPage.visibility = android.view.View.INVISIBLE
         dialog.setOnDismissListener {
@@ -167,7 +188,8 @@ class StudioActivity : AppCompatActivity() {
             val pendingId=prefs.getString("pending_kotlin_project",null)
             if(pendingId!=null) showPendingStoryProgress()
             val progressId=pendingId ?: project.name
-            val status=if(pendingId==null) readGeminiStatus() else runCatching { GeminiStoryFiles.read(File(base,"$pendingId/gemini_job/status.json")) }.getOrNull()
+            val progressFolder=if(pendingId==null) project else File(base,pendingId)
+            val status=readGeminiStatus(progressFolder)
             val alive=GeminiStoryService.running && GeminiStoryService.projectId==progressId
             geminiStatusView?.text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
             miniStoryBar?.show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
@@ -177,7 +199,8 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
-            geminiLiveDialog?.text=geminiStatusText(status,true)+if(status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
+            pendingStoryPanel?.let { refreshPendingControls(it,status,alive) }
+            geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
         }
@@ -6913,19 +6936,21 @@ $context"""
                 }.start()
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
-    private fun readGeminiStatus(): JSONObject? = runCatching { GeminiStoryFiles.read(File(project,"gemini_job/status.json")) }.getOrNull()?.apply {
-        val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
+    private fun readGeminiStatus(folder: File=project): JSONObject? = runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/status.json")) }.getOrNull()?.apply {
+        val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
         if(spec?.optBoolean("kotlin_story")==true) { put("provider","kotlin"); put("hybrid",false) }
     }
-    private fun geminiStatusText(status: JSONObject?,details: Boolean=false): String {
-        if(status==null) return "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
-        val spec=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull()
-        val outline=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/outline.json")) }.getOrNull()
-        val saved=runCatching { GeminiStoryFiles.read(File(project,"story.json")) }.getOrNull()
+    private fun geminiStatusText(status: JSONObject?,details: Boolean=false,folder: File=project): String {
+        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "Kotlin • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
+        val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
+        val outline=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/outline.json")) }.getOrNull()
+        val saved=runCatching { GeminiStoryFiles.read(File(folder,"story.json")) }.getOrNull()
         val channel=spec?.optString("channel")?.takeIf { it.isNotBlank() } ?: saved?.optString("channel")?.takeIf { it.isNotBlank() } ?: "ยังไม่ระบุ"
         val title=outline?.optString("title")?.takeIf { it.isNotBlank() } ?: saved?.optString("title")?.takeIf { it.isNotBlank() } ?: "กำลังตั้งชื่อเรื่อง"
         val category=spec?.optString("category")?.takeIf { it.isNotBlank() } ?: saved?.optString("category")?.takeIf { it.isNotBlank() } ?: "ยังไม่ระบุ"
-        return "ช่อง: $channel\nหมวด: ${DisplayText.category(category)}\nเรื่อง: $title\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==project.name,details=details)
+        val topic=spec?.optString("story_situation").orEmpty().trim()
+        val storyTitle=HomeStoryLabels.title(HomeStoryLabels.category(category,topic,title),title)
+        return "ช่อง: $channel\nหมวดหลัก: ${DisplayText.category(category)}\nหมวดเรื่อง: ${topic.ifBlank { "ยังไม่ระบุ" }}\nชื่อเรื่อง: $storyTitle\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==folder.name,details=details)
     }
     private fun geminiSettings(afterSave: (() -> Unit)?=null) {
         val providers=StoryProvider.activeProviders
@@ -8491,7 +8516,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val sameDraft=saved.optString("channel")==chosenChannel && saved.optInt("category",-1)==index && saved.optString("topic")==selectedStoryTopic && saved.optString("format")==format && saved.optInt("seconds")==seconds
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
-            panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
+            panel.addView(TextView(this).apply { text="หมวดหลัก: ${DisplayText.category(categories[index])}\nหมวดเรื่อง: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
             val stepRows=linkedMapOf<String,android.view.View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
@@ -8500,8 +8525,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setPadding(dp(12),dp(8),dp(12),dp(8))
                     background=GradientDrawable().apply { setColor(color); cornerRadius=dp(12).toFloat() }
                 }
-                row.addView(TextView(this).apply { text=number; textSize=30f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
-                row.addView(TextView(this).apply { text=label; textSize=17f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+                row.addView(TextView(this).apply { text=number; textSize=22f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
+                row.addView(TextView(this).apply { text=label; textSize=16f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
                 row.tag="story_workflow_step_"+number
                 stepRows[number]=row
                 panel.addView(row,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10); bottomMargin=dp(6) })
