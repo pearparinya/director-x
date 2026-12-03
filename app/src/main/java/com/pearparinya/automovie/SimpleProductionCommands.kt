@@ -182,7 +182,7 @@ ${BodyReferencePolicy.imageIdentityLock}
 ${ImagePromptPolicy.skinTone}
 GENRE TYPOGRAPHY: ${CoverTypography.genreStyle(DisplayText.category(story.optString("category")))}\nTEXT LAYOUT: ${CoverTypography.layout}\n${CoverTypography.safeZone(ratio)} Treat requested pixel dimensions as a target; check downloaded pixel size. Inspect each face, garment and all Thai text; missing or incorrect elements remain pending for correction.
 ${if(note.isBlank()) "" else "Local design note (cannot override lighting, exact text, safe area, identity or wardrobe): $note"}""".trim()
-            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,withWardrobeSources(command,selected,emptySet()),selected))
+            add(Task(id,"$label | ${if(ratio=="9:16") "แนวตั้ง" else "แนวนอน"} $ratio",ratio,if(selected.any { it.optBoolean("registry_costume_locked") }) withWardrobeSources(command,selected,emptySet()) else command,selected))
         }
         if(number==firstEpisode(story)) for(ratio in listOf("9:16","16:9")) poster(true,ratio)
         if(!single) for(ratio in listOf("9:16","16:9")) poster(false,ratio)
@@ -219,7 +219,7 @@ ${ImagePromptPolicy.sceneSkinTone}
 ${ReadingPropPolicy.forScene(scene.optString("action"), scene.optString("flow_action"), scene.optString("start_state"), scene.optString("end_state"))}
 Mouths closed in this still. Preserve all props and screen positions for the matching video.
 ${scene.optString("production_image_note").takeIf { it.isNotBlank() }?.let { "Local visual correction (keep scene lighting, identity, outfit, cast and start state): $it" }.orEmpty()}""".trim()
-            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",withWardrobeSources(command,visiblePeople,emptySet()),visiblePeople))
+            add(Task(id,"EP.$number | ซีน %03d | แนวตั้ง 9:16".format(n),"9:16",if(visiblePeople.any { it.optBoolean("registry_costume_locked") }) withWardrobeSources(command,visiblePeople,emptySet()) else command,visiblePeople))
         }
     }
     fun withCameraNote(command: String, addition: String): String {
