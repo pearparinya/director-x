@@ -16,7 +16,7 @@ class StandStoryProductionTest {
     }
     @Test fun existingOwnersPreserved() {
         val initial = StandOwnership.restore(StandProject(StandChannel.UNIVERSE, "existing"))
-            .assign("ST-001", "alice").assign("ST-002", "bob")
+            .assign("ST-001", "CHAR_103").assign("ST-002", "CHAR_138")
         val result = StandStoryProduction.generate(initial, StandStoryType.RIVALRY)
         assertEquals(initial.snapshot(), result.ownership.snapshot())
     }
