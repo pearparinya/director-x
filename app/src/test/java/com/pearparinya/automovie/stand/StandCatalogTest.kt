@@ -15,10 +15,11 @@ class StandCatalogTest {
         assertTrue(StandCatalog.permitsOwner(StandChannel.PIA, "ST-013", "PIEROS"))
         assertFalse(StandCatalog.permitsOwner(StandChannel.PIA, "ST-013", "OTHER"))
         assertFalse(StandCatalog.permitsOwner(StandChannel.PIA, "ST-001", "PIEROS"))
-        assertTrue(StandCatalog.permitsOwner(StandChannel.PIA, "ST-001", "OTHER"))
+        assertTrue(StandCatalog.permitsOwner(StandChannel.PIA, "ST-001", "CHAR_103"))
     }
-    @Test fun universeDoesNotInheritPiaLock() {
-        assertTrue(StandCatalog.permitsOwner(StandChannel.UNIVERSE, "ST-013", "OTHER"))
+    @Test fun universeRetainsCanonicalLock() {
+        assertFalse(StandCatalog.permitsOwner(StandChannel.UNIVERSE, "ST-013", "OTHER"))
+        assertTrue(StandCatalog.permitsOwner(StandChannel.UNIVERSE, "ST-013", "PIEROS"))
     }
     @Test fun invalidAssignmentsRejected() {
         for (channel in StandChannel.values()) {
