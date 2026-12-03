@@ -25,8 +25,8 @@ internal class SecondaryGenreControl(private val context: Activity, panel: Linea
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 request++
-                if(!allowApi || position!=1) { autoId=null; status.text=if(position==0) "ไม่มีแนวรอง" else "แนวรอง: ${labels[if(allowApi) position else position+1]}"; return }
-                val token=request; autoId=null; status.text="กำลังให้ AI เลือกแนวรอง…"
+                if(!allowApi || position!=1) { autoId=null; status.text=""; status.visibility=View.GONE; return }
+                val token=request; autoId=null; status.visibility=View.VISIBLE; status.text="กำลังให้ AI เลือกแนวรอง…"
                 val providers=StoryProvider.eligible(context).filter { it.hasKey(context) }
                 Thread {
                     val schema=JSONObject("""{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}""")
