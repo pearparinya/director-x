@@ -56,7 +56,13 @@ $bindings
 For each listed character, use only their own attached MASTER for their identity, visible body, hairstyle, outfit, armor, headwear and accessories. Reproduce the distinctive colors, silhouette and details shown in that MASTER. If a helmet or mask covers the face, keep it closed: do not remove it, invent a visible face, or substitute an unhelmeted person. A covered face does not need a readable expression. Each three-view image shows ONE character, not multiple people. Never exchange identities or clothing between characters. This per-character instruction overrides generic face-only, scene outfit, wardrobe and expression instructions for the listed characters only. Follow the scene for action and pose without changing those appearances. Follow the supplied image order and generate directly. Visually compare each character to their own reference; similarity cannot be guaranteed."""
     }
     /** Resolve each character to one wardrobe source without changing the stored story. */
-    fun withWardrobeSources(command: String, people: List<JSONObject>, masterIds: Set<String>): String {
+    fun withWardrobeSources(command: String, people: List<JSONObject>, requestedMasterIds: Set<String>): String {
+        val registered = people.filter { it.optBoolean("registry_costume_locked") }
+        val masterIds = requestedMasterIds.filterNot { id ->
+            registered.any { referenceId(it.optString("master")).equals(id, true) }
+        }.toSet()
+        val registryDirection = if (registered.isEmpty()) "" else "\n\nPERMANENT REGISTERED COSTUMES — highest wardrobe priority; preserve these exact outfits, colors and accessories in every image. MASTER controls identity, not clothing for these characters:\n" +
+            registered.joinToString("\n") { it.getString("name") + ": " + it.getString("outfit") }
         val sceneOverrides=people.filter { person ->
             person.optString("wardrobe_source").equals("MASTER_OUTFIT",true) &&
                 masterIds.none { it.equals(referenceId(person.optString("master")),true) }
@@ -64,7 +70,7 @@ For each listed character, use only their own attached MASTER for their identity
         val resolved=command.lineSequence().filterNot { line ->
             sceneOverrides.any { line.startsWith("$it: MASTER_OUTFIT —") }
         }.joinToString("\n")
-        if(masterIds.isEmpty()) return resolved
+        if(masterIds.isEmpty()) return resolved+registryDirection
         var output=resolved.replace("Scene Outfit overrides MASTER clothing.","Use the per-character wardrobe source specified below.")
             .replace("Preserve each character’s hairstyle and recognizable physical features from their own MASTER. The scene controls clothing, pose and setting; do not copy MASTER clothing.","Preserve each character’s hairstyle and recognizable physical features from their own MASTER. The selected wardrobe source controls clothing; the scene controls pose and setting.")
             .replace("Use each approved Scene Outfit, not MASTER clothing.","Use the wardrobe source specified for each character below.")
@@ -83,7 +89,7 @@ For each listed character, use only their own attached MASTER for their identity
             locked.add(name to id)
         }
         require(locked.size==masterIds.size) { "แหล่งชุดไม่ตรงกับตัวละครที่เลือก กรุณาตรวจใหม่" }
-        return output+masterAppearanceLock(locked)
+        return output+masterAppearanceLock(locked)+registryDirection
     }
     private fun permanentCast(story: JSONObject, people: List<JSONObject>): List<JSONObject> {
         if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
@@ -96,7 +102,7 @@ For each listed character, use only their own attached MASTER for their identity
                     .firstOrNull { it.reading == alias }?.let { CharacterCostumeRegistry.outfit(it.alias) }
                 ?: return@map person
             JSONObject(person.toString()).put("outfit", outfit).put("signature_outfit", outfit)
-                .put("wardrobe_source", "SCENE_OUTFIT")
+                .put("wardrobe_source", "SCENE_OUTFIT").put("registry_costume_locked", true)
         }
     }
     private fun cast(people: List<JSONObject>,poster: Boolean=false)=people.mapIndexed { i,p ->
