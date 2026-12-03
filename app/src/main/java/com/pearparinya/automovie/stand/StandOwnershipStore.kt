@@ -12,7 +12,7 @@ class StandOwnershipStore(private val preferences: SharedPreferences) {
     }
 
     fun save(state: StandOwnership): Boolean =
-        preferences.edit().putString(key(state.project), StandOwnershipCodec.encode(state)).commit()
+        !state.legacyReadOnly && preferences.edit().putString(key(state.project), StandOwnershipCodec.encode(state)).commit()
 }
 
 object StandOwnershipCodec {
@@ -28,6 +28,6 @@ object StandOwnershipCodec {
         require(json.getString("project") == project.projectId)
         val entries = json.getJSONObject("assignments")
         val assignments = entries.keys().asSequence().associateWith { entries.getString(it) }
-        return StandOwnership.restore(project, assignments)
+        return StandOwnership.restoreHistorical(project, assignments)
     }
 }
