@@ -9131,6 +9131,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             stepHeader("3","สร้างบท • Kotlin",Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
+                isFocusableInTouchMode = true
                 addView(ScrollView(context).apply { addView(panel) },
                     LinearLayout.LayoutParams(-1, 0, 1f))
             }
@@ -9155,6 +9156,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 })
             }
             nativeActions.visibility = android.view.View.GONE
+            createDialog.window?.apply {
+                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                val visible = android.graphics.Rect()
+                this@StudioActivity.window.decorView.getWindowVisibleDisplayFrame(visible)
+                if (visible.height() > 0) setLayout(attributes.width, (visible.height() * 0.80f).toInt())
+            }
             if(sameDraft) {
                 premise.setText(saved.optString("facts"))
                 episodes.setSelection(saved.optInt("episodes",0).coerceIn(0,episodes.count-1))

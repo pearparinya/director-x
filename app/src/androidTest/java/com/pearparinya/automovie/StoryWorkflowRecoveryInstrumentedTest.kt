@@ -105,7 +105,12 @@ class StoryWorkflowRecoveryInstrumentedTest {
                                 val rect = android.graphics.Rect()
                                 assertTrue("$label button hidden", button.getGlobalVisibleRect(rect))
                                 assertEquals("$label clipped button width", button.width, rect.width())
-                                assertEquals("$label clipped button height", button.height, rect.height())
+                                val ancestors = generateSequence<android.view.View>(button) { it.parent as? android.view.View }.joinToString { view ->
+                                    val visible = android.graphics.Rect()
+                                    view.getGlobalVisibleRect(visible)
+                                    "${view.javaClass.simpleName} ${view.width}x${view.height} visible=$visible"
+                                }
+                                assertEquals("$label clipped button height: $ancestors", button.height, rect.height())
                                 assertTrue("$label touch height", rect.height() >= 48 * activity.resources.displayMetrics.density)
                                 rect
                             }
