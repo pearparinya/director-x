@@ -107,12 +107,20 @@ internal class KotlinStoryAuthor(
     private fun scene(episode: Int, number: Int): JSONObject {
         val index = (episode - 1) * scenesPerEpisode + number - 1
         val beat = beat(index)
-        val actors = listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
+        val registeredGenre = GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
+        val actors = if (registeredGenre && !factual && cast.size > 2) {
+            val leadActor = cast.first()
+            val partner = cast[1 + index % (cast.size - 1)]
+            if (index == 0) listOf(leadActor)
+            else if (index == total - 1 || index % 4 == 2)
+                listOf(leadActor, partner, cast[1 + (index + 1) % (cast.size - 1)]).distinct()
+            else listOf(leadActor, partner)
+        } else listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
         val speaker = actors.first().optString("name")
         val speech = beat.dialogue.takeIf { index == 0 || it != beat(index - 1).dialogue }.orEmpty()
         val people = JSONArray()
         val descriptions = actors.mapIndexed { i, actor ->
-            val position = if (i == 0) "left foreground" else "right midground"
+            val position = when (i) { 0 -> "left foreground"; 1 -> "right midground"; else -> "center background" }
             val outfit = actor.optString("signature_outfit").takeIf {
                 runCatching { AutoDirectorWardrobe.parts(it) }.isSuccess
             } ?: "Top: cotton shirt shade=cream #E9DFC8 sleeves=long-sleeve; Bottom: straight trousers shade=navy #253149; Shoes: flat sneakers shade=black #252525; Accessories: none"
