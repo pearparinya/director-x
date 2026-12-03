@@ -89,10 +89,14 @@ For each listed character, use only their own attached MASTER for their identity
         if (!GenreCharacterNames.enabled(story.optString("category"), story.optString("category_id"))) return people
         return people.map { person ->
             val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
-            val alias = GenreCharacterNames.entries[id]?.alias ?: person.optString("genre_name").ifBlank { person.optString("name") }
-            val outfit = CharacterCostumeRegistry.outfit(alias) ?: return@map person
-            if (person.optString("wardrobe_source").equals("MASTER_OUTFIT", true)) return@map person
-            JSONObject(person.toString()).put("outfit", outfit)
+            val alias = GenreCharacterNames.entries[id]?.alias
+                ?: person.optString("genre_name").ifBlank { person.optString("english_name") }.ifBlank { person.optString("name") }
+            val outfit = CharacterCostumeRegistry.outfit(alias)
+                ?: (listOf(GenreCharacterNames.presenter) + GenreCharacterNames.entries.values)
+                    .firstOrNull { it.reading == alias }?.let { CharacterCostumeRegistry.outfit(it.alias) }
+                ?: return@map person
+            JSONObject(person.toString()).put("outfit", outfit).put("signature_outfit", outfit)
+                .put("wardrobe_source", "SCENE_OUTFIT")
         }
     }
     private fun cast(people: List<JSONObject>,poster: Boolean=false)=people.mapIndexed { i,p ->
