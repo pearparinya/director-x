@@ -58,38 +58,74 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val originalSize = shell("wm size")
         val originalDensity = shell("wm density")
         val originalFont = shell("settings get system font_scale")
+        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val draftKey = "story_workflow_draft_true"
+        val priorDraft = prefs.getString(draftKey, null)
         try {
-            shell("wm size 640x1120")
-            shell("wm density 320")
-            shell("settings put system font_scale 1.3")
-            instrumentation.waitForIdleSync()
-            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    val config = activity.resources.configuration
-                    assertTrue("Expected compact width, got ${config.screenWidthDp}", config.screenWidthDp in 300..320)
-                    assertEquals(1.3f, config.fontScale, 0.01f)
-                    val root = activity.window.decorView
-                    assertTrue(root.width > 0)
-                    assertTrue(root.height > 0)
-                    val method = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
-                    method.isAccessible = true
-                    var inspected = false
-                    val inspect: (androidx.appcompat.app.AlertDialog) -> Unit = { dialog ->
-                        try {
-                            val decor = dialog.window!!.decorView
-                            for (step in 1..3) assertNotNull(decor.findViewWithTag<android.view.View>("story_workflow_step_"+step))
-                            val button = dialog.getButton(-1)
-                            assertEquals(android.view.View.VISIBLE, button.visibility)
-                            assertTrue(button.text.isNotBlank())
-                            inspected = true
-                        } finally { dialog.dismiss() }
+            for (width in listOf(411, 320)) for (scale in listOf(1f, 1.3f)) {
+                shell("wm size ${width * 2}x1400")
+                shell("wm density 320")
+                shell("settings put system font_scale $scale")
+                instrumentation.waitForIdleSync()
+                for (id in listOf("pia_benefits", "cinema_stand")) {
+                    prefs.edit().remove(draftKey).commit()
+                    androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                        lateinit var dialog: androidx.appcompat.app.AlertDialog
+                        scenario.onActivity { activity ->
+                            val config = activity.resources.configuration
+                            assertTrue("width=$width actual=${config.screenWidthDp}", config.screenWidthDp in width-2..width)
+                            assertEquals(scale, config.fontScale, 0.01f)
+                            val open = activity.javaClass.getDeclaredMethod("flowPlanning", Boolean::class.javaPrimitiveType, Integer::class.java, kotlin.jvm.functions.Function1::class.java)
+                            open.isAccessible = true
+                            val capture: (androidx.appcompat.app.AlertDialog) -> Unit = { dialog = it }
+                            val category = ChannelCatalog.allCategories.indexOfFirst { it.id == id }
+                            assertTrue(category >= 0)
+                            open.invoke(activity, true, category, capture)
+                        }
+                        instrumentation.waitForIdleSync()
+                        scenario.onActivity { activity ->
+                            val root = dialog.window!!.decorView
+                            val label = "$id ${width}dp font=$scale"
+                            fun measure(view: android.widget.TextView) {
+                                val layout = requireNotNull(view.layout) { "$label missing text layout: ${view.text}" }
+                                val available = view.width - view.compoundPaddingLeft - view.compoundPaddingRight
+                                assertTrue("$label empty layout", layout.lineCount > 0 && available > 0)
+                                assertTrue("$label clipped height: ${view.text}", layout.height <= view.height - view.compoundPaddingTop - view.compoundPaddingBottom)
+                                for (line in 0 until layout.lineCount) {
+                                    assertEquals("$label ellipsis: ${view.text}", 0, layout.getEllipsisCount(line))
+                                    assertTrue("$label clipped width: ${view.text}", layout.getLineWidth(line) <= available + 1f)
+                                }
+                                android.util.Log.i("SW617", "$label text=${view.text} bounds=${view.width}x${view.height} lines=${layout.lineCount}")
+                            }
+                            val rows = (1..3).map { root.findViewWithTag<android.widget.LinearLayout>("story_workflow_step_$it") }
+                            for (row in rows) for (index in 0 until row.childCount) measure(row.getChildAt(index) as android.widget.TextView)
+                            val buttons = listOf(dialog.getButton(-1), dialog.getButton(-2))
+                            val bounds = buttons.map { button ->
+                                measure(button)
+                                val rect = android.graphics.Rect()
+                                assertTrue("$label button hidden", button.getGlobalVisibleRect(rect))
+                                assertEquals("$label clipped button width", button.width, rect.width())
+                                val ancestors = generateSequence<android.view.View>(button) { it.parent as? android.view.View }.joinToString { view ->
+                                    val visible = android.graphics.Rect()
+                                    view.getGlobalVisibleRect(visible)
+                                    "${view.javaClass.simpleName} ${view.width}x${view.height} visible=$visible"
+                                }
+                                assertEquals("$label clipped button height: $ancestors", button.height, rect.height())
+                                assertTrue("$label touch height", rect.height() >= 48 * activity.resources.displayMetrics.density)
+                                rect
+                            }
+                            assertFalse("$label overlapping actions", android.graphics.Rect.intersects(bounds[0], bounds[1]))
+                            assertTrue(rows[0].isEnabled)
+                            assertEquals(id != "pia_benefits", rows[1].isEnabled)
+                            assertFalse(rows[2].isEnabled)
+                            assertEquals(rows[1].isEnabled, buttons.first().isEnabled)
+                            dialog.dismiss()
+                        }
                     }
-                    method.invoke(activity, true, 0, inspect)
-                    assertTrue("Production workflow dialog must open", inspected)
-
                 }
             }
         } finally {
+            prefs.edit().putString(draftKey, priorDraft).commit()
             val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
             val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
             shell("wm size " + (size ?: "reset"))
