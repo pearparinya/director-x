@@ -97,7 +97,11 @@ For each listed character, use only their own attached MASTER for their identity
             val id = person.optString("library_id").ifBlank { referenceId(person.optString("master")).substringBefore("_MASTER") }
             val alias = GenreCharacterNames.entries[id]?.alias
                 ?: person.optString("genre_name").ifBlank { person.optString("english_name") }.ifBlank { person.optString("name") }
-            val outfit = CharacterCostumeRegistry.outfit(alias)
+            val binding = com.pearparinya.automovie.stand.StandOwnershipRegistry.find(person.optString("stand_owner_id"))
+            val outfit = if (binding != null && GenreCharacterNames.standEnabled(story.optString("category"), story.optString("category_id"))) {
+                require(person.optString("costume_id") == binding.costumeId) { "Costume ID mismatch" }
+                requireNotNull(StandBattleCostumeRegistry.outfit(binding.alias))
+            } else CharacterCostumeRegistry.outfit(alias)
                 ?: (listOf(GenreCharacterNames.presenter) + GenreCharacterNames.entries.values)
                     .firstOrNull { it.reading == alias }?.let { CharacterCostumeRegistry.outfit(it.alias) }
                 ?: return@map person
