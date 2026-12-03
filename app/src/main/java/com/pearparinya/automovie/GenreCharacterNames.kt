@@ -54,6 +54,12 @@ internal object GenreCharacterNames {
                 ChannelCatalog.piaStand.name, ChannelCatalog.piaStand.label, ChannelCatalog.universeStand.name, ChannelCatalog.universeStand.label,
                 "แฟนตาซีและพลังพิเศษ", "แฟนตาซีและพลังเหนือธรรมชาติ")
         }
+    fun standEnabled(category: String, categoryId: String): Boolean =
+        listOf(category, categoryId).any { it in setOf(
+            ChannelCatalog.piaStand.id, ChannelCatalog.piaStand.name, ChannelCatalog.piaStand.label,
+            ChannelCatalog.universeStand.id, ChannelCatalog.universeStand.name, ChannelCatalog.universeStand.label,
+            "PIA_STAND", "UNIVERSE_STAND") }
+
     fun apply(category: String, categoryId: String, cast: JSONArray, presenterId: String) {
         if (!enabled(category, categoryId)) return
         for (i in 0 until cast.length()) {
@@ -69,6 +75,16 @@ internal object GenreCharacterNames {
                 .put("power_contract", UnifiedPowerRegistry.humanDirection(
                     if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id))
                 .put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
+            if (standEnabled(category, categoryId)) {
+                val ownerId = if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id
+                val binding = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.find(ownerId))
+                actor.put("stand_owner_id", binding.humanId)
+                    .put("costume_id", binding.costumeId)
+                    .put("stand_id", binding.standId.orEmpty())
+                    .put("preferred_stand_name", binding.standId?.let {
+                        com.pearparinya.automovie.stand.StandCatalog.find(it)?.name
+                    }.orEmpty())
+            }
         }
     }
 }
