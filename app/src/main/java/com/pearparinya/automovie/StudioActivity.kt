@@ -9137,7 +9137,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             }
             val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                // Reserve space below the fixed actions for dialog decor clipping on compact windows.
+                // The weighted scroll area absorbs this space, not the buttons' touch targets.
+                setPadding(dp(8), dp(4), dp(8), dp(20))
                 content.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
             val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
