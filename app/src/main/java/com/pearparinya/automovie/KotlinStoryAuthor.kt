@@ -134,13 +134,13 @@ internal class KotlinStoryAuthor(
                 phase < 0.65 -> listOf(opponent)
                 else -> listOfNotNull(opponent, ally)
             }
-            (listOf(leadActor) + named + participants).distinct().take(3)
+            (listOf(leadActor) + named + participants).distinct()
         } else listOf(cast[index % cast.size], cast[(index + 1) % cast.size]).distinct()
         val speaker = actors.first().optString("name")
         val speech = beat.dialogue.takeIf { index == 0 || it != beat(index - 1).dialogue }.orEmpty()
         val people = JSONArray()
         val descriptions = actors.mapIndexed { i, actor ->
-            val position = when (i) { 0 -> "left foreground"; 1 -> "right midground"; else -> "center background" }
+            val position = when (i) { 0 -> "left foreground"; 1 -> "right midground"; 2 -> "center background"; else -> "distinct ensemble position ${i + 1}" }
             val outfit = actor.optString("signature_outfit").takeIf {
                 runCatching { AutoDirectorWardrobe.parts(it) }.isSuccess
             } ?: "Top: cotton shirt shade=cream #E9DFC8 sleeves=long-sleeve; Bottom: straight trousers shade=navy #253149; Shoes: flat sneakers shade=black #252525; Accessories: none"
