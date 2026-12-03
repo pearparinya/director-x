@@ -23,19 +23,19 @@ class StandOwnerValidationTest {
         StandOwnership.restore(universe).requireOwner("ST-001", "other")
     }
 
-    @Test fun sameProjectIdDoesNotShareChannelOwnership() {
+    @Test fun sameProjectIdRetainsCanonicalOwnerAcrossChannels() {
         val a = StandOwnership.restore(pia)
-        val b = StandOwnership.restore(universe).assign("ST-013", "other")
+        val b = StandOwnership.restore(universe).assign("ST-013", "PIEROS")
         assertTrue(a.isOwner("ST-013", "PIEROS"))
-        assertTrue(b.isOwner("ST-013", "other"))
-        assertFalse(b.isOwner("ST-013", "PIEROS"))
+        assertFalse(b.isOwner("ST-013", "other"))
+        assertTrue(b.isOwner("ST-013", "PIEROS"))
     }
 
     @Test fun explicitAssignmentDoesNotMutatePreviousState() {
         val a = StandOwnership.restore(universe)
-        val b = a.assign("ST-001", "owner")
-        assertTrue(a.standsOf("owner").isEmpty())
-        assertEquals(setOf("ST-001"), b.standsOf("owner"))
+        val b = a.assign("ST-001", "CHAR_103")
+        assertTrue(a.standsOf("CHAR_103").isEmpty())
+        assertEquals(setOf("ST-001"), b.standsOf("CHAR_103"))
     }
 
     @Test fun blankOwnerNeverMatches() {
