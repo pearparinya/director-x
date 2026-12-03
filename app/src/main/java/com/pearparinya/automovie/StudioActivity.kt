@@ -160,8 +160,7 @@ class StudioActivity : AppCompatActivity() {
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
             .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
-            .setPositiveButton("ทำต่อ",null).setNegativeButton("พักงาน",null).create()
-        dialog.show()
+            .setPositiveButton("ทำต่อ",null).setNegativeButton("พักงาน",null).showDirector()
         dialog.getButton(-1).setOnClickListener {
             val id=prefs.getString("pending_kotlin_project",null) ?: return@setOnClickListener
             if(!Regex("[a-zA-Z0-9-]+").matches(id) || GeminiStoryService.running) return@setOnClickListener
@@ -8517,7 +8516,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val sameDraft=saved.optString("channel")==chosenChannel && saved.optInt("category",-1)==index && saved.optString("topic")==selectedStoryTopic && saved.optString("format")==format && saved.optInt("seconds")==seconds
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
-            panel.addView(TextView(this).apply { text="หมวด: ${categories[index]}\nสถานการณ์ตั้งต้น: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
+            panel.addView(TextView(this).apply { text="หมวดหลัก: ${DisplayText.category(categories[index])}\nหมวดเรื่อง: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
             val stepRows=linkedMapOf<String,android.view.View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
@@ -8526,8 +8525,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setPadding(dp(12),dp(8),dp(12),dp(8))
                     background=GradientDrawable().apply { setColor(color); cornerRadius=dp(12).toFloat() }
                 }
-                row.addView(TextView(this).apply { text=number; textSize=30f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
-                row.addView(TextView(this).apply { text=label; textSize=17f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+                row.addView(TextView(this).apply { text=number; textSize=22f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
+                row.addView(TextView(this).apply { text=label; textSize=16f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
                 row.tag="story_workflow_step_"+number
                 stepRows[number]=row
                 panel.addView(row,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10); bottomMargin=dp(6) })
