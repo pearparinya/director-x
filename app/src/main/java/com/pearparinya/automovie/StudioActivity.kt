@@ -1338,7 +1338,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val binding = humans.mapIndexed { i, pair -> "Human " + pair.first + " | attached image " + (i+1) + " | face, hair, beard and natural skin tone only; never copy MASTER clothing." } +
             stands.mapIndexed { i, ref -> "STAND " + ref.binding.standId + " | attached image " + (humans.size+i+1) + " | owner " + ref.binding.ownerId + " | preserve full original armor, anatomy and colors." }
         shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + (binding + costumes.mapIndexed { i, ref -> "COSTUME " + ref.costumeId + " | owner " + ref.humanId + " | attached image " + (humans.size + stands.size + i + 1) + " | clothing only" }).joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs,
-            lockedMasterDigests = stands.associate { it.binding.standId to it.binding.masterSha256 } +
+            lockedMasterDigests = (runCatching { ReferenceSnapshot.capture(humans) }.getOrElse { notice(it.message ?: "ตรวจ Human MASTER ไม่สำเร็จ"); return }) + stands.associate { it.binding.standId to it.binding.masterSha256 } +
                 costumes.associate { it.costumeId to it.sha256 })
     }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
@@ -1568,6 +1568,53 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 }.start()
             }.setNegativeButton("กลับ", null).showNavigationDirector()
     }
+    private fun standAssetVerificationCenter() {
+        Thread {
+            val result = runCatching {
+                val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+                val stands = com.pearparinya.automovie.stand.StandMasterStore(filesDir, com.pearparinya.automovie.stand.VerifiedStandMasters.records)
+                val costumes = standCostumeStore()
+                val rows = mutableListOf<Triple<String, String, String>>()
+                fun add(kind: String, id: String, file: File?) {
+                    val hash = runCatching {
+                        require(file != null && file.isFile && file.length() > 0)
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                        require(bounds.outWidth > 0 && bounds.outHeight > 0)
+                        file.inputStream().use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
+                    }.getOrNull()
+                    rows.add(Triple(kind, id, hash ?: "MISSING_OR_INVALID"))
+                }
+                entries.forEach { entry ->
+                    add("HUMAN", entry.humanId, runCatching { standHumanReferences(setOf(entry.humanId)).single().second }.getOrNull())
+                    entry.standId?.let { id -> add("STAND", id, runCatching { stands.verifiedFile(id) }.getOrNull()) }
+                    add("COSTUME", entry.costumeId, runCatching { costumes.verifiedFile(entry.humanId, entry.costumeId) }.getOrNull())
+                }
+                val duplicates = rows.filter { it.third != "MISSING_OR_INVALID" }.groupBy { it.third }.filterValues { it.size > 1 }.keys
+                val manifest = org.json.JSONArray()
+                rows.forEach { (kind, id, hash) ->
+                    manifest.put(org.json.JSONObject().put("kind", kind).put("id", id)
+                        .put("sha256", if (hash == "MISSING_OR_INVALID") org.json.JSONObject.NULL else hash)
+                        .put("status", when { hash == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"; hash in duplicates -> "DUPLICATE_BYTES"; else -> "PRESENT" }))
+                }
+                val summary = listOf("HUMAN", "STAND", "COSTUME").joinToString("\n") { kind ->
+                    val group = rows.filter { it.first == kind }
+                    kind + " " + group.count { it.third != "MISSING_OR_INVALID" && it.third !in duplicates } + "/" + group.size
+                }
+                summary + "\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง" to manifest.toString(2)
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    result.onSuccess { (summary, manifest) ->
+                        AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
+                            .setMessage(summary)
+                            .setPositiveButton("คัดลอก Manifest") { _, _ -> copyCommand(manifest) }
+                            .setNegativeButton("กลับ", null).showNavigationDirector()
+                    }.onFailure { notice("ตรวจ MASTER ไม่สำเร็จ: " + it.message) }
+                }
+            }
+        }.start()
+    }
     private fun standMasterMenu() {
         Thread {
             val result = runCatching { standMasterImporter.audit() }
@@ -1605,6 +1652,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.addView(TextView(this).apply { text=if(entries.isEmpty()) "คลังว่าง • เพิ่มภาพใหม่ผ่านเมนูตัวละคร" else "${entries.size} แผ่น • หนึ่งแผ่นต่อหนึ่งตัวละคร" })
             panel.addView(Button(this).apply { text="คลัง MASTER สแตนด์"; setOnClickListener { standMasterMenu() } })
+            panel.addView(Button(this).apply { text="ตรวจสอบ MASTER ทั้งโครงการ"; setOnClickListener { standAssetVerificationCenter() } })
             panel.addView(Button(this).apply { text="โครงการและเจ้าของสแตนด์"; setOnClickListener { standProjectMenu() } })
             val search=EditText(this).apply { hint="ค้นหา CHAR_001 หรือชื่อไฟล์"; isSingleLine=true; panel.addView(this) }
             val list=LinearLayout(this).apply { orientation=1 }
