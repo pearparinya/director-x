@@ -9,6 +9,37 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun aiGeographicResponseRejectsMissingOrChangedLocation() {
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "ai-geography-response")
+            val destination = StandWorldBuilder.homeLocation("CHAR_135")
+            val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN,
+                previousLocation = destination)
+            val expected = StandPersistentEpisode(1, "planned", story.ownership.snapshot(), story.vitals,
+                beats = story.beats, currentLocation = destination)
+            val vitals = org.json.JSONObject()
+            expected.vitals.forEach { (id, value) ->
+                vitals.put(id, org.json.JSONObject().put("health", value.health).put("energy", value.energy))
+            }
+            val location = org.json.JSONObject().put("country", destination.country)
+                .put("city", destination.city).put("environment", destination.environment)
+            val response = org.json.JSONObject().put("episode", expected.number).put("text", "AI narrative")
+                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                .put("current_location", location)
+            assertTrue(StandAiStoryValidation.validate(story.ownership, expected, response))
+            for ((field, wrong) in listOf("country" to "Thailand", "city" to "Satun", "environment" to "office")) {
+                val changed = org.json.JSONObject(response.toString())
+                changed.getJSONObject("current_location").put(field, wrong)
+                assertFalse(field, StandAiStoryValidation.validate(story.ownership, expected, changed))
+                changed.getJSONObject("current_location").remove(field)
+                assertFalse(field, StandAiStoryValidation.validate(story.ownership, expected, changed))
+            }
+            val missing = org.json.JSONObject(response.toString()).apply { remove("current_location") }
+            assertFalse(StandAiStoryValidation.validate(story.ownership, expected, missing))
+            assertTrue(StandAiStoryValidation.validate(story.ownership, expected.copy(currentLocation = null), missing))
+        }
+    }
+
     @Test fun sharedGeographyDialogRejectsBlankTravelAndReturnsSelectedDestination() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
