@@ -36,7 +36,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         method.invoke(activity, project, store, callback)
                     }
                     clickVisible(destination.country + " • " + destination.city)
-                    clickVisible("ยืนยัน")
+                    clickVisible("✅ ยืนยัน")
                     assertNull(received.get())
                     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
                     val root = requireNotNull(automation.rootInActiveWindow)
@@ -53,7 +53,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Follow a story lead")
                     }
                     assertTrue(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args))
-                    clickVisible("ยืนยัน")
+                    clickVisible("✅ ยืนยัน")
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                     assertEquals(destination.city, received.get()?.first?.city)
                     assertEquals(destination.country, received.get()?.first?.country)
