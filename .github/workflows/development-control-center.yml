@@ -11,7 +11,7 @@ permissions:
   pull-requests: read
   actions: read
 concurrency:
-  group: development-control-center
+  group: development-control-center-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 jobs:
   report:
