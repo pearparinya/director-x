@@ -39,7 +39,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
             for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label ||
                     (documentRow && it.contentDescription?.startsWith("$label,") == true)) }) {
                 var target: android.view.accessibility.AccessibilityNodeInfo? = node
-                while (target != null) {
+                while (!documentRow && target != null) {
                     if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
                     target = target.parent
                 }
