@@ -1382,8 +1382,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     @Volatile private var standPosterTestStores: Pair<com.pearparinya.automovie.stand.StandMasterStore, com.pearparinya.automovie.stand.CostumeMasterStore>? = null
     private var standPosterTestObserver: ((StandSceneMedia.CoverRequest) -> Unit)? = null
-    internal fun installStandPosterTest(stores: Pair<com.pearparinya.automovie.stand.StandMasterStore, com.pearparinya.automovie.stand.CostumeMasterStore>, observer: (StandSceneMedia.CoverRequest) -> Unit) {
+    @Volatile private var standPosterTestRecords: List<com.pearparinya.automovie.stand.StandMasterRecord>? = null
+    internal fun installStandPosterTest(stores: Pair<com.pearparinya.automovie.stand.StandMasterStore, com.pearparinya.automovie.stand.CostumeMasterStore>, records: List<com.pearparinya.automovie.stand.StandMasterRecord> = com.pearparinya.automovie.stand.VerifiedStandMasters.records, observer: (StandSceneMedia.CoverRequest) -> Unit) {
         check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standPosterTestRecords = records
         standPosterTestStores = stores
         standPosterTestObserver = observer
     }
@@ -1394,7 +1396,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 if (index < 2) {
                     Thread {
                         val result = runCatching {
-                            val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
+                            val records = standPosterTestRecords ?: com.pearparinya.automovie.stand.VerifiedStandMasters.records
                             val masters = standPosterTestStores?.first ?: com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
                             val owners = beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
                             val aspect = if (index == 0) com.pearparinya.automovie.stand.StandAspect.VERTICAL else com.pearparinya.automovie.stand.StandAspect.LANDSCAPE
