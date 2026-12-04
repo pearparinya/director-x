@@ -45,12 +45,18 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     activity.javaClass.getDeclaredMethod("standOwnerMenu", project.javaClass).apply { isAccessible = true }.invoke(activity, project)
                 }
                 instrumentation.waitForIdleSync()
-                val root = requireNotNull(instrumentation.uiAutomation.rootInActiveWindow)
                 fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
                     listOf(node.text?.toString().orEmpty()) + (0 until node.childCount).flatMap { index ->
                         node.getChild(index)?.let { labels(it) }.orEmpty()
                     }
-                val visible = labels(root).joinToString("\n")
+                val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+                var visible: String
+                do {
+                    visible = instrumentation.uiAutomation.rootInActiveWindow
+                        ?.let { labels(it).joinToString("\n") }.orEmpty()
+                    if ("legacy-rival" in visible) break
+                    android.os.SystemClock.sleep(100)
+                } while (android.os.SystemClock.uptimeMillis() < deadline)
                 assertTrue(visible, visible.contains("อ่านอย่างเดียว"))
                 assertTrue(visible, visible.contains("legacy-rival"))
                 assertTrue(visible, visible.contains("EP ที่บันทึกไว้"))

@@ -1204,12 +1204,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             val hash = com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream())
                             val rows = org.json.JSONArray(settings.getString("approved_costume_records_v3", "[]"))
                             val records = (0 until rows.length()).map { rows.getJSONObject(it) }
-                            require(records.none { it.getString("costumeId") == binding.costumeId }) { "ชุดนี้ลงทะเบียนแล้ว" }
+                            val previous = records.singleOrNull { it.getString("costumeId") == binding.costumeId }
+                            require(previous == null || (previous.getString("humanId") == owner && previous.getString("sha256") == hash)) {
+                                "ต้องใช้ไฟล์ต้นฉบับของชุดที่อนุมัติแล้ว"
+                            }
                             val record = com.pearparinya.automovie.stand.CostumeMasterRecord(owner, binding.costumeId, hash)
                             val existing = records.map { com.pearparinya.automovie.stand.CostumeMasterRecord(it.getString("humanId"), it.getString("costumeId"), it.getString("sha256")) }
-                            val store = com.pearparinya.automovie.stand.CostumeMasterStore(filesDir, existing + record)
+                            val store = com.pearparinya.automovie.stand.CostumeMasterStore(filesDir, if (previous == null) existing + record else existing)
                             check(store.importOriginal(owner, binding.costumeId, bytes.inputStream()))
-                            rows.put(org.json.JSONObject().put("humanId", owner).put("costumeId", binding.costumeId).put("sha256", hash))
+                            if (previous == null) rows.put(org.json.JSONObject().put("humanId", owner).put("costumeId", binding.costumeId).put("sha256", hash))
                             check(settings.edit().putString("approved_costume_records_v3", rows.toString()).commit())
                         }
                         notice(if (result.isSuccess) "ลงทะเบียนชุดสำเร็จ" else "ลงทะเบียนไม่สำเร็จ: " + result.exceptionOrNull()?.message)
@@ -1377,7 +1380,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
                                     3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
-                                    5 -> playMediaFile(File(folder,"clip.mp4"),"ฉาก "+beat.scene.number)
+                                    5 -> runCatching { StandSceneMedia.verifiedClip(folder, request) }
+                                        .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
+                                        .onFailure { notice("คลิปยังไม่ผ่านการตรวจสอบของฉากนี้") }
                                 }
                             }.setNegativeButton("กลับ") { _, _ -> standScenePromptMenu(ownership, beats, episode) }.showNavigationDirector()
                     }
