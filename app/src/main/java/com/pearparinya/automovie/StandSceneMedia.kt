@@ -18,6 +18,7 @@ internal object StandSceneMedia {
         val costumeRefs = costumes.requireReferences(owners)
         val prompt = buildString {
             appendLine("Photorealistic cinematic poster, aspect " + aspect.ratio)
+            appendLine("LOCATION PRIORITY: Depict one coherent location supported by the episode story context below, preserving its specified country, city, architecture and environment. FACE, COSTUME and STAND MASTER references supply identity, clothing and companion appearance only, never their backgrounds. Do not default to an office, meeting room or studio unless explicitly required by the episode. Do not combine unrelated locations into a collage.")
             if (costumeRefs.isNotEmpty()) appendLine(costumeDirection(costumeRefs))
             appendLine(StandSignatureFashion.direction(ownership, owners))
             appendLine(StandContinuityEngine.VISUAL_LOCK)
