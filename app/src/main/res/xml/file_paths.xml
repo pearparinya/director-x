@@ -13,4 +13,5 @@
         name="scene_reference_exports"
         path="scene_reference_exports/" />
     <cache-path name="movie_exports" path="movie_exports/" />
+    <cache-path name="master_exports" path="master_exports/" />
 </paths>
