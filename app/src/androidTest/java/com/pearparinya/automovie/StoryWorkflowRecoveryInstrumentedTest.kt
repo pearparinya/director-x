@@ -51,7 +51,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     if (!documentRow) return
                     android.os.SystemClock.sleep(600)
                     val window = automation.rootInActiveWindow
-                    if (window != null && window.packageName != "com.android.documentsui") return
+                    if (window?.packageName?.toString() == InstrumentationRegistry.getInstrumentation().targetContext.packageName) return
                     break
                 }
             }
@@ -75,7 +75,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val image = android.graphics.Bitmap.createBitmap(16, 24, android.graphics.Bitmap.Config.ARGB_8888)
         original.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
-        val fixtureName = "costume-ui.png"
+        val fixtureName = "costume-ui-${java.util.UUID.randomUUID()}.png"
         val resolver = context.contentResolver
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fixtureName)
@@ -125,7 +125,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     if (!approved) android.os.SystemClock.sleep(100)
                 } while (!approved && android.os.SystemClock.uptimeMillis() < approvalDeadline)
-                assertTrue("Costume approval dialog positive button must be actionable", approved)
+                assertTrue("Costume approval dialog positive button must be actionable; foreground=" + instrumentation.uiAutomation.rootInActiveWindow?.packageName, approved)
                 instrumentation.waitForIdleSync()
                 assertArrayEquals(original.readBytes(), master.readBytes())
                 val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
