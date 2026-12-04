@@ -64,6 +64,83 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun posterMenuCreatesVerifiedPromptAfterArchivedTravelBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "poster-success-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val root = java.io.File(context.cacheDir, "poster-success-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+            try {
+                val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN)
+                val archive = StandUniverseArchive(prefs)
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val first = StandPersistentEpisode(1, "Home", story.ownership.snapshot(), story.vitals,
+                    beats = story.beats, currentLocation = requireNotNull(story.currentLocation))
+                assertTrue(archive.append(project, emptyList(), first))
+                val next = StandStoryProduction.generate(story.ownership, StandStoryType.RIVALRY,
+                    priorVitals = story.vitals, previousLocation = destination)
+                val second = StandPersistentEpisode(2, "Travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination, travelReason = "Follow a story lead")
+                assertTrue(archive.append(project, listOf(first), second))
+                val saved = archive.history(project).last()
+                val owners = saved.beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
+                assertTrue(owners.isNotEmpty())
+                // Synthetic PNGs are verified against a test-only registry in cache, never production MASTERs.
+                fun fixture(index: Int): ByteArray {
+                    val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(0xff000000.toInt() or (index + 1))
+                    return try {
+                        java.io.ByteArrayOutputStream().use { out ->
+                            assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                            out.toByteArray()
+                        }
+                    } finally { bitmap.recycle() }
+                }
+                val standBytes = StandCatalog.all.mapIndexed { index, stand -> stand.id to fixture(index) }.toMap()
+                val records = standBytes.map { (id, bytes) -> StandMasterRecord(id, StandMasterIntegrity.digest(bytes.inputStream())) }
+                val masters = StandMasterStore(root, records)
+                standBytes.forEach { (id, bytes) -> assertTrue(masters.importOriginal(id, bytes.inputStream())) }
+                assertTrue(masters.ready())
+                val costumeBytes = owners.sorted().mapIndexed { index, owner -> owner to fixture(100 + index) }.toMap()
+                val costumeRecords = costumeBytes.map { (owner, bytes) ->
+                    CostumeMasterRecord(owner, requireNotNull(StandOwnershipRegistry.find(owner)).costumeId,
+                        StandMasterIntegrity.digest(bytes.inputStream()))
+                }
+                val costumes = CostumeMasterStore(root, costumeRecords)
+                costumeRecords.forEach { record ->
+                    assertTrue(costumes.importOriginal(record.humanId, record.costumeId, costumeBytes.getValue(record.humanId).inputStream()))
+                }
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    for (aspect in StandAspect.values()) {
+                        val received = java.util.concurrent.LinkedBlockingQueue<StandSceneMedia.CoverRequest>()
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes, records) { received.add(it) }
+                            val method = StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                            method.isAccessible = true
+                            method.invoke(activity, project)
+                        }
+                        clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                        clickVisible("สร้างโปสเตอร์ " + aspect.ratio)
+                        val request = requireNotNull(received.poll(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                            "No poster prompt for " + channel.id + "/" + aspect.ratio
+                        }
+                        assertTrue(request.prompt.contains("aspect " + aspect.ratio))
+                        assertTrue(request.prompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                        assertTrue(request.prompt.contains("structured location takes precedence"))
+                        assertTrue(request.prompt.contains("not character home cities or MASTER backgrounds"))
+                        assertEquals(owners, request.costumeReferences.map { it.humanId }.toSet())
+                        assertEquals(destination, archive.history(project).last().currentLocation)
+                        android.util.Log.i("PosterGeographicE2E", "PASS " + channel.id + "/" + aspect.ratio + " Tokyo")
+                    }
+                }
+            } finally {
+                root.deleteRecursively()
+                prefs.edit().remove("universe.v1:" + suffix).remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
     @Test fun posterGeographyAfterTravelBothChannelsAndRatios() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = java.io.File(context.cacheDir, "poster-geo-" + java.util.UUID.randomUUID()).apply { mkdirs() }
