@@ -1515,7 +1515,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val prompt = com.pearparinya.automovie.stand.StandAiNarrative.prompt(story, history.map { it.narrative }) +
                             "\nReturn text plus exact episode, owners and vitals: " +
                             JSONObject().put("episode",expected.number).put("owners",JSONObject(expected.owners)).put("vitals",vitals)
-                        val continuityPrompt = prompt + "\nTravel reason: " + (travelReason ?: "No relocation") + "\n" +
+                        val lockedLocation = requireNotNull(expected.currentLocation)
+                        val locationJson = JSONObject().put("country", lockedLocation.country).put("city", lockedLocation.city).put("environment", lockedLocation.environment)
+                        val continuityPrompt = prompt + "\nReturn exact current_location: " + locationJson + "\nTravel reason: " + (travelReason ?: "No relocation") + "\n" +
                             com.pearparinya.automovie.stand.StandUniverseMemory.context(history, arc, relationships) + "\n" +
                             com.pearparinya.automovie.stand.StandDynamicPlanning.context(series, history) +
                             "\nPreserve prior goals and plots. Return goals array (owner, objective, achieved) and plots array (id, description, opened, resolved nullable). Final episode must resolve all. Prior goals: " +
@@ -1532,7 +1534,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         listOf("profile_id","owner_id","weapon","event").forEach { weaponFields.put(it,JSONObject().put("type","string")) }
                         schema.getJSONObject("properties").put("weapon_events", JSONObject().put("type","array").put("items",
                             JSONObject().put("type","object").put("properties",weaponFields).put("required",JSONArray(listOf("scene","profile_id","owner_id","weapon","event")))))
-                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes").put("weapon_events"))
+                        schema.getJSONObject("properties").put("current_location", JSONObject().put("type","object").put("properties", JSONObject().put("country",JSONObject().put("type","string")).put("city",JSONObject().put("type","string")).put("environment",JSONObject().put("type","string"))).put("required",JSONArray(listOf("country","city","environment"))))
+                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes").put("weapon_events").put("current_location"))
                         val priorWeapons = archive.weaponStateBefore(project, expected.number)
                         val weaponGuide = "\nReturn ordered weapon_events (empty if unused), each with scene, profile_id, owner_id, weapon, event ACTIVATE/USE/DISMISS/KEEP. Only visible registered owners and summoned STANDs, exact registered weapon, activate before use. Prior state: " + priorWeapons +
                             "\nRegistered human weapons: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } +
