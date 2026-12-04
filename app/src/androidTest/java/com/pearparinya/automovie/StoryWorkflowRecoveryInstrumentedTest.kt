@@ -100,7 +100,18 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("Downloads")
                 clickVisible("List view")
                 clickVisible(fixtureName, documentRow = true)
-                clickVisible("✅ อนุมัติภาพชุด")
+                val approvalDeadline = android.os.SystemClock.uptimeMillis() + 15_000
+                var approved = false
+                do {
+                    val window = instrumentation.uiAutomation.rootInActiveWindow
+                    val title = window?.findAccessibilityNodeInfosByText("PIAROS • CST-001").orEmpty()
+                    val buttons = window?.findAccessibilityNodeInfosByViewId("android:id/button1").orEmpty()
+                    if (title.any { it.text?.toString() == "PIAROS • CST-001" }) {
+                        approved = buttons.any { it.isEnabled && it.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }
+                    }
+                    if (!approved) android.os.SystemClock.sleep(100)
+                } while (!approved && android.os.SystemClock.uptimeMillis() < approvalDeadline)
+                assertTrue("Costume approval dialog positive button must be actionable", approved)
                 instrumentation.waitForIdleSync()
                 assertArrayEquals(original.readBytes(), master.readBytes())
                 val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
