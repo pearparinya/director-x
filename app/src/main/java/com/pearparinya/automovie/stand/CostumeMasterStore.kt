@@ -48,6 +48,15 @@ class CostumeMasterStore(filesDir: File, records: List<CostumeMasterRecord>) {
         } finally { temp.delete() }
     }
 
+    data class Reference(val humanId: String, val costumeId: String, val sha256: String, val file: File)
+
+    /** Resolve exact reviewed image bytes, never substitute a face or Stand image. */
+    fun requireReferences(owners: Set<String>): List<Reference> = owners.sorted().map { owner ->
+        val binding = requireNotNull(StandOwnershipRegistry.find(owner)) { "Unknown costume owner: $owner" }
+        val file = requireNotNull(verifiedFile(owner, binding.costumeId)) { "Missing verified COSTUME MASTER: ${binding.costumeId}" }
+        Reference(owner, binding.costumeId, registry.getValue(binding.costumeId).sha256, file)
+    }
+
     fun missing(): List<String> = StandOwnershipRegistry.all.filter {
         verifiedFile(it.humanId, it.costumeId) == null
     }.map { it.costumeId }
