@@ -6,15 +6,18 @@ import java.io.InputStream
 import org.json.JSONArray
 
 internal object StandSceneMedia {
-    data class CoverRequest(val prompt: String, val references: List<StandOriginalReference>)
+    data class CoverRequest(val prompt: String, val references: List<StandOriginalReference>, val costumeReferences: List<CostumeMasterStore.Reference> = emptyList())
     fun coverRequest(ownership: StandOwnership, beats: List<StandStoryBeat>,
                      owners: Set<String>, records: List<StandMasterRecord>,
                      masters: StandMasterStore, aspect: StandAspect,
-                     initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()): CoverRequest {
+                     initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
+                     costumes: CostumeMasterStore? = null): CoverRequest {
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
+        val costumeRefs = costumes?.requireReferences(owners).orEmpty()
         val prompt = buildString {
             appendLine("Photorealistic cinematic poster, aspect " + aspect.ratio)
+            if (costumeRefs.isNotEmpty()) appendLine(costumeDirection(costumeRefs))
             appendLine(StandSignatureFashion.direction(ownership, owners))
             appendLine(StandContinuityEngine.VISUAL_LOCK)
             appendLine("For each owner, use their own attached STAND MASTER as the sole visual source for matching material accents, jewel motifs and armor-inspired tailoring. Keep the permanent garment silhouette and registered colors; never borrow another STAND palette. Human MASTER is facial identity only. Preserve original STAND colors exactly.")
@@ -38,24 +41,27 @@ internal object StandSceneMedia {
             appendLine("Poster weapon permission: " + selected.sorted().joinToString(" | ") { id -> id + if (id in active) ": active in story" else ": do not manifest weapon" })
             appendLine("Story context: " + beats.joinToString(" | ") { it.narrative })
         }
-        return CoverRequest(prompt, refs)
+        return CoverRequest(prompt, refs, costumeRefs)
     }
 
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
                  records: List<StandMasterRecord>, masters: StandMasterStore,
-                 initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap()) = sequence {
+                 initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
+                 costumes: CostumeMasterStore? = null) = sequence {
         var previous: StandContinuityFrame? = null
         var weaponState = initialWeaponState
         for (beat in beats.sortedBy { it.scene.number }) {
             val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, SceneWeaponLedger.actions(beat))
             weaponState = weaponFrame.end
+            val costumeRefs = costumes?.requireReferences(beat.scene.presences.map { it.ownerId }.toSet()).orEmpty()
+            val costumePrompt = if (costumeRefs.isEmpty()) "" else "\n" + costumeDirection(costumeRefs)
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
             val stateDirection = beat.scene.presences.joinToString(" | ") { presence ->
                 presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
                     "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
             }
-            yield(beat to request.copy(imagePrompt = request.imagePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
+            yield(beat to request.copy(costumeReferences = costumeRefs, imagePrompt = request.imagePrompt + costumePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + costumePrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
             previous = request.continuity
         }
     }
@@ -72,6 +78,10 @@ internal object StandSceneMedia {
         coverRequest(ownership, episode.beats, owners, records, masters, aspect,
             archive.weaponStateBefore(ownership.project, episode.number))
 
+    private fun costumeDirection(refs: List<CostumeMasterStore.Reference>) =
+        "COSTUME MASTER: match garment silhouette, material, colors and accessory placement exactly; separate from FACE and STAND references. " +
+            refs.joinToString(" | ") { it.humanId + " " + it.costumeId + " SHA-256 " + it.sha256 }
+
     fun stamp(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest): String? = runCatching {
         val refs = request.references.map {
             val digest = EpisodeMedia.digest(it.file)
@@ -79,7 +89,9 @@ internal object StandSceneMedia {
             digest
         }
         com.pearparinya.automovie.stand.StandMasterIntegrity.digest(
-            JSONArray(listOf(request.imagePrompt,request.videoPrompt,EpisodeMedia.digest(File(folder,"frame.png"))) + refs).toString().byteInputStream())
+            JSONArray(listOf(request.imagePrompt,request.videoPrompt,EpisodeMedia.digest(File(folder,"frame.png"))) + refs + request.costumeReferences.map { ref ->
+                EpisodeMedia.digest(ref.file).also { require(it == ref.sha256) }
+            }).toString().byteInputStream())
     }.getOrNull()
 
     @Synchronized
