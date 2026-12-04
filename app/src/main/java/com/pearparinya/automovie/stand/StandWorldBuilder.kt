@@ -35,11 +35,20 @@ object StandWorldBuilder {
         fields[0] to Geography(fields[1], fields[2], fields[3])
     }
 
-    fun location(type: StandStoryType, projectId: String, ownerId: String): String {
-        val home = requireNotNull(geography[ownerId]) { "Missing geography for $ownerId" }
-        return "${home.city}, ${home.country} — " + location(type, projectId) +
-            "; regional visual context: " + home.environment
+    data class CurrentLocation(val country: String, val city: String, val environment: String) {
+        init { require(country.isNotBlank() && city.isNotBlank() && environment.isNotBlank()) }
     }
+    fun homeLocation(ownerId: String): CurrentLocation {
+        val home = requireNotNull(geography[ownerId]) { "Missing geography for $ownerId" }
+        return CurrentLocation(home.country, home.city, home.environment)
+    }
+    fun location(type: StandStoryType, projectId: String, ownerId: String): String =
+        location(type, projectId, homeLocation(ownerId))
+
+    fun location(type: StandStoryType, projectId: String, current: CurrentLocation): String =
+        "${current.city}, ${current.country} — " + location(type, projectId) +
+            "; regional visual context: " + current.environment
+
 
     private val alternatives = listOf(
         "ท่าเรือเก่าริมทะเล", "ลานสะพานเหล็กเหนือแม่น้ำ", "หอจดหมายเหตุใต้เมือง",
