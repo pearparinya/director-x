@@ -1135,7 +1135,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 check(history.lastOrNull()?.arc == null) { "โครงการมีแผน AI อยู่แล้ว กรุณาใช้โหมดเดิม" }
                                 val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
                                     priorVitals = history.lastOrNull()?.vitals.orEmpty(),
-                                    availableOwners = standAvailableHumanOwners())
+                                    availableOwners = standAvailableHumanOwners(),
+                                    previousLocation = history.lastOrNull { it.currentLocation != null }?.currentLocation)
                                 standHumanReferences(story.ownership.snapshot().values.toSet())
                                 Triple(initial, history, story)
                             }
@@ -1152,7 +1153,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                             archive.append(project, history, com.pearparinya.automovie.stand.StandPersistentEpisode(
                                                 history.size + 1, draft, story.ownership.snapshot(), story.vitals,
                                                 history.lastOrNull()?.relationships.orEmpty(), goals=history.lastOrNull()?.goals.orEmpty(),
-                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats))
+                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation))
                                         }.getOrDefault(false)
                                         if (saved) {
                                             val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1464,7 +1465,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val result = runCatching {
                         val initial = store.load(project)
                         val history = archive.migrateLegacy(project, initial)
-                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty())
+                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty(), previousLocation = history.lastOrNull { it.currentLocation != null }?.currentLocation)
                         val prior = history.lastOrNull()
                         val arc = prior?.arc ?: series.arc
                         check(arc == series.arc)
@@ -1473,7 +1474,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val relationships = com.pearparinya.automovie.stand.StandUniverseMemory.relationships(
                             story.ownership.snapshot(), prior?.relationships.orEmpty(), cast[0], cast[1], types[index])
                         val expected = com.pearparinya.automovie.stand.StandPersistentEpisode(history.size + 1,
-                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats)
+                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats, currentLocation=story.currentLocation)
                         val previousGoals = prior?.goals.orEmpty()
                         val previousPlots = prior?.plots.orEmpty()
                         val vitals = JSONObject()
@@ -1511,7 +1512,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                     { stopped.get() }, automaticRetry=false, context=this@StudioActivity)
                                 active.set(client)
                                 if (stopped.get()) throw java.util.concurrent.CancellationException()
-                                val response = client.generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
+                                val response = client.generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve the Kotlin-planned current country, city and scene setting without relocation. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
                                 check(com.pearparinya.automovie.stand.StandAiStoryValidation.validate(story.ownership, expected, response))
                                 val goals = com.pearparinya.automovie.stand.StandPlotJson.goals(response.getJSONArray("goals"))
                                 val plots = com.pearparinya.automovie.stand.StandPlotJson.plots(response.getJSONArray("plots"))
