@@ -97,6 +97,52 @@ class HumanMasterMenuTest {
         }
     }
 
+    @Test fun humanMasterActionsFitCompactAndNormalWindows() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            ins.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText().trim() }
+        fun override(command: String) = shell(command).lineSequence()
+            .firstOrNull { it.startsWith("Override") }?.substringAfter(": ") ?: "reset"
+        val size = override("wm size")
+        val density = override("wm density")
+        val font = shell("settings get system font_scale")
+        try {
+            for ((width, scale) in listOf(320 to 1.3f, 411 to 1f)) {
+                shell("wm size ${width * 2}x1400")
+                shell("wm density 320")
+                shell("settings put system font_scale $scale")
+                ins.waitForIdleSync()
+                ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val config = activity.resources.configuration
+                        assertTrue("width=${config.screenWidthDp}", config.screenWidthDp in (width - 2)..width)
+                        org.junit.Assert.assertEquals(scale, config.fontScale, 0.01f)
+                        activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    click("มนุษย์")
+                    val rectangles = listOf("เพิ่ม MASTER", "ลบ MASTER", "ถังขยะ").map { label ->
+                        val control = node(label)
+                        val bounds = android.graphics.Rect().also { control.getBoundsInScreen(it) }
+                        val window = android.graphics.Rect().also { ins.uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+                        assertTrue("$width/$scale $label $bounds outside $window", !bounds.isEmpty && window.contains(bounds))
+                        android.util.Log.i("HumanMasterMenuTest", "$width/$scale $label bounds=$bounds")
+                        bounds
+                    }
+                    rectangles.forEachIndexed { index, rect ->
+                        assertTrue("overlapping controls: $rectangles", rectangles.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                    }
+                    click("เพิ่ม MASTER")
+                    node("นำเข้า MASTER • มนุษย์")
+                }
+            }
+        } finally {
+            shell("wm size $size")
+            shell("wm density $density")
+            shell(if (font == "null") "settings delete system font_scale" else "settings put system font_scale $font")
+        }
+    }
+
     @Test fun humanCategoryOpensImportAndRemoval() {
         for ((action, title) in listOf("เพิ่ม MASTER" to "นำเข้า MASTER • มนุษย์", "ลบ MASTER" to "จัดการคลัง MASTER")) {
             ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
