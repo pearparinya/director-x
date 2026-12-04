@@ -36,16 +36,26 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         do {
             val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
-            for (node in nodes.filter { it.isVisibleToUser && it.text?.toString() == label }) {
+            for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label) }) {
                 var target: android.view.accessibility.AccessibilityNodeInfo? = node
                 while (target != null) {
                     if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
                     target = target.parent
                 }
+                val bounds = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                if (!bounds.isEmpty) {
+                    automation.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()).use {
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                    }
+                    return
+                }
             }
             android.os.SystemClock.sleep(100)
         } while (android.os.SystemClock.uptimeMillis() < deadline)
-        error("Missing clickable control: $label")
+        fun describe(node: android.view.accessibility.AccessibilityNodeInfo): String =
+            listOfNotNull(node.text, node.contentDescription, node.viewIdResourceName).joinToString(" ") +
+                (0 until node.childCount).joinToString(" ") { i -> node.getChild(i)?.let { describe(it) }.orEmpty() }
+        error("Missing clickable control: $label. Window: " + automation.rootInActiveWindow?.let { describe(it) })
     }
 
     @Test fun approvedCostumePickerResultPersistsOriginalBytes() {
@@ -60,15 +70,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val image = android.graphics.Bitmap.createBitmap(16, 24, android.graphics.Bitmap.Config.ARGB_8888)
         original.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
-        val fixtureName = original.name
+        val fixtureName = "costume-ui.png"
         val resolver = context.contentResolver
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fixtureName)
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/")
             put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val uri = requireNotNull(resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        val uri = requireNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
         try {
             requireNotNull(resolver.openOutputStream(uri)).use { out -> original.inputStream().use { it.copyTo(out) } }
             values.clear()
@@ -81,6 +91,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("Kotlin")
                 clickVisible("ลงทะเบียน COSTUME MASTER")
                 clickVisible("PIAROS • CST-001 • รอภาพ")
+                clickVisible("Show roots")
+                clickVisible("Downloads")
                 clickVisible(fixtureName)
                 clickVisible("อนุมัติภาพชุด")
                 instrumentation.waitForIdleSync()
