@@ -8,6 +8,29 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun legacyOwnershipSurvivesStudioRecreationWithoutRemapping() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("legacy_ownership_acceptance", 0)
+        val project = com.pearparinya.automovie.stand.StandProject(com.pearparinya.automovie.stand.StandChannel.PIA, "legacy-ui")
+        val key = "stand.ownership.v1:" + project.channel.id + ":" + project.projectId
+        val raw = org.json.JSONObject().put("channel", project.channel.id).put("project", project.projectId)
+            .put("assignments", org.json.JSONObject().put("ST-001", "legacy-rival").put("ST-013", "PIEROS")).toString()
+        try {
+            assertTrue(prefs.edit().putString(key, raw).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val restored = com.pearparinya.automovie.stand.StandOwnershipStore(activity.getSharedPreferences("legacy_ownership_acceptance", 0))
+                    val state = restored.load(project)
+                    assertTrue(state.legacyReadOnly)
+                    assertEquals("legacy-rival", state.ownerOf("ST-001"))
+                    assertFalse(restored.save(state))
+                    assertEquals(raw, prefs.getString(key, null))
+                }
+            }
+        } finally { prefs.edit().clear().commit() }
+    }
+
     @Test fun persistedReadinessRejectsChangedInputsAndDuplicateSubmission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("workflow_acceptance_test", 0)
