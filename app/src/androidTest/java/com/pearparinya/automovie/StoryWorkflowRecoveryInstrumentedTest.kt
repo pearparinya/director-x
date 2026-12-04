@@ -59,6 +59,17 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     assertEquals(destination.country, received.get()?.first?.country)
                     assertEquals("Follow a story lead", received.get()?.second)
                     assertEquals(home, archive.history(project).single().currentLocation)
+                    val selection = requireNotNull(received.get())
+                    val prior = archive.history(project)
+                    val generated = StandStoryProduction.generate(store.load(project), StandStoryType.RIVALRY,
+                        priorVitals = prior.last().vitals, previousLocation = selection.first)
+                    val episode = StandPersistentEpisode(2, generated.beats.joinToString("\n") { it.narrative },
+                        generated.ownership.snapshot(), generated.vitals, beats = generated.beats,
+                        currentLocation = generated.currentLocation, travelReason = selection.second)
+                    assertTrue(archive.append(project, prior, episode))
+                    assertEquals(prior + episode, StandUniverseArchive(prefs).history(project))
+                    assertEquals(destination.city, archive.history(project).last().currentLocation?.city)
+                    assertEquals("Follow a story lead", archive.history(project).last().travelReason)
                 }
             } finally {
                 prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
