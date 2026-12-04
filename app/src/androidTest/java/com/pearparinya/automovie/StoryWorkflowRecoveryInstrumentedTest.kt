@@ -9,6 +9,58 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun aiMockProviderSavesThroughRealMenuBothChannels() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "geo-ai-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val calls = java.util.concurrent.atomic.AtomicInteger()
+            try {
+                val mode = StandWritingMode.values().first { it != StandWritingMode.KOTLIN }
+                assertTrue(prefs.edit().putString("writing:" + suffix, mode.name).commit())
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.installStandTestResponse { expected, schema ->
+                            calls.incrementAndGet()
+                            check(schema.getJSONArray("required").toString().contains("current_location"))
+                            val location = requireNotNull(expected.currentLocation)
+                            val vitals = org.json.JSONObject()
+                            expected.vitals.forEach { (id, v) -> vitals.put(id, org.json.JSONObject().put("health", v.health).put("energy", v.energy)) }
+                            val scenes = org.json.JSONArray()
+                            expected.beats.forEachIndexed { index, beat ->
+                                scenes.put(org.json.JSONObject().put("number", index + 1).put("narrative", beat.narrative))
+                            }
+                            org.json.JSONObject().put("episode", expected.number).put("text", "Mock narrative in " + location.city)
+                                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                                .put("current_location", org.json.JSONObject().put("country", location.country).put("city", location.city).put("environment", location.environment))
+                                .put("goals", org.json.JSONArray()).put("plots", org.json.JSONArray())
+                                .put("scenes", scenes).put("weapon_events", org.json.JSONArray())
+                        }
+                        val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                        method.isAccessible = true
+                        method.invoke(activity, project)
+                    }
+                    clickVisible("✅ สร้างบท AI + Kotlin")
+                    clickVisible("✅ ดำเนินการ")
+                    clickVisible("ORIGIN")
+                    clickVisible("Austria • Vienna")
+                    clickVisible("✅ บันทึก EP")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    val saved = StandUniverseArchive(prefs).history(project).single()
+                    assertEquals(1, calls.get())
+                    assertEquals("Vienna", saved.currentLocation?.city)
+                    assertEquals("Austria", saved.currentLocation?.country)
+                    assertEquals("Mock narrative in Vienna", saved.narrative)
+                    scenario.onActivity { it.installStandTestResponse(null) }
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).remove("series.plan:" + suffix).commit()
+            }
+        }
+    }
+
     @Test fun kotlinMenuSavesSelectedLocationWithIsolatedMasterFixtures() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
