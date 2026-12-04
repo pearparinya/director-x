@@ -1391,7 +1391,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
                             val owners = beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
                             val aspect = if (index == 0) com.pearparinya.automovie.stand.StandAspect.VERTICAL else com.pearparinya.automovie.stand.StandAspect.LANDSCAPE
-                            StandSceneMedia.coverRequest(ownership, beats, owners, records, masters, aspect, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore())
+                            val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
+                            val savedEpisode = archive.history(ownership.project).single { it.number == episode }
+                            StandSceneMedia.episodeCover(archive, ownership, savedEpisode, owners, records, masters, aspect, standCostumeStore())
                         }
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
