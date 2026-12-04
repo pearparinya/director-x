@@ -1575,6 +1575,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val stands = com.pearparinya.automovie.stand.StandMasterStore(filesDir, com.pearparinya.automovie.stand.VerifiedStandMasters.records)
                 val costumes = standCostumeStore()
                 val rows = mutableListOf<Triple<String, String, String>>()
+                val sources = mutableMapOf<Pair<String, String>, File>()
                 fun add(kind: String, id: String, file: File?) {
                     val hash = runCatching {
                         require(file != null && file.isFile && file.length() > 0)
@@ -1584,6 +1585,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         file.inputStream().use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
                     }.getOrNull()
                     rows.add(Triple(kind, id, hash ?: "MISSING_OR_INVALID"))
+                    if (hash != null && file != null) sources[kind to id] = file
                 }
                 entries.forEach { entry ->
                     add("HUMAN", entry.humanId, runCatching { standHumanReferences(setOf(entry.humanId)).single().second }.getOrNull())
@@ -1601,16 +1603,59 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val group = rows.filter { it.first == kind }
                     kind + " " + group.count { it.third != "MISSING_OR_INVALID" && it.third !in duplicates } + "/" + group.size
                 }
-                summary + "\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง" to manifest.toString(2)
+                Triple(summary + "\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    result.onSuccess { (summary, manifest) ->
+                    result.onSuccess { (summary, manifest, sources) ->
                         AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
                             .setMessage(summary)
-                            .setPositiveButton("คัดลอก Manifest") { _, _ -> copyCommand(manifest) }
+                            .setPositiveButton("Export ZIP") { _, _ -> exportStandMasterArchive(manifest, sources) }
+                            .setNeutralButton("คัดลอก Manifest") { _, _ -> copyCommand(manifest) }
                             .setNegativeButton("กลับ", null).showNavigationDirector()
                     }.onFailure { notice("ตรวจ MASTER ไม่สำเร็จ: " + it.message) }
+                }
+            }
+        }.start()
+    }
+    private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>) {
+        Thread {
+            val folder = File(cacheDir, "master_exports/" + UUID.randomUUID())
+            val archive = File(folder, "DIRECTOR-X-MASTER.zip")
+            val result = runCatching {
+                check(folder.mkdirs())
+                val rows = org.json.JSONArray(manifest)
+                ZipOutputStream(archive.outputStream()).use { zip ->
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val kind = row.getString("kind")
+                        val id = row.getString("id")
+                        val source = sources[kind to id] ?: continue
+                        require(kind.matches(Regex("[A-Z]+")) && id.matches(Regex("[A-Z0-9_-]+")))
+                        val bytes = source.readBytes()
+                        require(com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream()) == row.getString("sha256")) { "MASTER เปลี่ยน: " + id }
+                        val name = "$kind/$id.master"
+                        zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                        row.put("archivePath", name)
+                    }
+                    zip.putNextEntry(ZipEntry("manifest.json"))
+                    zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                }
+                archive
+            }
+            runOnUiThread {
+                if (result.isFailure) { folder.deleteRecursively(); if (!isFinishing && !isDestroyed) notice("Export ไม่สำเร็จ: " + result.exceptionOrNull()?.message) }
+                else if (!isFinishing && !isDestroyed) {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", archive)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(contentResolver, "MASTER archive", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(intent, "ส่งออก MASTER ต้นฉบับ"))
+                    }.onFailure { notice("เปิดแชร์ไม่ได้: " + it.message) }
                 }
             }
         }.start()
@@ -1819,16 +1864,16 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val count=TextView(this)
                 val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 panel.addView(search); panel.addView(count)
-                panel.addView(ScrollView(this).apply { addView(grid) },LinearLayout.LayoutParams(-1,dp(420)))
+                panel.addView(ScrollView(this).apply { addView(grid); isFillViewport = true },LinearLayout.LayoutParams(-1, minOf(dp(420), (resources.displayMetrics.heightPixels * 0.40f).toInt())))
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
                 run {
                     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     actions.addView(Button(this).apply {
-                        text = "เพิ่ม MASTER"
+                        text = "เพิ่ม"
                         setOnClickListener { dialog.dismiss(); importMasterForCategory(category) }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     actions.addView(Button(this).apply {
-                        text = "ลบ MASTER"
+                        text = "ลบ"
                         setOnClickListener {
                             dialog.dismiss()
                             manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category == category }, false)
@@ -1854,7 +1899,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             setImageBitmap(castingThumbnail(entry.file)); adjustViewBounds=true
                             contentDescription=label; setOnClickListener { dialog.dismiss(); entry.open() }
                         },LinearLayout.LayoutParams(-1,dp(140)))
-                        cell.addView(Button(this).apply { text=label; setOnClickListener { dialog.dismiss(); entry.open() } })
+                        cell.addView(Button(this).apply { text=label; isSingleLine=false; maxLines=Int.MAX_VALUE; setOnClickListener { dialog.dismiss(); entry.open() } })
                     }
                 }
                 search.addTextChangedListener(object: android.text.TextWatcher {
