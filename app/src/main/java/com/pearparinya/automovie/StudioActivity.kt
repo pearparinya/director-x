@@ -105,6 +105,12 @@ internal fun neutralIdentityGuide(source: String, aspect: String): String =
 
 /** Whole-story workspace. Legacy preferences and character masters stay untouched. */
 class StudioActivity : AppCompatActivity() {
+    @Volatile private var standTestResponse: ((com.pearparinya.automovie.stand.StandPersistentEpisode, JSONObject) -> JSONObject)? = null
+    internal fun installStandTestResponse(response: ((com.pearparinya.automovie.stand.StandPersistentEpisode, JSONObject) -> JSONObject)?) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standTestResponse = response
+    }
+
     private var wardrobePreviewResult: ((Uri) -> Unit)?=null
     private val wardrobePreviewPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val callback=wardrobePreviewResult
@@ -1445,7 +1451,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     private fun standAiEpisode(project: com.pearparinya.automovie.stand.StandProject,
                                store: com.pearparinya.automovie.stand.StandOwnershipStore) {
         val providers = StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if (providers.isEmpty()) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
+        if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
         val planKey = "series.plan:" + project.channel.id + ":" + project.projectId
@@ -1483,7 +1489,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         store: com.pearparinya.automovie.stand.StandOwnershipStore,
         series: com.pearparinya.automovie.stand.StandSeriesPlan) {
         val providers = StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if (providers.isEmpty()) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
+        if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val types = com.pearparinya.automovie.stand.StandStoryType.values()
         AlertDialog.Builder(this).setTitle("AI + Kotlin • เลือกประเภทเรื่อง")
@@ -1541,14 +1547,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             "\nRegistered human weapons: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } +
                             "\nRegistered STAND weapons: " + expected.owners.keys.joinToString("; ") { it + ": " + UnifiedPowerRegistry.standDirection(it) }
                         var answer: com.pearparinya.automovie.stand.StandPersistentEpisode? = null
-                        for (provider in providers) {
+                        for (provider in if (standTestResponse != null) listOf(null) else providers) {
                             if (stopped.get()) break
                             answer = runCatching {
-                                val client = StoryClientFactory.create(provider, provider.key(this), provider.model(this),
-                                    { stopped.get() }, automaticRetry=false, context=this@StudioActivity)
+                                val client = provider?.let { StoryClientFactory.create(it, it.key(this), it.model(this),
+                                    { stopped.get() }, automaticRetry=false, context=this@StudioActivity) }
                                 active.set(client)
                                 if (stopped.get()) throw java.util.concurrent.CancellationException()
-                                val response = client.generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve the Kotlin-planned current country, city and scene setting without relocation. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
+                                val response = standTestResponse?.invoke(expected, schema) ?: requireNotNull(client).generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve the Kotlin-planned current country, city and scene setting without relocation. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
                                 check(com.pearparinya.automovie.stand.StandAiStoryValidation.validate(story.ownership, expected, response))
                                 val goals = com.pearparinya.automovie.stand.StandPlotJson.goals(response.getJSONArray("goals"))
                                 val plots = com.pearparinya.automovie.stand.StandPlotJson.plots(response.getJSONArray("plots"))
@@ -1569,7 +1575,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 var bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
                                 repeat(2) {
                                     if (bound.isFailure && !stopped.get()) {
-                                        val repair = client.generate(weaponGuide + "\nRepair ONLY weapon_events. Preserve all other fields. Error: " + bound.exceptionOrNull()?.message + "\nOriginal response: " + candidate, schema)
+                                        val repair = requireNotNull(client).generate(weaponGuide + "\nRepair ONLY weapon_events. Preserve all other fields. Error: " + bound.exceptionOrNull()?.message + "\nOriginal response: " + candidate, schema)
                                         candidate = JSONObject(response.toString()).put("weapon_events", repair.getJSONArray("weapon_events"))
                                         bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
                                     }
