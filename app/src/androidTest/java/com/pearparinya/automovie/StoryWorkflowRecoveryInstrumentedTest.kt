@@ -29,16 +29,18 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 val costume = CostumeMasterRecord(owner, costumeId, StandMasterIntegrity.digest(bytes.inputStream()))
                 val costumes = CostumeMasterStore(root, listOf(costume))
                 assertTrue(costumes.importOriginal(owner, costumeId, bytes.inputStream()))
-                val masters = StandMasterStore(root, emptyList())
+                val records = VerifiedStandMasters.records
+                val masters = StandMasterStore(root, records)
+                val beats = listOf(StandStoryBeat(StandStoryScene(1, emptyList()), "Earlier home city must not override destination"))
                 for (aspect in StandAspect.values()) {
-                    val request = StandSceneMedia.coverRequest(story.ownership, emptyList(), setOf(owner),
-                        emptyList(), masters, aspect, costumes = costumes, currentLocation = destination)
+                    val request = StandSceneMedia.coverRequest(story.ownership, beats, setOf(owner),
+                        records, masters, aspect, costumes = costumes, currentLocation = destination)
                     assertTrue(request.prompt.contains("aspect " + aspect.ratio))
                     assertTrue(request.prompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
                     assertTrue(request.prompt.contains("structured location takes precedence"))
                     assertTrue(request.prompt.contains("not character home cities or MASTER backgrounds"))
-                    val legacy = StandSceneMedia.coverRequest(story.ownership, emptyList(), setOf(owner),
-                        emptyList(), masters, aspect, costumes = costumes)
+                    val legacy = StandSceneMedia.coverRequest(story.ownership, beats, setOf(owner),
+                        records, masters, aspect, costumes = costumes)
                     assertFalse(legacy.prompt.contains("EPISODE GEOGRAPHIC LOCK (authoritative)"))
                 }
             }
