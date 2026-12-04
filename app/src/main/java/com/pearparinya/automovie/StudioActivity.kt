@@ -1874,22 +1874,24 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 panel.addView(ScrollView(this).apply { addView(grid); isFillViewport = true },LinearLayout.LayoutParams(-1, minOf(dp(420), (resources.displayMetrics.heightPixels * 0.40f).toInt())))
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
                 run {
-                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.3f
+                    val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+                    fun actionParams() = if (compact) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
                     actions.addView(Button(this).apply {
                         text = "เพิ่ม MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener { dialog.dismiss(); importMasterForCategory(category) }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }, actionParams())
                     actions.addView(Button(this).apply {
                         text = "ลบ MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener {
                             dialog.dismiss()
                             manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category == category }, false)
                         }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }, actionParams())
                     actions.addView(Button(this).apply {
                         text="ถังขยะ"
                         setOnClickListener { dialog.dismiss(); manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category==category },true) }
-                    },LinearLayout.LayoutParams(0,-2,1f))
+                    },actionParams())
                     panel.addView(actions, 0)
                 }
                 fun show(query: String) {
@@ -1898,15 +1900,16 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     count.text=if(found.isEmpty()) "ไม่พบรายการ • เพิ่มหรือเลือกหมวดอื่นได้" else "พบ ${found.size} รายการ • แตะเพื่อดู"
                     var row: LinearLayout?=null
                     found.forEachIndexed { index,entry ->
-                        if(index%2==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
-                        val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(4),dp(6),dp(4),dp(6)) }
+                        val columns = if (resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.3f) 1 else 2
+                        if(index%columns==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
+                        val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(8),dp(8),dp(8)); setBackgroundColor(Color.rgb(22, 40, 68)) }
                         row?.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
                         val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+(if(entry.id==piaActorId) piaMasterLabel(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()).substringAfter(" • ") else entry.name)+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
                         if(entry.file?.isFile==true) cell.addView(ImageView(this).apply {
                             setImageBitmap(castingThumbnail(entry.file)); adjustViewBounds=true
                             contentDescription=label; setOnClickListener { dialog.dismiss(); entry.open() }
                         },LinearLayout.LayoutParams(-1,dp(140)))
-                        cell.addView(Button(this).apply { text=label; isSingleLine=false; maxLines=Int.MAX_VALUE; setOnClickListener { dialog.dismiss(); entry.open() } })
+                        cell.addView(Button(this).apply { text=label; isSingleLine=false; maxLines=Int.MAX_VALUE; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(35, 62, 105)); setOnClickListener { dialog.dismiss(); entry.open() } })
                     }
                 }
                 search.addTextChangedListener(object: android.text.TextWatcher {
