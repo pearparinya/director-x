@@ -48,7 +48,11 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     automation.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()).use {
                         android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
                     }
-                    return
+                    if (!documentRow) return
+                    android.os.SystemClock.sleep(600)
+                    val window = automation.rootInActiveWindow
+                    if (window != null && window.packageName != "com.android.documentsui") return
+                    break
                 }
             }
             android.os.SystemClock.sleep(100)
@@ -94,6 +98,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("PIAROS • CST-001 • รอภาพ")
                 clickVisible("Show roots")
                 clickVisible("Downloads")
+                clickVisible("List view")
                 clickVisible(fixtureName, documentRow = true)
                 clickVisible("อนุมัติภาพชุด")
                 instrumentation.waitForIdleSync()
