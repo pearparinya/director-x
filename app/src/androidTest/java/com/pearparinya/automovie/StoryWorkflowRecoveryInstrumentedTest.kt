@@ -100,7 +100,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("Downloads")
                 clickVisible("List view")
                 clickVisible(fixtureName, documentRow = true)
-                clickVisible("อนุมัติภาพชุด")
+                clickVisible("✅ อนุมัติภาพชุด")
                 instrumentation.waitForIdleSync()
                 assertArrayEquals(original.readBytes(), master.readBytes())
                 val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
