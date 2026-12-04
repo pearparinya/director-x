@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StandStoryProductionTest {
+    @Test fun previousLocationSurvivesNewEpisodeAcrossBothChannels() {
+        val destination = StandWorldBuilder.homeLocation("CHAR_135")
+        for (channel in StandChannel.values()) {
+            val initial = StandOwnership.restore(StandProject(channel, "geography"))
+            val first = StandStoryProduction.generate(initial, StandStoryType.ORIGIN)
+            assertNotNull(first.currentLocation)
+            val next = StandStoryProduction.generate(first.ownership, StandStoryType.RIVALRY,
+                priorVitals = first.vitals, previousLocation = destination)
+            assertEquals(destination, next.currentLocation)
+            assertTrue(next.beats.all { it.narrative.startsWith("สถานที่: Tokyo, Japan") })
+            val third = StandStoryProduction.generate(next.ownership, StandStoryType.RESCUE,
+                priorVitals = next.vitals, previousLocation = next.currentLocation)
+            assertEquals(destination, third.currentLocation)
+            assertTrue(third.beats.all { it.narrative.startsWith("สถานที่: Tokyo, Japan") })
+        }
+        assertEquals("Satun", StandWorldBuilder.homeLocation(StandCatalog.PIEROS).city)
+    }
+
     @Test fun allTypesAndChannelsProduceValidScenes() {
         for (channel in StandChannel.values()) for (type in StandStoryType.values()) {
             val initial = StandOwnership.restore(StandProject(channel, "production"))
