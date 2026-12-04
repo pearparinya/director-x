@@ -1102,6 +1102,36 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             .setItems(channels.map { it.title }.toTypedArray()) { _, index -> openChannel(channels[index]) }
             .setNegativeButton("กลับ", null).showNavigationDirector()
     }
+    private fun chooseStandEpisodeLocation(project: com.pearparinya.automovie.stand.StandProject,
+        store: com.pearparinya.automovie.stand.StandOwnershipStore,
+        proceed: (com.pearparinya.automovie.stand.StandWorldBuilder.CurrentLocation?, String?) -> Unit) {
+        val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
+        val history = runCatching { archive.migrateLegacy(project, store.load(project)) }.getOrElse {
+            notice("อ่านสถานที่ EP เดิมไม่สำเร็จ"); return
+        }
+        val previous = history.lastOrNull { it.currentLocation != null }?.currentLocation
+        val locations = com.pearparinya.automovie.stand.StandWorldBuilder.geography.values.sortedBy { it.country }
+        val labels = listOf(previous?.let { "คงสถานที่เดิม • " + it.city + ", " + it.country } ?: "ใช้เมืองประจำตัวละครหลัก") +
+            locations.map { it.country + " • " + it.city }
+        AlertDialog.Builder(this).setTitle("ประเทศและเมืองของ EP").setItems(labels.toTypedArray()) { _, index ->
+            if (index == 0) proceed(previous, null)
+            else {
+                val selected = locations[index - 1]
+                val destination = com.pearparinya.automovie.stand.StandWorldBuilder.CurrentLocation(selected.country, selected.city, selected.environment)
+                if (previous == null || previous == destination) proceed(destination, null)
+                else {
+                    val reason = android.widget.EditText(this).apply { hint = "เหตุผลการเดินทางตามเนื้อเรื่อง" }
+                    val dialog = AlertDialog.Builder(this).setTitle("เดินทางไป " + destination.city)
+                        .setView(reason).setPositiveButton("ยืนยัน", null).setNegativeButton("ยกเลิก", null).showNavigationDirector()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val value = reason.text.toString().trim()
+                        if (value.isBlank()) reason.error = "กรุณาระบุเหตุผล"
+                        else { dialog.dismiss(); proceed(destination, value) }
+                    }
+                }
+            }
+        }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
+    }
     private fun standOwnerMenu(project: com.pearparinya.automovie.stand.StandProject) {
         val store = com.pearparinya.automovie.stand.StandOwnershipStore(
             getSharedPreferences("stand_projects", MODE_PRIVATE))
@@ -1128,6 +1158,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val types = com.pearparinya.automovie.stand.StandStoryType.values()
                     AlertDialog.Builder(this).setTitle("ประเภทเรื่อง")
                         .setItems(types.map { it.name }.toTypedArray()) { _, index ->
+                            chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                             val archive = com.pearparinya.automovie.stand.StandUniverseArchive(settings)
                             val result = runCatching {
                                 val initial = store.load(project)
@@ -1136,7 +1167,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
                                     priorVitals = history.lastOrNull()?.vitals.orEmpty(),
                                     availableOwners = standAvailableHumanOwners(),
-                                    previousLocation = history.lastOrNull { it.currentLocation != null }?.currentLocation)
+                                    previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
                                 standHumanReferences(story.ownership.snapshot().values.toSet())
                                 Triple(initial, history, story)
                             }
@@ -1153,7 +1184,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                             archive.append(project, history, com.pearparinya.automovie.stand.StandPersistentEpisode(
                                                 history.size + 1, draft, story.ownership.snapshot(), story.vitals,
                                                 history.lastOrNull()?.relationships.orEmpty(), goals=history.lastOrNull()?.goals.orEmpty(),
-                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation))
+                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason))
                                         }.getOrDefault(false)
                                         if (saved) {
                                             val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1161,6 +1192,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                             standScenePromptMenu(story.ownership, story.beats, history.size + 1)
                                         } else notice("ข้อมูลเจ้าของเปลี่ยนแปลง กรุณาสร้างบทใหม่")
                                     }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
+                            }
                             }
                         }.setNegativeButton("กลับ", null).showNavigationDirector()
                 }
@@ -1456,6 +1488,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val types = com.pearparinya.automovie.stand.StandStoryType.values()
         AlertDialog.Builder(this).setTitle("AI + Kotlin • เลือกประเภทเรื่อง")
             .setItems(types.map { it.name }.toTypedArray()) { _, index ->
+                chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                 val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
                 val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
                 val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท AI + Kotlin")
@@ -1465,7 +1498,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val result = runCatching {
                         val initial = store.load(project)
                         val history = archive.migrateLegacy(project, initial)
-                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty(), previousLocation = history.lastOrNull { it.currentLocation != null }?.currentLocation)
+                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty(), previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
                         val prior = history.lastOrNull()
                         val arc = prior?.arc ?: series.arc
                         check(arc == series.arc)
@@ -1474,7 +1507,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val relationships = com.pearparinya.automovie.stand.StandUniverseMemory.relationships(
                             story.ownership.snapshot(), prior?.relationships.orEmpty(), cast[0], cast[1], types[index])
                         val expected = com.pearparinya.automovie.stand.StandPersistentEpisode(history.size + 1,
-                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats, currentLocation=story.currentLocation)
+                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason)
                         val previousGoals = prior?.goals.orEmpty()
                         val previousPlots = prior?.plots.orEmpty()
                         val vitals = JSONObject()
@@ -1482,7 +1515,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val prompt = com.pearparinya.automovie.stand.StandAiNarrative.prompt(story, history.map { it.narrative }) +
                             "\nReturn text plus exact episode, owners and vitals: " +
                             JSONObject().put("episode",expected.number).put("owners",JSONObject(expected.owners)).put("vitals",vitals)
-                        val continuityPrompt = prompt + "\n" +
+                        val continuityPrompt = prompt + "\nTravel reason: " + (travelReason ?: "No relocation") + "\n" +
                             com.pearparinya.automovie.stand.StandUniverseMemory.context(history, arc, relationships) + "\n" +
                             com.pearparinya.automovie.stand.StandDynamicPlanning.context(series, history) +
                             "\nPreserve prior goals and plots. Return goals array (owner, objective, achieved) and plots array (id, description, opened, resolved nullable). Final episode must resolve all. Prior goals: " +
@@ -1567,6 +1600,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         }
                     }
                 }.start()
+            }
             }.setNegativeButton("กลับ", null).showNavigationDirector()
     }
     private fun standAssetVerificationCenter() {
