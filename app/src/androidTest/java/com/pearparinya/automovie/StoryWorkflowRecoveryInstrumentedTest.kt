@@ -16,7 +16,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val original = if (catalog.exists()) catalog.readBytes() else null
         val folder = java.io.File(context.filesDir, "actor_master_v2").apply { mkdirs() }
         val fixtures = mutableListOf<java.io.File>()
-        val project = StandProject(StandChannel.values().first { it != StandChannel.PIA }, "geo-save-" + java.util.UUID.randomUUID())
+        for (channel in StandChannel.values()) {
+        val project = StandProject(channel, "geo-save-" + java.util.UUID.randomUUID())
         val suffix = project.channel.id + ":" + project.projectId
         try {
             val rows = if (original == null) org.json.JSONArray() else org.json.JSONObject(String(original, Charsets.UTF_8)).getJSONArray("records")
@@ -62,10 +63,12 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally {
             if (original == null) catalog.delete() else catalog.writeBytes(original)
             fixtures.forEach { it.delete() }
+            fixtures.clear()
             prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
                 .remove("stand.ownership.v1:" + suffix).commit()
         }
     }
+        }
 
     @Test fun kotlinCreationMenuOpensGeographyAndCancelPreservesArchive() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
