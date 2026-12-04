@@ -1337,7 +1337,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val refs = humans + stands.map { it.binding.standId to it.file } + costumes.map { it.costumeId to it.file }
         val binding = humans.mapIndexed { i, pair -> "Human " + pair.first + " | attached image " + (i+1) + " | face, hair, beard and natural skin tone only; never copy MASTER clothing." } +
             stands.mapIndexed { i, ref -> "STAND " + ref.binding.standId + " | attached image " + (humans.size+i+1) + " | owner " + ref.binding.ownerId + " | preserve full original armor, anatomy and colors." }
-        shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + (binding + costumes.mapIndexed { i, ref -> "COSTUME " + ref.costumeId + " | owner " + ref.humanId + " | attached image " + (humans.size + stands.size + i + 1) + " | clothing only" }).joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs)
+        shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + (binding + costumes.mapIndexed { i, ref -> "COSTUME " + ref.costumeId + " | owner " + ref.humanId + " | attached image " + (humans.size + stands.size + i + 1) + " | clothing only" }).joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs,
+            lockedMasterDigests = stands.associate { it.binding.standId to it.binding.masterSha256 } +
+                costumes.associate { it.costumeId to it.sha256 })
     }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
@@ -1399,12 +1401,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         AlertDialog.Builder(this).setTitle("EP ที่บันทึกไว้")
             .setItems(history.map { "EP " + it.number + " • " + it.beats.size + " ฉาก" }.toTypedArray()) { _, index ->
                 val episode = history[index]
-                if (episode.beats.isEmpty()) notice("EP เดิมไม่มีข้อมูลฉากแบบโครงสร้าง")
-                else {
-                    val restored = com.pearparinya.automovie.stand.StandOwnership.restoreHistorical(project, episode.owners)
-                    if (restored.legacyReadOnly) AlertDialog.Builder(this).setTitle("EP " + episode.number + " • อ่านอย่างเดียว").setMessage(episode.narrative).setPositiveButton("ตกลง", null).showNavigationDirector()
-                    else standScenePromptMenu(restored, episode.beats, episode.number)
-                }
+                val restored = com.pearparinya.automovie.stand.StandOwnership.restoreHistorical(project, episode.owners)
+                val current = com.pearparinya.automovie.stand.StandOwnershipStore(getSharedPreferences("stand_projects", MODE_PRIVATE)).load(project)
+                if (episode.beats.isEmpty() || restored.legacyReadOnly || current.legacyReadOnly) {
+                    AlertDialog.Builder(this).setTitle("EP " + episode.number + " • อ่านอย่างเดียว")
+                        .setMessage(episode.narrative).setPositiveButton("ตกลง", null).showNavigationDirector()
+                } else standScenePromptMenu(restored, episode.beats, episode.number)
             }.setNegativeButton("กลับ") { _, _ -> standOwnerMenu(project) }.showNavigationDirector()
     }
     private fun standAiEpisode(project: com.pearparinya.automovie.stand.StandProject,
@@ -3086,14 +3088,19 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
             .setNegativeButton("กลับไปตรวจ",null).showNavigationDirector()
     }
-    private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false) {
+    private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, lockedMasterDigests: Map<String,String>? = null) {
         val gate=CharacterQualityGate.referenceIssues(emptyList(),references.map { it.first to it.second.absolutePath })
         if(gate.isNotEmpty()) { notice(gate.joinToString("\n")); return }
         val referenceDigests=runCatching { ReferenceSnapshot.capture(references) }.getOrElse { notice(it.message ?: "ตรวจภาพอ้างอิงไม่ได้"); return }
-        val orderedCommand=if(bodyOnly) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
+        if (lockedMasterDigests != null && (lockedMasterDigests.isEmpty() ||
+                lockedMasterDigests.any { (id, hash) -> referenceDigests[id] != hash })) {
+            notice("ไฟล์ MASTER เปลี่ยนแปลง กรุณาตรวจภาพต้นฉบับ")
+            return
+        }
+        val orderedCommand=if(bodyOnly || lockedMasterDigests != null) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
         val preferred=prefs.getString("image_provider","ChatGPT") ?: "ChatGPT"
         val providers=imageProviderOptions(preferred)
-        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + "คัดลอกคำสั่ง • แนบ MASTER เอง"
+        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + if (lockedMasterDigests == null) listOf("คัดลอกคำสั่ง • แนบ MASTER เอง") else emptyList()
         choiceMenu("สร้างภาพด้วยแอปไหน",choices) { selected ->
             if(selected==providers.size) {
                 copyCommand(orderedCommand)
