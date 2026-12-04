@@ -9,6 +9,61 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun posterMenuUsesArchivedTravelLocationBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "poster-menu-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val root = java.io.File(context.cacheDir, "poster-menu-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+            try {
+                val ownership = StandOwnership.restore(project)
+                val story = StandStoryProduction.generate(ownership, StandStoryType.ORIGIN)
+                val archive = StandUniverseArchive(prefs)
+                val home = requireNotNull(story.currentLocation)
+                val first = StandPersistentEpisode(1, "Home", story.ownership.snapshot(), story.vitals,
+                    beats = story.beats, currentLocation = home)
+                assertTrue(archive.append(project, emptyList(), first))
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val next = StandStoryProduction.generate(story.ownership, StandStoryType.RIVALRY,
+                    priorVitals = story.vitals, previousLocation = destination)
+                val second = StandPersistentEpisode(2, "Travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination, travelReason = "Follow a story lead")
+                assertTrue(archive.append(project, listOf(first), second))
+                val saved = archive.history(project).last()
+                val records = VerifiedStandMasters.records
+                val masters = StandMasterStore(root, records)
+                val costumes = CostumeMasterStore(root, emptyList())
+                // Use an empty-presence scene to exercise the menu without substituting original MASTER files.
+                // Persisted episode remains authoritative; missing real assets must fail closed.
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    for (aspect in StandAspect.values()) {
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes) { error("Unverified assets must not produce a poster") }
+                            val method = StudioActivity::class.java.getDeclaredMethod("standScenePromptMenu",
+                                StandOwnership::class.java, List::class.java, Int::class.javaPrimitiveType)
+                            method.isAccessible = true
+                            method.invoke(activity, next.ownership, saved.beats, saved.number)
+                        }
+                        clickVisible("สร้างโปสเตอร์ " + aspect.ratio)
+                        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                        val deadline = android.os.SystemClock.uptimeMillis() + 15000
+                        var rejected = false
+                        do {
+                            rejected = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("สร้างโปสเตอร์ไม่สำเร็จ").orEmpty().isNotEmpty()
+                            if (!rejected) android.os.SystemClock.sleep(100)
+                        } while (!rejected && android.os.SystemClock.uptimeMillis() < deadline)
+                        assertTrue("Missing original MASTER must block " + aspect.ratio, rejected)
+                        assertEquals(destination, archive.history(project).last().currentLocation)
+                    }
+                }
+            } finally {
+                root.deleteRecursively()
+                prefs.edit().remove("universe.v1:" + suffix).remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
     @Test fun posterGeographyAfterTravelBothChannelsAndRatios() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = java.io.File(context.cacheDir, "poster-geo-" + java.util.UUID.randomUUID()).apply { mkdirs() }
