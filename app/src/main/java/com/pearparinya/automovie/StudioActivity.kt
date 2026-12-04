@@ -1859,9 +1859,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 if(selected==categories.size+4) { showMasterIdentityAudit(all,records,shortIds); return@choiceMenu }
                 if(selected>=categories.size+2) { manageLibraryMasters(all,selected==categories.size+3); return@choiceMenu }
                 val category=categories[selected]
-                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)) }
-                val search=EditText(this).apply { hint="ค้นหาชื่อหรือรหัสสั้น"; isSingleLine=true }
-                val count=TextView(this)
+                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(android.graphics.Color.rgb(12, 24, 45)) }
+                val search=EditText(this).apply { hint="ค้นหาชื่อหรือรหัสสั้น"; isSingleLine=true; setTextColor(android.graphics.Color.WHITE); setHintTextColor(android.graphics.Color.rgb(180, 198, 224)) }
+                val count=TextView(this).apply { setTextColor(android.graphics.Color.rgb(205, 220, 242)) }
                 val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 panel.addView(search); panel.addView(count)
                 panel.addView(ScrollView(this).apply { addView(grid); isFillViewport = true },LinearLayout.LayoutParams(-1, minOf(dp(420), (resources.displayMetrics.heightPixels * 0.40f).toInt())))
@@ -1869,11 +1869,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 run {
                     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     actions.addView(Button(this).apply {
-                        text = "เพิ่ม"
+                        text = "เพิ่ม MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener { dialog.dismiss(); importMasterForCategory(category) }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     actions.addView(Button(this).apply {
-                        text = "ลบ"
+                        text = "ลบ MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener {
                             dialog.dismiss()
                             manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category == category }, false)
