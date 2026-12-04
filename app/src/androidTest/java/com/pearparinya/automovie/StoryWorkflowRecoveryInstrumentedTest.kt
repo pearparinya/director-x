@@ -31,12 +31,13 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally { prefs.edit().clear().commit() }
     }
 
-    private fun clickVisible(label: String) {
+    private fun clickVisible(label: String, documentRow: Boolean = false) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         do {
             val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
-            for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label) }) {
+            for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label ||
+                    (documentRow && it.contentDescription?.startsWith("$label,") == true)) }) {
                 var target: android.view.accessibility.AccessibilityNodeInfo? = node
                 while (target != null) {
                     if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
@@ -93,7 +94,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("PIAROS • CST-001 • รอภาพ")
                 clickVisible("Show roots")
                 clickVisible("Downloads")
-                clickVisible(fixtureName)
+                clickVisible(fixtureName, documentRow = true)
                 clickVisible("อนุมัติภาพชุด")
                 instrumentation.waitForIdleSync()
                 assertArrayEquals(original.readBytes(), master.readBytes())
