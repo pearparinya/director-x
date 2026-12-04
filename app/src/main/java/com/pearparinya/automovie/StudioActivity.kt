@@ -1618,29 +1618,36 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }.start()
     }
+    internal fun writeStandMasterArchive(archive: File, manifest: String, sources: Map<Pair<String, String>, File>) {
+        val rows = org.json.JSONArray(manifest)
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val kind = row.getString("kind")
+                val id = row.getString("id")
+                val source = sources[kind to id]
+                if (source == null) {
+                    require(row.isNull("sha256")) { "MASTER source missing: $id" }
+                    continue
+                }
+                require(kind.matches(Regex("[A-Z]+")) && id.matches(Regex("[A-Z0-9_-]+")))
+                val bytes = source.readBytes()
+                require(com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream()) == row.getString("sha256")) { "MASTER เปลี่ยน: " + id }
+                val name = "$kind/$id.master"
+                zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                row.put("archivePath", name)
+            }
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
+        }
+    }
     private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>) {
         Thread {
             val folder = File(cacheDir, "master_exports/" + UUID.randomUUID())
             val archive = File(folder, "DIRECTOR-X-MASTER.zip")
             val result = runCatching {
                 check(folder.mkdirs())
-                val rows = org.json.JSONArray(manifest)
-                ZipOutputStream(archive.outputStream()).use { zip ->
-                    for (i in 0 until rows.length()) {
-                        val row = rows.getJSONObject(i)
-                        val kind = row.getString("kind")
-                        val id = row.getString("id")
-                        val source = sources[kind to id] ?: continue
-                        require(kind.matches(Regex("[A-Z]+")) && id.matches(Regex("[A-Z0-9_-]+")))
-                        val bytes = source.readBytes()
-                        require(com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream()) == row.getString("sha256")) { "MASTER เปลี่ยน: " + id }
-                        val name = "$kind/$id.master"
-                        zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
-                        row.put("archivePath", name)
-                    }
-                    zip.putNextEntry(ZipEntry("manifest.json"))
-                    zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
-                }
+                writeStandMasterArchive(archive, manifest, sources)
                 archive
             }
             runOnUiThread {
