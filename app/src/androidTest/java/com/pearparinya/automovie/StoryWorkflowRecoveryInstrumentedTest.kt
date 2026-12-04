@@ -103,11 +103,25 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 val approvalDeadline = android.os.SystemClock.uptimeMillis() + 15_000
                 var approved = false
                 do {
-                    val window = instrumentation.uiAutomation.rootInActiveWindow
+                    val automation = instrumentation.uiAutomation
+                    automation.serviceInfo = automation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
+                    val window = automation.rootInActiveWindow
                     val title = window?.findAccessibilityNodeInfosByText("PIAROS • CST-001").orEmpty()
                     val buttons = window?.findAccessibilityNodeInfosByViewId("android:id/button1").orEmpty()
                     if (title.any { it.text?.toString() == "PIAROS • CST-001" }) {
-                        approved = buttons.any { it.isEnabled && it.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }
+                        approved = buttons.any { button ->
+                            if (!button.isEnabled || !button.text.toString().contains("อนุมัติภาพชุด")) false
+                            else if (button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) true
+                            else {
+                                val bounds = android.graphics.Rect().also { button.getBoundsInScreen(it) }
+                                if (bounds.isEmpty) false else {
+                                    automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").use {
+                                        android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                                    }
+                                    true
+                                }
+                            }
+                        }
                     }
                     if (!approved) android.os.SystemClock.sleep(100)
                 } while (!approved && android.os.SystemClock.uptimeMillis() < approvalDeadline)
