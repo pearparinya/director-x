@@ -4,7 +4,8 @@ import com.pearparinya.automovie.UnifiedPowerRegistry
 
 enum class StandAspect(val ratio: String) { VERTICAL("9:16"), LANDSCAPE("16:9") }
 data class StandCinematicRequest(val imagePrompt: String, val videoPrompt: String,
-    val references: List<StandOriginalReference>, val continuity: StandContinuityFrame)
+    val references: List<StandOriginalReference>, val continuity: StandContinuityFrame,
+    val costumeReferences: List<CostumeMasterStore.Reference> = emptyList())
 
 object StandCinematicEngine {
     /** Select only actual summoned STANDs belonging to the chosen cover owners. */
