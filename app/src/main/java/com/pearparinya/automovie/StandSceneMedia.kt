@@ -11,7 +11,7 @@ internal object StandSceneMedia {
                      owners: Set<String>, records: List<StandMasterRecord>,
                      masters: StandMasterStore, aspect: StandAspect,
                      initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
-                     costumes: CostumeMasterStore): CoverRequest {
+                     costumes: CostumeMasterStore, currentLocation: StandWorldBuilder.CurrentLocation? = null): CoverRequest {
         require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
@@ -19,6 +19,7 @@ internal object StandSceneMedia {
         val prompt = buildString {
             appendLine("Photorealistic cinematic poster, aspect " + aspect.ratio)
             appendLine("LOCATION PRIORITY: Depict one coherent location supported by the episode story context below, preserving its specified country, city, architecture and environment. FACE, COSTUME and STAND MASTER references supply identity, clothing and companion appearance only, never their backgrounds. Do not default to an office, meeting room or studio unless explicitly required by the episode. Do not combine unrelated locations into a collage.")
+            if (currentLocation != null) appendLine(posterGeography(currentLocation))
             if (costumeRefs.isNotEmpty()) appendLine(costumeDirection(costumeRefs))
             appendLine(StandSignatureFashion.direction(ownership, owners))
             appendLine(StandContinuityEngine.VISUAL_LOCK)
@@ -78,7 +79,11 @@ internal object StandSceneMedia {
                      episode: StandPersistentEpisode, owners: Set<String>,
                      records: List<StandMasterRecord>, masters: StandMasterStore, aspect: StandAspect, costumes: CostumeMasterStore) =
         coverRequest(ownership, episode.beats, owners, records, masters, aspect,
-            archive.weaponStateBefore(ownership.project, episode.number), costumes)
+            archive.weaponStateBefore(ownership.project, episode.number), costumes, episode.currentLocation)
+
+    internal fun posterGeography(location: StandWorldBuilder.CurrentLocation): String =
+        "EPISODE GEOGRAPHIC LOCK (authoritative): country=" + location.country + "; city=" + location.city +
+            "; environment=" + location.environment + ". Render this destination only, not character home cities or MASTER backgrounds. If story prose conflicts, this structured location takes precedence. Preserve local architecture and environment in either aspect ratio."
 
     private fun costumeDirection(refs: List<CostumeMasterStore.Reference>) =
         "COSTUME MASTER: match garment silhouette, material, colors and accessory placement exactly; separate from FACE and STAND references. " +
