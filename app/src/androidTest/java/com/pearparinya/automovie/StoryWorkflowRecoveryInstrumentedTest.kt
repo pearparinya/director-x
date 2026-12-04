@@ -9,6 +9,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun posterGeographyAfterTravelBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(context.cacheDir, "poster-geo-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            for (channel in StandChannel.values()) {
+                val project = StandProject(channel, "poster-travel")
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN,
+                    previousLocation = destination)
+                val owner = story.ownership.snapshot().values.first()
+                val costumeId = requireNotNull(StandOwnershipRegistry.find(owner)).costumeId
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                val bytes = java.io.ByteArrayOutputStream().use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }
+                bitmap.recycle()
+                val costume = CostumeMasterRecord(owner, costumeId, StandMasterIntegrity.digest(bytes.inputStream()))
+                val costumes = CostumeMasterStore(root, listOf(costume))
+                assertTrue(costumes.importOriginal(owner, costumeId, bytes.inputStream()))
+                val masters = StandMasterStore(root, emptyList())
+                for (aspect in StandAspect.values()) {
+                    val request = StandSceneMedia.coverRequest(story.ownership, emptyList(), setOf(owner),
+                        emptyList(), masters, aspect, costumes = costumes, currentLocation = destination)
+                    assertTrue(request.prompt.contains("aspect " + aspect.ratio))
+                    assertTrue(request.prompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                    assertTrue(request.prompt.contains("structured location takes precedence"))
+                    assertTrue(request.prompt.contains("not character home cities or MASTER backgrounds"))
+                    val legacy = StandSceneMedia.coverRequest(story.ownership, emptyList(), setOf(owner),
+                        emptyList(), masters, aspect, costumes = costumes)
+                    assertFalse(legacy.prompt.contains("EPISODE GEOGRAPHIC LOCK (authoritative)"))
+                }
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun aiMockProviderSavesThroughRealMenuBothChannels() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
