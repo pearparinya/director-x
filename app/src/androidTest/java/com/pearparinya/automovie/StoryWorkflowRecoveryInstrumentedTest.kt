@@ -72,6 +72,29 @@ class StoryWorkflowRecoveryInstrumentedTest {
         error("Missing clickable control: $label. Window: " + automation.rootInActiveWindow?.let { describe(it) })
     }
 
+    @Test fun masterArchiveProviderSharesOriginalZipBytes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "master_exports/" + java.util.UUID.randomUUID())
+        check(folder.mkdirs())
+        val archive = java.io.File(folder, "DIRECTOR-X-MASTER.zip")
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        try {
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("HUMAN/H041.master"))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", archive)
+            assertArrayEquals(archive.readBytes(), requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
+            java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
+                assertEquals("HUMAN/H041.master", zip.nextEntry.name)
+                assertArrayEquals(bytes, zip.readBytes())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test fun approvedCostumePickerResultPersistsOriginalBytes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
