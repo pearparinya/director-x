@@ -160,7 +160,11 @@ object StandAiStoryValidation {
                  response: JSONObject): Boolean = runCatching {
         val owners = response.getJSONObject("owners")
         val vitals = response.getJSONObject("vitals")
-        response.getInt("episode") == expected.number &&
+        (expected.currentLocation == null || response.optJSONObject("current_location")?.let { location ->
+            location.optString("country") == expected.currentLocation.country &&
+                location.optString("city") == expected.currentLocation.city &&
+                location.optString("environment") == expected.currentLocation.environment
+        } == true) && response.getInt("episode") == expected.number &&
             response.getString("text").isNotBlank() &&
             owners.keys().asSequence().associateWith { owners.getString(it) } == expected.owners &&
             expected.owners == ownership.snapshot() &&
