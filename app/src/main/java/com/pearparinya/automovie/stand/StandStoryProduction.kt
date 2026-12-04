@@ -60,7 +60,7 @@ object StandStoryProduction {
             else -> StandCombatAction.SPECIAL
         }
         val turn = StandCombatEngine.resolve(state, fighter(a), fighter(b), firstAction, secondAction)
-        val location = StandWorldBuilder.location(type, state.project.projectId)
+        val location = StandWorldBuilder.location(type, state.project.projectId, protagonist)
         val beats = listOf(
             StandStoryBeat(StandStoryScene(1, listOf(a.dismiss(), b.dismiss())),
                 "สถานที่และเป้าหมาย: " + opening + ". " + protagonist + " พบ " + rival +
