@@ -31,6 +31,67 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally { prefs.edit().clear().commit() }
     }
 
+    private fun clickVisible(label: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        do {
+            val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
+            for (node in nodes.filter { it.isVisibleToUser && it.text?.toString() == label }) {
+                var target: android.view.accessibility.AccessibilityNodeInfo? = node
+                while (target != null) {
+                    if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
+                    target = target.parent
+                }
+            }
+            android.os.SystemClock.sleep(100)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        error("Missing clickable control: $label")
+    }
+
+    @Test fun approvedCostumePickerResultPersistsOriginalBytes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        val id = "CST-001"
+        val master = java.io.File(context.filesDir, "costume_masters_v3/$id.master")
+        check(!master.exists() && !prefs.contains("approved_costume_records_v3"))
+        val directory = java.io.File(context.cacheDir, "character_master_exports").apply { mkdirs() }
+        val original = java.io.File.createTempFile("costume-ui-fixture", ".png", directory)
+        val image = android.graphics.Bitmap.createBitmap(16, 24, android.graphics.Bitmap.Config.ARGB_8888)
+        original.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        image.recycle()
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", original)
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            addDataType("*/*")
+        }
+        val result = android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, android.content.Intent().setData(uri))
+        val monitor = instrumentation.addMonitor(filter, result, true)
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { a -> a.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(a) }
+                clickVisible("โครงการและเจ้าของสแตนด์")
+                clickVisible(com.pearparinya.automovie.stand.StandChannel.PIA.title)
+                clickVisible("Kotlin")
+                clickVisible("ลงทะเบียน COSTUME MASTER")
+                clickVisible("PIAROS • CST-001 • รอภาพ")
+                clickVisible("อนุมัติภาพชุด")
+                instrumentation.waitForIdleSync()
+                assertEquals(1, monitor.hits)
+                assertArrayEquals(original.readBytes(), master.readBytes())
+                val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
+                assertEquals("PIEROS", record.getString("humanId"))
+                assertEquals(id, record.getString("costumeId"))
+                assertEquals(EpisodeMedia.digest(original), record.getString("sha256"))
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            original.delete()
+            master.delete()
+            prefs.edit().remove("approved_costume_records_v3").remove("pending_costume_owner").commit()
+        }
+    }
+
     @Test fun historicalOwnerMenuShowsReadOnlyAndOriginalOwner() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val prefs = instrumentation.targetContext.getSharedPreferences("stand_projects", 0)
@@ -38,12 +99,19 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val key = "stand.ownership.v1:" + project.channel.id + ":" + project.projectId
         val raw = org.json.JSONObject().put("channel", project.channel.id).put("project", project.projectId)
             .put("assignments", org.json.JSONObject().put("ST-001", "legacy-rival").put("ST-013", "PIEROS")).toString()
+        val studio = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val previousProject = studio.getString("project", null)
+        val modeKey = "writing:" + project.channel.id + ":" + project.projectId
+        check(studio.edit().putString("project", project.projectId).commit())
         try {
             assertTrue(prefs.edit().putString(key, raw).commit())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
-                    activity.javaClass.getDeclaredMethod("standOwnerMenu", project.javaClass).apply { isAccessible = true }.invoke(activity, project)
+                    activity.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(activity)
                 }
+                clickVisible("โครงการและเจ้าของสแตนด์")
+                clickVisible(project.channel.title)
+                clickVisible("Kotlin")
                 instrumentation.waitForIdleSync()
                 fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
                     listOf(node.text?.toString().orEmpty()) + (0 until node.childCount).flatMap { index ->
@@ -63,7 +131,10 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertFalse(visible, visible.contains("สร้างบท Kotlin"))
                 assertEquals(raw, prefs.getString(key, null))
             }
-        } finally { prefs.edit().remove(key).commit() }
+        } finally {
+            prefs.edit().remove(key).remove(modeKey).commit()
+            studio.edit().putString("project", previousProject).commit()
+        }
     }
 
     @Test fun persistedReadinessRejectsChangedInputsAndDuplicateSubmission() {
