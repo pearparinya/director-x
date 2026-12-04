@@ -1108,6 +1108,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val state = runCatching { store.load(project) }.getOrElse {
             notice("อ่านข้อมูลเจ้าของสแตนด์ไม่สำเร็จ"); return
         }
+        if (state.legacyReadOnly) {
+            AlertDialog.Builder(this).setTitle("โครงการเดิม • อ่านอย่างเดียว")
+                .setMessage(state.snapshot().entries.joinToString("\n") { it.key + " • " + it.value })
+                .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
+                .setNegativeButton("กลับ", null).showNavigationDirector()
+            return
+        }
         val entries = com.pearparinya.automovie.stand.StandCatalog.all
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
         val mode = com.pearparinya.automovie.stand.StandWritingMode.values().firstOrNull {
@@ -1158,9 +1165,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 }
             }
             .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
-            .setItems(entries.map { it.id + " • " + it.name + " • " +
-                (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }.toTypedArray()) { _, index ->
-                val entry = entries[index]
+            .setItems((listOf("ลงทะเบียน COSTUME MASTER") + entries.map { it.id + " • " + it.name + " • " +
+                (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }).toTypedArray()) { _, index ->
+                if (index == 0) { standCostumeImportMenu(); return@setItems }
+                val entry = entries[index - 1]
                 if (project.channel == com.pearparinya.automovie.stand.StandChannel.PIA &&
                     entry.id == com.pearparinya.automovie.stand.StandCatalog.SUPREME_ID) {
                     notice("ST-013 ล็อกเจ้าของ PIEROS"); return@setItems
@@ -1176,6 +1184,50 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         notice(if (saved.getOrDefault(false)) "บันทึกเจ้าของแล้ว" else "ไม่สามารถบันทึกเจ้าของ")
                         standOwnerMenu(project)
                     }.setNegativeButton("ยกเลิก") { _, _ -> standOwnerMenu(project) }.showNavigationDirector()
+            }.setNegativeButton("กลับ", null).showNavigationDirector()
+    }
+    private val costumeMasterPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
+        val owner = settings.getString("pending_costume_owner", null)
+        settings.edit().remove("pending_costume_owner").commit()
+        if (uri != null && owner != null) {
+            val binding = com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)
+            if (binding != null) {
+                val preview = ImageView(this).apply {
+                    setImageBitmap(previewBitmap(uri)); adjustViewBounds = true
+                }
+                AlertDialog.Builder(this).setTitle(binding.alias + " • " + binding.costumeId)
+                    .setMessage("ตรวจชุดเต็มตัวและรายละเอียดให้ถูกต้องก่อนอนุมัติ ภาพนี้จะเป็นชุดถาวร")
+                    .setView(preview).setPositiveButton("อนุมัติภาพชุด") { _, _ ->
+                        val result = runCatching {
+                            val bytes = requireNotNull(contentResolver.openInputStream(uri)).use { it.readBytes() }
+                            val hash = com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream())
+                            val rows = org.json.JSONArray(settings.getString("approved_costume_records_v3", "[]"))
+                            val records = (0 until rows.length()).map { rows.getJSONObject(it) }
+                            require(records.none { it.getString("costumeId") == binding.costumeId }) { "ชุดนี้ลงทะเบียนแล้ว" }
+                            val record = com.pearparinya.automovie.stand.CostumeMasterRecord(owner, binding.costumeId, hash)
+                            val existing = records.map { com.pearparinya.automovie.stand.CostumeMasterRecord(it.getString("humanId"), it.getString("costumeId"), it.getString("sha256")) }
+                            val store = com.pearparinya.automovie.stand.CostumeMasterStore(filesDir, existing + record)
+                            check(store.importOriginal(owner, binding.costumeId, bytes.inputStream()))
+                            rows.put(org.json.JSONObject().put("humanId", owner).put("costumeId", binding.costumeId).put("sha256", hash))
+                            check(settings.edit().putString("approved_costume_records_v3", rows.toString()).commit())
+                        }
+                        notice(if (result.isSuccess) "ลงทะเบียนชุดสำเร็จ" else "ลงทะเบียนไม่สำเร็จ: " + result.exceptionOrNull()?.message)
+                    }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
+            }
+        }
+    }
+    private fun standCostumeImportMenu() {
+        val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+        val missing = standCostumeStore().missing().toSet()
+        AlertDialog.Builder(this).setTitle("COSTUME MASTER")
+            .setItems(entries.map { it.alias + " • " + it.costumeId + if (it.costumeId in missing) " • รอภาพ" else " • พร้อม" }.toTypedArray()) { _, index ->
+                val entry = entries[index]
+                if (entry.costumeId !in missing) notice("ชุดนี้ลงทะเบียนแล้ว")
+                else {
+                    getSharedPreferences("stand_projects", MODE_PRIVATE).edit().putString("pending_costume_owner", entry.humanId).commit()
+                    costumeMasterPicker.launch(arrayOf("image/*"))
+                }
             }.setNegativeButton("กลับ", null).showNavigationDirector()
     }
     private fun standCostumeStore(): com.pearparinya.automovie.stand.CostumeMasterStore {
