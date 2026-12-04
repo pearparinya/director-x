@@ -9,6 +9,64 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun sharedGeographyDialogRejectsBlankTravelAndReturnsSelectedDestination() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) for (mode in StandWritingMode.values()) {
+            val project = StandProject(channel, "geo-ui-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val store = StandOwnershipStore(prefs)
+            val archive = StandUniverseArchive(prefs)
+            val story = StandStoryProduction.generate(store.load(project), StandStoryType.ORIGIN)
+            val home = requireNotNull(story.currentLocation)
+            val destination = StandWorldBuilder.geography.values.first { it.country != home.country }
+            val received = java.util.concurrent.atomic.AtomicReference<Pair<StandWorldBuilder.CurrentLocation?, String?>?>()
+            try {
+                assertTrue(prefs.edit().putString("writing:" + suffix, mode.name).commit())
+                assertTrue(archive.append(project, emptyList(), StandPersistentEpisode(1, "initial",
+                    story.ownership.snapshot(), story.vitals, beats = story.beats, currentLocation = home)))
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val method = StudioActivity::class.java.getDeclaredMethod("chooseStandEpisodeLocation",
+                            StandProject::class.java, StandOwnershipStore::class.java, kotlin.jvm.functions.Function2::class.java)
+                        method.isAccessible = true
+                        val callback: (StandWorldBuilder.CurrentLocation?, String?) -> Unit = { location, reason ->
+                            received.set(location to reason)
+                        }
+                        method.invoke(activity, project, store, callback)
+                    }
+                    clickVisible(destination.country + " • " + destination.city)
+                    clickVisible("ยืนยัน")
+                    assertNull(received.get())
+                    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                    val root = requireNotNull(automation.rootInActiveWindow)
+                    fun findEdit(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+                        if (node.className == "android.widget.EditText") return node
+                        for (i in 0 until node.childCount) {
+                            val child = node.getChild(i) ?: continue
+                            findEdit(child)?.let { return it }
+                        }
+                        return null
+                    }
+                    val field = requireNotNull(findEdit(root))
+                    val args = android.os.Bundle().apply {
+                        putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Follow a story lead")
+                    }
+                    assertTrue(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+                    clickVisible("ยืนยัน")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    assertEquals(destination.city, received.get()?.first?.city)
+                    assertEquals(destination.country, received.get()?.first?.country)
+                    assertEquals("Follow a story lead", received.get()?.second)
+                    assertEquals(home, archive.history(project).single().currentLocation)
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
     @Test fun geographyArchivePreservesLegacyAndRequiresTravelAcrossBothChannels() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("geography_archive_acceptance_" + java.util.UUID.randomUUID(), 0)
