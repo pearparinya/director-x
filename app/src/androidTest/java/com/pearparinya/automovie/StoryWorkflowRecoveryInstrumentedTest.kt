@@ -9,6 +9,34 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun kotlinCreationMenuOpensGeographyAndCancelPreservesArchive() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "geo-menu-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val archive = StandUniverseArchive(prefs)
+            try {
+                assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                        method.isAccessible = true
+                        method.invoke(activity, project)
+                    }
+                    clickVisible("✅ สร้างบท Kotlin")
+                    clickVisible("ORIGIN")
+                    clickVisible("↩️ ยกเลิก")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    assertTrue(archive.history(project).isEmpty())
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
     @Test fun aiGeographicResponseRejectsMissingOrChangedLocation() {
         for (channel in StandChannel.values()) {
             val project = StandProject(channel, "ai-geography-response")
