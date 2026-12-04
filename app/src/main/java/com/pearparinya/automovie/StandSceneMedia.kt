@@ -12,6 +12,7 @@ internal object StandSceneMedia {
                      masters: StandMasterStore, aspect: StandAspect,
                      initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
                      costumes: CostumeMasterStore? = null): CoverRequest {
+        require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
         val costumeRefs = costumes?.requireReferences(owners).orEmpty()
@@ -48,6 +49,7 @@ internal object StandSceneMedia {
                  records: List<StandMasterRecord>, masters: StandMasterStore,
                  initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
                  costumes: CostumeMasterStore? = null) = sequence {
+        require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         var previous: StandContinuityFrame? = null
         var weaponState = initialWeaponState
         for (beat in beats.sortedBy { it.scene.number }) {
