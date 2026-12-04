@@ -3084,9 +3084,37 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val safePropInstruction=if(includedPropRefs.isEmpty()) "" else "\n\nPROP MASTER REFERENCES: "+includedPropRefs.joinToString("; ") { "${it.first} = ${propLabels[it.first]}" }+". Use each object's own MASTER; do not swap identities."
                 val safeOwners=if(includedPropRefs.isEmpty()) "" else owners
                 val safeCoverOwners=if(includedPropRefs.isEmpty()) "" else coverOwners
-                shareImageCommand(command+appearanceGuide(task.references)+CharacterContinuity.guide(task.references)+safeOutfitGuide+safePropInstruction+(if(safeOwners.isBlank()) "" else "\n$safeOwners")+(if(safeCoverOwners.isBlank()) "" else "\n$safeCoverOwners")+"\n\nATTACHMENT ORDER (verify in receiving app):\n"+exactBindings,payload,labels+cropLabels.filterKeys { key -> selected.values.any { it.first==key } }+propLabels)
+                shareProductionImage(plan, task.references, command+appearanceGuide(task.references)+CharacterContinuity.guide(task.references)+safeOutfitGuide+safePropInstruction+(if(safeOwners.isBlank()) "" else "\n$safeOwners")+(if(safeCoverOwners.isBlank()) "" else "\n$safeCoverOwners")+"\n\nATTACHMENT ORDER (verify in receiving app):\n"+exactBindings,payload,labels+cropLabels.filterKeys { key -> selected.values.any { it.first==key } }+propLabels)
             }
             .setNegativeButton("กลับไปตรวจ",null).showNavigationDirector()
+    }
+    private fun shareProductionImage(story: JSONObject?, people: List<JSONObject>, command: String,
+                                     references: List<Pair<String, File>>, labels: Map<String, String> = emptyMap()) {
+        val standCategory = story != null && GenreCharacterNames.standEnabled(story.optString("category"), story.optString("category_id"))
+        if (!standCategory && people.none { it.has("stand_owner_id") || it.has("costume_id") }) {
+            shareImageCommand(command, references, labels)
+            return
+        }
+        runCatching {
+            require(people.isNotEmpty()) { "ไม่พบตัวละครสำหรับตรวจ MASTER" }
+            val owners = people.map { actor ->
+                val physical = actor.getString("library_id")
+                val owner = if (physical == piaActorId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else physical
+                val binding = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)) { "ไม่พบเจ้าของ MASTER: $physical" }
+                require(actor.optString("stand_owner_id") == owner && actor.optString("costume_id") == binding.costumeId &&
+                    actor.optString("stand_id") == binding.standId.orEmpty()) { "รหัสเจ้าของ สแตนด์ หรือชุดไม่ตรงกับทะเบียน" }
+                owner
+            }.toSet()
+            val costumes = standCostumeStore().requireReferences(owners)
+            require(references.size + costumes.size <= 9) { "MASTER และภาพชุดเกิน 9 ภาพ กรุณาลดภาพเสริมหรือแบ่งฉาก" }
+            val directions = costumes.mapIndexed { index, costume ->
+                "Reference image " + (references.size + index + 1) + ": " + costume.costumeId + " | owner " +
+                    costume.humanId + " | approved costume only; match the complete outfit and accessory placement."
+            }
+            shareImageCommand(command + "\n" + directions.joinToString("\n"),
+                references + costumes.map { it.costumeId to it.file }, labels + costumes.associate { it.costumeId to it.humanId },
+                lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 })
+        }.onFailure { notice(it.message ?: "ตรวจภาพ MASTER ไม่สำเร็จ") }
     }
     private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, lockedMasterDigests: Map<String,String>? = null) {
         val gate=CharacterQualityGate.referenceIssues(emptyList(),references.map { it.first to it.second.absolutePath })
@@ -3643,7 +3671,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if(masterRefs.size+outfits.size>9) { notice("MASTER และชุดที่ยืนยันเกิน 9 ภาพ กรุณาแบ่งรายการ"); return }
         val safeReferences=references.take(9-masterRefs.size-outfits.size)
         val guide=outfits.mapIndexed { i,entry -> "Reference image ${masterRefs.size+i+1}: approved wardrobe only for ${entry.third}. Preserve pockets, cuffs, buttons, pattern and accessories. Original MASTER controls identity." }.joinToString("\n")
-        shareImageCommand(storySceneCommand(p,scene)+appearanceGuide(FlowReferencePrompt.people(scene))+CharacterContinuity.guide(FlowReferencePrompt.people(scene))+"\n"+guide,masterRefs+outfits.map { it.first to it.second }+safeReferences)
+        shareProductionImage(p, FlowReferencePrompt.people(scene), storySceneCommand(p,scene)+appearanceGuide(FlowReferencePrompt.people(scene))+CharacterContinuity.guide(FlowReferencePrompt.people(scene))+"\n"+guide,masterRefs+outfits.map { it.first to it.second }+safeReferences)
     }
     private fun wholeStoryCommands() {
         val p = plan ?: return notice("นำเข้าแผนเรื่องก่อนครับ")
