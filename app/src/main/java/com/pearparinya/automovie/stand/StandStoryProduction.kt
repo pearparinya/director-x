@@ -4,13 +4,15 @@ data class StandWeaponEvent(val profileId: String, val ownerId: String, val weap
 data class StandStoryBeat(val scene: StandStoryScene, val narrative: String,
     val weaponEvents: List<StandWeaponEvent> = emptyList())
 data class StandProducedStory(val ownership: StandOwnership, val episode: StandEpisode,
-    val beats: List<StandStoryBeat>, val vitals: Map<String, StandVitals>)
+    val beats: List<StandStoryBeat>, val vitals: Map<String, StandVitals>,
+    val currentLocation: StandWorldBuilder.CurrentLocation? = null)
 
 object StandStoryProduction {
     fun generate(initial: StandOwnership, type: StandStoryType,
                  mode: StandWritingMode = StandWritingMode.KOTLIN,
                  priorVitals: Map<String, StandVitals> = emptyMap(),
-                 availableOwners: List<String> = emptyList()): StandProducedStory {
+                 availableOwners: List<String> = emptyList(),
+                 previousLocation: StandWorldBuilder.CurrentLocation? = null): StandProducedStory {
         require(mode == StandWritingMode.KOTLIN) { "AI mode requires an AI provider" }
         var state = initial
         fun select(owner: String): String {
@@ -60,7 +62,8 @@ object StandStoryProduction {
             else -> StandCombatAction.SPECIAL
         }
         val turn = StandCombatEngine.resolve(state, fighter(a), fighter(b), firstAction, secondAction)
-        val location = StandWorldBuilder.location(type, state.project.projectId, protagonist)
+        val currentLocation = previousLocation ?: StandWorldBuilder.homeLocation(protagonist)
+        val location = StandWorldBuilder.location(type, state.project.projectId, currentLocation)
         val beats = listOf(
             StandStoryBeat(StandStoryScene(1, listOf(a.dismiss(), b.dismiss())),
                 "สถานที่และเป้าหมาย: " + opening + ". " + protagonist + " พบ " + rival +
@@ -86,6 +89,6 @@ object StandStoryProduction {
         check(initial.snapshot().all { (id, owner) -> state.isOwner(id, owner) })
         return StandProducedStory(state, episode, beats, priorVitals + mapOf(
             first to StandVitals(turn.first.health, turn.first.energy),
-            second to StandVitals(turn.second.health, turn.second.energy)))
+            second to StandVitals(turn.second.health, turn.second.energy)), currentLocation)
     }
 }
