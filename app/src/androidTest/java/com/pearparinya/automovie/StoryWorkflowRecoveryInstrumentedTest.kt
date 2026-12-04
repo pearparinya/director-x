@@ -60,14 +60,20 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val image = android.graphics.Bitmap.createBitmap(16, 24, android.graphics.Bitmap.Config.ARGB_8888)
         original.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", original)
-        val filter = android.content.IntentFilter(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(android.content.Intent.CATEGORY_OPENABLE)
-            addDataType("*/*")
+        val fixtureName = original.name
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fixtureName)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val result = android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, android.content.Intent().setData(uri))
-        val monitor = instrumentation.addMonitor(filter, result, true)
+        val uri = requireNotNull(resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
         try {
+            requireNotNull(resolver.openOutputStream(uri)).use { out -> original.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            check(resolver.update(uri, values, null, null) == 1)
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { a -> a.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(a) }
                 clickVisible("โครงการและเจ้าของสแตนด์")
@@ -75,9 +81,9 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("Kotlin")
                 clickVisible("ลงทะเบียน COSTUME MASTER")
                 clickVisible("PIAROS • CST-001 • รอภาพ")
+                clickVisible(fixtureName)
                 clickVisible("อนุมัติภาพชุด")
                 instrumentation.waitForIdleSync()
-                assertEquals(1, monitor.hits)
                 assertArrayEquals(original.readBytes(), master.readBytes())
                 val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
                 assertEquals("PIEROS", record.getString("humanId"))
@@ -85,7 +91,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertEquals(EpisodeMedia.digest(original), record.getString("sha256"))
             }
         } finally {
-            instrumentation.removeMonitor(monitor)
+            resolver.delete(uri, null, null)
             original.delete()
             master.delete()
             prefs.edit().remove("approved_costume_records_v3").remove("pending_costume_owner").commit()
