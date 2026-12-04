@@ -2,12 +2,67 @@ package com.pearparinya.automovie
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pearparinya.automovie.stand.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun geographyArchivePreservesLegacyAndRequiresTravelAcrossBothChannels() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("geography_archive_acceptance_" + java.util.UUID.randomUUID(), 0)
+        try {
+            for (channel in StandChannel.values()) {
+                val project = StandProject(channel, "geography")
+                val ownership = StandOwnership.restore(project)
+                val key = "universe.v1:" + channel.id + ":" + project.projectId
+                val legacy = org.json.JSONArray().put(org.json.JSONObject()
+                    .put("number", 1).put("narrative", "legacy story")
+                    .put("owners", org.json.JSONObject(ownership.snapshot()))
+                    .put("vitals", org.json.JSONObject())).toString()
+                assertTrue(prefs.edit().putString(key, legacy).commit())
+                val archive = StandUniverseArchive(prefs)
+                val old = archive.history(project)
+                assertEquals("legacy story", old.single().narrative)
+                assertNull(old.single().currentLocation)
+                assertEquals(legacy, prefs.getString(key, null))
+                val first = StandStoryProduction.generate(ownership, StandStoryType.ORIGIN)
+                val home = requireNotNull(first.currentLocation)
+                val second = StandPersistentEpisode(2, "new story", first.ownership.snapshot(), first.vitals,
+                    beats = first.beats, currentLocation = home)
+                assertTrue(archive.append(project, old, second))
+                val reopened = StandUniverseArchive(prefs).history(project)
+                assertEquals(old + second, reopened)
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val next = StandStoryProduction.generate(first.ownership, StandStoryType.RIVALRY,
+                    priorVitals = first.vitals, previousLocation = destination)
+                val third = StandPersistentEpisode(3, "travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination)
+                val before = prefs.getString(key, null)
+                assertTrue(runCatching { archive.append(project, reopened, third.copy(currentLocation = null)) }.exceptionOrNull() is IllegalArgumentException)
+                if (home != destination) {
+                    assertTrue(runCatching { archive.append(project, reopened, third) }.exceptionOrNull() is IllegalArgumentException)
+                    assertTrue(runCatching { archive.append(project, reopened, third.copy(travelReason = " ")) }.exceptionOrNull() is IllegalArgumentException)
+                }
+                assertEquals(before, prefs.getString(key, null))
+                val approved = third.copy(travelReason = "Investigate a lead in Tokyo")
+                assertTrue(archive.append(project, reopened, approved))
+                val saved = StandUniverseArchive(prefs).history(project)
+                assertEquals(reopened + approved, saved)
+                val fourth = StandStoryProduction.generate(next.ownership, StandStoryType.RESCUE,
+                    priorVitals = next.vitals, previousLocation = saved.last().currentLocation)
+                assertEquals(destination, fourth.currentLocation)
+                assertTrue(fourth.beats.all { it.narrative.startsWith("สถานที่: Tokyo, Japan") })
+                val continued = StandPersistentEpisode(4, "continue", fourth.ownership.snapshot(), fourth.vitals,
+                    beats = fourth.beats, currentLocation = fourth.currentLocation)
+                assertTrue(archive.append(project, saved, continued))
+                assertEquals(saved + continued, StandUniverseArchive(prefs).history(project))
+                assertEquals("Satun", StandWorldBuilder.homeLocation(StandCatalog.PIEROS).city)
+            }
+        } finally { prefs.edit().clear().commit() }
+    }
+
     @Test fun legacyOwnershipSurvivesStudioRecreationWithoutRemapping() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("legacy_ownership_acceptance", 0)
