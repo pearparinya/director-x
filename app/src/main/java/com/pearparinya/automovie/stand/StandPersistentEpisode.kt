@@ -13,7 +13,9 @@ data class StandPersistentEpisode(val number: Int, val narrative: String,
     val owners: Map<String,String>, val vitals: Map<String,StandVitals>,
     val relationships: List<StandCharacterRelationship> = emptyList(), val arc: StandLongTermArc? = null,
     val goals: List<StandCharacterGoal> = emptyList(), val plots: List<StandPlotThread> = emptyList(),
-    val beats: List<StandStoryBeat> = emptyList()) {
+    val beats: List<StandStoryBeat> = emptyList(),
+    val currentLocation: StandWorldBuilder.CurrentLocation? = null,
+    val travelReason: String? = null) {
     init { require(number > 0 && narrative.isNotBlank()); require(vitals.keys.all { it in owners }) }
 }
 class StandUniverseArchive(private val prefs: SharedPreferences) {
@@ -35,7 +37,9 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
                 }, item.optJSONObject("arc")?.let { StandLongTermArc(it.getString("goal"),it.getInt("finalEpisode")) },
                 StandPlotJson.goals(item.optJSONArray("goals") ?: JSONArray()),
                 StandPlotJson.plots(item.optJSONArray("plots") ?: JSONArray()),
-                decodeBeats(item.optJSONArray("beats") ?: JSONArray())).also {
+                decodeBeats(item.optJSONArray("beats") ?: JSONArray()),
+                item.optJSONObject("currentLocation")?.let { StandWorldBuilder.CurrentLocation(it.getString("country"), it.getString("city"), it.getString("environment")) },
+                if (item.isNull("travelReason")) null else item.getString("travelReason")).also {
                     require(it.number == index + 1)
                     val ownership = StandOwnership.restoreHistorical(project, it.owners)
                     require(it.beats.isEmpty() || StandStoryRules.validate(ownership, it.beats.map { beat -> beat.scene }))
@@ -83,6 +87,11 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
             weaponState = SceneWeaponLedger.replayBeats(StandOwnership.restore(project, entry.owners), entry.beats, weaponState)
         }
         val prior = expected.lastOrNull()
+        val previousLocation = expected.lastOrNull { it.currentLocation != null }?.currentLocation
+        if (previousLocation != null) {
+            require(episode.currentLocation != null) { "Current location cannot be lost" }
+            require(previousLocation == episode.currentLocation || !episode.travelReason.isNullOrBlank()) { "Location change requires a travel reason" }
+        }
         require(prior?.arc == null || prior.arc == episode.arc)
         episode.arc?.let { require(StandPlotContinuity.validate(episode.number, episode.owners, it,
             prior?.goals.orEmpty(), episode.goals, prior?.plots.orEmpty(), episode.plots)) }
@@ -96,6 +105,8 @@ class StandUniverseArchive(private val prefs: SharedPreferences) {
             array.put(JSONObject().put("beats",encodeBeats(e.beats)).put("goals",StandPlotJson.encodeGoals(e.goals))
                 .put("plots",StandPlotJson.encodePlots(e.plots)).put("relationships",relationships)
                 .put("arc",e.arc?.let { JSONObject().put("goal",it.goal).put("finalEpisode",it.finalEpisode) } ?: JSONObject.NULL)
+                .put("currentLocation", e.currentLocation?.let { JSONObject().put("country",it.country).put("city",it.city).put("environment",it.environment) } ?: JSONObject.NULL)
+                .put("travelReason", e.travelReason ?: JSONObject.NULL)
                 .put("number",e.number).put("narrative",e.narrative)
                 .put("owners",JSONObject(e.owners)).put("vitals",vitals))
         }
