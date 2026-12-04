@@ -9,6 +9,64 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun kotlinMenuSavesSelectedLocationWithIsolatedMasterFixtures() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        val catalog = java.io.File(context.filesDir, "actor_catalog_v2.json")
+        val original = if (catalog.exists()) catalog.readBytes() else null
+        val folder = java.io.File(context.filesDir, "actor_master_v2").apply { mkdirs() }
+        val fixtures = mutableListOf<java.io.File>()
+        val project = StandProject(StandChannel.values().first { it != StandChannel.PIA }, "geo-save-" + java.util.UUID.randomUUID())
+        val suffix = project.channel.id + ":" + project.projectId
+        try {
+            val rows = if (original == null) org.json.JSONArray() else org.json.JSONObject(String(original, Charsets.UTF_8)).getJSONArray("records")
+            val bundled = listOf("master_library/catalog.json", "fantasy_masters/catalog.json").flatMap { path ->
+                val array = org.json.JSONObject(context.assets.open(path).bufferedReader().use { it.readText() }).getJSONArray("records")
+                (0 until array.length()).map { array.getJSONObject(it).getString("id") }
+            }.toSet()
+            val existing = bundled + (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
+            val owners = listOf("CHAR_103", "CHAR_138")
+            for ((index, owner) in owners.withIndex()) {
+                if (owner in existing) continue
+                val file = java.io.File(folder, "geo-fixture-" + java.util.UUID.randomUUID() + ".png")
+                fixtures.add(file)
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(if (index == 0) android.graphics.Color.BLUE else android.graphics.Color.RED)
+                file.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                bitmap.recycle()
+                rows.put(org.json.JSONObject().put("id", owner).put("file", file.name)
+                    .put("display_name", owner).put("character_type", "human").put("sha256", MasterLibrary.digest(file.readBytes())))
+            }
+            catalog.writeText(org.json.JSONObject().put("records", rows).toString())
+            val store = StandOwnershipStore(prefs)
+            var ownership = store.load(project)
+            for (owner in owners) ownership = ownership.assign(requireNotNull(StandOwnershipRegistry.find(owner)?.standId), owner)
+            assertTrue(store.save(ownership))
+            assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                    method.isAccessible = true
+                    method.invoke(activity, project)
+                }
+                clickVisible("✅ สร้างบท Kotlin")
+                clickVisible("ORIGIN")
+                clickVisible("Austria • Vienna")
+                clickVisible("✅ บันทึก EP และคัดลอกบท")
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                val saved = StandUniverseArchive(prefs).history(project).single()
+                assertEquals("Vienna", saved.currentLocation?.city)
+                assertEquals("Austria", saved.currentLocation?.country)
+                assertTrue(saved.beats.all { it.narrative.startsWith("สถานที่: Vienna, Austria") })
+            }
+        } finally {
+            if (original == null) catalog.delete() else catalog.writeBytes(original)
+            fixtures.forEach { it.delete() }
+            prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                .remove("stand.ownership.v1:" + suffix).commit()
+        }
+    }
+
     @Test fun kotlinCreationMenuOpensGeographyAndCancelPreservesArchive() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
