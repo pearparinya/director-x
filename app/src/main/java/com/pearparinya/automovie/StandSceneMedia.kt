@@ -83,14 +83,17 @@ internal object StandSceneMedia {
         "COSTUME MASTER: match garment silhouette, material, colors and accessory placement exactly; separate from FACE and STAND references. " +
             refs.joinToString(" | ") { it.humanId + " " + it.costumeId + " SHA-256 " + it.sha256 }
 
-    fun stamp(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest): String? = runCatching {
+    fun stamp(folder: File, request: StandCinematicRequest, humans: List<Pair<String, File>>): String? = runCatching {
+        val owners = request.costumeReferences.map { it.humanId }.sorted()
+        require(owners.isNotEmpty() && humans.map { it.first }.sorted() == owners)
+        val faces = humans.sortedBy { it.first }.map { (id, file) -> id + ":" + EpisodeMedia.digest(file) }
         val refs = request.references.map {
             val digest = EpisodeMedia.digest(it.file)
             require(digest == it.binding.masterSha256)
             digest
         }
         com.pearparinya.automovie.stand.StandMasterIntegrity.digest(
-            JSONArray(listOf(request.imagePrompt,request.videoPrompt,EpisodeMedia.digest(File(folder,"frame.png"))) + refs + request.costumeReferences.map { ref ->
+            JSONArray(listOf(request.imagePrompt,request.videoPrompt,EpisodeMedia.digest(File(folder,"frame.png"))) + faces + refs + request.costumeReferences.map { ref ->
                 EpisodeMedia.digest(ref.file).also { require(it == ref.sha256) }
             }).toString().byteInputStream())
     }.getOrNull()
@@ -121,8 +124,8 @@ internal object StandSceneMedia {
     }
 
     @Synchronized
-    fun approve(folder: File, request: StandCinematicRequest, reviewed: String): Boolean {
-        if (stamp(folder, request) != reviewed) return false
+    fun approve(folder: File, request: StandCinematicRequest, humans: List<Pair<String, File>>, reviewed: String): Boolean {
+        if (stamp(folder, request, humans) != reviewed) return false
         File(folder, "approved.txt").writeText(reviewed)
         return true
     }
@@ -130,8 +133,8 @@ internal object StandSceneMedia {
     fun approved(folder: File, stamp: String?): Boolean =
         stamp != null && File(folder, "approved.txt").takeIf { it.isFile }?.readText() == stamp
 
-    fun verifiedClip(folder: File, request: StandCinematicRequest): File {
-        val stamp = stamp(folder, request)
+    fun verifiedClip(folder: File, request: StandCinematicRequest, humans: List<Pair<String, File>>): File {
+        val stamp = stamp(folder, request, humans)
         require(approved(folder, stamp)) { "ภาพยังไม่ผ่าน ${folder.name}" }
         val clip = File(folder, "clip.mp4")
         require(File(folder, "video_stamp.txt").readText() == stamp + ":" + EpisodeMedia.digest(clip)) {

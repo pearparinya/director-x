@@ -214,15 +214,17 @@ class EpisodeExportTest {
             val scene = beat.scene
             val folder = File(root, "stand-scenes/" + scene.number)
             frames[index].inputStream().use { StandSceneMedia.importMedia(folder, "image", null, it) }
-            val stamp = requireNotNull(StandSceneMedia.stamp(folder, request))
+            val humans = listOf("PIEROS" to master)
+            val stamp = requireNotNull(StandSceneMedia.stamp(folder, request, humans))
             assertFalse(StandSceneMedia.approved(folder, stamp))
             assertTrue(runCatching { videos[index].inputStream().use {
                 StandSceneMedia.importMedia(folder, "video", stamp, it)
             } }.isFailure)
-            assertTrue(StandSceneMedia.approve(folder, request, stamp))
+            assertTrue(StandSceneMedia.approve(folder, request, humans, stamp))
             assertTrue(StandSceneMedia.approved(folder, stamp))
             videos[index].inputStream().use { StandSceneMedia.importMedia(folder, "video", stamp, it) }
-            StandSceneMedia.verifiedClip(folder, request)
+            assertTrue(runCatching { StandSceneMedia.verifiedClip(folder, request, listOf("PIEROS" to costumeImage)) }.isFailure)
+            StandSceneMedia.verifiedClip(folder, request, humans)
         }.toList()
         val movie = File(root, "stand-movie.mp4")
         EpisodeMedia.remux(clips, movie, { false }) { }

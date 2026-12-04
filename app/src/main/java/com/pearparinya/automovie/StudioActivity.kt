@@ -1269,7 +1269,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun standReviewFrame(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest, owners: Set<String>) {
         val humans = runCatching { standHumanReferences(owners) }.getOrElse { notice(it.message ?: "Human MASTER ไม่พร้อม"); return }
-        val stamp = StandSceneMedia.stamp(folder,request) ?: return notice("ยังไม่มีภาพหรือ MASTER ไม่ตรง")
+        val stamp = StandSceneMedia.stamp(folder,request,humans) ?: return notice("ยังไม่มีภาพหรือ MASTER ไม่ตรง")
         val panel = LinearLayout(this).apply { orientation = 1 }
         (listOf("START STATE" to File(folder,"frame.png")) + humans + request.references.map { it.binding.standId to it.file } + request.costumeReferences.map { it.costumeId to it.file }).forEach { (label,file) ->
             panel.addView(TextView(this).apply { text = label })
@@ -1278,7 +1278,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         panel.addView(TextView(this).apply { text = "ตรวจใบหน้า ทรงผม หนวดเครา ชุดประจำตัว สีและลวดลาย STAND เกราะ และเจ้าของให้ตรงกับ MASTER ทุกภาพก่อนอนุมัติ" })
         AlertDialog.Builder(this).setTitle("ตรวจภาพและ MASTER ด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
             .setPositiveButton("อนุมัติภาพ") { _, _ ->
-                if (StandSceneMedia.approve(folder,request,stamp)) notice("อนุมัติแล้ว")
+                if (runCatching { StandSceneMedia.approve(folder,request,standHumanReferences(owners),stamp) }.getOrDefault(false)) notice("อนุมัติแล้ว")
                 else notice("ภาพหรือ MASTER เปลี่ยน กรุณาตรวจใหม่")
             }.setNegativeButton("ไม่ผ่าน") { _, _ -> File(folder,"approved.txt").delete(); File(folder,"video_stamp.txt").delete() }.showNavigationDirector()
     }
@@ -1292,7 +1292,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir,records)
                 val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore()).map { (beat, request) ->
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
-                    StandSceneMedia.verifiedClip(folder, request)
+                    StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet()))
                 }.toList()
                 val job = File(filesDir,"stand_exports/"+UUID.randomUUID()).apply { mkdirs() }
                 val output = File(job,"output.mp4")
@@ -1374,7 +1374,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         AlertDialog.Builder(this).setTitle("EP " + episode + " • ฉาก " + beat.scene.number)
                             .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ")) { _, choice ->
                                 val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
-                                val stamp = StandSceneMedia.stamp(folder,request)
+                                val stamp = runCatching { StandSceneMedia.stamp(folder,request,standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
                                     0 -> standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
@@ -1382,7 +1382,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
                                     3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
-                                    5 -> runCatching { StandSceneMedia.verifiedClip(folder, request) }
+                                    5 -> runCatching { StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }
                                         .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
                                         .onFailure { notice("คลิปยังไม่ผ่านการตรวจสอบของฉากนี้") }
                                 }
