@@ -20,7 +20,7 @@ internal object StandSceneMedia {
             if (costumeRefs.isNotEmpty()) appendLine(costumeDirection(costumeRefs))
             appendLine(StandSignatureFashion.direction(ownership, owners))
             appendLine(StandContinuityEngine.VISUAL_LOCK)
-            appendLine("For each owner, use their own attached STAND MASTER as the sole visual source for matching material accents, jewel motifs and armor-inspired tailoring. Keep the permanent garment silhouette and registered colors; never borrow another STAND palette. Human MASTER is facial identity only. Preserve original STAND colors exactly.")
+            if (costumeRefs.isEmpty()) appendLine("For each owner, use their own attached STAND MASTER as the sole visual source for matching material accents, jewel motifs and armor-inspired tailoring. Keep the permanent garment silhouette and registered colors; never borrow another STAND palette. Human MASTER is facial identity only. Preserve original STAND colors exactly.")
             appendLine("Show only selected owners and their listed STAND companions. Keep each companion beside its own owner. Do not invent missing references.")
             refs.forEachIndexed { index, ref ->
                 appendLine("STAND reference " + (index + 1) + ": " + ref.binding.standId + " | owner " + ref.binding.ownerId + " | SHA-256 " + ref.binding.masterSha256)
@@ -68,15 +68,15 @@ internal object StandSceneMedia {
 
     fun episodeRequests(archive: StandUniverseArchive, ownership: StandOwnership,
                         episode: StandPersistentEpisode, records: List<StandMasterRecord>,
-                        masters: StandMasterStore) =
+                        masters: StandMasterStore, costumes: CostumeMasterStore) =
         requests(ownership, episode.beats, records, masters,
-            archive.weaponStateBefore(ownership.project, episode.number))
+            archive.weaponStateBefore(ownership.project, episode.number), costumes)
 
     fun episodeCover(archive: StandUniverseArchive, ownership: StandOwnership,
                      episode: StandPersistentEpisode, owners: Set<String>,
-                     records: List<StandMasterRecord>, masters: StandMasterStore, aspect: StandAspect) =
+                     records: List<StandMasterRecord>, masters: StandMasterStore, aspect: StandAspect, costumes: CostumeMasterStore) =
         coverRequest(ownership, episode.beats, owners, records, masters, aspect,
-            archive.weaponStateBefore(ownership.project, episode.number))
+            archive.weaponStateBefore(ownership.project, episode.number), costumes)
 
     private fun costumeDirection(refs: List<CostumeMasterStore.Reference>) =
         "COSTUME MASTER: match garment silhouette, material, colors and accessory placement exactly; separate from FACE and STAND references. " +
