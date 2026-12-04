@@ -78,17 +78,31 @@ class StoryWorkflowRecoveryInstrumentedTest {
         check(folder.mkdirs())
         val archive = java.io.File(folder, "DIRECTOR-X-MASTER.zip")
         val bytes = byteArrayOf(1, 2, 3, 4)
+        val source = java.io.File(folder, "source.master").apply { writeBytes(bytes) }
+        val hash = EpisodeMedia.digest(source)
+        val manifest = org.json.JSONArray().put(org.json.JSONObject().put("kind", "HUMAN").put("id", "H041").put("sha256", hash).put("status", "PRESENT"))
+            .put(org.json.JSONObject().put("kind", "COSTUME").put("id", "CST-001").put("sha256", org.json.JSONObject.NULL).put("status", "MISSING_OR_INVALID")).toString()
         try {
-            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
-                zip.putNextEntry(java.util.zip.ZipEntry("HUMAN/H041.master"))
-                zip.write(bytes)
-                zip.closeEntry()
-            }
-            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", archive)
-            assertArrayEquals(archive.readBytes(), requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
-            java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
-                assertEquals("HUMAN/H041.master", zip.nextEntry.name)
-                assertArrayEquals(bytes, zip.readBytes())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.writeStandMasterArchive(archive, manifest, mapOf(("HUMAN" to "H041") to source))
+                    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", archive)
+                    assertArrayEquals(archive.readBytes(), requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
+                    java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
+                        assertEquals("HUMAN/H041.master", zip.nextEntry.name)
+                        assertArrayEquals(bytes, zip.readBytes())
+                        assertEquals("manifest.json", zip.nextEntry.name)
+                        val rows = org.json.JSONArray(String(zip.readBytes(), Charsets.UTF_8))
+                        assertEquals(hash, rows.getJSONObject(0).getString("sha256"))
+                        assertEquals("HUMAN/H041.master", rows.getJSONObject(0).getString("archivePath"))
+                        assertTrue(rows.getJSONObject(1).isNull("sha256"))
+                        assertFalse(rows.getJSONObject(1).has("archivePath"))
+                        assertTrue(zip.nextEntry == null)
+                    }
+                    source.writeBytes(byteArrayOf(9))
+                    assertTrue(runCatching { activity.writeStandMasterArchive(archive, manifest, mapOf(("HUMAN" to "H041") to source)) }.isFailure)
+                    assertTrue(runCatching { activity.writeStandMasterArchive(archive, manifest, emptyMap()) }.isFailure)
+                }
             }
         } finally {
             folder.deleteRecursively()
