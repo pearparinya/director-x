@@ -39,10 +39,19 @@ class StoryWorkflowRecoveryInstrumentedTest {
             for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label ||
                     (documentRow && it.contentDescription?.startsWith("$label,") == true)) }) {
                 var target: android.view.accessibility.AccessibilityNodeInfo? = node
-                while (!documentRow && target != null) {
-                    if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return
+                while (target != null) {
+                    if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                        if (!documentRow) return
+                        val exitDeadline = android.os.SystemClock.uptimeMillis() + 5_000
+                        do {
+                            if (automation.rootInActiveWindow?.packageName?.toString() == InstrumentationRegistry.getInstrumentation().targetContext.packageName) return
+                            android.os.SystemClock.sleep(100)
+                        } while (android.os.SystemClock.uptimeMillis() < exitDeadline)
+                        error("Document selection did not return to app; foreground=" + automation.rootInActiveWindow?.packageName)
+                    }
                     target = target.parent
                 }
+                if (documentRow) continue // Never tap a thumbnail: it can launch an external preview instead of selecting the document.
                 val bounds = android.graphics.Rect().also { node.getBoundsInScreen(it) }
                 if (!bounds.isEmpty) {
                     automation.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()).use {
