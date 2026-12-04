@@ -11,17 +11,16 @@ internal object StandSceneMedia {
                      owners: Set<String>, records: List<StandMasterRecord>,
                      masters: StandMasterStore, aspect: StandAspect,
                      initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
-                     costumes: CostumeMasterStore? = null): CoverRequest {
+                     costumes: CostumeMasterStore): CoverRequest {
         require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         require(owners.isNotEmpty())
         val refs = StandCinematicEngine.coverReferences(ownership, beats.sortedBy { it.scene.number }.map { it.scene }, owners, records, masters)
-        val costumeRefs = costumes?.requireReferences(owners).orEmpty()
+        val costumeRefs = costumes.requireReferences(owners)
         val prompt = buildString {
             appendLine("Photorealistic cinematic poster, aspect " + aspect.ratio)
             if (costumeRefs.isNotEmpty()) appendLine(costumeDirection(costumeRefs))
             appendLine(StandSignatureFashion.direction(ownership, owners))
             appendLine(StandContinuityEngine.VISUAL_LOCK)
-            if (costumeRefs.isEmpty()) appendLine("For each owner, use their own attached STAND MASTER as the sole visual source for matching material accents, jewel motifs and armor-inspired tailoring. Keep the permanent garment silhouette and registered colors; never borrow another STAND palette. Human MASTER is facial identity only. Preserve original STAND colors exactly.")
             appendLine("Show only selected owners and their listed STAND companions. Keep each companion beside its own owner. Do not invent missing references.")
             refs.forEachIndexed { index, ref ->
                 appendLine("STAND reference " + (index + 1) + ": " + ref.binding.standId + " | owner " + ref.binding.ownerId + " | SHA-256 " + ref.binding.masterSha256)
@@ -48,14 +47,14 @@ internal object StandSceneMedia {
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
                  records: List<StandMasterRecord>, masters: StandMasterStore,
                  initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
-                 costumes: CostumeMasterStore? = null) = sequence {
+                 costumes: CostumeMasterStore) = sequence {
         require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         var previous: StandContinuityFrame? = null
         var weaponState = initialWeaponState
         for (beat in beats.sortedBy { it.scene.number }) {
             val weaponFrame = SceneWeaponLedger.standFrame(ownership, beat.scene, weaponState, SceneWeaponLedger.actions(beat))
             weaponState = weaponFrame.end
-            val costumeRefs = costumes?.requireReferences(beat.scene.presences.map { it.ownerId }.toSet()).orEmpty()
+            val costumeRefs = costumes.requireReferences(beat.scene.presences.map { it.ownerId }.toSet())
             val costumePrompt = if (costumeRefs.isEmpty()) "" else "\n" + costumeDirection(costumeRefs)
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
