@@ -31,6 +31,35 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally { prefs.edit().clear().commit() }
     }
 
+    @Test fun historicalOwnerMenuShowsReadOnlyAndOriginalOwner() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrumentation.targetContext.getSharedPreferences("stand_projects", 0)
+        val project = com.pearparinya.automovie.stand.StandProject(com.pearparinya.automovie.stand.StandChannel.PIA, java.util.UUID.randomUUID().toString())
+        val key = "stand.ownership.v1:" + project.channel.id + ":" + project.projectId
+        val raw = org.json.JSONObject().put("channel", project.channel.id).put("project", project.projectId)
+            .put("assignments", org.json.JSONObject().put("ST-001", "legacy-rival").put("ST-013", "PIEROS")).toString()
+        try {
+            assertTrue(prefs.edit().putString(key, raw).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredMethod("standOwnerMenu", project.javaClass).apply { isAccessible = true }.invoke(activity, project)
+                }
+                instrumentation.waitForIdleSync()
+                val root = requireNotNull(instrumentation.uiAutomation.rootInActiveWindow)
+                fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
+                    listOf(node.text?.toString().orEmpty()) + (0 until node.childCount).flatMap { index ->
+                        node.getChild(index)?.let { labels(it) }.orEmpty()
+                    }
+                val visible = labels(root).joinToString("\n")
+                assertTrue(visible, visible.contains("อ่านอย่างเดียว"))
+                assertTrue(visible, visible.contains("legacy-rival"))
+                assertTrue(visible, visible.contains("EP ที่บันทึกไว้"))
+                assertFalse(visible, visible.contains("สร้างบท Kotlin"))
+                assertEquals(raw, prefs.getString(key, null))
+            }
+        } finally { prefs.edit().remove(key).commit() }
+    }
+
     @Test fun persistedReadinessRejectsChangedInputsAndDuplicateSubmission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("workflow_acceptance_test", 0)
