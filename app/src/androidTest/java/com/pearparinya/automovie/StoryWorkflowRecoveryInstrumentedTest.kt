@@ -1077,6 +1077,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     clickVisible("◀ ย้อนกลับ")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    val exported = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
+                    scenario.onActivity { it.installStandExportTest { intent -> exported.add(intent) } }
                     // The audit is built asynchronously. Wait for the real export button
                     // before dispatching exactly one UI-thread click.
                     val exportDeadline = android.os.SystemClock.uptimeMillis() + 15000
@@ -1108,17 +1110,42 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             root?.className?.toString()?.contains("ChooserActivity") == true ||
                             resumedActivity().contains("ChooserActivity")
                     }
+                    val chooserIntent = requireNotNull(exported.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                    assertEquals(android.content.Intent.ACTION_CHOOSER, chooserIntent.action)
+                    @Suppress("DEPRECATION")
+                    val send = requireNotNull(chooserIntent.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
+                    assertEquals(android.content.Intent.ACTION_SEND, send.action)
+                    assertEquals("application/zip", send.type)
+                    assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+                    @Suppress("DEPRECATION")
+                    val uri = requireNotNull(send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+                    assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
+                    assertEquals(instrumentation.targetContext.packageName + ".fileprovider", uri.authority)
+                    java.util.zip.ZipInputStream(requireNotNull(instrumentation.targetContext.contentResolver.openInputStream(uri))).use { zip ->
+                        var manifestFound = false
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (entry.name == "manifest.json") {
+                                val rows = org.json.JSONArray(String(zip.readBytes(), Charsets.UTF_8))
+                                assertEquals(66, rows.length())
+                                manifestFound = true
+                            }
+                        }
+                        assertTrue("Missing export manifest", manifestFound)
+                    }
                     val deadline = android.os.SystemClock.uptimeMillis() + 30000
-                    var opened = chooserVisible()
+                    fun bluetoothFallback(): Boolean = resumedActivity().contains("com.android.settings/.bluetooth.DevicePickerActivity")
+                    var opened = chooserVisible() || bluetoothFallback()
                     while (!opened && android.os.SystemClock.uptimeMillis() < deadline) {
                         android.os.SystemClock.sleep(250)
-                        opened = chooserVisible()
+                        opened = chooserVisible() || bluetoothFallback()
                     }
-                    assertTrue("Expected Android Sharesheet; resumed=" + resumedActivity() +
+                    assertTrue("Expected chooser or OS Bluetooth fallback; resumed=" + resumedActivity() +
                         "; window=" + automation.rootInActiveWindow?.packageName +
                         "; class=" + automation.rootInActiveWindow?.className, opened)
+                    val outcome = if (bluetoothFallback()) "OS_BLUETOOTH_FALLBACK" else "CHOOSER_VISIBLE"
                     assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale opened MASTER audit and ZIP Sharesheet")
+                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale verified ZIP share intent; outcome=$outcome")
                 }
             }
         }
