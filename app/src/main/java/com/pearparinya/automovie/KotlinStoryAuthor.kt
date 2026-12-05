@@ -64,7 +64,7 @@ internal class KotlinStoryAuthor(
         listOf("ลึกลับ", "ความลับ", "สืบ", "หาย").any { it in topic } -> StandPlot("ปริศนาที่ไร้คำตอบ", "archive room", "สืบหาความจริงจากหลักฐาน", "บันทึกที่ขัดกับเหตุการณ์", "หลักฐานสองชิ้นขัดแย้งกัน", "ตรวจสอบหลักฐานจนเปิดเผยความจริง")
         else -> StandPlot("เงื่อนงำแห่ง${firstClue.objectName}", "old town courtyard", "คลี่คลายเหตุการณ์ $topic", firstClue.detail, "ข้อมูลที่พบไม่ตรงกับสิ่งที่คาดไว้", "ใช้หลักฐานที่ตรวจสอบแล้วตัดสินใจแก้ปัญหา")
     }
-    private val title = if (factual) topic else if (standStory && leadStand != null) "${standPlot.title} • $topic" else when(firstClue.objectName) {
+    private val title = if (factual) topic else if (standStory && leadStand != null) "${standPlot.title} • สแตนด์: $topic" else when(firstClue.objectName) {
         "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
         "กระจก" -> "ภาพสะท้อนผิดเวลา"
         "นาฬิกา" -> "ก่อนเข็มสุดท้ายหยุดเดิน"
