@@ -40,6 +40,31 @@ class ShortCatalogIdsTest {
                 assertEquals(hashes, physical.mapValues { MasterLibrary.digest(it.value.readBytes()) })
                 android.util.Log.i("HistoricalMasterIntegrity", "PASS $channel isolated alias preservation 44 slots (24 bundled, 20 simulated imports); not device baseline")
             }
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                val archive = File(root, "historical.zip")
+                val manifest = org.json.JSONArray()
+                val sources = mutableMapOf<Pair<String,String>,File>()
+                physical.entries.forEachIndexed { index, (id, source) ->
+                    val rowId = "ROW_" + (index + 1).toString().padStart(3, '0')
+                    manifest.put(org.json.JSONObject().put("kind", "HISTORICAL").put("id", rowId)
+                        .put("physicalId", id).put("shortId", before.getValue(id)).put("sha256", hashes.getValue(id)))
+                    sources["HISTORICAL" to rowId] = source
+                }
+                scenario.onActivity { it.writeStandMasterArchive(archive, manifest.toString(), sources) }
+                java.util.zip.ZipFile(archive).use { zip ->
+                    assertEquals(45, zip.size())
+                    val rows = org.json.JSONArray(zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() })
+                    assertEquals(44, rows.length())
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val id = row.getString("physicalId")
+                        assertEquals(before.getValue(id), row.getString("shortId"))
+                        assertEquals(hashes.getValue(id), MasterLibrary.digest(zip.getInputStream(zip.getEntry(row.getString("archivePath"))).use { it.readBytes() }))
+                    }
+                }
+                assertEquals(hashes, physical.mapValues { MasterLibrary.digest(it.value.readBytes()) })
+                assertArrayEquals(registryBytes, file.readBytes())
+            }
             val backup = File(root, "backup.json").apply { writeBytes(registryBytes) }
             ShortCatalogIds(file).mergeBackup(backup)
             assertEquals(before, ShortCatalogIds(file).assign(items))
