@@ -1729,7 +1729,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val name = "$kind/$id.master"
                 zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
                 row.put("archivePath", name)
-                row.put("originalFilename", source.name)
+                if (!row.has("originalFilename")) row.put("originalFilename", source.name)
                 row.put("originalSize", bytes.size)
             }
             zip.putNextEntry(ZipEntry("manifest.json"))
@@ -2003,6 +2003,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     setOnClickListener {
                         val visible = all.filter { it.category == "มนุษย์" && it.id !in hiddenPiaMasters() }
                         val snapshot = visible.map { item -> Triple(item, legacyKey(item), shortIds[legacyKey(item)]) }
+                        val filenames = (0 until records.length()).map { records.getJSONObject(it) }
+                            .associate { it.getString("id") to it.optString("original_filename") }
                         dialog.dismiss()
                         Thread {
                             val result = runCatching {
@@ -2014,6 +2016,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                     val hash = source?.let { MasterLibrary.digest(it.readBytes()) }
                                     manifest.put(JSONObject().put("kind", "HISTORICAL").put("id", id)
                                         .put("characterId", item.id).put("physicalId", physical)
+                                        .put("originalFilename", filenames[item.id]?.takeIf { it.isNotBlank() } ?: source?.name ?: JSONObject.NULL)
                                         .put("shortId", shortId ?: JSONObject.NULL).put("name", item.name)
                                         .put("sha256", hash ?: JSONObject.NULL)
                                         .put("status", if (hash == null || shortId == null) "MISSING_OR_INVALID" else "PRESENT")

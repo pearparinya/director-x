@@ -1190,6 +1190,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 @Suppress("DEPRECATION")
                 val send = requireNotNull(chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
                 assertEquals("application/zip", send.type)
+                assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                 @Suppress("DEPRECATION")
                 val uri = requireNotNull(send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
                 val hashes = linkedMapOf<String, String>()
@@ -1245,13 +1246,26 @@ class StoryWorkflowRecoveryInstrumentedTest {
         fun resumed(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
             automation.executeShellCommand("dumpsys activity activities")
         ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
-        forEachDisplayConfiguration { width, scale ->
+        val historical = InstrumentationRegistry.getArguments().getString("historical_menu_phase") == "export"
+        val fixture = HistoricalMenuFixture(context)
+        fun exercise() = forEachDisplayConfiguration { width, scale ->
             for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+                val exportRoot = java.io.File(context.cacheDir, "master_exports")
+                val prior = if (historical) exportRoot.listFiles().orEmpty().toSet() else emptySet()
+                val before = if (historical) fixture.snapshot().toString() else ""
                 androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     scenario.onActivity { activity ->
                         activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }.set(activity, org.json.JSONObject().put("channel", title))
-                        activity.javaClass.getDeclaredMethod("actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
+                        activity.javaClass.getDeclaredMethod(if (historical) "unifiedMasterMenu" else "actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
                     }
+                    if (historical) {
+                        clickVisible("มนุษย์")
+                        val countDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                        while (automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isEmpty()
+                            && android.os.SystemClock.uptimeMillis() < countDeadline) android.os.SystemClock.sleep(100)
+                        assertTrue("44 fixture rows must be visible", automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isNotEmpty())
+                        clickVisible("Export Historical HUMAN ZIP")
+                    } else {
                     clickVisible("📚 ดู MASTER คลังเดิม")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
                     val deadline = android.os.SystemClock.uptimeMillis() + 20000
@@ -1267,17 +1281,44 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         if (!clicked) android.os.SystemClock.sleep(100)
                     }
                     assertTrue("Export not ready", clicked)
+                    }
                     val shareDeadline = android.os.SystemClock.uptimeMillis() + 30000
                     while (!resumed().contains("ChooserActivity") && android.os.SystemClock.uptimeMillis() < shareDeadline) android.os.SystemClock.sleep(250)
                     assertTrue("Release chooser not visible: " + resumed(), resumed().contains("ChooserActivity"))
+                    if (historical) {
+                        val window = automation.rootInActiveWindow
+                        val xml = android.util.Xml.newSerializer()
+                        java.io.File(fixture.evidence, "$channel-${width}dp-$scale.xml").outputStream().use { output ->
+                            xml.setOutput(output, "UTF-8")
+                            xml.startDocument("UTF-8", true)
+                            fun writeNode(node: android.view.accessibility.AccessibilityNodeInfo) {
+                                xml.startTag(null, "node")
+                                xml.attribute(null, "class", node.className?.toString().orEmpty())
+                                xml.attribute(null, "package", node.packageName?.toString().orEmpty())
+                                xml.attribute(null, "text", node.text?.toString().orEmpty())
+                                for (i in 0 until node.childCount) node.getChild(i)?.let { writeNode(it) }
+                                xml.endTag(null, "node")
+                            }
+                            writeNode(requireNotNull(window))
+                            xml.endDocument()
+                        }
+                    }
                     assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
                     val backDeadline = android.os.SystemClock.uptimeMillis() + 20000
                     while (!resumed().contains(context.packageName + "/") && android.os.SystemClock.uptimeMillis() < backDeadline) android.os.SystemClock.sleep(200)
                     assertTrue("Release did not return: " + resumed(), resumed().contains(context.packageName + "/"))
-                    android.util.Log.i("ReleaseSharesheetE2E", "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true")
+                    if (historical) {
+                        val archive = (exportRoot.listFiles().orEmpty().toSet() - prior)
+                            .map { java.io.File(it, "DIRECTOR-X-HISTORICAL-HUMAN.zip") }.single { it.isFile }
+                        fixture.verifyZip(archive)
+                        assertEquals(before, fixture.snapshot().toString())
+                        if (width == 320 && scale == 1.3f) archive.copyTo(java.io.File(fixture.evidence, "$channel.zip"), overwrite = true)
+                    }
+                    android.util.Log.i(if (historical) "HistoricalMenuE2E" else "ReleaseSharesheetE2E", "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true")
                 }
             }
         }
+        if (historical) fixture.withVisibleFixture { exercise() } else exercise()
     }
 
     @Test fun productionDraftSurvivesActivityRecreation() {

@@ -119,3 +119,9 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           script: bash scripts/verify_navigation_upgrade.sh
+      - name: Publish historical menu evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-menu-api${{ matrix.api-level }}
+          path: ${{ runner.temp }}/historical-menu-evidence/

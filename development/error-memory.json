@@ -26,5 +26,10 @@
     "lesson": "An instrumentation test can verify ZIP bytes and still leave no archive for independent review.",
     "evidence": "334af55a / artifact 15911428977 contained XML and Logcat but no nested ZIP.",
     "status": "Publish the synthetic archive as additional test output and verify the downloaded file before accepting."
+  },
+  {
+    "lesson": "A HISTORICAL archive must keep the catalog original filename when its storage filename differs. A nonempty export does not verify 44 IDs.",
+    "evidence": "c45ba0c writeStandMasterArchive uses source.name; CHAR_103__1000030764.jpg in storage has original filename 1000030764.jpg.",
+    "regression": "HistoricalMenuFixture compares original filename, IDs, names, size, image decode and digest for 44 controlled rows on signed upgrade."
   }
 ]

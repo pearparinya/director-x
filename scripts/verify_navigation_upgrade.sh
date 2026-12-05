@@ -30,6 +30,13 @@ social_verify() {
     echo "$output"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
+menu_manifest() {
+    local output
+    output="$(adb shell am instrument -w -e class "$package.HistoricalMenuUpgradeFixture#preserveProductionRows" -e historical_menu_phase "$1" "$runner")"
+    echo "$output"
+    grep -Fq 'OK (1 test)' <<< "$output"
+}
+menu_manifest before
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
 historical_verify() {
@@ -56,6 +63,7 @@ before="$(snapshot)"
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
 after="$(snapshot)"
+menu_manifest after
 historical_after="$(historical_verify verify)"
 test "$historical_before" = "$historical_after"
 printf 'Historical44 fixture before=%s after=%s\n' "$historical_before" "$historical_after"
@@ -109,3 +117,21 @@ for channel in PIA_STAND UNIVERSE_STAND; do
         done
     done
 done
+
+mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
+adb logcat -c
+output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" -e historical_menu_phase export "$runner")"
+echo "$output"
+grep -Fq 'OK (1 test)' <<< "$output"
+dest="$RUNNER_TEMP/historical-menu-evidence"
+adb logcat -d -s HistoricalMenuE2E:I '*:S' > "$dest/sharesheet.log"
+for channel in PIA_STAND UNIVERSE_STAND; do
+    for width in 320 411; do
+        for scale in 1.0 1.3; do
+            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$dest/sharesheet.log"
+        done
+    done
+done
+adb pull "/sdcard/Android/data/$package/files/historical-menu-evidence/." "$dest/"
+cmp "$dest/before.json" "$dest/after.json"
+(cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)
