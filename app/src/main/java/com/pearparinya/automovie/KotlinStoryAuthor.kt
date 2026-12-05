@@ -56,7 +56,15 @@ internal class KotlinStoryAuthor(
         3 -> listOf(2,3,6)[index]
         else -> index * 7 / (total - 1)
     }
-    private val title = if (factual) topic else if (standStory && leadStand != null) "ภารกิจช่วยชีวิตด้วยสแตนด์" else when(firstClue.objectName) {
+    private data class StandPlot(val title: String, val location: String, val goal: String, val clue: String, val obstacle: String, val resolution: String)
+    private val standPlot = when {
+        listOf("ช่วย", "กู้ภัย", "ติดอยู่").any { it in topic } -> StandPlot("ทางรอดของผู้สูญหาย", "damaged building entrance", "ค้นหาผู้ที่ต้องการความช่วยเหลือ", "เสียงเรียกจากอีกด้าน", "ทางเดินไม่มั่นคง", "พาผู้ประสบภัยออกจากพื้นที่")
+        listOf("ศึก", "ต่อสู้", "คู่แข่ง", "ประลอง").any { it in topic } -> StandPlot("บททดสอบแห่งพลัง", "abandoned training arena", "รับมือคู่แข่งในการประลอง", "ร่องรอยการเคลื่อนไหวของคู่แข่ง", "คู่แข่งเปลี่ยนจังหวะการต่อสู้", "ยุติการประลองโดยไม่ทำร้ายผู้บริสุทธิ์")
+        listOf("ค้นพบ", "ตื่น", "ครั้งแรก").any { it in topic } -> StandPlot("สัญญาณแห่งพลังที่ซ่อนอยู่", "quiet workshop", "ค้นหาที่มาของพลังที่เพิ่งปรากฏ", "วัตถุที่ตอบสนองผิดปกติ", "พลังตอบสนองไม่สม่ำเสมอ", "เรียนรู้วิธีเรียกและหยุดพลังอย่างปลอดภัย")
+        listOf("ลึกลับ", "ความลับ", "สืบ", "หาย").any { it in topic } -> StandPlot("ปริศนาที่ไร้คำตอบ", "archive room", "สืบหาความจริงจากหลักฐาน", "บันทึกที่ขัดกับเหตุการณ์", "หลักฐานสองชิ้นขัดแย้งกัน", "ตรวจสอบหลักฐานจนเปิดเผยความจริง")
+        else -> StandPlot("เงื่อนงำแห่ง${firstClue.objectName}", "old town courtyard", "คลี่คลายเหตุการณ์ $topic", firstClue.detail, "ข้อมูลที่พบไม่ตรงกับสิ่งที่คาดไว้", "ใช้หลักฐานที่ตรวจสอบแล้วตัดสินใจแก้ปัญหา")
+    }
+    private val title = if (factual) topic else if (standStory && leadStand != null) "${standPlot.title} • $topic" else when(firstClue.objectName) {
         "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
         "กระจก" -> "ภาพสะท้อนผิดเวลา"
         "นาฬิกา" -> "ก่อนเข็มสุดท้ายหยุดเดิน"
@@ -71,18 +79,18 @@ internal class KotlinStoryAuthor(
     }
 
     private fun standBeat(index: Int): Beat {
-        val id = requireNotNull(leadStand) { "ตัวเอกไม่มีสแตนด์ในทะเบียน กรุณาตรวจสอบตัวละคร" }
+        val id = requireNotNull(leadStand)
         val profile = com.pearparinya.automovie.stand.StandCombatCatalog.profile(id)
-        val phase = standPhase(index)
-        return when(phase) {
-            0 -> Beat("พบทางออกถูกปิดและได้ยินเสียงขอความช่วยเหลือจากอีกด้าน", "ต้องหาทางเปิดทางโดยไม่ทำให้ผู้ติดอยู่ตกอยู่ในอันตราย", "มีใครอยู่ข้างในไหม")
-            1 -> Beat("ตรวจทางออกและพบว่าการฝืนเปิดอาจทำให้สิ่งกีดขวางพังลง", "ตัดสินใจขอให้คนที่อยู่ด้านในถอยห่าง", "ถอยออกจากประตูก่อน")
-            2 -> Beat("เรียกสแตนด์ $id ขึ้นข้างตัวเพื่อประเมินทางช่วยเหลือ", "สแตนด์ปรากฏพร้อมความสามารถตามทะเบียน: ${profile.ability}", "ต้องตั้งสติไว้")
-            3 -> Beat("ใช้สแตนด์ $id ตามความสามารถ ${profile.ability} เพื่อหาทางช่วยผู้ติดอยู่", "พบข้อจำกัดของพลัง: ${profile.weakness}", "ใช้พลังมากกว่านี้ไม่ได้")
-            4 -> Beat("หยุดใช้พลังชั่วคราวและเปลี่ยนแผนตามข้อจำกัดของสแตนด์ $id", "เลือกทางที่ไม่ต้องฝืนข้อจำกัดของพลัง", "เราต้องเปลี่ยนวิธี")
-            5 -> Beat("ให้สแตนด์ $id คุ้มกันขณะพาผู้ติดอยู่ไปยังทางออกที่ปลอดภัย", "ผู้ติดอยู่พ้นจากพื้นที่อันตราย", "ออกมาทางนี้")
-            6 -> Beat("ตรวจว่าทุกคนปลอดภัยก่อนเก็บสแตนด์ $id", "เหตุฉุกเฉินสิ้นสุดและสแตนด์หายไป", "ปลอดภัยแล้ว")
-            else -> Beat("ทบทวนสิ่งที่เรียนรู้จากการช่วยเหลือและข้อจำกัดของสแตนด์ $id", "เข้าใจว่าพลังต้องใช้ด้วยความรับผิดชอบ", "ครั้งหน้าต้องระวังให้มากกว่านี้")
+        val p = standPlot
+        return when(standPhase(index)) {
+            0 -> Beat("เริ่ม${p.goal}ในเหตุการณ์ $topic", "พบ${p.clue}", "ต้องตรวจให้ชัด")
+            1 -> Beat("ตรวจสอบ${p.clue}", "พบว่า${p.obstacle}", "มีบางอย่างผิดปกติ")
+            2 -> Beat("เรียกสแตนด์ $id เพื่อรับมือกับ${p.obstacle}", "สแตนด์ปรากฏพร้อมพลัง ${profile.ability}", "ต้องระวัง")
+            3 -> Beat("ใช้สแตนด์ $id ตามพลัง ${profile.ability} เพื่อ${p.goal}", "ต้องปรับแผนตามข้อจำกัด ${profile.weakness}", "ยังฝืนพลังไม่ได้")
+            4 -> Beat("หยุดใช้พลังชั่วคราวและตรวจสอบ${p.clue}อีกครั้ง", "เลือกวิธีที่ไม่ฝืนข้อจำกัดของสแตนด์", "ลองอีกวิธี")
+            5 -> Beat("ลงมือแก้ปัญหาเพื่อ${p.resolution}โดยมีสแตนด์ $id สนับสนุนตามพลังที่กำหนด", p.resolution, "ได้ผลแล้ว")
+            6 -> Beat("ตรวจสอบผลของการ${p.goal}ก่อนเก็บสแตนด์ $id", "${p.resolution}และสแตนด์หายไป", "เรียบร้อยแล้ว")
+            else -> Beat("ทบทวนเหตุการณ์ $topic และผลจาก${p.clue}", p.resolution, "จำบทเรียนนี้ไว้")
         }
     }
 
@@ -128,7 +136,7 @@ internal class KotlinStoryAuthor(
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)
                 val last = beat((index + 1) * scenesPerEpisode - 1)
-                put(JSONObject().put("ep", index + 1).put("title", "ตอนที่ ${index + 1}")
+                put(JSONObject().put("ep", index + 1).put("title", if (standStory && leadStand != null) "ตอนที่ ${index + 1} • ${first.action.take(60)}" else "ตอนที่ ${index + 1}")
                     .put("tagline", last.result).put("synopsis", (index * scenesPerEpisode until (index + 1) * scenesPerEpisode).joinToString(" ") { n -> val event=beat(n); "${event.action} จน${event.result}" })
                     .put("cover_incident", first.action.take(120)).put("ending", last.result))
             }
@@ -203,7 +211,7 @@ internal class KotlinStoryAuthor(
             people.put(person)
             "${actor.getString("name")} (${actor.getString("master")}): $appearance; $position; $outfit"
         }
-        val location = if (factual) "quiet indoor presentation area" else "quiet indoor meeting area"
+        val location = if (factual) "quiet indoor presentation area" else if (standStory && leadStand != null) standPlot.location else "quiet indoor meeting area"
         val before = if (index == 0) "เรื่องยังไม่เริ่มคลี่คลาย" else beat(index - 1).result
         val action = "$speaker ${beat.action}"
         val description = descriptions.joinToString(" | ")
