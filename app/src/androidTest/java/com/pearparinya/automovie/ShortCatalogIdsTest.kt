@@ -9,6 +9,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ShortCatalogIdsTest {
+    @Test fun signedHistorical44PersistentFixture() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val phase = InstrumentationRegistry.getArguments().getString("historical_phase")
+        org.junit.Assume.assumeTrue(phase == "seed" || phase == "verify")
+        val root = File(context.filesDir, "historical44_upgrade_fixture")
+        val registry = File(root, "ids.json")
+        val expected = File(root, "expected.json")
+        if (phase == "seed") {
+            assertFalse(root.exists())
+            assertTrue(root.mkdirs())
+            val library = MasterLibrary(File(root, "bundled")) { context.assets.open(it).use { stream -> stream.readBytes() } }
+            val entries = library.entries()
+            assertEquals(24, entries.size)
+            val ids = entries.map { it.id } + (0 until 20).map { "fixture-user-$it" }
+            val aliases = ShortCatalogIds(registry).assign(ids.map { it to "มนุษย์" })
+            val rows = org.json.JSONArray()
+            ids.forEachIndexed { index, id ->
+                val bytes = library.source(entries[index % entries.size]).readBytes()
+                File(root, "$id.master").writeBytes(bytes)
+                rows.put(org.json.JSONObject().put("physicalId", id).put("shortId", aliases.getValue(id)).put("sha256", MasterLibrary.digest(bytes)))
+            }
+            expected.writeText(rows.toString())
+        }
+        val rows = org.json.JSONArray(expected.readText())
+        assertEquals(44, rows.length())
+        val aliases = org.json.JSONObject(registry.readText())
+        assertEquals(44, aliases.length())
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val id = row.getString("physicalId")
+            assertEquals(row.getString("shortId"), aliases.getString(id))
+            assertEquals(row.getString("sha256"), MasterLibrary.digest(File(root, "$id.master").readBytes()))
+        }
+        android.util.Log.i("Historical44Upgrade", "PASS phase=$phase count=44 manifest=" + MasterLibrary.digest(expected.readBytes()) + " isolated fixture")
+    }
     @Test fun historical44AliasesAndImageBytesSurviveCanonicalCatalogReopen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "historical44-" + System.nanoTime())
