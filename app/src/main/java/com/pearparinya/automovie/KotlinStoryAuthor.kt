@@ -43,7 +43,12 @@ internal class KotlinStoryAuthor(
     }.shuffled(random)
     private val lead = cast.firstOrNull()?.optString("name").orEmpty()
     private val firstClue = threads.first()
-    private val title = if (factual) topic else "$topic • ${firstClue.detail}"
+    private val title = if (factual) topic else when(firstClue.objectName) {
+        "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
+        "กระจก" -> "ภาพสะท้อนผิดเวลา"
+        "นาฬิกา" -> "ก่อนเข็มสุดท้ายหยุดเดิน"
+        else -> "${firstClue.objectName}กับความลับที่ยังไม่คลี่คลาย"
+    }
     private val findings = listOf("ผิดจากคำบอกเล่า", "ตรงกับที่จำได้", "มีส่วนที่ถูกมองข้าม",
         "ช่วยยืนยันลำดับเหตุการณ์", "โยงกับเหตุที่เกิดก่อนหน้า").shuffled(random)
 
@@ -94,7 +99,7 @@ internal class KotlinStoryAuthor(
                 val first = beat(index * scenesPerEpisode)
                 val last = beat((index + 1) * scenesPerEpisode - 1)
                 put(JSONObject().put("ep", index + 1).put("title", "ตอนที่ ${index + 1}")
-                    .put("tagline", last.result).put("synopsis", situation.take(160))
+                    .put("tagline", last.result).put("synopsis", (index * scenesPerEpisode until (index + 1) * scenesPerEpisode).joinToString(" ") { n -> val event=beat(n); "${event.action} จน${event.result}" })
                     .put("cover_incident", first.action.take(120)).put("ending", last.result))
             }
         })
