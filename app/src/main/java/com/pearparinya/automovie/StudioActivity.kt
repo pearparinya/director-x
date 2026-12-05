@@ -3563,13 +3563,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         })
         titlePanel.addView(paintedCaption("🎬 ตรวจภาพก่อนส่ง",16f,Color.WHITE,true),
             LinearLayout.LayoutParams(-1,dp(36)))
-        titlePanel.addView(paintedCaption("ซ้าย: ใบหน้า  •  ขวา: ภาพต้นฉบับ",11f,Color.rgb(255,204,107),true),
+        titlePanel.addView(paintedCaption("แสดงภาพอ้างอิงตามประเภท MASTER",11f,Color.rgb(255,204,107),true),
             LinearLayout.LayoutParams(-1,dp(30)))
         // Pair face crops (left) with the original MASTER (right) by MASTER ID.
         // Preview layout never changes attachment order, files, or the outgoing intent.
         val imageGrid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         preview.addView(imageGrid)
-        data class PreviewRef(val index: Int,val uri: Uri,val label: String,val masterId: String,val face: Boolean)
+        data class PreviewRef(val index: Int,val uri: Uri,val label: String,val masterId: String,val face: Boolean, val costume: com.pearparinya.automovie.stand.StandOwnershipRegistry.Entry?, val stand: com.pearparinya.automovie.stand.StandOwnershipRegistry.Entry?)
         val imageRefs=uris.filter { contentResolver.getType(it)?.startsWith("image/")==true }
             .mapIndexed { index,uri ->
                 val filename=uri.lastPathSegment?.substringAfterLast('/').orEmpty()
@@ -3578,14 +3578,16 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val masterId=if(face) {
                     label.substringAfter(" จาก MASTER ","").ifBlank { referenceId(filename).removeSuffix("_FACE_CROP") }
                 } else referenceId(filename)
-                PreviewRef(index,uri,label.ifBlank { filename },masterId,face)
+                val costume=com.pearparinya.automovie.stand.StandOwnershipRegistry.all.firstOrNull { it.costumeId.equals(masterId,true) }
+                val stand=com.pearparinya.automovie.stand.StandOwnershipRegistry.all.firstOrNull { it.standId?.equals(masterId,true)==true }
+                PreviewRef(index,uri,label.ifBlank { filename },masterId,face,costume,stand)
             }
         val used=mutableSetOf<Int>()
         val displayRows=mutableListOf<Pair<PreviewRef?,PreviewRef?>>()
         // Use the MASTER's stable ID rather than adjacency: order may be face-first or master-first.
         imageRefs.filter { !it.face }.forEach { master ->
             if(master.index in used) return@forEach
-            val face=imageRefs.firstOrNull { it.face && it.index !in used && it.masterId.equals(master.masterId,true) }
+            val face=if(master.costume!=null || master.stand!=null) null else imageRefs.firstOrNull { it.face && it.index !in used && it.masterId.equals(master.masterId,true) }
             used.add(master.index)
             if(face!=null) used.add(face.index)
             displayRows.add(face to master)
@@ -3636,11 +3638,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 })
             }
         }
+        val catalogNames=runCatching { castingCatalog(true) }.getOrDefault(JSONArray()).let { catalog ->
+            (0 until catalog.length()).associate { index -> catalog.getJSONObject(index).let { it.optString("id") to it.optString("display_name") } }
+        }
+        fun ownerDisplayName(id: String): String = if(id=="PIEROS") "นายเปีย บ้านคลองขุด" else catalogNames[id]?.takeIf { it.isNotBlank() } ?: id
         displayRows.forEachIndexed { rowIndex,(face,master) ->
             val cropName=face?.label?.takeIf { it.startsWith("ภาพครอปใบหน้า ") }
                 ?.removePrefix("ภาพครอปใบหน้า ")?.substringBefore(" จาก MASTER ")?.trim().orEmpty()
             val masterName=master?.label?.trim().orEmpty()
-            val personName=cropName.ifBlank {
+            val personName=master?.costume?.let { "${ownerDisplayName(it.humanId)} • ${it.alias} • ${it.costumeId}" } ?: master?.stand?.let { "${it.standId} • เจ้าของ ${ownerDisplayName(it.humanId)}" } ?: cropName.ifBlank {
                 masterName.takeIf { it.isNotBlank() && !it.startsWith("MASTER") && !it.startsWith("SUPPORT_") }
                     ?: "ตัวละคร • ${master?.masterId ?: face?.masterId ?: "ไม่ทราบรหัส"}"
             }
@@ -3661,13 +3667,20 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     cornerRadius=dp(7).toFloat()
                 }
             }
-            block.addView(nameBanner,LinearLayout.LayoutParams(-1,dp(52)).apply {
+            block.addView(nameBanner,LinearLayout.LayoutParams(-1,dp(88)).apply {
                 setMargins(0,0,0,dp(7))
             })
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
             block.addView(row)
-            addPreviewCell(row,face,"ใบหน้า")
-            addPreviewCell(row,master,"ภาพต้นฉบับ")
+            when {
+                master?.costume!=null -> addPreviewCell(row,master,"ภาพต้นแบบเครื่องแต่งกาย")
+                master?.stand!=null -> addPreviewCell(row,master,"ภาพต้นแบบสแตนด์")
+                bodyOnly -> addPreviewCell(row,master ?: face,"ภาพอ้างอิงรูปร่าง")
+                else -> {
+                    addPreviewCell(row,face,"ใบหน้า")
+                    addPreviewCell(row,master,"ภาพต้นแบบตัวละคร")
+                }
+            }
             block.addView(TextView(this).apply {
                 text="รหัส MASTER  •  ${master?.masterId ?: face?.masterId ?: "ไม่พบ"}"
                 textSize=10f
@@ -3676,7 +3689,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 maxLines=2
             })
         }
-        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null }
+        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null && master.costume==null && master.stand==null && !bodyOnly }
         if(missingFaceCount>0) {
             preview.addView(TextView(this).apply {
                 text="⚠ ยังไม่มีภาพใบหน้า $missingFaceCount ตัวละคร • กรุณาเลือกภาพใบหน้าก่อนส่ง"
@@ -3731,15 +3744,33 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         commandDetails.setOnClickListener {
             commandText.visibility=if(commandText.visibility==android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
         }
-        AlertDialog.Builder(this).setTitle("🎬 ตรวจภาพก่อนส่ง")
-            .setView(ScrollView(this).apply {
-                isFillViewport=true
-                setBackgroundColor(Color.rgb(13,18,27))
-                addView(preview)
-            })
-            .setPositiveButton("ส่งและเปิด $destinationLabel") { _,_ -> launchShare() }
-            .setNeutralButton("คัดลอก") { _,_ -> copyCommand(text) }
-            .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+        val shell=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13,18,27))
+        }
+        shell.addView(ScrollView(this).apply {
+            isFillViewport=true
+            addView(preview)
+        },LinearLayout.LayoutParams(-1,0,1f))
+        val actions=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(12),dp(4),dp(12),dp(8))
+        }
+        shell.addView(actions,LinearLayout.LayoutParams(-1,-2))
+        val dialog=AlertDialog.Builder(this).setView(shell).createNavigationDirector()
+        fun action(label: String, handler: () -> Unit) {
+            actions.addView(Button(this).apply {
+                text=label
+                isAllCaps=false
+                minHeight=dp(48)
+                setOnClickListener { handler() }
+            },LinearLayout.LayoutParams(-1,-2))
+        }
+        action("ส่งและเปิด $destinationLabel") { dialog.dismiss(); launchShare() }
+        action("คัดลอกคำสั่ง") { dialog.dismiss(); copyCommand(text) }
+        action("ยกเลิก") { dialog.cancel() }
+        dialog.show()
+        dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.85f).toInt())
     }
 
     private fun storyVisualGuide(mode: String): String {
