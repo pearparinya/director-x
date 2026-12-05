@@ -130,7 +130,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                                 .apply { isAccessible = true }.invoke(activity, project)
                         }
                         clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
-                        clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative)
+                        clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative, scrollScene = true)
                         clickVisible("ChatGPT • ภาพ START STATE")
                         val actual = requireNotNull(scenes.poll(15, java.util.concurrent.TimeUnit.SECONDS))
                         val expected = sceneRequests.single { it.first.scene.number == beat.scene.number }.second
@@ -525,8 +525,11 @@ class StoryWorkflowRecoveryInstrumentedTest {
         } finally { prefs.edit().clear().commit() }
     }
 
-    private fun clickVisible(label: String, documentRow: Boolean = false) {
+    private fun clickVisible(label: String, documentRow: Boolean = false, scrollScene: Boolean = false) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        if (scrollScene) automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         do {
             val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
@@ -558,7 +561,18 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     break
                 }
             }
-            android.os.SystemClock.sleep(100)
+            if (scrollScene) {
+                val list = automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(
+                    InstrumentationRegistry.getInstrumentation().targetContext.packageName + ":id/select_dialog_listview").orEmpty().firstOrNull()
+                if (list != null) {
+                    val bounds = android.graphics.Rect().also { list.getBoundsInScreen(it) }
+                    if (!list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && !bounds.isEmpty) {
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(
+                            "input swipe ${bounds.centerX()} ${bounds.bottom - 20} ${bounds.centerX()} ${bounds.top + 20} 350")).use { it.readBytes() }
+                    }
+                }
+            }
+            android.os.SystemClock.sleep(200)
         } while (android.os.SystemClock.uptimeMillis() < deadline)
         fun describe(node: android.view.accessibility.AccessibilityNodeInfo): String =
             listOfNotNull(node.text, node.contentDescription, node.viewIdResourceName).joinToString(" ") +
@@ -638,7 +652,14 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 clickVisible("PIAROS • CST-001 • รอภาพ")
                 clickVisible("Show roots")
                 clickVisible("Downloads")
-                clickVisible("List view")
+                val pickerDeadline = android.os.SystemClock.uptimeMillis() + 10000
+                while (instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(fixtureName).orEmpty().isEmpty() && android.os.SystemClock.uptimeMillis() < pickerDeadline) {
+                    val window = instrumentation.uiAutomation.rootInActiveWindow
+                    if (window?.findAccessibilityNodeInfosByText("Downloads").orEmpty().any { it.isVisibleToUser && it.text?.toString() == "Downloads" }) clickVisible("Downloads")
+                    android.os.SystemClock.sleep(300)
+                }
+                val picker = instrumentation.uiAutomation.rootInActiveWindow
+                if (picker?.findAccessibilityNodeInfosByText("List view").orEmpty().any { it.isVisibleToUser }) clickVisible("List view")
                 clickVisible(fixtureName, documentRow = true)
                 val approvalDeadline = android.os.SystemClock.uptimeMillis() + 15_000
                 var approved = false
