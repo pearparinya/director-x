@@ -30,13 +30,13 @@ social_verify() {
     echo "$output"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
+mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
 menu_manifest() {
     local output
     output="$(adb shell am instrument -w -e class "$package.HistoricalMenuUpgradeFixture#preserveProductionRows" -e historical_menu_phase "$1" "$runner")"
-    echo "$output"
+    printf '%s\n' "$output" | tee "$RUNNER_TEMP/historical-menu-evidence/instrumentation-$1.txt"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
-menu_manifest before
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
 historical_verify() {
@@ -50,6 +50,7 @@ historical_verify() {
     printf '%s\n' "$marker"
 }
 historical_before="$(historical_verify seed)"
+menu_manifest before
 snapshot() {
     local output fingerprint
     output="$(adb shell am instrument -w -r -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
@@ -133,5 +134,9 @@ for channel in PIA_STAND UNIVERSE_STAND; do
     done
 done
 adb pull "/sdcard/Android/data/$package/files/historical-menu-evidence/." "$dest/"
+printf '%s\n' "$output" > "$dest/instrumentation-export.txt"
+cp "$RUNNER_TEMP/candidate.apk.cert" "$dest/signing-cert.sha256"
+cp "$RUNNER_TEMP/candidate.apk.sha256" "$dest/"
 cmp "$dest/before.json" "$dest/after.json"
+cmp "$dest/before-registry.json" "$dest/after-registry.json"
 (cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)

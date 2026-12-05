@@ -2013,16 +2013,34 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 snapshot.forEachIndexed { index, (item, physical, shortId) ->
                                     val id = "ROW_" + (index + 1).toString().padStart(3, '0')
                                     val source = item.file?.takeIf { it.isFile && it.length() > 0 }
-                                    val hash = source?.let { MasterLibrary.digest(it.readBytes()) }
+                                    val hash = source?.inputStream()?.use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
+                                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    if (source != null) android.graphics.BitmapFactory.decodeFile(source.path, bounds)
+                                    val readable = bounds.outWidth > 0 && bounds.outHeight > 0
                                     manifest.put(JSONObject().put("kind", "HISTORICAL").put("id", id)
                                         .put("characterId", item.id).put("physicalId", physical)
                                         .put("originalFilename", filenames[item.id]?.takeIf { it.isNotBlank() } ?: source?.name ?: JSONObject.NULL)
                                         .put("shortId", shortId ?: JSONObject.NULL).put("name", item.name)
                                         .put("sha256", hash ?: JSONObject.NULL)
-                                        .put("status", if (hash == null || shortId == null) "MISSING_OR_INVALID" else "PRESENT")
+                                        .put("status", if (!readable || hash == null || shortId == null) "MISSING_OR_INVALID" else "PRESENT")
                                         .put("visualAcceptance", "PENDING_HUMAN_REVIEW")
                                         .put("observedCount", snapshot.size).put("baselineCount", 44))
                                     if (source != null) sources["HISTORICAL" to id] = source
+                                }
+                                val rows = (0 until manifest.length()).map { manifest.getJSONObject(it) }
+                                val hashes = rows.filterNot { it.isNull("sha256") }.groupingBy { it.getString("sha256") }.eachCount()
+                                val physicalIds = rows.groupingBy { it.getString("physicalId") }.eachCount()
+                                val shortIdsSeen = rows.filterNot { it.isNull("shortId") }.groupingBy { it.getString("shortId") }.eachCount()
+                                rows.forEach { row ->
+                                    val status = when {
+                                        row.getString("status") == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"
+                                        physicalIds.getValue(row.getString("physicalId")) > 1 ||
+                                            shortIdsSeen.getValue(row.getString("shortId")) > 1 -> "DUPLICATE_ID"
+                                        hashes.getValue(row.getString("sha256")) > 1 -> "DUPLICATE_BYTES"
+                                        else -> "PRESENT"
+                                    }
+                                    row.put("status", status)
+                                    if (status != "PRESENT") row.put("visualAcceptance", "BLOCKED")
                                 }
                                 manifest.toString(2) to sources.toMap()
                             }

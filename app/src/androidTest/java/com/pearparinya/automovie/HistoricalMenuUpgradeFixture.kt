@@ -112,6 +112,11 @@ class HistoricalMenuUpgradeFixture {
         if (phase == "before") { f.seed(); f.materializeBundled() }
         val manifest = f.snapshot().toString(2)
         File(f.evidence, "$phase.json").writeText(manifest)
-        if (phase == "after") assertEquals(File(f.evidence, "before.json").readText(), manifest)
+        val aliases = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "short_catalog_ids.json")
+        aliases.copyTo(File(f.evidence, "$phase-registry.json"))
+        if (phase == "after") {
+            assertEquals(File(f.evidence, "before.json").readText(), manifest)
+            assertArrayEquals(File(f.evidence, "before-registry.json").readBytes(), aliases.readBytes())
+        }
     }
 }
