@@ -1135,15 +1135,16 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     val deadline = android.os.SystemClock.uptimeMillis() + 30000
                     fun bluetoothFallback(): Boolean = resumedActivity().contains("com.android.settings/.bluetooth.DevicePickerActivity")
-                    var opened = chooserVisible() || bluetoothFallback()
+                    var opened = chooserVisible()
                     while (!opened && android.os.SystemClock.uptimeMillis() < deadline) {
                         android.os.SystemClock.sleep(250)
-                        opened = chooserVisible() || bluetoothFallback()
+                        opened = chooserVisible()
                     }
-                    assertTrue("Expected chooser or OS Bluetooth fallback; resumed=" + resumedActivity() +
+                    assertTrue("Expected actual Android Sharesheet; resumed=" + resumedActivity() +
                         "; window=" + automation.rootInActiveWindow?.packageName +
                         "; class=" + automation.rootInActiveWindow?.className, opened)
-                    val outcome = if (bluetoothFallback()) "OS_BLUETOOTH_FALLBACK" else "CHOOSER_VISIBLE"
+                    assertFalse("Bluetooth picker is not a visible Sharesheet", bluetoothFallback())
+                    val outcome = "CHOOSER_VISIBLE"
                     // Back may return from Bluetooth to the chooser, not to Studio.
                     // Drain only the known share surfaces and verify foreground before the next case.
                     val returnDeadline = android.os.SystemClock.uptimeMillis() + 20000
