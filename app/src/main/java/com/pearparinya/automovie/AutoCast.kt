@@ -239,7 +239,8 @@ internal object AutoCast {
             val target = if (registeredGenre) 3 else StoryCastPolicy.minimum
             if (used.size < target) {
                 val candidates=rows.filter { it.optString("id") !in used && it.optString("character_type") in setOf("","human") }
-                    .sortedWith(compareByDescending<JSONObject> { matchingScore(it,premise,category) }.thenBy { it.getString("id") })
+                    .shuffled(kotlin.random.Random.Default)
+                    .sortedByDescending { matchingScore(it,premise,category) }
                 for (row in candidates) {
                     if (used.size >= target) break
                     add(row,when (used.size) { 0 -> "ตัวละครหลัก"; 1 -> "ตัวละครคู่ขัดแย้ง"; else -> "พันธมิตรผู้ช่วยคลี่คลายเหตุการณ์" })
