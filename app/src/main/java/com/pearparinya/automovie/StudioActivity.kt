@@ -3638,11 +3638,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 })
             }
         }
+        val catalogNames=runCatching { castingCatalog(true) }.getOrDefault(JSONArray()).let { catalog ->
+            (0 until catalog.length()).associate { index -> catalog.getJSONObject(index).let { it.optString("id") to it.optString("display_name") } }
+        }
+        fun ownerDisplayName(id: String): String = if(id=="PIEROS") "นายเปีย บ้านคลองขุด" else catalogNames[id]?.takeIf { it.isNotBlank() } ?: id
         displayRows.forEachIndexed { rowIndex,(face,master) ->
             val cropName=face?.label?.takeIf { it.startsWith("ภาพครอปใบหน้า ") }
                 ?.removePrefix("ภาพครอปใบหน้า ")?.substringBefore(" จาก MASTER ")?.trim().orEmpty()
             val masterName=master?.label?.trim().orEmpty()
-            val personName=master?.costume?.let { "${it.alias} • ${it.costumeId}" } ?: master?.stand?.let { "${it.standId} • ${it.alias}" } ?: cropName.ifBlank {
+            val personName=master?.costume?.let { "${ownerDisplayName(it.humanId)} • ${it.alias} • ${it.costumeId}" } ?: master?.stand?.let { "${it.standId} • เจ้าของ ${ownerDisplayName(it.humanId)}" } ?: cropName.ifBlank {
                 masterName.takeIf { it.isNotBlank() && !it.startsWith("MASTER") && !it.startsWith("SUPPORT_") }
                     ?: "ตัวละคร • ${master?.masterId ?: face?.masterId ?: "ไม่ทราบรหัส"}"
             }
@@ -3663,7 +3667,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     cornerRadius=dp(7).toFloat()
                 }
             }
-            block.addView(nameBanner,LinearLayout.LayoutParams(-1,dp(52)).apply {
+            block.addView(nameBanner,LinearLayout.LayoutParams(-1,dp(88)).apply {
                 setMargins(0,0,0,dp(7))
             })
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
@@ -3740,15 +3744,33 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         commandDetails.setOnClickListener {
             commandText.visibility=if(commandText.visibility==android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
         }
-        AlertDialog.Builder(this).setTitle("🎬 ตรวจภาพก่อนส่ง")
-            .setView(ScrollView(this).apply {
-                isFillViewport=true
-                setBackgroundColor(Color.rgb(13,18,27))
-                addView(preview)
-            })
-            .setPositiveButton("ส่งและเปิด $destinationLabel") { _,_ -> launchShare() }
-            .setNeutralButton("คัดลอก") { _,_ -> copyCommand(text) }
-            .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+        val shell=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13,18,27))
+        }
+        shell.addView(ScrollView(this).apply {
+            isFillViewport=true
+            addView(preview)
+        },LinearLayout.LayoutParams(-1,0,1f))
+        val actions=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(12),dp(4),dp(12),dp(8))
+        }
+        shell.addView(actions,LinearLayout.LayoutParams(-1,-2))
+        val dialog=AlertDialog.Builder(this).setView(shell).createNavigationDirector()
+        fun action(label: String, handler: () -> Unit) {
+            actions.addView(Button(this).apply {
+                text=label
+                isAllCaps=false
+                minHeight=dp(48)
+                setOnClickListener { handler() }
+            },LinearLayout.LayoutParams(-1,-2))
+        }
+        action("ส่งและเปิด $destinationLabel") { dialog.dismiss(); launchShare() }
+        action("คัดลอกคำสั่ง") { dialog.dismiss(); copyCommand(text) }
+        action("ยกเลิก") { dialog.cancel() }
+        dialog.show()
+        dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.85f).toInt())
     }
 
     private fun storyVisualGuide(mode: String): String {
