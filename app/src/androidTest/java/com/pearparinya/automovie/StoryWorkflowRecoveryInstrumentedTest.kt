@@ -139,6 +139,44 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         assertTrue(actual.imagePrompt.contains("structured location takes precedence"))
                         assertEquals(beat.scene.presences.map { it.ownerId }.toSet(), actual.costumeReferences.map { it.humanId }.toSet())
                         android.util.Log.i("SceneGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                        val humans = beat.scene.presences.map { it.ownerId }.distinct().mapIndexed { index, id ->
+                            id to java.io.File(root, "face-" + index + ".png").apply { writeBytes(fixture(200 + index)) }
+                        }
+                        val mediaRoot = java.io.File(context.filesDir, "stand_media/" + channel.id + "/" +
+                            StandMasterIntegrity.digest(project.projectId.byteInputStream()))
+                        val folder = java.io.File(mediaRoot, "EP2/SC" + beat.scene.number)
+                        try {
+                            folder.mkdirs()
+                            val frame = android.graphics.Bitmap.createBitmap(18, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                            val frameBytes = java.io.ByteArrayOutputStream().use { out ->
+                                try { assertTrue(frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
+                                finally { frame.recycle() }
+                            }
+                            StandSceneMedia.importMedia(folder, "image", null, frameBytes.inputStream())
+                            val stamp = requireNotNull(StandSceneMedia.stamp(folder, actual, humans))
+                            assertFalse(StandSceneMedia.approved(folder, stamp))
+                            assertTrue(StandSceneMedia.approve(folder, actual, humans, stamp))
+                            val flow = java.util.concurrent.LinkedBlockingQueue<String>()
+                            scenario.onActivity { activity ->
+                                activity.installStandFlowTest(humans) { flow.add(it) }
+                                StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                                    .apply { isAccessible = true }.invoke(activity, project)
+                            }
+                            clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                            clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative, scrollScene = true)
+                            clickVisible("Google Flow • วิดีโอ 8 วินาที")
+                            val prompt = requireNotNull(flow.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                            assertEquals(expected.videoPrompt, prompt)
+                            assertTrue(prompt.contains("FLOW GEOGRAPHIC LOCK (authoritative): country=Japan; city=Tokyo; environment=" + destination.environment))
+                            assertTrue(prompt.contains("exact approved START STATE location"))
+                            assertTrue(prompt.contains("8-second continuous shot"))
+                            assertTrue(prompt.contains("No geographic transition"))
+                            assertTrue(prompt.contains("structured location takes precedence"))
+                            assertTrue(prompt.contains(beat.narrative))
+                            assertTrue(StandSceneMedia.approved(folder, stamp))
+                            android.util.Log.i("FlowGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                        } finally { mediaRoot.deleteRecursively() }
+
                     }
                     for (aspect in StandAspect.values()) {
                         val received = java.util.concurrent.LinkedBlockingQueue<StandSceneMedia.CoverRequest>()
