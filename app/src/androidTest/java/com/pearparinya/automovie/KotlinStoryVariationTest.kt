@@ -22,4 +22,31 @@ class KotlinStoryVariationTest {
         val variants = (1..8).map { author(topic, "job-$it", 15).batch(1,1,15).toString() }
         assertTrue(variants.distinct().size > 1)
     }
+
+    @Test fun shortStandStoriesKeepCanonicalOwnerAndActiveMasterBinding() {
+        val owner = JSONObject().put("name","กวิน").put("master","CHAR_103.png").put("library_id","CHAR_103")
+            .put("stand_owner_id","CHAR_103").put("stand_id","ST-001").put("costume_id","CST-002")
+        val companion = JSONObject().put("name","ชาญ").put("master","CHAR_142.png").put("library_id","CHAR_142")
+            .put("stand_owner_id","CHAR_142").put("stand_id","").put("costume_id","CST-020")
+        for (count in 1..3) {
+            val author = KotlinStoryAuthor(JSONObject().put("category_id",ChannelCatalog.universeStand.id),1,count,listOf(owner,companion),false)
+            val scenes = author.batch(1,1,count).getJSONArray("scenes")
+            assertEquals(count,scenes.length())
+            assertTrue(author.outline().getString("title").contains("สแตนด์"))
+            var active = 0
+            for (i in 0 until count) {
+                val people = FlowReferencePrompt.people(scenes.getJSONObject(i))
+                assertEquals("CHAR_103",people.first().getString("library_id"))
+                for (person in people.filter { it.optBoolean("stand_active") }) {
+                    assertEquals("CHAR_103",person.getString("stand_owner_id"))
+                    assertEquals("ST-001",person.getString("stand_id"))
+                    assertEquals("CST-002",person.getString("costume_id"))
+                    assertEquals("CHAR_103.png",person.getString("master"))
+                    active++
+                }
+                assertFalse(people.last().optBoolean("stand_active"))
+            }
+            assertTrue("No active Stand for $count scenes",active > 0)
+        }
+    }
 }
