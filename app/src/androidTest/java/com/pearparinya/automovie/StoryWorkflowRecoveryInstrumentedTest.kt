@@ -1168,6 +1168,52 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun signedReleaseMasterSharesheetWithoutDebugFixture() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        // This test is invoked explicitly by the signed candidate upgrade script.
+        org.junit.Assume.assumeTrue(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
+        val automation = instrumentation.uiAutomation
+        assertTrue(context.packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip"), 0)
+            .none { it.activityInfo.name.endsWith("ZipShareFixtureActivity") })
+        fun resumed(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("dumpsys activity activities")
+        ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
+        forEachDisplayConfiguration { width, scale ->
+            for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }.set(activity, org.json.JSONObject().put("channel", title))
+                        activity.javaClass.getDeclaredMethod("actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    clickVisible("📚 ดู MASTER คลังเดิม")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    val deadline = android.os.SystemClock.uptimeMillis() + 20000
+                    var clicked = false
+                    while (!clicked && android.os.SystemClock.uptimeMillis() < deadline) {
+                        scenario.onActivity {
+                            val buttons = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
+                                .filter { it.isShown && it.isEnabled && it.text.toString() == "✅ Export ZIP" }
+                            assertTrue(buttons.size <= 1)
+                            if (buttons.size == 1) clicked = buttons.single().performClick()
+                        }
+                        if (!clicked) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Export not ready", clicked)
+                    val shareDeadline = android.os.SystemClock.uptimeMillis() + 30000
+                    while (!resumed().contains("ChooserActivity") && android.os.SystemClock.uptimeMillis() < shareDeadline) android.os.SystemClock.sleep(250)
+                    assertTrue("Release chooser not visible: " + resumed(), resumed().contains("ChooserActivity"))
+                    assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                    val backDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                    while (!resumed().contains(context.packageName + "/") && android.os.SystemClock.uptimeMillis() < backDeadline) android.os.SystemClock.sleep(200)
+                    assertTrue("Release did not return: " + resumed(), resumed().contains(context.packageName + "/"))
+                    android.util.Log.i("ReleaseSharesheetE2E", "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true")
+                }
+            }
+        }
+    }
+
     @Test fun productionDraftSurvivesActivityRecreation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("studio", 0)
