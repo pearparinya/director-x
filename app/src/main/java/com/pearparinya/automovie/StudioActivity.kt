@@ -1665,13 +1665,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 rows.forEach { (kind, id, hash) ->
                     manifest.put(org.json.JSONObject().put("kind", kind).put("id", id)
                         .put("sha256", if (hash == "MISSING_OR_INVALID") org.json.JSONObject.NULL else hash)
-                        .put("status", when { hash == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"; hash in duplicates -> "DUPLICATE_BYTES"; else -> "PRESENT" }))
+                        .put("status", when { hash == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"; hash in duplicates -> "DUPLICATE_BYTES"; else -> "PRESENT" })
+                        .put("visualAcceptance", if (hash == "MISSING_OR_INVALID" || hash in duplicates) "BLOCKED" else "PENDING_HUMAN_REVIEW"))
                 }
                 val summary = listOf("HUMAN", "STAND", "COSTUME").joinToString("\n") { kind ->
                     val group = rows.filter { it.first == kind }
                     kind + " " + group.count { it.third != "MISSING_OR_INVALID" && it.third !in duplicates } + "/" + group.size
                 }
-                Triple(summary + "\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
+                Triple(summary + "\nVisual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
