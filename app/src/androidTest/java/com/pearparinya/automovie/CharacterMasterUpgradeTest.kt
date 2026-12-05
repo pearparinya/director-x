@@ -11,6 +11,34 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CharacterMasterUpgradeTest {
+    @Test fun bundledMasterCatalogBytesMatchDeclaredHashesAndSurviveRepeatedUpgrade() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val catalog = JSONObject(context.assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
+            val expected = linkedMapOf<String, String>()
+            fun digest(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+            for (i in 0 until catalog.length()) {
+                val row = catalog.getJSONObject(i)
+                val id = row.getString("id")
+                val bytes = context.assets.open("master_library/" + row.getString("file")).use { it.readBytes() }
+                val hash = digest(bytes)
+                assertEquals(id, row.getString("sha256"), hash)
+                assertNull("Duplicate ID $id", expected.put(id, hash))
+                File(root, "character_masters/$id.master").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+                File(root, "studio/historical/original_masters/$id.master").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+            }
+            assertEquals(24, expected.size)
+            repeat(2) {
+                CharacterMasterUpgrade.install(root) { path -> path.toByteArray() }
+                expected.forEach { (id, hash) ->
+                    assertEquals(id, hash, digest(File(root, "character_masters/$id.master").readBytes()))
+                    assertEquals(id, hash, digest(File(root, "studio/historical/original_masters/$id.master").readBytes()))
+                }
+            }
+            android.util.Log.i("HistoricalMasterIntegrity", "PASS bundled catalog ${expected.size} actual assets; isolated migration; not historical 44 acceptance")
+        } finally { root.deleteRecursively() }
+    }
     @Test fun mayOnlyRevisionPreservesRinladaAfter189AndRunsOnlyOnce() {
         val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,UUID.randomUUID().toString()).apply { mkdirs() }
         try {
