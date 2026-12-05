@@ -42,7 +42,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
-          expected = {"historicalOwnerMenuShowsReadOnlyAndOriginalOwner", "approvedCostumePickerResultPersistsOriginalBytes", "compactStudioWindowUsesRealDisplayAndFontScale", "activityRecreationPreservesDraftStorage", "persistedReadinessRejectsChangedInputsAndDuplicateSubmission", "productionDraftSurvivesActivityRecreation"}
+          expected = {"completeCanonicalMasterArchivePreservesEveryFixtureByte", "visualAcceptanceCenterNeverConfusesByteAuditWithHumanReview", "historicalOwnerMenuShowsReadOnlyAndOriginalOwner", "approvedCostumePickerResultPersistsOriginalBytes", "compactStudioWindowUsesRealDisplayAndFontScale", "activityRecreationPreservesDraftStorage", "persistedReadinessRejectsChangedInputsAndDuplicateSubmission", "productionDraftSurvivesActivityRecreation"}
           passed = set()
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
               for t in ET.parse(p).iter("testcase"):
@@ -54,4 +54,6 @@ jobs:
         if: always()
         with:
           name: smart-workflow-acceptance
-          path: app/build/outputs/androidTest-results/
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/

@@ -13,5 +13,11 @@
     "id": "SW-617-RELEASE",
     "description": "Exact-head production gates, merge, official signed APK and SHA-256",
     "status": "blocked"
+  },
+  {
+    "id": "PR631-12",
+    "description": "Final visual acceptance for the 30-task Stand plan",
+    "status": "open",
+    "checkpoint": "2026-12-05 ICT. Baseline 334af55a9e633b8fb7fe7530602a7b36ed9db4ca, 7.01/1317. Nine successful workflows. Run 47471989765 artifact 15911428977 XML 25 passed; Logcat synthetic 25/16/25 only. No nested ZIP. Real visual review, channel UI matrix and original 44-entry upgrade comparison pending. Official delivery blocked."
   }
 ]

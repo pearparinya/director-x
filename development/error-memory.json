@@ -21,5 +21,10 @@
     "lesson": "Changing the facts of a confirmed workflow draft must invalidate cast confirmation before persistence while retaining the actor selection.",
     "evidence": "SW-617-RECOVERY / stepThreeVerifiedMasterRecovery",
     "status": "6.98/1314 implementation and reopen regression added. Local release configuration and three diagnostic tests passed. Device regression, exact-head CI, signed upgrade and delivery pending."
+  },
+  {
+    "lesson": "An instrumentation test can verify ZIP bytes and still leave no archive for independent review.",
+    "evidence": "334af55a / artifact 15911428977 contained XML and Logcat but no nested ZIP.",
+    "status": "Publish the synthetic archive as additional test output and verify the downloaded file before accepting."
   }
 ]

@@ -698,8 +698,17 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i)
                     assertEquals("PENDING_HUMAN_REVIEW", row.getString("visualAcceptance"))
-                    assertEquals(EpisodeMedia.digest(sources.getValue(row.getString("kind") to row.getString("id"))), row.getString("sha256"))
+                    val key = row.getString("kind") to row.getString("id")
+                    val original = sources.getValue(key)
+                    assertEquals(original.name, row.getString("originalFilename"))
+                    assertEquals(original.length(), row.getLong("originalSize"))
+                    assertEquals(key.first + "/" + key.second + ".master", row.getString("archivePath"))
+                    assertEquals(EpisodeMedia.digest(original), row.getString("sha256"))
                 }
+            }
+            val evidence = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            if (!evidence.isNullOrBlank()) {
+                archive.copyTo(java.io.File(evidence, "synthetic-canonical-master.zip"), overwrite = true)
             }
             android.util.Log.i("VisualAcceptanceE2E", "PASS synthetic archive HUMAN25 STAND16 COSTUME25; review pending")
         } finally { root.deleteRecursively() }
@@ -913,7 +922,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
-    @Test fun compactStudioWindowUsesRealDisplayAndFontScale() {
+    private fun forEachDisplayConfiguration(checkScreen: (Int, Float) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun shell(command: String): String =
             instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
@@ -922,15 +931,30 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val originalSize = shell("wm size")
         val originalDensity = shell("wm density")
         val originalFont = shell("settings get system font_scale")
-        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
-        val draftKey = "story_workflow_draft_true"
-        val priorDraft = prefs.getString(draftKey, null)
         try {
             for (width in listOf(411, 320)) for (scale in listOf(1f, 1.3f)) {
                 shell("wm size ${width * 2}x1400")
                 shell("wm density 320")
                 shell("settings put system font_scale $scale")
                 instrumentation.waitForIdleSync()
+                checkScreen(width, scale)
+            }
+        } finally {
+            val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
+            val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
+            shell("wm size " + (size ?: "reset"))
+            shell("wm density " + (density ?: "reset"))
+            if (originalFont == "null") shell("settings delete system font_scale")
+            else shell("settings put system font_scale " + originalFont)
+        }
+    }
+    @Test fun compactStudioWindowUsesRealDisplayAndFontScale() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val draftKey = "story_workflow_draft_true"
+        val priorDraft = prefs.getString(draftKey, null)
+        try {
+            forEachDisplayConfiguration { width, scale ->
                 for (id in listOf("pia_benefits", "cinema_stand")) {
                     prefs.edit().remove(draftKey).commit()
                     androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
@@ -990,14 +1014,41 @@ class StoryWorkflowRecoveryInstrumentedTest {
             }
         } finally {
             prefs.edit().putString(draftKey, priorDraft).commit()
-            val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
-            val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
-            shell("wm size " + (size ?: "reset"))
-            shell("wm density " + (density ?: "reset"))
-            if (originalFont == "null") shell("settings delete system font_scale")
-            else shell("settings put system font_scale " + originalFont)
         }
     }
+    @Test fun channelVisualAcceptanceMenuAtSupportedDisplaySizes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        forEachDisplayConfiguration { width, scale ->
+            for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val config = activity.resources.configuration
+                        assertTrue(config.screenWidthDp in width-2..width)
+                        assertEquals(scale, config.fontScale, 0.01f)
+                        activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }
+                            .set(activity, org.json.JSONObject().put("channel", title))
+                        activity.javaClass.getDeclaredMethod("actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    automation.waitForIdle(100, 5000)
+                    assertTrue(automation.rootInActiveWindow.findAccessibilityNodeInfosByText("คลังตัวละคร • $title").isNotEmpty())
+                    clickVisible("📚 ดู MASTER คลังเดิม")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    clickVisible("Export ZIP")
+                    val deadline = android.os.SystemClock.uptimeMillis() + 10000
+                    while (automation.rootInActiveWindow?.packageName?.toString() != "com.android.intentresolver" &&
+                        automation.rootInActiveWindow?.className?.toString()?.contains("ChooserActivity") != true &&
+                        android.os.SystemClock.uptimeMillis() < deadline) android.os.SystemClock.sleep(100)
+                    val chooser = automation.rootInActiveWindow
+                    assertTrue("Expected Android Sharesheet", chooser?.packageName?.toString() == "com.android.intentresolver" ||
+                        chooser?.className?.toString()?.contains("ChooserActivity") == true)
+                    assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale opened MASTER audit and ZIP Sharesheet")
+                }
+            }
+        }
+    }
+
     @Test fun productionDraftSurvivesActivityRecreation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("studio", 0)

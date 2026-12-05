@@ -1705,6 +1705,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val name = "$kind/$id.master"
                 zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
                 row.put("archivePath", name)
+                row.put("originalFilename", source.name)
+                row.put("originalSize", bytes.size)
             }
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
