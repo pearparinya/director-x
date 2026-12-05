@@ -37,3 +37,11 @@ Record the symptom, exact commit/run, diagnosis, implementation, regression resu
 
 ## Development Control Center 1.0
 Read `development/task-queue.json` and `development/error-memory.json` at session start. Use the latest Development Control Center Actions artifact as read-only evidence; verify its exact HEAD against GitHub before acting. Update task status only with concrete acceptance evidence. Reports never replace the production release gate or authorize a merge. Continue application development alongside reporting; do not stop at status narration when a safe implementation step remains.
+
+
+## CONTROL V3 execution checklist
+1. Recover exact HEAD and active checkpoint; inspect only relevant source and outstanding evidence.
+2. Classify failed, skipped, pending and absent workflows separately. Inspect actual branch/path/event filters and job conditions before editing. Release branch candidate eligibility must preserve same-repository trust; do not weaken signing or upgrade checks.
+3. Check supported execution alternatives and bounded transient retries; avoid duplicate commits and unnecessary polling. Never claim an unsupported dispatch or unattended execution.
+4. Verify required exact-head gates, official main provenance, monotonic version, original signer, retained data, APK SHA-256 and authorized Drive upload. Keep candidate and official evidence separate.
+5. Persist concise checkpoint with actual SHA, run links, unresolved blocker and next action. Documentation-only changes do not require an APK bump. Follow AGENTS.md CONTROL V3 and all existing gates.
