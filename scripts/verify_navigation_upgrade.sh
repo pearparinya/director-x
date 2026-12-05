@@ -81,3 +81,17 @@ done
 output="$(adb shell am instrument -w -e class "$package.HumanMasterMenuTest#everyCategoryArchivesAndRestoresThroughRealControls" "$runner")"
 echo "$output"
 grep -Fq 'OK (1 test)' <<< "$output"
+
+# Strict UI acceptance on the signed candidate, without debug share targets.
+adb logcat -c
+output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" "$runner")"
+echo "$output"
+grep -Fq 'OK (1 test)' <<< "$output"
+adb logcat -d -s ReleaseSharesheetE2E:I '*:S' | tee "$RUNNER_TEMP/release-sharesheet.log"
+for channel in PIA_STAND UNIVERSE_STAND; do
+    for width in 320 411; do
+        for scale in 1.0 1.3; do
+            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$RUNNER_TEMP/release-sharesheet.log"
+        done
+    done
+done
