@@ -43,7 +43,25 @@ internal class KotlinStoryAuthor(
     }.shuffled(random)
     private val lead = cast.firstOrNull()?.optString("name").orEmpty()
     private val firstClue = threads.first()
-    private val title = if (factual) topic else "$topic • ${firstClue.detail}"
+    private val standStory = !factual && GenreCharacterNames.standEnabled(spec.optString("category"), spec.optString("category_id"))
+    private val leadStand = cast.firstOrNull()?.let { actor ->
+        val owner = actor.optString("stand_owner_id").ifBlank {
+            actor.optString("library_id")
+        }
+        com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)?.standId
+    }
+    private fun standPhase(index: Int): Int = when(total) {
+        1 -> 3
+        2 -> if(index == 0) 3 else 6
+        3 -> listOf(2,3,6)[index]
+        else -> index * 7 / (total - 1)
+    }
+    private val title = if (factual) topic else if (standStory && leadStand != null) "ภารกิจช่วยชีวิตด้วยสแตนด์" else when(firstClue.objectName) {
+        "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
+        "กระจก" -> "ภาพสะท้อนผิดเวลา"
+        "นาฬิกา" -> "ก่อนเข็มสุดท้ายหยุดเดิน"
+        else -> "${firstClue.objectName}กับความลับที่ยังไม่คลี่คลาย"
+    }
     private val findings = listOf("ผิดจากคำบอกเล่า", "ตรงกับที่จำได้", "มีส่วนที่ถูกมองข้าม",
         "ช่วยยืนยันลำดับเหตุการณ์", "โยงกับเหตุที่เกิดก่อนหน้า").shuffled(random)
 
@@ -52,12 +70,29 @@ internal class KotlinStoryAuthor(
         require(!factual || facts.isNotEmpty()) { "กรุณาระบุข้อมูลจริงที่ตรวจสอบแล้ว" }
     }
 
+    private fun standBeat(index: Int): Beat {
+        val id = requireNotNull(leadStand) { "ตัวเอกไม่มีสแตนด์ในทะเบียน กรุณาตรวจสอบตัวละคร" }
+        val profile = com.pearparinya.automovie.stand.StandCombatCatalog.profile(id)
+        val phase = standPhase(index)
+        return when(phase) {
+            0 -> Beat("พบทางออกถูกปิดและได้ยินเสียงขอความช่วยเหลือจากอีกด้าน", "ต้องหาทางเปิดทางโดยไม่ทำให้ผู้ติดอยู่ตกอยู่ในอันตราย", "มีใครอยู่ข้างในไหม")
+            1 -> Beat("ตรวจทางออกและพบว่าการฝืนเปิดอาจทำให้สิ่งกีดขวางพังลง", "ตัดสินใจขอให้คนที่อยู่ด้านในถอยห่าง", "ถอยออกจากประตูก่อน")
+            2 -> Beat("เรียกสแตนด์ $id ขึ้นข้างตัวเพื่อประเมินทางช่วยเหลือ", "สแตนด์ปรากฏพร้อมความสามารถตามทะเบียน: ${profile.ability}", "ต้องตั้งสติไว้")
+            3 -> Beat("ใช้สแตนด์ $id ตามความสามารถ ${profile.ability} เพื่อหาทางช่วยผู้ติดอยู่", "พบข้อจำกัดของพลัง: ${profile.weakness}", "ใช้พลังมากกว่านี้ไม่ได้")
+            4 -> Beat("หยุดใช้พลังชั่วคราวและเปลี่ยนแผนตามข้อจำกัดของสแตนด์ $id", "เลือกทางที่ไม่ต้องฝืนข้อจำกัดของพลัง", "เราต้องเปลี่ยนวิธี")
+            5 -> Beat("ให้สแตนด์ $id คุ้มกันขณะพาผู้ติดอยู่ไปยังทางออกที่ปลอดภัย", "ผู้ติดอยู่พ้นจากพื้นที่อันตราย", "ออกมาทางนี้")
+            6 -> Beat("ตรวจว่าทุกคนปลอดภัยก่อนเก็บสแตนด์ $id", "เหตุฉุกเฉินสิ้นสุดและสแตนด์หายไป", "ปลอดภัยแล้ว")
+            else -> Beat("ทบทวนสิ่งที่เรียนรู้จากการช่วยเหลือและข้อจำกัดของสแตนด์ $id", "เข้าใจว่าพลังต้องใช้ด้วยความรับผิดชอบ", "ครั้งหน้าต้องระวังให้มากกว่านี้")
+        }
+    }
+
     private fun beat(index: Int): Beat {
         if (factual) {
             val fact = facts[minOf(index * facts.size / total, facts.lastIndex)]
             return Beat("ทบทวนข้อมูลที่ผู้ใช้ยืนยัน: $fact", "แยกข้อมูลยืนยันออกจากข้อสงสัย",
                 if (index == 0) "เรามาดูข้อมูลที่ยืนยันแล้ว" else "")
         }
+        if (standStory && leadStand != null) return standBeat(index)
         if (careStory) {
             val item = threads[(index / 4) % threads.size]
             if (index == 0) return Beat("วาง${item.objectName}ไว้ให้หลังเหตุการณ์ $topic",
@@ -88,13 +123,13 @@ internal class KotlinStoryAuthor(
     }
 
     fun outline(): JSONObject = JSONObject().put("title", title)
-        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else "คำตอบอยู่ที่${firstClue.detail}")
+        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else if (standStory && leadStand != null) "พลังที่ต้องใช้ด้วยความรับผิดชอบ" else "คำตอบอยู่ที่${firstClue.detail}")
         .put("episodes", JSONArray().apply {
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)
                 val last = beat((index + 1) * scenesPerEpisode - 1)
                 put(JSONObject().put("ep", index + 1).put("title", "ตอนที่ ${index + 1}")
-                    .put("tagline", last.result).put("synopsis", situation.take(160))
+                    .put("tagline", last.result).put("synopsis", (index * scenesPerEpisode until (index + 1) * scenesPerEpisode).joinToString(" ") { n -> val event=beat(n); "${event.action} จน${event.result}" })
                     .put("cover_incident", first.action.take(120)).put("ending", last.result))
             }
         })
@@ -108,7 +143,7 @@ internal class KotlinStoryAuthor(
         val index = (episode - 1) * scenesPerEpisode + number - 1
         val beat = beat(index)
         val registeredGenre = GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
-        val actors = if (registeredGenre && !factual && cast.size > 2) {
+        val actors = if (standStory && leadStand != null && cast.size <= 2) cast else if (registeredGenre && !factual && cast.size > 2) {
             val leadActor = cast.first()
             val supporting = cast.drop(1)
             val incident = beat.action + " " + beat.result + " " + beat.dialogue
@@ -159,6 +194,10 @@ internal class KotlinStoryAuthor(
             // Preserve registry bindings through local scene checkpoints and downstream exports.
             listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract", "stand_owner_id", "stand_id", "costume_id", "stand_power_contract").forEach { key ->
                 if (actor.has(key)) person.put(key, actor.get(key))
+            }
+            if (standStory && actor == cast.first() && leadStand != null) {
+                val phase = standPhase(index)
+                person.put("stand_active", phase in 2..6)
             }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
             people.put(person)

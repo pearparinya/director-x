@@ -3373,14 +3373,24 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 owner
             }.toSet()
             val costumes = standCostumeStore().requireReferences(owners)
-            require(references.size + costumes.size <= 9) { "MASTER และภาพชุดเกิน 9 ภาพ กรุณาลดภาพเสริมหรือแบ่งฉาก" }
+            val standStore = com.pearparinya.automovie.stand.StandMasterStore(filesDir, com.pearparinya.automovie.stand.VerifiedStandMasters.records)
+            val activeStands = people.filter { it.optBoolean("stand_active") }.map { actor ->
+                val id = actor.optString("stand_id")
+                require(id.isNotBlank()) { "ตัวละครไม่มีสแตนด์ตามทะเบียน" }
+                id to requireNotNull(standStore.verifiedFile(id)) { "ไม่พบ MASTER สแตนด์ที่ผ่าน SHA-256: $id" }
+            }.distinctBy { it.first }
+            require(references.size + costumes.size + activeStands.size <= 9) { "MASTER และภาพชุดเกิน 9 ภาพ กรุณาลดภาพเสริมหรือแบ่งฉาก" }
             val directions = costumes.mapIndexed { index, costume ->
                 "Reference image " + (references.size + index + 1) + ": " + costume.costumeId + " | owner " +
                     costume.humanId + " | approved costume only; match the complete outfit and accessory placement."
             }
-            shareImageCommand(command + "\n" + directions.joinToString("\n"),
-                references + costumes.map { it.costumeId to it.file }, labels + costumes.associate { it.costumeId to it.humanId },
-                lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 })
+            val standDirections = activeStands.mapIndexed { index, (id, _) ->
+                val owner = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.owner(id))
+                "Reference image " + (references.size + costumes.size + index + 1) + ": " + id + " | Stand of " + owner.humanId + " | preserve original Stand appearance; never swap owners."
+            }
+            shareImageCommand(command + "\n" + (directions + standDirections).joinToString("\n"),
+                references + costumes.map { it.costumeId to it.file } + activeStands, labels + costumes.associate { it.costumeId to it.humanId },
+                lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 } + activeStands.associate { (id, file) -> id to MasterLibrary.digest(file.readBytes()) })
         }.onFailure { notice(it.message ?: "ตรวจภาพ MASTER ไม่สำเร็จ") }
     }
     private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, lockedMasterDigests: Map<String,String>? = null) {

@@ -22,4 +22,22 @@ class SocialPostTextTest {
     @Test fun missingDataDoesNotInventContent() {
         assertEquals("เรื่อง: เรื่องเก่า\n\n#เรื่องเก่า",SocialPostText.build(JSONObject().put("title","เรื่องเก่า"),0))
     }
+
+    @Test fun platformUsesActualOpeningActionWithoutGenericHookOrEnding() {
+        val scenes=JSONArray()
+            .put(JSONObject().put("action","กวินพบประตูที่ถูกปิด").put("end_state","ได้ยินเสียงขอความช่วยเหลือ"))
+            .put(JSONObject().put("action","กวินตรวจบานพับ").put("end_state","พบความเสี่ยงจากการฝืนเปิด"))
+            .put(JSONObject().put("action","ช่วยผู้ติดอยู่สำเร็จ").put("end_state","ทุกคนปลอดภัย"))
+        val story=JSONObject().put("title","ประตูปริศนา").put("episodes",JSONArray().put(
+            JSONObject().put("ep",1).put("social_description","ข้อความเก่าที่ไม่ตรงกับฉาก").put("scenes",scenes)))
+        for(field in listOf(SocialPostText.Field.FACEBOOK,SocialPostText.Field.TIKTOK,SocialPostText.Field.INSTAGRAM,SocialPostText.Field.DESCRIPTION)) {
+            val post=SocialPostText.platform(story,0,field)
+            assertTrue(post.contains("กวินพบประตูที่ถูกปิด"))
+            assertTrue(post.contains("ได้ยินเสียงขอความช่วยเหลือ"))
+            assertFalse(post.contains("ข้อความเก่าที่ไม่ตรงกับฉาก"))
+            assertFalse(post.contains("ทุกคนปลอดภัย"))
+            assertFalse(post.contains("เมื่อเรื่องราวเริ่มเปลี่ยนไป"))
+            assertTrue(post.length<=field.limit)
+        }
+    }
 }
