@@ -23,6 +23,26 @@ class KotlinStoryVariationTest {
         assertTrue(variants.distinct().size > 1)
     }
 
+    @Test fun twentyStandBriefsProduceDistinctNarratives() {
+        val owner = JSONObject().put("name","กวิน").put("master","CHAR_103.png").put("library_id","CHAR_103")
+            .put("stand_owner_id","CHAR_103").put("stand_id","ST-001").put("costume_id","CST-002")
+        val titles = mutableSetOf<String>()
+        val openings = mutableSetOf<String>()
+        for (i in 0 until 20) {
+            val topic = listOf("ช่วยผู้สูญหาย", "ประลองคู่แข่ง", "ค้นพบพลังครั้งแรก", "สืบความลับ")[i % 4] + " เหตุการณ์ ${i+1}"
+            val spec = JSONObject().put("category_id",ChannelCatalog.universeStand.id).put("story_situation",topic).put("creative_seed","job-$i")
+            val author = KotlinStoryAuthor(spec,1,8,listOf(owner),false)
+            val outline = author.outline()
+            titles.add(outline.getString("title"))
+            val scenes = author.batch(1,1,8).getJSONArray("scenes")
+            openings.add(scenes.getJSONObject(0).getString("action"))
+            assertTrue(scenes.getJSONObject(0).getString("action").contains(topic))
+            assertTrue((0 until 8).any { n -> FlowReferencePrompt.people(scenes.getJSONObject(n)).any { it.optBoolean("stand_active") } })
+        }
+        assertEquals(20,titles.size)
+        assertEquals(20,openings.size)
+    }
+
     @Test fun shortStandStoriesKeepCanonicalOwnerAndActiveMasterBinding() {
         val owner = JSONObject().put("name","กวิน").put("master","CHAR_103.png").put("library_id","CHAR_103")
             .put("stand_owner_id","CHAR_103").put("stand_id","ST-001").put("costume_id","CST-002")
