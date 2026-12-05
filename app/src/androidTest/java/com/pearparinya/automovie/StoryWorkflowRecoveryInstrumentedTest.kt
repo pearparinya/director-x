@@ -922,6 +922,21 @@ class StoryWorkflowRecoveryInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
+    private fun awaitDisplayConfiguration(scenario: androidx.test.core.app.ActivityScenario<StudioActivity>, width: Int, scale: Float) {
+        val deadline = android.os.SystemClock.uptimeMillis() + 10000
+        var observed = ""
+        do {
+            var ready = false
+            scenario.onActivity { activity ->
+                val config = activity.resources.configuration
+                observed = "width=${config.screenWidthDp} font=${config.fontScale}"
+                ready = config.screenWidthDp in width-2..width && kotlin.math.abs(config.fontScale - scale) <= 0.01f
+            }
+            if (ready) return
+            android.os.SystemClock.sleep(100)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        fail("Display configuration did not settle: expected width=$width font=$scale; actual $observed")
+    }
     private fun forEachDisplayConfiguration(checkScreen: (Int, Float) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun shell(command: String): String =
@@ -958,6 +973,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 for (id in listOf("pia_benefits", "cinema_stand")) {
                     prefs.edit().remove(draftKey).commit()
                     androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    awaitDisplayConfiguration(scenario, width, scale)
                         lateinit var dialog: androidx.appcompat.app.AlertDialog
                         scenario.onActivity { activity ->
                             val config = activity.resources.configuration
@@ -1022,6 +1038,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
         forEachDisplayConfiguration { width, scale ->
             for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
                 androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    awaitDisplayConfiguration(scenario, width, scale)
                     scenario.onActivity { activity ->
                         val config = activity.resources.configuration
                         assertTrue(config.screenWidthDp in width-2..width)
