@@ -6555,7 +6555,7 @@ $context"""
             background=backdrop(Color.rgb(16,43,78),Color.rgb(10,21,42),Color.rgb(55,186,228))
         }
         card.addView(TextView(this).apply {
-            text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n$channel"
+            text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n${HomeStoryLabels.channel(channel)}"
             textSize=12f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
             if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
@@ -7362,7 +7362,7 @@ $context"""
         val category=spec?.optString("category")?.takeIf { it.isNotBlank() } ?: saved?.optString("category")?.takeIf { it.isNotBlank() } ?: "ยังไม่ระบุ"
         val topic=spec?.optString("story_situation").orEmpty().trim()
         val storyTitle=HomeStoryLabels.title(HomeStoryLabels.category(category,topic,title),title)
-        return "ช่อง: $channel\nหมวดหลัก: ${DisplayText.category(category)}\nหมวดเรื่อง: ${topic.ifBlank { "ยังไม่ระบุ" }}\nชื่อเรื่อง: $storyTitle\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==folder.name,details=details)
+        return "${HomeStoryLabels.channel(channel)}\nหมวดหลัก: ${DisplayText.category(category)}\nหมวดเรื่อง: ${topic.ifBlank { "ยังไม่ระบุ" }}\nชื่อเรื่อง: $storyTitle\n"+StoryStatusText.format(status,GeminiStoryService.running && GeminiStoryService.projectId==folder.name,details=details)
     }
     private fun geminiSettings(afterSave: (() -> Unit)?=null) {
         val providers=StoryProvider.activeProviders
