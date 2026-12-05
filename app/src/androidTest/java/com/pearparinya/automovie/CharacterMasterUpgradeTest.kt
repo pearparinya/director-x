@@ -11,6 +11,75 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CharacterMasterUpgradeTest {
+    @Test fun originalStandTestAssetsMatchVerifiedRegistryAndDecode() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
+        val owners = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+        assertEquals(16, records.size)
+        assertEquals(owners.mapNotNull { it.standId }.toSet(), records.map { it.standId }.toSet())
+        for (record in records) {
+            val bytes = assets.open("stand_masters/${record.standId}.master").use { it.readBytes() }
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+            assertEquals(record.standId, record.sha256, hash)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            assertTrue(record.standId, bounds.outWidth > 0 && bounds.outHeight > 0)
+            android.util.Log.i("HistoricalMasterIntegrity", "PASS STAND test asset ${record.standId} SHA256=$hash; visual review pending")
+        }
+    }
+    @Test fun canonicalHumanCatalogMatchesRegistryWithoutReplacingPresenter() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val rows = JSONObject(context.assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
+        val registry = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+        val hashes = linkedMapOf<String, String>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val id = row.getString("id")
+            val bytes = context.assets.open("master_library/" + row.getString("file")).use { it.readBytes() }
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+            assertEquals(id, row.getString("sha256"), hash)
+            assertNull(id, hashes.put(id, hash))
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            assertTrue(id, bounds.outWidth > 0 && bounds.outHeight > 0)
+        }
+        assertEquals(25, registry.size)
+        assertEquals(24, hashes.size)
+        assertEquals(registry.filterNot { it.humanId == "PIEROS" }.map { it.humanId }.toSet(), hashes.keys)
+        assertEquals(24, hashes.values.toSet().size)
+        assertEquals(16, registry.mapNotNull { it.standId }.toSet().size)
+        assertEquals(25, registry.map { it.costumeId }.toSet().size)
+        assertEquals("ST-013", registry.single { it.humanId == "PIEROS" }.standId)
+        android.util.Log.i("HistoricalMasterIntegrity", "PASS canonical HUMAN catalog 24/24; presenter physical MASTER and visual review pending")
+    }
+    @Test fun bundledMasterCatalogBytesMatchDeclaredHashesAndSurviveRepeatedUpgrade() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val catalog = JSONObject(context.assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
+            val expected = linkedMapOf<String, String>()
+            fun digest(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+            for (i in 0 until catalog.length()) {
+                val row = catalog.getJSONObject(i)
+                val id = row.getString("id")
+                val bytes = context.assets.open("master_library/" + row.getString("file")).use { it.readBytes() }
+                val hash = digest(bytes)
+                assertEquals(id, row.getString("sha256"), hash)
+                assertNull("Duplicate ID $id", expected.put(id, hash))
+                File(root, "character_masters/$id.master").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+                File(root, "studio/historical/original_masters/$id.master").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+            }
+            assertEquals(24, expected.size)
+            repeat(2) {
+                CharacterMasterUpgrade.install(root) { path -> path.toByteArray() }
+                expected.forEach { (id, hash) ->
+                    assertEquals(id, hash, digest(File(root, "character_masters/$id.master").readBytes()))
+                    assertEquals(id, hash, digest(File(root, "studio/historical/original_masters/$id.master").readBytes()))
+                }
+            }
+            android.util.Log.i("HistoricalMasterIntegrity", "PASS bundled catalog ${expected.size} actual assets; isolated migration; not historical 44 acceptance")
+        } finally { root.deleteRecursively() }
+    }
     @Test fun mayOnlyRevisionPreservesRinladaAfter189AndRunsOnlyOnce() {
         val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,UUID.randomUUID().toString()).apply { mkdirs() }
         try {

@@ -5,7 +5,7 @@ import org.junit.Test
 
 class StandMovementEngineTest {
     private val ownership = StandOwnership.restore(StandProject(StandChannel.PIA, "movement"))
-        .assign("ST-001", "rival")
+        .assign("ST-001", "CHAR_103")
     private val origin = StandPosition(0.0, 0.0)
     private val initial = StandMovementEngine.initial(ownership, "ST-013", "PIEROS", origin)
     private val summoned = StandMovementEngine.summon(ownership, initial)
@@ -35,7 +35,7 @@ class StandMovementEngineTest {
     }
     @Test fun onlyStandUsersSeeSummonedStand() {
         assertTrue(StandMovementEngine.visibleTo(ownership, summoned, "PIEROS"))
-        assertTrue(StandMovementEngine.visibleTo(ownership, summoned, "rival"))
+        assertTrue(StandMovementEngine.visibleTo(ownership, summoned, "CHAR_103"))
         assertFalse(StandMovementEngine.visibleTo(ownership, summoned, "civilian"))
         assertFalse(StandMovementEngine.visibleTo(ownership, initial, "PIEROS"))
     }
@@ -49,7 +49,7 @@ class StandMovementEngineTest {
         assertEquals(initial, StandMovementEngine.protectIfThreatened(ownership, initial, false))
     }
     @Test fun ordinaryStandDoesNotAutoSummon() {
-        val rival = StandMovementEngine.initial(ownership, "ST-001", "rival", origin)
+        val rival = StandMovementEngine.initial(ownership, "ST-001", "CHAR_103", origin)
         assertEquals(rival, StandMovementEngine.protectIfThreatened(ownership, rival, true))
     }
     @Test(expected = IllegalArgumentException::class)
@@ -58,6 +58,6 @@ class StandMovementEngineTest {
     }
     @Test(expected = IllegalArgumentException::class)
     fun wrongOwnerRejected() {
-        StandMovementEngine.initial(ownership, "ST-013", "rival", origin)
+        StandMovementEngine.initial(ownership, "ST-013", "CHAR_103", origin)
     }
 }

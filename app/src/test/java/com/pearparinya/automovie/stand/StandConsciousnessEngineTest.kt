@@ -5,7 +5,7 @@ import org.junit.Test
 
 class StandConsciousnessEngineTest {
     private val ownership = StandOwnership.restore(StandProject(StandChannel.PIA, "dialogue"))
-        .assign("ST-001", "rival")
+        .assign("ST-001", "CHAR_103")
     private val supreme = StandPresence("ST-013", "PIEROS", true)
     private val engine = StandConsciousnessEngine
 
@@ -21,10 +21,10 @@ class StandConsciousnessEngineTest {
         assertEquals("ST-013", line.speakerId)
     }
     @Test fun mouthlessStandDoesNotMoveLips() {
-        assertFalse(engine.speak(ownership, supreme, "rival", "warning", StandSpeech.SPOKEN).lipMovement)
+        assertFalse(engine.speak(ownership, supreme, "CHAR_103", "warning", StandSpeech.SPOKEN).lipMovement)
     }
     @Test fun spokenDialogueWithMouthCanMoveLips() {
-        assertTrue(engine.speak(ownership, supreme, "rival", "warning", StandSpeech.SPOKEN, true).lipMovement)
+        assertTrue(engine.speak(ownership, supreme, "CHAR_103", "warning", StandSpeech.SPOKEN, true).lipMovement)
     }
     @Test(expected = IllegalArgumentException::class)
     fun civilianCannotHear() {
@@ -32,7 +32,7 @@ class StandConsciousnessEngineTest {
     }
     @Test(expected = IllegalArgumentException::class)
     fun rivalCannotHearPrivateTelepathy() {
-        engine.speak(ownership, supreme, "rival", "warning", StandSpeech.TELEPATHIC)
+        engine.speak(ownership, supreme, "CHAR_103", "warning", StandSpeech.TELEPATHIC)
     }
     @Test(expected = IllegalArgumentException::class)
     fun hiddenStandCannotSpeak() {
@@ -50,7 +50,7 @@ class StandConsciousnessEngineTest {
         assertEquals(StandMovement.PROTECTING, engine.react(ownership, initial, true).movement)
     }
     @Test fun ordinaryStandWarnsAndAdvises() {
-        val rival = StandPresence("ST-001", "rival", true)
+        val rival = StandPresence("ST-001", "CHAR_103", true)
         assertEquals(StandIntent.WARN, engine.decide(ownership, rival, true, false))
         assertEquals(StandIntent.ADVISE, engine.decide(ownership, rival, false, true))
     }

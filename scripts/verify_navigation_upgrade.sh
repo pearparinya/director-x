@@ -30,8 +30,27 @@ social_verify() {
     echo "$output"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
+mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
+menu_manifest() {
+    local output
+    output="$(adb shell am instrument -w -e class "$package.HistoricalMenuUpgradeFixture#preserveProductionRows" -e historical_menu_phase "$1" "$runner")"
+    printf '%s\n' "$output" | tee "$RUNNER_TEMP/historical-menu-evidence/instrumentation-$1.txt"
+    grep -Fq 'OK (1 test)' <<< "$output"
+}
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
+historical_verify() {
+    local phase="$1" output marker
+    adb logcat -c
+    output="$(adb shell am instrument -w -e class "$package.ShortCatalogIdsTest#signedHistorical44PersistentFixture" -e historical_phase "$phase" "$runner")"
+    echo "$output" >&2
+    grep -Fq 'OK (1 test)' <<< "$output"
+    marker="$(adb logcat -d -s Historical44Upgrade:I '*:S' | sed -nE "s/.*PASS phase=$phase count=44 manifest=([a-f0-9]{64}) isolated fixture.*/\1/p")"
+    [[ "$marker" =~ ^[a-f0-9]{64}$ ]]
+    printf '%s\n' "$marker"
+}
+historical_before="$(historical_verify seed)"
+menu_manifest before
 snapshot() {
     local output fingerprint
     output="$(adb shell am instrument -w -r -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
@@ -45,6 +64,10 @@ before="$(snapshot)"
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
 after="$(snapshot)"
+menu_manifest after
+historical_after="$(historical_verify verify)"
+test "$historical_before" = "$historical_after"
+printf 'Historical44 fixture before=%s after=%s\n' "$historical_before" "$historical_after"
 printf 'Persistent files (count:SHA-256) before=%s after=%s\n' "$before" "$after"
 test "$before" = "$after"
 verify "${CANDIDATE_BUILD:-1246}" verify
@@ -77,7 +100,42 @@ for suite in CharacterAliasRegistryTest AutomaticStoryRouterTest; do
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' <<< "$output"; then exit 1; fi
 done
 
+mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
+adb logcat -c
+output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" -e historical_menu_phase export "$runner")"
+dest="$RUNNER_TEMP/historical-menu-evidence"
+printf '%s\n' "$output" | tee "$dest/instrumentation-export.txt"
+adb logcat -d -s HistoricalMenuE2E:I TestRunner:E '*:S' > "$dest/sharesheet.log"
+adb pull "/sdcard/Android/data/$package/files/historical-menu-evidence/." "$dest/"
+grep -Fq 'OK (1 test)' <<< "$output"
+for channel in PIA_STAND UNIVERSE_STAND; do
+    for width in 320 411; do
+        for scale in 1.0 1.3; do
+            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$dest/sharesheet.log"
+        done
+    done
+done
+cp "$RUNNER_TEMP/candidate.apk.cert" "$dest/signing-cert.sha256"
+cp "$RUNNER_TEMP/candidate.apk.sha256" "$dest/"
+cmp "$dest/before.json" "$dest/after.json"
+cmp "$dest/before-registry.json" "$dest/after-registry.json"
+(cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)
+
 # Exercise the category controls on the installed release-signed upgraded app.
 output="$(adb shell am instrument -w -e class "$package.HumanMasterMenuTest#everyCategoryArchivesAndRestoresThroughRealControls" "$runner")"
 echo "$output"
 grep -Fq 'OK (1 test)' <<< "$output"
+
+# Strict UI acceptance on the signed candidate, without debug share targets.
+adb logcat -c
+output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" "$runner")"
+echo "$output"
+grep -Fq 'OK (1 test)' <<< "$output"
+adb logcat -d -s ReleaseSharesheetE2E:I '*:S' | tee "$RUNNER_TEMP/release-sharesheet.log"
+for channel in PIA_STAND UNIVERSE_STAND; do
+    for width in 320 411; do
+        for scale in 1.0 1.3; do
+            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$RUNNER_TEMP/release-sharesheet.log"
+        done
+    done
+done

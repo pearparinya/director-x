@@ -14,6 +14,16 @@ class HumanMasterMenuTest {
         val deadline = started + 20000
         var nextScroll = started + 2500
         var forward = true
+        fun reveal(view: android.view.View): Boolean {
+            if (view is android.widget.TextView && view.isShown && view.text.toString().contains(label)) {
+                val rect = android.graphics.Rect(0, 0, view.width, view.height)
+                return view.requestRectangleOnScreen(rect, true)
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) if (reveal(view.getChildAt(i))) return true
+            }
+            return false
+        }
         fun scroll(n: AccessibilityNodeInfo?, action: Int): Boolean {
             if(n==null) return false
             if(n.isScrollable && n.performAction(action)) return true
@@ -28,7 +38,14 @@ class HumanMasterMenuTest {
             val now=SystemClock.elapsedRealtime()
             if(now>=nextScroll && root!=null) {
                 val action=if(forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                if(!scroll(root,action)) forward=!forward
+                var revealed = false
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        val window = android.view.inspector.WindowInspector.getGlobalWindowViews().lastOrNull { it.hasWindowFocus() }
+                        if (window != null) revealed = reveal(window)
+                    }
+                }
+                if (!revealed && !scroll(root,action)) forward=!forward
                 nextScroll=now+700
             }
             SystemClock.sleep(150)
@@ -94,6 +111,52 @@ class HumanMasterMenuTest {
             val edit = prefs.edit()
             if (previous == null) edit.remove(key) else edit.putStringSet(key, previous)
             assertTrue(edit.commit())
+        }
+    }
+
+    @Test fun humanMasterActionsFitCompactAndNormalWindows() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            ins.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText().trim() }
+        fun override(command: String) = shell(command).lineSequence()
+            .firstOrNull { it.startsWith("Override") }?.substringAfter(": ") ?: "reset"
+        val size = override("wm size")
+        val density = override("wm density")
+        val font = shell("settings get system font_scale")
+        try {
+            for ((width, scale) in listOf(320 to 1.3f, 411 to 1f)) {
+                shell("wm size ${width * 2}x1400")
+                shell("wm density 320")
+                shell("settings put system font_scale $scale")
+                ins.waitForIdleSync()
+                ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val config = activity.resources.configuration
+                        assertTrue("width=${config.screenWidthDp}", config.screenWidthDp in (width - 2)..width)
+                        org.junit.Assert.assertEquals(scale, config.fontScale, 0.01f)
+                        activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    click("มนุษย์")
+                    val rectangles = listOf("เพิ่ม MASTER", "ลบ MASTER", "ถังขยะ").map { label ->
+                        val control = node(label)
+                        val bounds = android.graphics.Rect().also { control.getBoundsInScreen(it) }
+                        val window = android.graphics.Rect().also { ins.uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+                        assertTrue("$width/$scale $label $bounds outside $window", !bounds.isEmpty && window.contains(bounds))
+                        android.util.Log.i("HumanMasterMenuTest", "$width/$scale $label bounds=$bounds")
+                        bounds
+                    }
+                    rectangles.forEachIndexed { index, rect ->
+                        assertTrue("overlapping controls: $rectangles", rectangles.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                    }
+                    click("เพิ่ม MASTER")
+                    node("นำเข้า MASTER • มนุษย์")
+                }
+            }
+        } finally {
+            shell("wm size $size")
+            shell("wm density $density")
+            shell(if (font == "null") "settings delete system font_scale" else "settings put system font_scale $font")
         }
     }
 

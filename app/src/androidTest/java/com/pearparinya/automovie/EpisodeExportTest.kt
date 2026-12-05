@@ -197,19 +197,34 @@ class EpisodeExportTest {
         val beats = frames.indices.map { index ->
             StandStoryBeat(StandStoryScene(index + 1, listOf(presence.presence)), "ฉากทดสอบ " + (index + 1))
         }
-        val clips = StandSceneMedia.requests(ownership, beats, records, store).mapIndexed { index, (beat, request) ->
+        // Synthetic fixture only: production records must use reviewed costume images.
+        val costumeImage = File(root, "costume-fixture.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(18, 32, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.MAGENTA)
+        costumeImage.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        val costumes = CostumeMasterStore(File(root, "costumes"), listOf(
+            CostumeMasterRecord("PIEROS", "CST-001", EpisodeMedia.digest(costumeImage))))
+        assertTrue(runCatching { StandSceneMedia.requests(ownership, beats, records, store, costumes = costumes).toList() }.isFailure)
+        assertTrue(costumeImage.inputStream().use { costumes.importOriginal("PIEROS", "CST-001", it) })
+        val clips = StandSceneMedia.requests(ownership, beats, records, store, costumes = costumes).mapIndexed { index, (beat, request) ->
+            assertEquals("CST-001", request.costumeReferences.single().costumeId)
+            assertTrue(request.imagePrompt.contains("COSTUME MASTER"))
+            assertTrue(request.videoPrompt.contains("COSTUME MASTER"))
             val scene = beat.scene
             val folder = File(root, "stand-scenes/" + scene.number)
             frames[index].inputStream().use { StandSceneMedia.importMedia(folder, "image", null, it) }
-            val stamp = requireNotNull(StandSceneMedia.stamp(folder, request))
+            val humans = listOf("PIEROS" to master)
+            val stamp = requireNotNull(StandSceneMedia.stamp(folder, request, humans))
             assertFalse(StandSceneMedia.approved(folder, stamp))
             assertTrue(runCatching { videos[index].inputStream().use {
                 StandSceneMedia.importMedia(folder, "video", stamp, it)
             } }.isFailure)
-            assertTrue(StandSceneMedia.approve(folder, request, stamp))
+            assertTrue(StandSceneMedia.approve(folder, request, humans, stamp))
             assertTrue(StandSceneMedia.approved(folder, stamp))
             videos[index].inputStream().use { StandSceneMedia.importMedia(folder, "video", stamp, it) }
-            StandSceneMedia.verifiedClip(folder, request)
+            assertTrue(runCatching { StandSceneMedia.verifiedClip(folder, request, listOf("PIEROS" to costumeImage)) }.isFailure)
+            StandSceneMedia.verifiedClip(folder, request, humans)
         }.toList()
         val movie = File(root, "stand-movie.mp4")
         EpisodeMedia.remux(clips, movie, { false }) { }

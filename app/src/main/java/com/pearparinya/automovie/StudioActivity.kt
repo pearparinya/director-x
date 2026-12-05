@@ -105,6 +105,12 @@ internal fun neutralIdentityGuide(source: String, aspect: String): String =
 
 /** Whole-story workspace. Legacy preferences and character masters stay untouched. */
 class StudioActivity : AppCompatActivity() {
+    @Volatile private var standTestResponse: ((com.pearparinya.automovie.stand.StandPersistentEpisode, JSONObject) -> JSONObject)? = null
+    internal fun installStandTestResponse(response: ((com.pearparinya.automovie.stand.StandPersistentEpisode, JSONObject) -> JSONObject)?) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standTestResponse = response
+    }
+
     private var wardrobePreviewResult: ((Uri) -> Unit)?=null
     private val wardrobePreviewPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val callback=wardrobePreviewResult
@@ -1102,11 +1108,48 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             .setItems(channels.map { it.title }.toTypedArray()) { _, index -> openChannel(channels[index]) }
             .setNegativeButton("กลับ", null).showNavigationDirector()
     }
+    private fun chooseStandEpisodeLocation(project: com.pearparinya.automovie.stand.StandProject,
+        store: com.pearparinya.automovie.stand.StandOwnershipStore,
+        proceed: (com.pearparinya.automovie.stand.StandWorldBuilder.CurrentLocation?, String?) -> Unit) {
+        val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
+        val history = runCatching { archive.migrateLegacy(project, store.load(project)) }.getOrElse {
+            notice("อ่านสถานที่ EP เดิมไม่สำเร็จ"); return
+        }
+        val previous = history.lastOrNull { it.currentLocation != null }?.currentLocation
+        val locations = com.pearparinya.automovie.stand.StandWorldBuilder.geography.values.sortedBy { it.country }
+        val labels = listOf(previous?.let { "คงสถานที่เดิม • " + it.city + ", " + it.country } ?: "ใช้เมืองประจำตัวละครหลัก") +
+            locations.map { it.country + " • " + it.city }
+        AlertDialog.Builder(this).setTitle("ประเทศและเมืองของ EP").setItems(labels.toTypedArray()) { _, index ->
+            if (index == 0) proceed(previous, null)
+            else {
+                val selected = locations[index - 1]
+                val destination = com.pearparinya.automovie.stand.StandWorldBuilder.CurrentLocation(selected.country, selected.city, selected.environment)
+                if (previous == null || previous == destination) proceed(destination, null)
+                else {
+                    val reason = android.widget.EditText(this).apply { hint = "เหตุผลการเดินทางตามเนื้อเรื่อง" }
+                    val dialog = AlertDialog.Builder(this).setTitle("เดินทางไป " + destination.city)
+                        .setView(reason).setPositiveButton("ยืนยัน", null).setNegativeButton("ยกเลิก", null).showNavigationDirector()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val value = reason.text.toString().trim()
+                        if (value.isBlank()) reason.error = "กรุณาระบุเหตุผล"
+                        else { dialog.dismiss(); proceed(destination, value) }
+                    }
+                }
+            }
+        }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
+    }
     private fun standOwnerMenu(project: com.pearparinya.automovie.stand.StandProject) {
         val store = com.pearparinya.automovie.stand.StandOwnershipStore(
             getSharedPreferences("stand_projects", MODE_PRIVATE))
         val state = runCatching { store.load(project) }.getOrElse {
             notice("อ่านข้อมูลเจ้าของสแตนด์ไม่สำเร็จ"); return
+        }
+        if (state.legacyReadOnly) {
+            AlertDialog.Builder(this).setTitle("โครงการเดิม • อ่านอย่างเดียว")
+                .setMessage(state.snapshot().entries.joinToString("\n") { it.key + " • " + it.value })
+                .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
+                .setNegativeButton("กลับ", null).showNavigationDirector()
+            return
         }
         val entries = com.pearparinya.automovie.stand.StandCatalog.all
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
@@ -1121,6 +1164,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val types = com.pearparinya.automovie.stand.StandStoryType.values()
                     AlertDialog.Builder(this).setTitle("ประเภทเรื่อง")
                         .setItems(types.map { it.name }.toTypedArray()) { _, index ->
+                            chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                             val archive = com.pearparinya.automovie.stand.StandUniverseArchive(settings)
                             val result = runCatching {
                                 val initial = store.load(project)
@@ -1128,7 +1172,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 check(history.lastOrNull()?.arc == null) { "โครงการมีแผน AI อยู่แล้ว กรุณาใช้โหมดเดิม" }
                                 val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
                                     priorVitals = history.lastOrNull()?.vitals.orEmpty(),
-                                    availableOwners = standAvailableHumanOwners())
+                                    availableOwners = standAvailableHumanOwners(),
+                                    previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
                                 standHumanReferences(story.ownership.snapshot().values.toSet())
                                 Triple(initial, history, story)
                             }
@@ -1145,7 +1190,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                             archive.append(project, history, com.pearparinya.automovie.stand.StandPersistentEpisode(
                                                 history.size + 1, draft, story.ownership.snapshot(), story.vitals,
                                                 history.lastOrNull()?.relationships.orEmpty(), goals=history.lastOrNull()?.goals.orEmpty(),
-                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats))
+                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason))
                                         }.getOrDefault(false)
                                         if (saved) {
                                             val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1154,13 +1199,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                         } else notice("ข้อมูลเจ้าของเปลี่ยนแปลง กรุณาสร้างบทใหม่")
                                     }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
                             }
+                            }
                         }.setNegativeButton("กลับ", null).showNavigationDirector()
                 }
             }
             .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
-            .setItems(entries.map { it.id + " • " + it.name + " • " +
-                (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }.toTypedArray()) { _, index ->
-                val entry = entries[index]
+            .setItems((listOf("ลงทะเบียน COSTUME MASTER") + entries.map { it.id + " • " + it.name + " • " +
+                (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }).toTypedArray()) { _, index ->
+                if (index == 0) { standCostumeImportMenu(); return@setItems }
+                val entry = entries[index - 1]
                 if (project.channel == com.pearparinya.automovie.stand.StandChannel.PIA &&
                     entry.id == com.pearparinya.automovie.stand.StandCatalog.SUPREME_ID) {
                     notice("ST-013 ล็อกเจ้าของ PIEROS"); return@setItems
@@ -1177,6 +1224,61 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         standOwnerMenu(project)
                     }.setNegativeButton("ยกเลิก") { _, _ -> standOwnerMenu(project) }.showNavigationDirector()
             }.setNegativeButton("กลับ", null).showNavigationDirector()
+    }
+    private val costumeMasterPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
+        val owner = settings.getString("pending_costume_owner", null)
+        settings.edit().remove("pending_costume_owner").commit()
+        if (uri != null && owner != null) {
+            val binding = com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)
+            if (binding != null) {
+                val preview = ImageView(this).apply {
+                    setImageBitmap(previewBitmap(uri)); adjustViewBounds = true
+                }
+                AlertDialog.Builder(this).setTitle(binding.alias + " • " + binding.costumeId)
+                    .setMessage("ตรวจชุดเต็มตัวและรายละเอียดให้ถูกต้องก่อนอนุมัติ ภาพนี้จะเป็นชุดถาวร")
+                    .setView(preview).setPositiveButton("อนุมัติภาพชุด") { _, _ ->
+                        val result = runCatching {
+                            val bytes = requireNotNull(contentResolver.openInputStream(uri)).use { it.readBytes() }
+                            val hash = com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream())
+                            val rows = org.json.JSONArray(settings.getString("approved_costume_records_v3", "[]"))
+                            val records = (0 until rows.length()).map { rows.getJSONObject(it) }
+                            val previous = records.singleOrNull { it.getString("costumeId") == binding.costumeId }
+                            require(previous == null || (previous.getString("humanId") == owner && previous.getString("sha256") == hash)) {
+                                "ต้องใช้ไฟล์ต้นฉบับของชุดที่อนุมัติแล้ว"
+                            }
+                            val record = com.pearparinya.automovie.stand.CostumeMasterRecord(owner, binding.costumeId, hash)
+                            val existing = records.map { com.pearparinya.automovie.stand.CostumeMasterRecord(it.getString("humanId"), it.getString("costumeId"), it.getString("sha256")) }
+                            val store = com.pearparinya.automovie.stand.CostumeMasterStore(filesDir, if (previous == null) existing + record else existing)
+                            check(store.importOriginal(owner, binding.costumeId, bytes.inputStream()))
+                            if (previous == null) rows.put(org.json.JSONObject().put("humanId", owner).put("costumeId", binding.costumeId).put("sha256", hash))
+                            check(settings.edit().putString("approved_costume_records_v3", rows.toString()).commit())
+                        }
+                        notice(if (result.isSuccess) "ลงทะเบียนชุดสำเร็จ" else "ลงทะเบียนไม่สำเร็จ: " + result.exceptionOrNull()?.message)
+                    }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
+            }
+        }
+    }
+    private fun standCostumeImportMenu() {
+        val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+        val missing = standCostumeStore().missing().toSet()
+        AlertDialog.Builder(this).setTitle("COSTUME MASTER")
+            .setItems(entries.map { it.alias + " • " + it.costumeId + if (it.costumeId in missing) " • รอภาพ" else " • พร้อม" }.toTypedArray()) { _, index ->
+                val entry = entries[index]
+                if (entry.costumeId !in missing) notice("ชุดนี้ลงทะเบียนแล้ว")
+                else {
+                    getSharedPreferences("stand_projects", MODE_PRIVATE).edit().putString("pending_costume_owner", entry.humanId).commit()
+                    costumeMasterPicker.launch(arrayOf("image/*"))
+                }
+            }.setNegativeButton("กลับ", null).showNavigationDirector()
+    }
+    private fun standCostumeStore(): com.pearparinya.automovie.stand.CostumeMasterStore {
+        val records = org.json.JSONArray(getSharedPreferences("stand_projects", MODE_PRIVATE)
+            .getString("approved_costume_records_v3", "[]"))
+        return com.pearparinya.automovie.stand.CostumeMasterStore(filesDir, (0 until records.length()).map {
+            val row = records.getJSONObject(it)
+            com.pearparinya.automovie.stand.CostumeMasterRecord(row.getString("humanId"), row.getString("costumeId"), row.getString("sha256"))
+        })
     }
     private fun standMediaFolder(project: com.pearparinya.automovie.stand.StandProject, episode: Int, scene: Int): File {
         val id = com.pearparinya.automovie.stand.StandMasterIntegrity.digest(project.projectId.byteInputStream())
@@ -1206,16 +1308,16 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun standReviewFrame(folder: File, request: com.pearparinya.automovie.stand.StandCinematicRequest, owners: Set<String>) {
         val humans = runCatching { standHumanReferences(owners) }.getOrElse { notice(it.message ?: "Human MASTER ไม่พร้อม"); return }
-        val stamp = StandSceneMedia.stamp(folder,request) ?: return notice("ยังไม่มีภาพหรือ MASTER ไม่ตรง")
+        val stamp = StandSceneMedia.stamp(folder,request,humans) ?: return notice("ยังไม่มีภาพหรือ MASTER ไม่ตรง")
         val panel = LinearLayout(this).apply { orientation = 1 }
-        (listOf("START STATE" to File(folder,"frame.png")) + humans + request.references.map { it.binding.standId to it.file }).forEach { (label,file) ->
+        (listOf("START STATE" to File(folder,"frame.png")) + humans + request.references.map { it.binding.standId to it.file } + request.costumeReferences.map { it.costumeId to it.file }).forEach { (label,file) ->
             panel.addView(TextView(this).apply { text = label })
             panel.addView(ImageView(this).apply { setImageBitmap(previewBitmap(Uri.fromFile(file))); adjustViewBounds=true; layoutParams=LinearLayout.LayoutParams(-1,dp(220)) })
         }
         panel.addView(TextView(this).apply { text = "ตรวจใบหน้า ทรงผม หนวดเครา ชุดประจำตัว สีและลวดลาย STAND เกราะ และเจ้าของให้ตรงกับ MASTER ทุกภาพก่อนอนุมัติ" })
         AlertDialog.Builder(this).setTitle("ตรวจภาพและ MASTER ด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
             .setPositiveButton("อนุมัติภาพ") { _, _ ->
-                if (StandSceneMedia.approve(folder,request,stamp)) notice("อนุมัติแล้ว")
+                if (runCatching { StandSceneMedia.approve(folder,request,standHumanReferences(owners),stamp) }.getOrDefault(false)) notice("อนุมัติแล้ว")
                 else notice("ภาพหรือ MASTER เปลี่ยน กรุณาตรวจใหม่")
             }.setNegativeButton("ไม่ผ่าน") { _, _ -> File(folder,"approved.txt").delete(); File(folder,"video_stamp.txt").delete() }.showNavigationDirector()
     }
@@ -1227,9 +1329,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val result = runCatching {
                 val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
                 val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir,records)
-                val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode)).map { (beat, request) ->
+                val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation).map { (beat, request) ->
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
-                    StandSceneMedia.verifiedClip(folder, request)
+                    StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet()))
                 }.toList()
                 val job = File(filesDir,"stand_exports/"+UUID.randomUUID()).apply { mkdirs() }
                 val output = File(job,"output.mp4")
@@ -1269,12 +1371,35 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             owner to file
         }
     }
-    private fun standShareBoundImage(prompt: String, owners: Set<String>, stands: List<com.pearparinya.automovie.stand.StandOriginalReference>) {
+    private fun standShareBoundImage(prompt: String, owners: Set<String>, stands: List<com.pearparinya.automovie.stand.StandOriginalReference>, costumes: List<com.pearparinya.automovie.stand.CostumeMasterStore.Reference>) {
         val humans = runCatching { standHumanReferences(owners) }.getOrElse { notice(it.message ?: "ตรวจ Human MASTER ไม่สำเร็จ"); return }
-        val refs = humans + stands.map { it.binding.standId to it.file }
+        val refs = humans + stands.map { it.binding.standId to it.file } + costumes.map { it.costumeId to it.file }
         val binding = humans.mapIndexed { i, pair -> "Human " + pair.first + " | attached image " + (i+1) + " | face, hair, beard and natural skin tone only; never copy MASTER clothing." } +
             stands.mapIndexed { i, ref -> "STAND " + ref.binding.standId + " | attached image " + (humans.size+i+1) + " | owner " + ref.binding.ownerId + " | preserve full original armor, anatomy and colors." }
-        shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + binding.joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs)
+        shareImageCommand(prompt + "\nREFERENCE BINDING:\n" + (binding + costumes.mapIndexed { i, ref -> "COSTUME " + ref.costumeId + " | owner " + ref.humanId + " | attached image " + (humans.size + stands.size + i + 1) + " | clothing only" }).joinToString("\n") + "\nNever mix identities. Keep each STAND beside its own owner.", refs,
+            lockedMasterDigests = (runCatching { ReferenceSnapshot.capture(humans) }.getOrElse { notice(it.message ?: "ตรวจ Human MASTER ไม่สำเร็จ"); return }) + stands.associate { it.binding.standId to it.binding.masterSha256 } +
+                costumes.associate { it.costumeId to it.sha256 })
+    }
+    @Volatile private var standPosterTestStores: Pair<com.pearparinya.automovie.stand.StandMasterStore, com.pearparinya.automovie.stand.CostumeMasterStore>? = null
+    private var standPosterTestObserver: ((StandSceneMedia.CoverRequest) -> Unit)? = null
+    @Volatile private var standPosterTestRecords: List<com.pearparinya.automovie.stand.StandMasterRecord>? = null
+    internal fun installStandPosterTest(stores: Pair<com.pearparinya.automovie.stand.StandMasterStore, com.pearparinya.automovie.stand.CostumeMasterStore>, records: List<com.pearparinya.automovie.stand.StandMasterRecord> = com.pearparinya.automovie.stand.VerifiedStandMasters.records, observer: (StandSceneMedia.CoverRequest) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standPosterTestRecords = records
+        standPosterTestStores = stores
+        standPosterTestObserver = observer
+    }
+    private var standSceneTestObserver: ((com.pearparinya.automovie.stand.StandCinematicRequest) -> Unit)? = null
+    internal fun installStandSceneTest(observer: (com.pearparinya.automovie.stand.StandCinematicRequest) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standSceneTestObserver = observer
+    }
+    private var standFlowTestObserver: ((String) -> Unit)? = null
+    private var standFlowTestHumans: List<Pair<String, File>>? = null
+    internal fun installStandFlowTest(humans: List<Pair<String, File>>, observer: (String) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standFlowTestHumans = humans
+        standFlowTestObserver = observer
     }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
@@ -1283,15 +1408,18 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 if (index < 2) {
                     Thread {
                         val result = runCatching {
-                            val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
-                            val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
+                            val records = standPosterTestRecords ?: com.pearparinya.automovie.stand.VerifiedStandMasters.records
+                            val masters = standPosterTestStores?.first ?: com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
                             val owners = beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
                             val aspect = if (index == 0) com.pearparinya.automovie.stand.StandAspect.VERTICAL else com.pearparinya.automovie.stand.StandAspect.LANDSCAPE
-                            StandSceneMedia.coverRequest(ownership, beats, owners, records, masters, aspect, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode))
+                            val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
+                            val savedEpisode = archive.history(ownership.project).single { it.number == episode }
+                            StandSceneMedia.episodeCover(archive, ownership, savedEpisode, owners, records, masters, aspect, standPosterTestStores?.second ?: standCostumeStore())
                         }
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
-                            standShareBoundImage(request.prompt, beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references)
+                            standPosterTestObserver?.let { it(request); return@runOnUiThread }
+                            standShareBoundImage(request.prompt, beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
                         }
                     }.start()
                     return@setItems
@@ -1299,9 +1427,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val beat = beats[index - 2]
                 Thread {
                     val result = runCatching {
-                        val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
-                        val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
-                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode))
+                        val records = standPosterTestRecords ?: com.pearparinya.automovie.stand.VerifiedStandMasters.records
+                        val masters = standPosterTestStores?.first ?: com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
+                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standPosterTestStores?.second ?: standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation)
                             .first { (current, _) -> current.scene.number == beat.scene.number }.second
                     }
                     runOnUiThread {
@@ -1309,15 +1437,17 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         AlertDialog.Builder(this).setTitle("EP " + episode + " • ฉาก " + beat.scene.number)
                             .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ")) { _, choice ->
                                 val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
-                                val stamp = StandSceneMedia.stamp(folder,request)
+                                val stamp = runCatching { StandSceneMedia.stamp(folder,request,standFlowTestHumans?.filter { it.first in beat.scene.presences.map { p -> p.ownerId } } ?: standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
-                                    0 -> standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references)
+                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
-                                    3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
+                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
-                                    5 -> playMediaFile(File(folder,"clip.mp4"),"ฉาก "+beat.scene.number)
+                                    5 -> runCatching { StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }
+                                        .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
+                                        .onFailure { notice("คลิปยังไม่ผ่านการตรวจสอบของฉากนี้") }
                                 }
                             }.setNegativeButton("กลับ") { _, _ -> standScenePromptMenu(ownership, beats, episode) }.showNavigationDirector()
                     }
@@ -1334,15 +1464,18 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         AlertDialog.Builder(this).setTitle("EP ที่บันทึกไว้")
             .setItems(history.map { "EP " + it.number + " • " + it.beats.size + " ฉาก" }.toTypedArray()) { _, index ->
                 val episode = history[index]
-                if (episode.beats.isEmpty()) notice("EP เดิมไม่มีข้อมูลฉากแบบโครงสร้าง")
-                else standScenePromptMenu(com.pearparinya.automovie.stand.StandOwnership.restore(project, episode.owners),
-                    episode.beats, episode.number)
+                val restored = com.pearparinya.automovie.stand.StandOwnership.restoreHistorical(project, episode.owners)
+                val current = com.pearparinya.automovie.stand.StandOwnershipStore(getSharedPreferences("stand_projects", MODE_PRIVATE)).load(project)
+                if (episode.beats.isEmpty() || restored.legacyReadOnly || current.legacyReadOnly) {
+                    AlertDialog.Builder(this).setTitle("EP " + episode.number + " • อ่านอย่างเดียว")
+                        .setMessage(episode.narrative).setPositiveButton("ตกลง", null).showNavigationDirector()
+                } else standScenePromptMenu(restored, episode.beats, episode.number)
             }.setNegativeButton("กลับ") { _, _ -> standOwnerMenu(project) }.showNavigationDirector()
     }
     private fun standAiEpisode(project: com.pearparinya.automovie.stand.StandProject,
                                store: com.pearparinya.automovie.stand.StandOwnershipStore) {
         val providers = StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if (providers.isEmpty()) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
+        if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
         val planKey = "series.plan:" + project.channel.id + ":" + project.projectId
@@ -1380,11 +1513,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         store: com.pearparinya.automovie.stand.StandOwnershipStore,
         series: com.pearparinya.automovie.stand.StandSeriesPlan) {
         val providers = StoryProvider.eligible(this).filter { it.hasKey(this) }
-        if (providers.isEmpty()) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
+        if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val types = com.pearparinya.automovie.stand.StandStoryType.values()
         AlertDialog.Builder(this).setTitle("AI + Kotlin • เลือกประเภทเรื่อง")
             .setItems(types.map { it.name }.toTypedArray()) { _, index ->
+                chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                 val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
                 val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
                 val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท AI + Kotlin")
@@ -1394,7 +1528,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val result = runCatching {
                         val initial = store.load(project)
                         val history = archive.migrateLegacy(project, initial)
-                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty())
+                        val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index], priorVitals = history.lastOrNull()?.vitals.orEmpty(), previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
                         val prior = history.lastOrNull()
                         val arc = prior?.arc ?: series.arc
                         check(arc == series.arc)
@@ -1403,7 +1537,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val relationships = com.pearparinya.automovie.stand.StandUniverseMemory.relationships(
                             story.ownership.snapshot(), prior?.relationships.orEmpty(), cast[0], cast[1], types[index])
                         val expected = com.pearparinya.automovie.stand.StandPersistentEpisode(history.size + 1,
-                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats)
+                            "pending", story.ownership.snapshot(), story.vitals, relationships, arc, beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason)
                         val previousGoals = prior?.goals.orEmpty()
                         val previousPlots = prior?.plots.orEmpty()
                         val vitals = JSONObject()
@@ -1411,7 +1545,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val prompt = com.pearparinya.automovie.stand.StandAiNarrative.prompt(story, history.map { it.narrative }) +
                             "\nReturn text plus exact episode, owners and vitals: " +
                             JSONObject().put("episode",expected.number).put("owners",JSONObject(expected.owners)).put("vitals",vitals)
-                        val continuityPrompt = prompt + "\n" +
+                        val lockedLocation = requireNotNull(expected.currentLocation)
+                        val locationJson = JSONObject().put("country", lockedLocation.country).put("city", lockedLocation.city).put("environment", lockedLocation.environment)
+                        val continuityPrompt = prompt + "\nReturn exact current_location: " + locationJson + "\nTravel reason: " + (travelReason ?: "No relocation") + "\n" +
                             com.pearparinya.automovie.stand.StandUniverseMemory.context(history, arc, relationships) + "\n" +
                             com.pearparinya.automovie.stand.StandDynamicPlanning.context(series, history) +
                             "\nPreserve prior goals and plots. Return goals array (owner, objective, achieved) and plots array (id, description, opened, resolved nullable). Final episode must resolve all. Prior goals: " +
@@ -1428,20 +1564,21 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         listOf("profile_id","owner_id","weapon","event").forEach { weaponFields.put(it,JSONObject().put("type","string")) }
                         schema.getJSONObject("properties").put("weapon_events", JSONObject().put("type","array").put("items",
                             JSONObject().put("type","object").put("properties",weaponFields).put("required",JSONArray(listOf("scene","profile_id","owner_id","weapon","event")))))
-                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes").put("weapon_events"))
+                        schema.getJSONObject("properties").put("current_location", JSONObject().put("type","object").put("properties", JSONObject().put("country",JSONObject().put("type","string")).put("city",JSONObject().put("type","string")).put("environment",JSONObject().put("type","string"))).put("required",JSONArray(listOf("country","city","environment"))))
+                        schema.put("required",JSONArray().put("text").put("episode").put("owners").put("vitals").put("goals").put("plots").put("scenes").put("weapon_events").put("current_location"))
                         val priorWeapons = archive.weaponStateBefore(project, expected.number)
                         val weaponGuide = "\nReturn ordered weapon_events (empty if unused), each with scene, profile_id, owner_id, weapon, event ACTIVATE/USE/DISMISS/KEEP. Only visible registered owners and summoned STANDs, exact registered weapon, activate before use. Prior state: " + priorWeapons +
                             "\nRegistered human weapons: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } +
                             "\nRegistered STAND weapons: " + expected.owners.keys.joinToString("; ") { it + ": " + UnifiedPowerRegistry.standDirection(it) }
                         var answer: com.pearparinya.automovie.stand.StandPersistentEpisode? = null
-                        for (provider in providers) {
+                        for (provider in if (standTestResponse != null) listOf(null) else providers) {
                             if (stopped.get()) break
                             answer = runCatching {
-                                val client = StoryClientFactory.create(provider, provider.key(this), provider.model(this),
-                                    { stopped.get() }, automaticRetry=false, context=this@StudioActivity)
+                                val client = provider?.let { StoryClientFactory.create(it, it.key(this), it.model(this),
+                                    { stopped.get() }, automaticRetry=false, context=this@StudioActivity) }
                                 active.set(client)
                                 if (stopped.get()) throw java.util.concurrent.CancellationException()
-                                val response = client.generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
+                                val response = standTestResponse?.invoke(expected, schema) ?: requireNotNull(client).generate(continuityPrompt + weaponGuide + "\nReturn scenes in exact planned order, one per Kotlin beat, with number (1-based) and detailed narrative including setting, visible cast, opening state, dialogue, action and ending state. Preserve the Kotlin-planned current country, city and scene setting without relocation. Preserve all planned stand presences, owners and combat outcomes. Scene count: " + story.beats.size, schema)
                                 check(com.pearparinya.automovie.stand.StandAiStoryValidation.validate(story.ownership, expected, response))
                                 val goals = com.pearparinya.automovie.stand.StandPlotJson.goals(response.getJSONArray("goals"))
                                 val plots = com.pearparinya.automovie.stand.StandPlotJson.plots(response.getJSONArray("plots"))
@@ -1462,7 +1599,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 var bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
                                 repeat(2) {
                                     if (bound.isFailure && !stopped.get()) {
-                                        val repair = client.generate(weaponGuide + "\nRepair ONLY weapon_events. Preserve all other fields. Error: " + bound.exceptionOrNull()?.message + "\nOriginal response: " + candidate, schema)
+                                        val repair = requireNotNull(client).generate(weaponGuide + "\nRepair ONLY weapon_events. Preserve all other fields. Error: " + bound.exceptionOrNull()?.message + "\nOriginal response: " + candidate, schema)
                                         candidate = JSONObject(response.toString()).put("weapon_events", repair.getJSONArray("weapon_events"))
                                         bound = runCatching { validator.bindWeaponEvents(story.ownership, detailed, candidate, priorWeapons) }
                                     }
@@ -1496,7 +1633,148 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         }
                     }
                 }.start()
+            }
             }.setNegativeButton("กลับ", null).showNavigationDirector()
+    }
+    private fun standAssetVerificationCenter() {
+        Thread {
+            val result = runCatching {
+                val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+                val stands = com.pearparinya.automovie.stand.StandMasterStore(filesDir, com.pearparinya.automovie.stand.VerifiedStandMasters.records)
+                val costumes = standCostumeStore()
+                val rows = mutableListOf<Triple<String, String, String>>()
+                val sources = mutableMapOf<Pair<String, String>, File>()
+                fun add(kind: String, id: String, file: File?) {
+                    val hash = runCatching {
+                        require(file != null && file.isFile && file.length() > 0)
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                        require(bounds.outWidth > 0 && bounds.outHeight > 0)
+                        // Header dimensions alone do not establish that image pixels can be decoded.
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+                        val decoded = requireNotNull(android.graphics.BitmapFactory.decodeFile(file.path,
+                            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }))
+                        decoded.recycle()
+                        file.inputStream().use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
+                    }.getOrNull()
+                    rows.add(Triple(kind, id, hash ?: "MISSING_OR_INVALID"))
+                    if (hash != null && file != null) sources[kind to id] = file
+                }
+                entries.forEach { entry ->
+                    add("HUMAN", entry.humanId, runCatching { standHumanReferences(setOf(entry.humanId)).single().second }.getOrNull())
+                    entry.standId?.let { id -> add("STAND", id, runCatching { stands.verifiedFile(id) }.getOrNull()) }
+                    add("COSTUME", entry.costumeId, runCatching { costumes.verifiedFile(entry.humanId, entry.costumeId) }.getOrNull())
+                }
+                val duplicates = rows.filter { it.third != "MISSING_OR_INVALID" }.groupBy { it.third }.filterValues { it.size > 1 }.keys
+                val manifest = org.json.JSONArray()
+                rows.forEach { (kind, id, hash) ->
+                    manifest.put(org.json.JSONObject().put("kind", kind).put("id", id)
+                        .put("sha256", if (hash == "MISSING_OR_INVALID") org.json.JSONObject.NULL else hash)
+                        .put("status", when { hash == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"; hash in duplicates -> "DUPLICATE_BYTES"; else -> "PRESENT" })
+                        .put("visualAcceptance", if (hash == "MISSING_OR_INVALID" || hash in duplicates) "BLOCKED" else "PENDING_HUMAN_REVIEW"))
+                }
+                val summary = listOf("HUMAN", "STAND", "COSTUME").joinToString("\n") { kind ->
+                    val group = rows.filter { it.first == kind }
+                    kind + " " + group.count { it.third != "MISSING_OR_INVALID" && it.third !in duplicates } + "/" + group.size
+                }
+                val blocked = rows.count { it.third == "MISSING_OR_INVALID" }
+                val repeated = rows.count { it.third in duplicates }
+                Triple(summary + "\nขาดหรืออ่านไม่ได้ $blocked • ไฟล์ซ้ำ $repeated\nVisual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    result.onSuccess { (summary, manifest, sources) ->
+                        val panel = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(16), dp(8), dp(16), dp(8))
+                        }
+                        val message = TextView(this).apply {
+                            id = android.R.id.message
+                            text = summary
+                        }
+                        panel.addView(ScrollView(this).apply { addView(message) },
+                            LinearLayout.LayoutParams(-1, -2, 1f))
+                        val dialog = AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
+                            .setView(panel).create()
+                        fun action(viewId: Int, label: String, run: () -> Unit) {
+                            panel.addView(Button(this).apply {
+                                id = viewId
+                                text = label
+                                isAllCaps = false
+                                minHeight = dp(48)
+                                setOnClickListener { dialog.dismiss(); run() }
+                            }, LinearLayout.LayoutParams(-1, -2))
+                        }
+                        action(android.R.id.button1, "✅ Export ZIP") { exportStandMasterArchive(manifest, sources) }
+                        action(android.R.id.button3, "คัดลอก Manifest") { copyCommand(manifest) }
+                        action(android.R.id.button2, "◀ ย้อนกลับ") { }
+                        dialog.show()
+                        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(),
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }.onFailure { notice("ตรวจ MASTER ไม่สำเร็จ: " + it.message) }
+                }
+            }
+        }.start()
+    }
+    internal fun writeStandMasterArchive(archive: File, manifest: String, sources: Map<Pair<String, String>, File>) {
+        val rows = org.json.JSONArray(manifest)
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val kind = row.getString("kind")
+                val id = row.getString("id")
+                val source = sources[kind to id]
+                if (source == null) {
+                    require(row.isNull("sha256")) { "MASTER source missing: $id" }
+                    continue
+                }
+                require(kind.matches(Regex("[A-Z]+")) && id.matches(Regex("[A-Z0-9_-]+")))
+                val bytes = source.readBytes()
+                require(com.pearparinya.automovie.stand.StandMasterIntegrity.digest(bytes.inputStream()) == row.getString("sha256")) { "MASTER เปลี่ยน: " + id }
+                val name = "$kind/$id.master"
+                zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                row.put("archivePath", name)
+                if (!row.has("originalFilename")) row.put("originalFilename", source.name)
+                row.put("originalSize", bytes.size)
+            }
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
+        }
+    }
+    private var standExportTestObserver: ((Intent) -> Unit)? = null
+    internal fun installStandExportTest(observer: (Intent) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standExportTestObserver = observer
+    }
+    private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>, filename: String = "DIRECTOR-X-MASTER.zip") {
+        Thread {
+            val folder = File(cacheDir, "master_exports/" + UUID.randomUUID())
+            val archive = File(folder, filename)
+            val result = runCatching {
+                check(folder.mkdirs())
+                writeStandMasterArchive(archive, manifest, sources)
+                archive
+            }
+            runOnUiThread {
+                if (result.isFailure) { folder.deleteRecursively(); if (!isFinishing && !isDestroyed) notice("Export ไม่สำเร็จ: " + result.exceptionOrNull()?.message) }
+                else if (!isFinishing && !isDestroyed) {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", archive)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(contentResolver, "MASTER archive", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(intent, "ส่งออก MASTER ต้นฉบับ")
+                    if (android.os.Build.VERSION.SDK_INT >= 29) chooser.putExtra(Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, false)
+                        standExportTestObserver?.invoke(chooser)
+                        startActivity(chooser)
+                    }.onFailure { notice("เปิดแชร์ไม่ได้: " + it.message) }
+                }
+            }
+        }.start()
     }
     private fun standMasterMenu() {
         Thread {
@@ -1535,6 +1813,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.addView(TextView(this).apply { text=if(entries.isEmpty()) "คลังว่าง • เพิ่มภาพใหม่ผ่านเมนูตัวละคร" else "${entries.size} แผ่น • หนึ่งแผ่นต่อหนึ่งตัวละคร" })
             panel.addView(Button(this).apply { text="คลัง MASTER สแตนด์"; setOnClickListener { standMasterMenu() } })
+            panel.addView(Button(this).apply { text="ตรวจสอบ MASTER ทั้งโครงการ"; setOnClickListener { standAssetVerificationCenter() } })
             panel.addView(Button(this).apply { text="โครงการและเจ้าของสแตนด์"; setOnClickListener { standProjectMenu() } })
             val search=EditText(this).apply { hint="ค้นหา CHAR_001 หรือชื่อไฟล์"; isSingleLine=true; panel.addView(this) }
             val list=LinearLayout(this).apply { orientation=1 }
@@ -1696,47 +1975,105 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 if(selected==categories.size+4) { showMasterIdentityAudit(all,records,shortIds); return@choiceMenu }
                 if(selected>=categories.size+2) { manageLibraryMasters(all,selected==categories.size+3); return@choiceMenu }
                 val category=categories[selected]
-                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)) }
-                val search=EditText(this).apply { hint="ค้นหาชื่อหรือรหัสสั้น"; isSingleLine=true }
-                val count=TextView(this)
+                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(android.graphics.Color.rgb(12, 24, 45)) }
+                val search=EditText(this).apply { hint="ค้นหาชื่อหรือรหัสสั้น"; isSingleLine=true; setTextColor(android.graphics.Color.WHITE); setHintTextColor(android.graphics.Color.rgb(180, 198, 224)) }
+                val count=TextView(this).apply { setTextColor(android.graphics.Color.rgb(205, 220, 242)) }
                 val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 panel.addView(search); panel.addView(count)
-                panel.addView(ScrollView(this).apply { addView(grid) },LinearLayout.LayoutParams(-1,dp(420)))
+                panel.addView(ScrollView(this).apply { addView(grid); isFillViewport = true },LinearLayout.LayoutParams(-1, minOf(dp(420), (resources.displayMetrics.heightPixels * 0.40f).toInt())))
                 val dialog=AlertDialog.Builder(this).setTitle("คลัง MASTER • $category").setView(panel).setNegativeButton("ปิด",null).createNavigationDirector()
                 run {
-                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.3f
+                    val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+                    fun actionParams() = if (compact) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
                     actions.addView(Button(this).apply {
-                        text = "เพิ่ม MASTER"
+                        text = "เพิ่ม MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener { dialog.dismiss(); importMasterForCategory(category) }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }, actionParams())
                     actions.addView(Button(this).apply {
-                        text = "ลบ MASTER"
+                        text = "ลบ MASTER"; isSingleLine = false; maxLines = Int.MAX_VALUE
                         setOnClickListener {
                             dialog.dismiss()
                             manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category == category }, false)
                         }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }, actionParams())
                     actions.addView(Button(this).apply {
                         text="ถังขยะ"
                         setOnClickListener { dialog.dismiss(); manageLibraryMasters(all.filter { category=="ทั้งหมด" || it.category==category },true) }
-                    },LinearLayout.LayoutParams(0,-2,1f))
+                    },actionParams())
                     panel.addView(actions, 0)
                 }
+                if (category == "มนุษย์") panel.addView(Button(this).apply {
+                    text = "Export Historical HUMAN ZIP"
+                    isAllCaps = false
+                    setOnClickListener {
+                        val visible = all.filter { it.category == "มนุษย์" && it.id !in hiddenPiaMasters() }
+                        val snapshot = visible.map { item -> Triple(item, legacyKey(item), shortIds[legacyKey(item)]) }
+                        val filenames = (0 until records.length()).map { records.getJSONObject(it) }
+                            .associate { it.getString("id") to it.optString("original_filename") }
+                        dialog.dismiss()
+                        Thread {
+                            val result = runCatching {
+                                val manifest = JSONArray()
+                                val sources = mutableMapOf<Pair<String, String>, File>()
+                                snapshot.forEachIndexed { index, (item, physical, shortId) ->
+                                    val id = "ROW_" + (index + 1).toString().padStart(3, '0')
+                                    val source = item.file?.takeIf { it.isFile && it.length() > 0 }
+                                    val hash = source?.inputStream()?.use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
+                                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    if (source != null) android.graphics.BitmapFactory.decodeFile(source.path, bounds)
+                                    val readable = bounds.outWidth > 0 && bounds.outHeight > 0
+                                    manifest.put(JSONObject().put("kind", "HISTORICAL").put("id", id)
+                                        .put("characterId", item.id).put("physicalId", physical)
+                                        .put("originalFilename", filenames[item.id]?.takeIf { it.isNotBlank() } ?: source?.name ?: JSONObject.NULL)
+                                        .put("shortId", shortId ?: JSONObject.NULL).put("name", item.name)
+                                        .put("sha256", hash ?: JSONObject.NULL)
+                                        .put("status", if (!readable || hash == null || shortId == null) "MISSING_OR_INVALID" else "PRESENT")
+                                        .put("visualAcceptance", "PENDING_HUMAN_REVIEW")
+                                        .put("observedCount", snapshot.size).put("baselineCount", 44))
+                                    if (source != null) sources["HISTORICAL" to id] = source
+                                }
+                                val rows = (0 until manifest.length()).map { manifest.getJSONObject(it) }
+                                val hashes = rows.filterNot { it.isNull("sha256") }.groupingBy { it.getString("sha256") }.eachCount()
+                                val physicalIds = rows.groupingBy { it.getString("physicalId") }.eachCount()
+                                val shortIdsSeen = rows.filterNot { it.isNull("shortId") }.groupingBy { it.getString("shortId") }.eachCount()
+                                rows.forEach { row ->
+                                    val status = when {
+                                        row.getString("status") == "MISSING_OR_INVALID" -> "MISSING_OR_INVALID"
+                                        physicalIds.getValue(row.getString("physicalId")) > 1 ||
+                                            shortIdsSeen.getValue(row.getString("shortId")) > 1 -> "DUPLICATE_ID"
+                                        hashes.getValue(row.getString("sha256")) > 1 -> "DUPLICATE_BYTES"
+                                        else -> "PRESENT"
+                                    }
+                                    row.put("status", status)
+                                    if (status != "PRESENT") row.put("visualAcceptance", "BLOCKED")
+                                }
+                                manifest.toString(2) to sources.toMap()
+                            }
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) result.onSuccess { (manifest, sources) ->
+                                    exportStandMasterArchive(manifest, sources, "DIRECTOR-X-HISTORICAL-HUMAN.zip")
+                                }.onFailure { notice("Export ไม่สำเร็จ: " + it.message) }
+                            }
+                        }.start()
+                    }
+                }, 1)
                 fun show(query: String) {
                     grid.removeAllViews()
                     val found=all.filter { it.id !in hiddenPiaMasters() && (category=="ทั้งหมด" || it.category==category) && (it.name+" "+it.id+" "+shortIds[legacyKey(it)].orEmpty()).contains(query,ignoreCase=true) }
                     count.text=if(found.isEmpty()) "ไม่พบรายการ • เพิ่มหรือเลือกหมวดอื่นได้" else "พบ ${found.size} รายการ • แตะเพื่อดู"
                     var row: LinearLayout?=null
                     found.forEachIndexed { index,entry ->
-                        if(index%2==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
-                        val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(4),dp(6),dp(4),dp(6)) }
+                        val columns = if (resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.3f) 1 else 2
+                        if(index%columns==0) { row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }; grid.addView(row) }
+                        val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(8),dp(8),dp(8)); setBackgroundColor(Color.rgb(22, 40, 68)) }
                         row?.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
                         val label=(if(entry.category==standCategory) entry.id else shortIds[legacyKey(entry)].orEmpty())+" • "+(if(entry.id==piaActorId) piaMasterLabel(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey,"original").orEmpty()).substringAfter(" • ") else entry.name)+(if(entry.file?.isFile==true) "" else "\nไม่พบ MASTER")
                         if(entry.file?.isFile==true) cell.addView(ImageView(this).apply {
                             setImageBitmap(castingThumbnail(entry.file)); adjustViewBounds=true
                             contentDescription=label; setOnClickListener { dialog.dismiss(); entry.open() }
                         },LinearLayout.LayoutParams(-1,dp(140)))
-                        cell.addView(Button(this).apply { text=label; setOnClickListener { dialog.dismiss(); entry.open() } })
+                        cell.addView(Button(this).apply { text=label; isSingleLine=false; maxLines=Int.MAX_VALUE; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(35, 62, 105)); setOnClickListener { dialog.dismiss(); entry.open() } })
                     }
                 }
                 search.addTextChangedListener(object: android.text.TextWatcher {
@@ -3014,18 +3351,51 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val safePropInstruction=if(includedPropRefs.isEmpty()) "" else "\n\nPROP MASTER REFERENCES: "+includedPropRefs.joinToString("; ") { "${it.first} = ${propLabels[it.first]}" }+". Use each object's own MASTER; do not swap identities."
                 val safeOwners=if(includedPropRefs.isEmpty()) "" else owners
                 val safeCoverOwners=if(includedPropRefs.isEmpty()) "" else coverOwners
-                shareImageCommand(command+appearanceGuide(task.references)+CharacterContinuity.guide(task.references)+safeOutfitGuide+safePropInstruction+(if(safeOwners.isBlank()) "" else "\n$safeOwners")+(if(safeCoverOwners.isBlank()) "" else "\n$safeCoverOwners")+"\n\nATTACHMENT ORDER (verify in receiving app):\n"+exactBindings,payload,labels+cropLabels.filterKeys { key -> selected.values.any { it.first==key } }+propLabels)
+                shareProductionImage(plan, task.references, command+appearanceGuide(task.references)+CharacterContinuity.guide(task.references)+safeOutfitGuide+safePropInstruction+(if(safeOwners.isBlank()) "" else "\n$safeOwners")+(if(safeCoverOwners.isBlank()) "" else "\n$safeCoverOwners")+"\n\nATTACHMENT ORDER (verify in receiving app):\n"+exactBindings,payload,labels+cropLabels.filterKeys { key -> selected.values.any { it.first==key } }+propLabels)
             }
             .setNegativeButton("กลับไปตรวจ",null).showNavigationDirector()
     }
-    private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false) {
+    private fun shareProductionImage(story: JSONObject?, people: List<JSONObject>, command: String,
+                                     references: List<Pair<String, File>>, labels: Map<String, String> = emptyMap()) {
+        val standCategory = story != null && GenreCharacterNames.standEnabled(story.optString("category"), story.optString("category_id"))
+        if (!standCategory && people.none { it.has("stand_owner_id") || it.has("costume_id") }) {
+            shareImageCommand(command, references, labels)
+            return
+        }
+        runCatching {
+            require(people.isNotEmpty()) { "ไม่พบตัวละครสำหรับตรวจ MASTER" }
+            val owners = people.map { actor ->
+                val physical = actor.getString("library_id")
+                val owner = if (physical == piaActorId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else physical
+                val binding = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)) { "ไม่พบเจ้าของ MASTER: $physical" }
+                require(actor.optString("stand_owner_id") == owner && actor.optString("costume_id") == binding.costumeId &&
+                    actor.optString("stand_id") == binding.standId.orEmpty()) { "รหัสเจ้าของ สแตนด์ หรือชุดไม่ตรงกับทะเบียน" }
+                owner
+            }.toSet()
+            val costumes = standCostumeStore().requireReferences(owners)
+            require(references.size + costumes.size <= 9) { "MASTER และภาพชุดเกิน 9 ภาพ กรุณาลดภาพเสริมหรือแบ่งฉาก" }
+            val directions = costumes.mapIndexed { index, costume ->
+                "Reference image " + (references.size + index + 1) + ": " + costume.costumeId + " | owner " +
+                    costume.humanId + " | approved costume only; match the complete outfit and accessory placement."
+            }
+            shareImageCommand(command + "\n" + directions.joinToString("\n"),
+                references + costumes.map { it.costumeId to it.file }, labels + costumes.associate { it.costumeId to it.humanId },
+                lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 })
+        }.onFailure { notice(it.message ?: "ตรวจภาพ MASTER ไม่สำเร็จ") }
+    }
+    private fun shareImageCommand(command: String, references: List<Pair<String,File>>, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, lockedMasterDigests: Map<String,String>? = null) {
         val gate=CharacterQualityGate.referenceIssues(emptyList(),references.map { it.first to it.second.absolutePath })
         if(gate.isNotEmpty()) { notice(gate.joinToString("\n")); return }
         val referenceDigests=runCatching { ReferenceSnapshot.capture(references) }.getOrElse { notice(it.message ?: "ตรวจภาพอ้างอิงไม่ได้"); return }
-        val orderedCommand=if(bodyOnly) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
+        if (lockedMasterDigests != null && (lockedMasterDigests.isEmpty() ||
+                lockedMasterDigests.any { (id, hash) -> referenceDigests[id] != hash })) {
+            notice("ไฟล์ MASTER เปลี่ยนแปลง กรุณาตรวจภาพต้นฉบับ")
+            return
+        }
+        val orderedCommand=if(bodyOnly || lockedMasterDigests != null) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
         val preferred=prefs.getString("image_provider","ChatGPT") ?: "ChatGPT"
         val providers=imageProviderOptions(preferred)
-        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + "คัดลอกคำสั่ง • แนบ MASTER เอง"
+        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + if (lockedMasterDigests == null) listOf("คัดลอกคำสั่ง • แนบ MASTER เอง") else emptyList()
         choiceMenu("สร้างภาพด้วยแอปไหน",choices) { selected ->
             if(selected==providers.size) {
                 copyCommand(orderedCommand)
@@ -3568,7 +3938,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if(masterRefs.size+outfits.size>9) { notice("MASTER และชุดที่ยืนยันเกิน 9 ภาพ กรุณาแบ่งรายการ"); return }
         val safeReferences=references.take(9-masterRefs.size-outfits.size)
         val guide=outfits.mapIndexed { i,entry -> "Reference image ${masterRefs.size+i+1}: approved wardrobe only for ${entry.third}. Preserve pockets, cuffs, buttons, pattern and accessories. Original MASTER controls identity." }.joinToString("\n")
-        shareImageCommand(storySceneCommand(p,scene)+appearanceGuide(FlowReferencePrompt.people(scene))+CharacterContinuity.guide(FlowReferencePrompt.people(scene))+"\n"+guide,masterRefs+outfits.map { it.first to it.second }+safeReferences)
+        shareProductionImage(p, FlowReferencePrompt.people(scene), storySceneCommand(p,scene)+appearanceGuide(FlowReferencePrompt.people(scene))+CharacterContinuity.guide(FlowReferencePrompt.people(scene))+"\n"+guide,masterRefs+outfits.map { it.first to it.second }+safeReferences)
     }
     private fun wholeStoryCommands() {
         val p = plan ?: return notice("นำเข้าแผนเรื่องก่อนครับ")

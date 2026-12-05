@@ -5,9 +5,9 @@ import org.junit.Test
 
 class StandCombatEngineTest {
     private val ownership = StandOwnership.restore(StandProject(StandChannel.PIA, "fight"))
-        .assign("ST-001", "rival")
+        .assign("ST-001", "CHAR_103")
     private val a = StandFighter(StandPresence("ST-013", "PIEROS", true))
-    private val b = StandFighter(StandPresence("ST-001", "rival", true))
+    private val b = StandFighter(StandPresence("ST-001", "CHAR_103", true))
     private val attack = StandCombatAction.ATTACK
     private val guard = StandCombatAction.GUARD
     private val special = StandCombatAction.SPECIAL

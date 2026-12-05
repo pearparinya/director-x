@@ -14,15 +14,15 @@ class StandIntegratedPipelineTest {
     @Test fun bothChannelsCompleteTwoScenePipeline() {
         for (channel in StandChannel.values()) {
             val project = StandProject(channel, "integration")
-            val owner = if (channel == StandChannel.PIA) "PIEROS" else "universe-owner"
-            val ownership = StandOwnership.restore(project).assign("ST-013", owner).assign("ST-001", "rival")
+            val owner = "PIEROS"
+            val ownership = StandOwnership.restore(project).assign("ST-013", owner).assign("ST-001", "CHAR_103")
             val store = StandMasterStore(folder.newFolder(), records)
             for (id in listOf("ST-013", "ST-001")) assertTrue(store.importOriginal(id, id.byteInputStream()))
             val origin = StandPosition(0.0, 0.0)
             val a = StandConsciousnessEngine.react(ownership,
                 StandMovementEngine.initial(ownership, "ST-013", owner, origin), true)
             val b = StandMovementEngine.summon(ownership,
-                StandMovementEngine.initial(ownership, "ST-001", "rival", origin))
+                StandMovementEngine.initial(ownership, "ST-001", "CHAR_103", origin))
             val scene = StandStoryScene(1, listOf(a.presence, b.presence))
             val episode = StandEpisode(project, 1, StandStoryType.RIVALRY, StandWritingMode.AI_KOTLIN, listOf(scene))
             assertTrue(StandStoryEngine.validate(ownership, episode))

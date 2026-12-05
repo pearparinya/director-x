@@ -2,12 +2,885 @@ package com.pearparinya.automovie
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pearparinya.automovie.stand.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun posterMenuUsesArchivedTravelLocationBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "poster-menu-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val root = java.io.File(context.cacheDir, "poster-menu-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+            try {
+                val ownership = StandOwnership.restore(project)
+                val story = StandStoryProduction.generate(ownership, StandStoryType.ORIGIN)
+                val archive = StandUniverseArchive(prefs)
+                val home = requireNotNull(story.currentLocation)
+                val first = StandPersistentEpisode(1, "Home", story.ownership.snapshot(), story.vitals,
+                    beats = story.beats, currentLocation = home)
+                assertTrue(archive.append(project, emptyList(), first))
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val next = StandStoryProduction.generate(story.ownership, StandStoryType.RIVALRY,
+                    priorVitals = story.vitals, previousLocation = destination)
+                val second = StandPersistentEpisode(2, "Travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination, travelReason = "Follow a story lead")
+                assertTrue(archive.append(project, listOf(first), second))
+                val saved = archive.history(project).last()
+                val records = VerifiedStandMasters.records
+                val masters = StandMasterStore(root, records)
+                val costumes = CostumeMasterStore(root, emptyList())
+                // Use an empty-presence scene to exercise the menu without substituting original MASTER files.
+                // Persisted episode remains authoritative; missing real assets must fail closed.
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    for (aspect in StandAspect.values()) {
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes) { error("Unverified assets must not produce a poster") }
+                            val method = StudioActivity::class.java.getDeclaredMethod("standScenePromptMenu",
+                                StandOwnership::class.java, List::class.java, Int::class.javaPrimitiveType)
+                            method.isAccessible = true
+                            method.invoke(activity, next.ownership, saved.beats, saved.number)
+                        }
+                        clickVisible("สร้างโปสเตอร์ " + aspect.ratio)
+                        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                        val deadline = android.os.SystemClock.uptimeMillis() + 15000
+                        var rejected = false
+                        do {
+                            rejected = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("สร้างโปสเตอร์ไม่สำเร็จ").orEmpty().isNotEmpty()
+                            if (!rejected) android.os.SystemClock.sleep(100)
+                        } while (!rejected && android.os.SystemClock.uptimeMillis() < deadline)
+                        assertTrue("Missing original MASTER must block " + aspect.ratio, rejected)
+                        assertEquals(destination, archive.history(project).last().currentLocation)
+                    }
+                }
+            } finally {
+                root.deleteRecursively()
+                prefs.edit().remove("universe.v1:" + suffix).remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
+    @Test fun visualAcceptanceCenterNeverConfusesByteAuditWithHumanReview() {
+        androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(activity)
+            }
+            clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val deadline = android.os.SystemClock.uptimeMillis() + 15000
+            var verified = false
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Visual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง").orEmpty()
+                if (nodes.any { it.text?.toString()?.contains("Visual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง") == true }) {
+                    verified = true
+                    break
+                }
+                android.os.SystemClock.sleep(200)
+            }
+            assertTrue("Byte audit must not claim visual approval", verified)
+        }
+    }
+
+    @Test fun posterMenuCreatesVerifiedPromptAfterArchivedTravelBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "poster-success-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val root = java.io.File(context.cacheDir, "poster-success-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+            try {
+                val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN)
+                val archive = StandUniverseArchive(prefs)
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val first = StandPersistentEpisode(1, "Home", story.ownership.snapshot(), story.vitals,
+                    beats = story.beats, currentLocation = requireNotNull(story.currentLocation))
+                assertTrue(archive.append(project, emptyList(), first))
+                val next = StandStoryProduction.generate(story.ownership, StandStoryType.RIVALRY,
+                    priorVitals = story.vitals, previousLocation = destination)
+                val second = StandPersistentEpisode(2, "Travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination, travelReason = "Follow a story lead")
+                assertTrue(archive.append(project, listOf(first), second))
+                val saved = archive.history(project).last()
+                val owners = saved.beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet()
+                assertTrue(owners.isNotEmpty())
+                // Synthetic PNGs are verified against a test-only registry in cache, never production MASTERs.
+                fun fixture(index: Int): ByteArray {
+                    val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(0xff000000.toInt() or (index + 1))
+                    return try {
+                        java.io.ByteArrayOutputStream().use { out ->
+                            assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                            out.toByteArray()
+                        }
+                    } finally { bitmap.recycle() }
+                }
+                val standBytes = StandCatalog.all.mapIndexed { index, stand -> stand.id to fixture(index) }.toMap()
+                val records = standBytes.map { (id, bytes) -> StandMasterRecord(id, StandMasterIntegrity.digest(bytes.inputStream())) }
+                val masters = StandMasterStore(root, records)
+                standBytes.forEach { (id, bytes) -> assertTrue(masters.importOriginal(id, bytes.inputStream())) }
+                assertTrue(masters.ready())
+                val costumeBytes = owners.sorted().mapIndexed { index, owner -> owner to fixture(100 + index) }.toMap()
+                val costumeRecords = costumeBytes.map { (owner, bytes) ->
+                    CostumeMasterRecord(owner, requireNotNull(StandOwnershipRegistry.find(owner)).costumeId,
+                        StandMasterIntegrity.digest(bytes.inputStream()))
+                }
+                val costumes = CostumeMasterStore(root, costumeRecords)
+                costumeRecords.forEach { record ->
+                    assertTrue(costumes.importOriginal(record.humanId, record.costumeId, costumeBytes.getValue(record.humanId).inputStream()))
+                }
+                val sceneRequests = StandSceneMedia.episodeRequests(archive, next.ownership, saved, records, masters, costumes).toList()
+                assertEquals(saved.beats.size, sceneRequests.size)
+                sceneRequests.forEach { (beat, request) ->
+                    assertTrue(request.imagePrompt.contains("SCENE GEOGRAPHIC LOCK (authoritative)"))
+                    assertTrue(request.imagePrompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                    assertTrue(request.imagePrompt.contains("structured location takes precedence"))
+                    assertTrue(request.imagePrompt.contains(beat.narrative))
+                    android.util.Log.i("SceneGeographicE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                }
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    for (beat in saved.beats) {
+                        val scenes = java.util.concurrent.LinkedBlockingQueue<StandCinematicRequest>()
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes, records) { error("Unexpected poster") }
+                            activity.installStandSceneTest { scenes.add(it) }
+                            StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                                .apply { isAccessible = true }.invoke(activity, project)
+                        }
+                        clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                        clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative, scrollScene = true)
+                        clickVisible("ChatGPT • ภาพ START STATE")
+                        val actual = requireNotNull(scenes.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                        val expected = sceneRequests.single { it.first.scene.number == beat.scene.number }.second
+                        assertEquals(expected.imagePrompt, actual.imagePrompt)
+                        assertTrue(actual.imagePrompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                        assertTrue(actual.imagePrompt.contains("structured location takes precedence"))
+                        assertEquals(beat.scene.presences.map { it.ownerId }.toSet(), actual.costumeReferences.map { it.humanId }.toSet())
+                        android.util.Log.i("SceneGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                        val humans = beat.scene.presences.map { it.ownerId }.distinct().mapIndexed { index, id ->
+                            id to java.io.File(root, "face-" + index + ".png").apply { writeBytes(fixture(200 + index)) }
+                        }
+                        val mediaRoot = java.io.File(context.filesDir, "stand_media/" + channel.id + "/" +
+                            StandMasterIntegrity.digest(project.projectId.byteInputStream()))
+                        val folder = java.io.File(mediaRoot, "EP2/SC" + beat.scene.number)
+                        try {
+                            folder.mkdirs()
+                            val frame = android.graphics.Bitmap.createBitmap(18, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                            val frameBytes = java.io.ByteArrayOutputStream().use { out ->
+                                try { assertTrue(frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
+                                finally { frame.recycle() }
+                            }
+                            StandSceneMedia.importMedia(folder, "image", null, frameBytes.inputStream())
+                            val stamp = requireNotNull(StandSceneMedia.stamp(folder, actual, humans))
+                            assertFalse(StandSceneMedia.approved(folder, stamp))
+                            assertTrue(StandSceneMedia.approve(folder, actual, humans, stamp))
+                            val flow = java.util.concurrent.LinkedBlockingQueue<String>()
+                            scenario.onActivity { activity ->
+                                activity.installStandFlowTest(humans) { flow.add(it) }
+                                StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                                    .apply { isAccessible = true }.invoke(activity, project)
+                            }
+                            clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                            clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative, scrollScene = true)
+                            clickVisible("Google Flow • วิดีโอ 8 วินาที")
+                            val prompt = requireNotNull(flow.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                            assertEquals(expected.videoPrompt, prompt)
+                            assertTrue(prompt.contains("FLOW GEOGRAPHIC LOCK (authoritative): country=Japan; city=Tokyo; environment=" + destination.environment))
+                            assertTrue(prompt.contains("exact approved START STATE location"))
+                            assertTrue(prompt.contains("8-second continuous shot"))
+                            assertTrue(prompt.contains("No geographic transition"))
+                            assertTrue(prompt.contains("structured location takes precedence"))
+                            assertTrue(prompt.contains(beat.narrative))
+                            assertTrue(StandSceneMedia.approved(folder, stamp))
+                            android.util.Log.i("FlowGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                            // Final regression: each bound asset and both prompts participate in approval.
+                            assertEquals(actual.references.map { it.binding }, expected.references.map { it.binding })
+                            assertEquals(actual.costumeReferences.map { it.sha256 }, expected.costumeReferences.map { it.sha256 })
+                            actual.references.forEach { ref ->
+                                assertEquals(ref.binding.masterSha256, EpisodeMedia.digest(ref.file))
+                            }
+                            actual.costumeReferences.forEach { ref ->
+                                assertEquals(ref.sha256, EpisodeMedia.digest(ref.file))
+                            }
+                            fun rejectMutation(file: java.io.File) {
+                                val original = file.readBytes()
+                                try {
+                                    file.appendBytes(byteArrayOf(1))
+                                    assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual, humans)))
+                                } finally { file.writeBytes(original) }
+                                assertTrue(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual, humans)))
+                            }
+                            humans.forEach { rejectMutation(it.second) }
+                            actual.references.forEach { rejectMutation(it.file) }
+                            actual.costumeReferences.forEach { rejectMutation(it.file) }
+                            rejectMutation(java.io.File(folder, "frame.png"))
+                            assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual.copy(videoPrompt = prompt + " changed"), humans)))
+                            assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual.copy(imagePrompt = actual.imagePrompt + " changed"), humans)))
+                            assertEquals(destination, archive.history(project).last().currentLocation)
+                            android.util.Log.i("FinalProductionRegressionE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " integrity and approval")
+
+                        } finally { mediaRoot.deleteRecursively() }
+
+                    }
+                    for (aspect in StandAspect.values()) {
+                        val received = java.util.concurrent.LinkedBlockingQueue<StandSceneMedia.CoverRequest>()
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes, records) { received.add(it) }
+                            val method = StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                            method.isAccessible = true
+                            method.invoke(activity, project)
+                        }
+                        clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                        clickVisible("สร้างโปสเตอร์ " + aspect.ratio)
+                        val request = requireNotNull(received.poll(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                            "No poster prompt for " + channel.id + "/" + aspect.ratio
+                        }
+                        assertTrue(request.prompt.contains("aspect " + aspect.ratio))
+                        assertTrue(request.prompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                        assertTrue(request.prompt.contains("structured location takes precedence"))
+                        assertTrue(request.prompt.contains("not character home cities or MASTER backgrounds"))
+                        assertEquals(owners, request.costumeReferences.map { it.humanId }.toSet())
+                        assertEquals(destination, archive.history(project).last().currentLocation)
+                        android.util.Log.i("PosterGeographicE2E", "PASS " + channel.id + "/" + aspect.ratio + " Tokyo")
+                    }
+                }
+            } finally {
+                root.deleteRecursively()
+                prefs.edit().remove("universe.v1:" + suffix).remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
+    @Test fun posterGeographyAfterTravelBothChannelsAndRatios() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(context.cacheDir, "poster-geo-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            for (channel in StandChannel.values()) {
+                val project = StandProject(channel, "poster-travel")
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN,
+                    previousLocation = destination)
+                val owner = story.ownership.snapshot().values.first()
+                val costumeId = requireNotNull(StandOwnershipRegistry.find(owner)).costumeId
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                val bytes = java.io.ByteArrayOutputStream().use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }
+                bitmap.recycle()
+                val costume = CostumeMasterRecord(owner, costumeId, StandMasterIntegrity.digest(bytes.inputStream()))
+                val costumes = CostumeMasterStore(root, listOf(costume))
+                assertTrue(costumes.importOriginal(owner, costumeId, bytes.inputStream()))
+                val records = VerifiedStandMasters.records
+                val masters = StandMasterStore(root, records)
+                val beats = listOf(StandStoryBeat(StandStoryScene(1, emptyList()), "Earlier home city must not override destination"))
+                for (aspect in StandAspect.values()) {
+                    val request = StandSceneMedia.coverRequest(story.ownership, beats, setOf(owner),
+                        records, masters, aspect, costumes = costumes, currentLocation = destination)
+                    assertTrue(request.prompt.contains("aspect " + aspect.ratio))
+                    assertTrue(request.prompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                    assertTrue(request.prompt.contains("structured location takes precedence"))
+                    assertTrue(request.prompt.contains("not character home cities or MASTER backgrounds"))
+                    val legacy = StandSceneMedia.coverRequest(story.ownership, beats, setOf(owner),
+                        records, masters, aspect, costumes = costumes)
+                    assertFalse(legacy.prompt.contains("EPISODE GEOGRAPHIC LOCK (authoritative)"))
+                }
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun aiMockProviderSavesThroughRealMenuBothChannels() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "geo-ai-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val calls = java.util.concurrent.atomic.AtomicInteger()
+            try {
+                val mode = StandWritingMode.values().first { it != StandWritingMode.KOTLIN }
+                assertTrue(prefs.edit().putString("writing:" + suffix, mode.name).commit())
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.installStandTestResponse { expected, schema ->
+                            calls.incrementAndGet()
+                            check(schema.getJSONArray("required").toString().contains("current_location"))
+                            val location = requireNotNull(expected.currentLocation)
+                            val vitals = org.json.JSONObject()
+                            expected.vitals.forEach { (id, v) -> vitals.put(id, org.json.JSONObject().put("health", v.health).put("energy", v.energy)) }
+                            val scenes = org.json.JSONArray()
+                            expected.beats.forEachIndexed { index, beat ->
+                                scenes.put(org.json.JSONObject().put("number", index + 1).put("narrative", beat.narrative))
+                            }
+                            org.json.JSONObject().put("episode", expected.number).put("text", "Mock narrative in " + location.city)
+                                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                                .put("current_location", org.json.JSONObject().put("country", location.country).put("city", location.city).put("environment", location.environment))
+                                .put("goals", org.json.JSONArray()).put("plots", org.json.JSONArray())
+                                .put("scenes", scenes).put("weapon_events", org.json.JSONArray())
+                        }
+                        val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                        method.isAccessible = true
+                        method.invoke(activity, project)
+                    }
+                    clickVisible("✅ สร้างบท AI + Kotlin")
+                    clickVisible("✅ ดำเนินการ")
+                    clickVisible("ORIGIN")
+                    clickVisible("Austria • Vienna")
+                    clickVisible("✅ บันทึก EP")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    val saved = StandUniverseArchive(prefs).history(project).single()
+                    assertEquals(1, calls.get())
+                    assertEquals("Vienna", saved.currentLocation?.city)
+                    assertEquals("Austria", saved.currentLocation?.country)
+                    assertEquals("Mock narrative in Vienna", saved.narrative)
+                    scenario.onActivity { it.installStandTestResponse(null) }
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).remove("series.plan:" + suffix).commit()
+            }
+        }
+    }
+
+    @Test fun kotlinMenuSavesSelectedLocationWithIsolatedMasterFixtures() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        val catalog = java.io.File(context.filesDir, "actor_catalog_v2.json")
+        val original = if (catalog.exists()) catalog.readBytes() else null
+        val folder = java.io.File(context.filesDir, "actor_master_v2").apply { mkdirs() }
+        val fixtures = mutableListOf<java.io.File>()
+        for (channel in StandChannel.values()) {
+        val project = StandProject(channel, "geo-save-" + java.util.UUID.randomUUID())
+        val suffix = project.channel.id + ":" + project.projectId
+        try {
+            val rows = if (original == null) org.json.JSONArray() else org.json.JSONObject(String(original, Charsets.UTF_8)).getJSONArray("records")
+            val bundled = listOf("master_library/catalog.json", "fantasy_masters/catalog.json").flatMap { path ->
+                val array = org.json.JSONObject(context.assets.open(path).bufferedReader().use { it.readText() }).getJSONArray("records")
+                (0 until array.length()).map { array.getJSONObject(it).getString("id") }
+            }.toSet()
+            val existing = bundled + (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
+            val owners = listOf("CHAR_103", "CHAR_138")
+            for ((index, owner) in owners.withIndex()) {
+                if (owner in existing) continue
+                val file = java.io.File(folder, "geo-fixture-" + java.util.UUID.randomUUID() + ".png")
+                fixtures.add(file)
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(if (index == 0) android.graphics.Color.BLUE else android.graphics.Color.RED)
+                file.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                bitmap.recycle()
+                rows.put(org.json.JSONObject().put("id", owner).put("file", file.name)
+                    .put("display_name", owner).put("character_type", "human").put("sha256", MasterLibrary.digest(file.readBytes())))
+            }
+            catalog.writeText(org.json.JSONObject().put("records", rows).toString())
+            val store = StandOwnershipStore(prefs)
+            var ownership = store.load(project)
+            for (owner in owners) ownership = ownership.assign(requireNotNull(StandOwnershipRegistry.find(owner)?.standId), owner)
+            assertTrue(store.save(ownership))
+            assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                    method.isAccessible = true
+                    method.invoke(activity, project)
+                }
+                clickVisible("✅ สร้างบท Kotlin")
+                clickVisible("ORIGIN")
+                clickVisible("Austria • Vienna")
+                clickVisible("✅ บันทึก EP และคัดลอกบท")
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                val saved = StandUniverseArchive(prefs).history(project).single()
+                assertEquals("Vienna", saved.currentLocation?.city)
+                assertEquals("Austria", saved.currentLocation?.country)
+                assertTrue(saved.beats.all { it.narrative.startsWith("สถานที่: Vienna, Austria") })
+            }
+        } finally {
+            if (original == null) catalog.delete() else catalog.writeBytes(original)
+            fixtures.forEach { it.delete() }
+            fixtures.clear()
+            prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                .remove("stand.ownership.v1:" + suffix).commit()
+        }
+    }
+        }
+
+    @Test fun kotlinCreationMenuOpensGeographyAndCancelPreservesArchive() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "geo-menu-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val archive = StandUniverseArchive(prefs)
+            try {
+                assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
+                        method.isAccessible = true
+                        method.invoke(activity, project)
+                    }
+                    clickVisible("✅ สร้างบท Kotlin")
+                    clickVisible("ORIGIN")
+                    clickVisible("↩️ ยกเลิก")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    assertTrue(archive.history(project).isEmpty())
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
+    @Test fun aiGeographicResponseRejectsMissingOrChangedLocation() {
+        for (channel in StandChannel.values()) {
+            val project = StandProject(channel, "ai-geography-response")
+            val destination = StandWorldBuilder.homeLocation("CHAR_135")
+            val story = StandStoryProduction.generate(StandOwnership.restore(project), StandStoryType.ORIGIN,
+                previousLocation = destination)
+            val expected = StandPersistentEpisode(1, "planned", story.ownership.snapshot(), story.vitals,
+                beats = story.beats, currentLocation = destination)
+            val vitals = org.json.JSONObject()
+            expected.vitals.forEach { (id, value) ->
+                vitals.put(id, org.json.JSONObject().put("health", value.health).put("energy", value.energy))
+            }
+            val location = org.json.JSONObject().put("country", destination.country)
+                .put("city", destination.city).put("environment", destination.environment)
+            val response = org.json.JSONObject().put("episode", expected.number).put("text", "AI narrative")
+                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                .put("current_location", location)
+            assertTrue(StandAiStoryValidation.validate(story.ownership, expected, response))
+            for ((field, wrong) in listOf("country" to "Thailand", "city" to "Satun", "environment" to "office")) {
+                val changed = org.json.JSONObject(response.toString())
+                changed.getJSONObject("current_location").put(field, wrong)
+                assertFalse(field, StandAiStoryValidation.validate(story.ownership, expected, changed))
+                changed.getJSONObject("current_location").remove(field)
+                assertFalse(field, StandAiStoryValidation.validate(story.ownership, expected, changed))
+            }
+            val missing = org.json.JSONObject(response.toString()).apply { remove("current_location") }
+            assertFalse(StandAiStoryValidation.validate(story.ownership, expected, missing))
+            assertTrue(StandAiStoryValidation.validate(story.ownership, expected.copy(currentLocation = null), missing))
+        }
+    }
+
+    @Test fun sharedGeographyDialogRejectsBlankTravelAndReturnsSelectedDestination() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        for (channel in StandChannel.values()) for (mode in StandWritingMode.values()) {
+            val project = StandProject(channel, "geo-ui-" + java.util.UUID.randomUUID())
+            val suffix = channel.id + ":" + project.projectId
+            val store = StandOwnershipStore(prefs)
+            val archive = StandUniverseArchive(prefs)
+            val story = StandStoryProduction.generate(store.load(project), StandStoryType.ORIGIN)
+            val home = requireNotNull(story.currentLocation)
+            val destination = StandWorldBuilder.geography.values.first { it.country != home.country }
+            val received = java.util.concurrent.atomic.AtomicReference<Pair<StandWorldBuilder.CurrentLocation?, String?>?>()
+            try {
+                assertTrue(prefs.edit().putString("writing:" + suffix, mode.name).commit())
+                assertTrue(archive.append(project, emptyList(), StandPersistentEpisode(1, "initial",
+                    story.ownership.snapshot(), story.vitals, beats = story.beats, currentLocation = home)))
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val method = StudioActivity::class.java.getDeclaredMethod("chooseStandEpisodeLocation",
+                            StandProject::class.java, StandOwnershipStore::class.java, kotlin.jvm.functions.Function2::class.java)
+                        method.isAccessible = true
+                        val callback: (StandWorldBuilder.CurrentLocation?, String?) -> Unit = { location, reason ->
+                            received.set(location to reason)
+                        }
+                        method.invoke(activity, project, store, callback)
+                    }
+                    clickVisible(destination.country + " • " + destination.city)
+                    clickVisible("✅ ยืนยัน")
+                    assertNull(received.get())
+                    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                    val root = requireNotNull(automation.rootInActiveWindow)
+                    fun findEdit(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+                        if (node.className == "android.widget.EditText") return node
+                        for (i in 0 until node.childCount) {
+                            val child = node.getChild(i) ?: continue
+                            findEdit(child)?.let { return it }
+                        }
+                        return null
+                    }
+                    val field = requireNotNull(findEdit(root))
+                    val args = android.os.Bundle().apply {
+                        putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Follow a story lead")
+                    }
+                    assertTrue(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+                    clickVisible("✅ ยืนยัน")
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    assertEquals(destination.city, received.get()?.first?.city)
+                    assertEquals(destination.country, received.get()?.first?.country)
+                    assertEquals("Follow a story lead", received.get()?.second)
+                    assertEquals(home, archive.history(project).single().currentLocation)
+                    val selection = requireNotNull(received.get())
+                    val prior = archive.history(project)
+                    val generated = StandStoryProduction.generate(store.load(project), StandStoryType.RIVALRY,
+                        priorVitals = prior.last().vitals, previousLocation = selection.first)
+                    val episode = StandPersistentEpisode(2, generated.beats.joinToString("\n") { it.narrative },
+                        generated.ownership.snapshot(), generated.vitals, beats = generated.beats,
+                        currentLocation = generated.currentLocation, travelReason = selection.second)
+                    assertTrue(archive.append(project, prior, episode))
+                    assertEquals(prior + episode, StandUniverseArchive(prefs).history(project))
+                    assertEquals(destination.city, archive.history(project).last().currentLocation?.city)
+                    assertEquals("Follow a story lead", archive.history(project).last().travelReason)
+                }
+            } finally {
+                prefs.edit().remove("writing:" + suffix).remove("universe.v1:" + suffix)
+                    .remove("stand.ownership.v1:" + suffix).commit()
+            }
+        }
+    }
+
+    @Test fun geographyArchivePreservesLegacyAndRequiresTravelAcrossBothChannels() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("geography_archive_acceptance_" + java.util.UUID.randomUUID(), 0)
+        try {
+            for (channel in StandChannel.values()) {
+                val project = StandProject(channel, "geography")
+                val ownership = StandOwnership.restore(project)
+                val key = "universe.v1:" + channel.id + ":" + project.projectId
+                val legacy = org.json.JSONArray().put(org.json.JSONObject()
+                    .put("number", 1).put("narrative", "legacy story")
+                    .put("owners", org.json.JSONObject(ownership.snapshot()))
+                    .put("vitals", org.json.JSONObject())).toString()
+                assertTrue(prefs.edit().putString(key, legacy).commit())
+                val archive = StandUniverseArchive(prefs)
+                val old = archive.history(project)
+                assertEquals("legacy story", old.single().narrative)
+                assertNull(old.single().currentLocation)
+                assertEquals(legacy, prefs.getString(key, null))
+                val first = StandStoryProduction.generate(ownership, StandStoryType.ORIGIN)
+                val home = requireNotNull(first.currentLocation)
+                val second = StandPersistentEpisode(2, "new story", first.ownership.snapshot(), first.vitals,
+                    beats = first.beats, currentLocation = home)
+                assertTrue(archive.append(project, old, second))
+                val reopened = StandUniverseArchive(prefs).history(project)
+                assertEquals(old + second, reopened)
+                val destination = StandWorldBuilder.homeLocation("CHAR_135")
+                val next = StandStoryProduction.generate(first.ownership, StandStoryType.RIVALRY,
+                    priorVitals = first.vitals, previousLocation = destination)
+                val third = StandPersistentEpisode(3, "travel", next.ownership.snapshot(), next.vitals,
+                    beats = next.beats, currentLocation = destination)
+                val before = prefs.getString(key, null)
+                assertTrue(runCatching { archive.append(project, reopened, third.copy(currentLocation = null)) }.exceptionOrNull() is IllegalArgumentException)
+                if (home != destination) {
+                    assertTrue(runCatching { archive.append(project, reopened, third) }.exceptionOrNull() is IllegalArgumentException)
+                    assertTrue(runCatching { archive.append(project, reopened, third.copy(travelReason = " ")) }.exceptionOrNull() is IllegalArgumentException)
+                }
+                assertEquals(before, prefs.getString(key, null))
+                val approved = third.copy(travelReason = "Investigate a lead in Tokyo")
+                assertTrue(archive.append(project, reopened, approved))
+                val saved = StandUniverseArchive(prefs).history(project)
+                assertEquals(reopened + approved, saved)
+                val fourth = StandStoryProduction.generate(next.ownership, StandStoryType.RESCUE,
+                    priorVitals = next.vitals, previousLocation = saved.last().currentLocation)
+                assertEquals(destination, fourth.currentLocation)
+                assertTrue(fourth.beats.all { it.narrative.startsWith("สถานที่: Tokyo, Japan") })
+                val continued = StandPersistentEpisode(4, "continue", fourth.ownership.snapshot(), fourth.vitals,
+                    beats = fourth.beats, currentLocation = fourth.currentLocation)
+                assertTrue(archive.append(project, saved, continued))
+                assertEquals(saved + continued, StandUniverseArchive(prefs).history(project))
+                assertEquals("Satun", StandWorldBuilder.homeLocation(StandCatalog.PIEROS).city)
+            }
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test fun legacyOwnershipSurvivesStudioRecreationWithoutRemapping() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("legacy_ownership_acceptance", 0)
+        val project = com.pearparinya.automovie.stand.StandProject(com.pearparinya.automovie.stand.StandChannel.PIA, "legacy-ui")
+        val key = "stand.ownership.v1:" + project.channel.id + ":" + project.projectId
+        val raw = org.json.JSONObject().put("channel", project.channel.id).put("project", project.projectId)
+            .put("assignments", org.json.JSONObject().put("ST-001", "legacy-rival").put("ST-013", "PIEROS")).toString()
+        try {
+            assertTrue(prefs.edit().putString(key, raw).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val restored = com.pearparinya.automovie.stand.StandOwnershipStore(activity.getSharedPreferences("legacy_ownership_acceptance", 0))
+                    val state = restored.load(project)
+                    assertTrue(state.legacyReadOnly)
+                    assertEquals("legacy-rival", state.ownerOf("ST-001"))
+                    assertFalse(restored.save(state))
+                    assertEquals(raw, prefs.getString(key, null))
+                }
+            }
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    private fun clickVisible(label: String, documentRow: Boolean = false, scrollScene: Boolean = false) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        if (scrollScene) automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        do {
+            val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label).orEmpty()
+            for (node in nodes.filter { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label ||
+                    (documentRow && it.contentDescription?.startsWith("$label,") == true)) }) {
+                var target: android.view.accessibility.AccessibilityNodeInfo? = node
+                while (target != null) {
+                    if (target.isClickable && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                        if (!documentRow) return
+                        val exitDeadline = android.os.SystemClock.uptimeMillis() + 5_000
+                        do {
+                            if (automation.rootInActiveWindow?.packageName?.toString() == InstrumentationRegistry.getInstrumentation().targetContext.packageName) return
+                            android.os.SystemClock.sleep(100)
+                        } while (android.os.SystemClock.uptimeMillis() < exitDeadline)
+                        error("Document selection did not return to app; foreground=" + automation.rootInActiveWindow?.packageName)
+                    }
+                    target = target.parent
+                }
+                if (documentRow) continue // Never tap a thumbnail: it can launch an external preview instead of selecting the document.
+                val bounds = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                if (!bounds.isEmpty) {
+                    automation.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()).use {
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                    }
+                    if (!documentRow) return
+                    android.os.SystemClock.sleep(600)
+                    val window = automation.rootInActiveWindow
+                    if (window?.packageName?.toString() == InstrumentationRegistry.getInstrumentation().targetContext.packageName) return
+                    break
+                }
+            }
+            if (scrollScene) {
+                val list = automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(
+                    InstrumentationRegistry.getInstrumentation().targetContext.packageName + ":id/select_dialog_listview").orEmpty().firstOrNull()
+                if (list != null) {
+                    val bounds = android.graphics.Rect().also { list.getBoundsInScreen(it) }
+                    if (!list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && !bounds.isEmpty) {
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(
+                            "input swipe ${bounds.centerX()} ${bounds.bottom - 20} ${bounds.centerX()} ${bounds.top + 20} 350")).use { it.readBytes() }
+                    }
+                }
+            }
+            android.os.SystemClock.sleep(200)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        fun describe(node: android.view.accessibility.AccessibilityNodeInfo): String =
+            listOfNotNull(node.text, node.contentDescription, node.viewIdResourceName).joinToString(" ") +
+                (0 until node.childCount).joinToString(" ") { i -> node.getChild(i)?.let { describe(it) }.orEmpty() }
+        error("Missing clickable control: $label. Window: " + automation.rootInActiveWindow?.let { describe(it) })
+    }
+
+    @Test fun completeCanonicalMasterArchivePreservesEveryFixtureByte() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(context.cacheDir, "master_exports/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+            val keys = entries.map { "HUMAN" to it.humanId } +
+                entries.mapNotNull { it.standId?.let { id -> "STAND" to id } } +
+                entries.map { "COSTUME" to it.costumeId }
+            assertEquals(mapOf("HUMAN" to 25, "STAND" to 16, "COSTUME" to 25), keys.groupingBy { it.first }.eachCount())
+            val sources = keys.mapIndexed { index, key ->
+                key to java.io.File(root, "fixture-" + index).apply { writeBytes(("synthetic fixture " + index).toByteArray()) }
+            }.toMap()
+            val manifest = org.json.JSONArray()
+            keys.forEach { key ->
+                manifest.put(org.json.JSONObject().put("kind", key.first).put("id", key.second)
+                    .put("sha256", EpisodeMedia.digest(sources.getValue(key))).put("status", "PRESENT")
+                    .put("visualAcceptance", "PENDING_HUMAN_REVIEW"))
+            }
+            val archive = java.io.File(root, "complete.zip")
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { it.writeStandMasterArchive(archive, manifest.toString(), sources) }
+            }
+            java.util.zip.ZipFile(archive).use { zip ->
+                assertEquals(67, zip.size())
+                keys.forEach { key ->
+                    val entry = requireNotNull(zip.getEntry(key.first + "/" + key.second + ".master"))
+                    assertArrayEquals(sources.getValue(key).readBytes(), zip.getInputStream(entry).use { it.readBytes() })
+                }
+                val rows = org.json.JSONArray(zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() })
+                assertEquals(66, rows.length())
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    assertEquals("PENDING_HUMAN_REVIEW", row.getString("visualAcceptance"))
+                    val key = row.getString("kind") to row.getString("id")
+                    val original = sources.getValue(key)
+                    assertEquals(original.name, row.getString("originalFilename"))
+                    assertEquals(original.length(), row.getLong("originalSize"))
+                    assertEquals(key.first + "/" + key.second + ".master", row.getString("archivePath"))
+                    assertEquals(EpisodeMedia.digest(original), row.getString("sha256"))
+                }
+            }
+            val evidence = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            if (!evidence.isNullOrBlank()) {
+                archive.copyTo(java.io.File(evidence, "synthetic-canonical-master.zip"), overwrite = true)
+            }
+            android.util.Log.i("VisualAcceptanceE2E", "PASS synthetic archive HUMAN25 STAND16 COSTUME25; review pending")
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun masterArchiveProviderSharesOriginalZipBytes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "master_exports/" + java.util.UUID.randomUUID())
+        check(folder.mkdirs())
+        val archive = java.io.File(folder, "DIRECTOR-X-MASTER.zip")
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        val source = java.io.File(folder, "source.master").apply { writeBytes(bytes) }
+        val hash = EpisodeMedia.digest(source)
+        val manifest = org.json.JSONArray().put(org.json.JSONObject().put("kind", "HUMAN").put("id", "H041").put("sha256", hash).put("status", "PRESENT"))
+            .put(org.json.JSONObject().put("kind", "COSTUME").put("id", "CST-001").put("sha256", org.json.JSONObject.NULL).put("status", "MISSING_OR_INVALID")).toString()
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.writeStandMasterArchive(archive, manifest, mapOf(("HUMAN" to "H041") to source))
+                    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", archive)
+                    assertArrayEquals(archive.readBytes(), requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() })
+                    java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
+                        assertEquals("HUMAN/H041.master", zip.nextEntry.name)
+                        assertArrayEquals(bytes, zip.readBytes())
+                        assertEquals("manifest.json", zip.nextEntry.name)
+                        val rows = org.json.JSONArray(String(zip.readBytes(), Charsets.UTF_8))
+                        assertEquals(hash, rows.getJSONObject(0).getString("sha256"))
+                        assertEquals("HUMAN/H041.master", rows.getJSONObject(0).getString("archivePath"))
+                        assertTrue(rows.getJSONObject(1).isNull("sha256"))
+                        assertFalse(rows.getJSONObject(1).has("archivePath"))
+                        assertTrue(zip.nextEntry == null)
+                    }
+                    source.writeBytes(byteArrayOf(9))
+                    assertTrue(runCatching { activity.writeStandMasterArchive(archive, manifest, mapOf(("HUMAN" to "H041") to source)) }.isFailure)
+                    assertTrue(runCatching { activity.writeStandMasterArchive(archive, manifest, emptyMap()) }.isFailure)
+                }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun approvedCostumePickerResultPersistsOriginalBytes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("stand_projects", 0)
+        val id = "CST-001"
+        val master = java.io.File(context.filesDir, "costume_masters_v3/$id.master")
+        check(!master.exists() && !prefs.contains("approved_costume_records_v3"))
+        val directory = java.io.File(context.cacheDir, "character_master_exports").apply { mkdirs() }
+        val original = java.io.File.createTempFile("costume-ui-fixture", ".png", directory)
+        val image = android.graphics.Bitmap.createBitmap(16, 24, android.graphics.Bitmap.Config.ARGB_8888)
+        original.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        image.recycle()
+        val fixtureName = "costume-ui-${java.util.UUID.randomUUID()}.png"
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fixtureName)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = requireNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        try {
+            requireNotNull(resolver.openOutputStream(uri)).use { out -> original.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            check(resolver.update(uri, values, null, null) == 1)
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { a -> a.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(a) }
+                clickVisible("โครงการและเจ้าของสแตนด์")
+                clickVisible(com.pearparinya.automovie.stand.StandChannel.PIA.title)
+                clickVisible("Kotlin")
+                clickVisible("ลงทะเบียน COSTUME MASTER")
+                clickVisible("PIAROS • CST-001 • รอภาพ")
+                clickVisible("Show roots")
+                clickVisible("Downloads")
+                val pickerDeadline = android.os.SystemClock.uptimeMillis() + 10000
+                while (instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(fixtureName).orEmpty().isEmpty() && android.os.SystemClock.uptimeMillis() < pickerDeadline) {
+                    val window = instrumentation.uiAutomation.rootInActiveWindow
+                    if (window?.findAccessibilityNodeInfosByText("Downloads").orEmpty().any { it.isVisibleToUser && it.text?.toString() == "Downloads" }) clickVisible("Downloads")
+                    android.os.SystemClock.sleep(300)
+                }
+                val picker = instrumentation.uiAutomation.rootInActiveWindow
+                if (picker?.findAccessibilityNodeInfosByText("List view").orEmpty().any { it.isVisibleToUser }) clickVisible("List view")
+                clickVisible(fixtureName, documentRow = true)
+                val approvalDeadline = android.os.SystemClock.uptimeMillis() + 15_000
+                var approved = false
+                do {
+                    val automation = instrumentation.uiAutomation
+                    automation.serviceInfo = automation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
+                    val window = automation.rootInActiveWindow
+                    val title = window?.findAccessibilityNodeInfosByText("PIAROS • CST-001").orEmpty()
+                    val buttons = window?.findAccessibilityNodeInfosByViewId("android:id/button1").orEmpty()
+                    if (title.any { it.text?.toString() == "PIAROS • CST-001" }) {
+                        approved = buttons.any { button ->
+                            if (!button.isEnabled || !button.text.toString().contains("อนุมัติภาพชุด")) false
+                            else if (button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) true
+                            else {
+                                val bounds = android.graphics.Rect().also { button.getBoundsInScreen(it) }
+                                if (bounds.isEmpty) false else {
+                                    automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").use {
+                                        android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                                    }
+                                    true
+                                }
+                            }
+                        }
+                    }
+                    if (!approved) android.os.SystemClock.sleep(100)
+                } while (!approved && android.os.SystemClock.uptimeMillis() < approvalDeadline)
+                assertTrue("Costume approval dialog positive button must be actionable; foreground=" + instrumentation.uiAutomation.rootInActiveWindow?.packageName, approved)
+                instrumentation.waitForIdleSync()
+                assertArrayEquals(original.readBytes(), master.readBytes())
+                val record = org.json.JSONArray(prefs.getString("approved_costume_records_v3", "[]")).getJSONObject(0)
+                assertEquals("PIEROS", record.getString("humanId"))
+                assertEquals(id, record.getString("costumeId"))
+                assertEquals(EpisodeMedia.digest(original), record.getString("sha256"))
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+            original.delete()
+            master.delete()
+            prefs.edit().remove("approved_costume_records_v3").remove("pending_costume_owner").commit()
+        }
+    }
+
+    @Test fun historicalOwnerMenuShowsReadOnlyAndOriginalOwner() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrumentation.targetContext.getSharedPreferences("stand_projects", 0)
+        val project = com.pearparinya.automovie.stand.StandProject(com.pearparinya.automovie.stand.StandChannel.PIA, java.util.UUID.randomUUID().toString())
+        val key = "stand.ownership.v1:" + project.channel.id + ":" + project.projectId
+        val raw = org.json.JSONObject().put("channel", project.channel.id).put("project", project.projectId)
+            .put("assignments", org.json.JSONObject().put("ST-001", "legacy-rival").put("ST-013", "PIEROS")).toString()
+        val studio = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val previousProject = studio.getString("project", null)
+        val modeKey = "writing:" + project.channel.id + ":" + project.projectId
+        check(studio.edit().putString("project", project.projectId).commit())
+        try {
+            assertTrue(prefs.edit().putString(key, raw).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(activity)
+                }
+                clickVisible("โครงการและเจ้าของสแตนด์")
+                clickVisible(project.channel.title)
+                clickVisible("Kotlin")
+                instrumentation.waitForIdleSync()
+                fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
+                    listOf(node.text?.toString().orEmpty()) + (0 until node.childCount).flatMap { index ->
+                        node.getChild(index)?.let { labels(it) }.orEmpty()
+                    }
+                val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+                var visible: String
+                do {
+                    visible = instrumentation.uiAutomation.rootInActiveWindow
+                        ?.let { labels(it).joinToString("\n") }.orEmpty()
+                    if ("legacy-rival" in visible) break
+                    android.os.SystemClock.sleep(100)
+                } while (android.os.SystemClock.uptimeMillis() < deadline)
+                assertTrue(visible, visible.contains("อ่านอย่างเดียว"))
+                assertTrue(visible, visible.contains("legacy-rival"))
+                assertTrue(visible, visible.contains("EP ที่บันทึกไว้"))
+                assertFalse(visible, visible.contains("สร้างบท Kotlin"))
+                assertEquals(raw, prefs.getString(key, null))
+            }
+        } finally {
+            prefs.edit().remove(key).remove(modeKey).commit()
+            studio.edit().putString("project", previousProject).commit()
+        }
+    }
+
     @Test fun persistedReadinessRejectsChangedInputsAndDuplicateSubmission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("workflow_acceptance_test", 0)
@@ -49,7 +922,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
-    @Test fun compactStudioWindowUsesRealDisplayAndFontScale() {
+    private fun forEachDisplayConfiguration(checkScreen: (Int, Float) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun shell(command: String): String =
             instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
@@ -58,15 +931,30 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val originalSize = shell("wm size")
         val originalDensity = shell("wm density")
         val originalFont = shell("settings get system font_scale")
-        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
-        val draftKey = "story_workflow_draft_true"
-        val priorDraft = prefs.getString(draftKey, null)
         try {
             for (width in listOf(411, 320)) for (scale in listOf(1f, 1.3f)) {
                 shell("wm size ${width * 2}x1400")
                 shell("wm density 320")
                 shell("settings put system font_scale $scale")
                 instrumentation.waitForIdleSync()
+                checkScreen(width, scale)
+            }
+        } finally {
+            val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
+            val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
+            shell("wm size " + (size ?: "reset"))
+            shell("wm density " + (density ?: "reset"))
+            if (originalFont == "null") shell("settings delete system font_scale")
+            else shell("settings put system font_scale " + originalFont)
+        }
+    }
+    @Test fun compactStudioWindowUsesRealDisplayAndFontScale() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
+        val draftKey = "story_workflow_draft_true"
+        val priorDraft = prefs.getString(draftKey, null)
+        try {
+            forEachDisplayConfiguration { width, scale ->
                 for (id in listOf("pia_benefits", "cinema_stand")) {
                     prefs.edit().remove(draftKey).commit()
                     androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
@@ -126,14 +1014,340 @@ class StoryWorkflowRecoveryInstrumentedTest {
             }
         } finally {
             prefs.edit().putString(draftKey, priorDraft).commit()
-            val size = Regex("Override size: (\\d+x\\d+)").find(originalSize)?.groupValues?.get(1)
-            val density = Regex("Override density: (\\d+)").find(originalDensity)?.groupValues?.get(1)
-            shell("wm size " + (size ?: "reset"))
-            shell("wm density " + (density ?: "reset"))
-            if (originalFont == "null") shell("settings delete system font_scale")
-            else shell("settings put system font_scale " + originalFont)
         }
     }
+    @Test fun channelVisualAcceptanceMenuAtSupportedDisplaySizes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        forEachDisplayConfiguration { width, scale ->
+            for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val config = activity.resources.configuration
+                        assertTrue(config.screenWidthDp in width-2..width)
+                        assertEquals(scale, config.fontScale, 0.01f)
+                        activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }
+                            .set(activity, org.json.JSONObject().put("channel", title))
+                        activity.javaClass.getDeclaredMethod("actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    instrumentation.waitForIdleSync()
+                    scenario.onActivity {
+                        val observedTitles = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .mapNotNull { view -> view.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)?.text?.toString() }
+                        assertTrue("Expected channel $title; open dialogs: $observedTitles", "คลังตัวละคร • $title" in observedTitles)
+                    }
+                    clickVisible("📚 ดู MASTER คลังเดิม")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    val timeout = android.os.SystemClock.uptimeMillis() + 15000
+                    var auditVisible = false
+                    while (!auditVisible && android.os.SystemClock.uptimeMillis() < timeout) {
+                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("MASTER Asset Verification").orEmpty().isNotEmpty()
+                        if (!auditVisible) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Missing audit for $channel", auditVisible)
+                    scenario.onActivity {
+                        val panel = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .mapNotNull { it.findViewById<android.view.ViewGroup>(androidx.appcompat.R.id.custom) }
+                            .single { it.findViewById<android.widget.TextView>(android.R.id.message)?.text?.contains("Visual Acceptance:") == true }
+                        val message = panel.findViewById<android.widget.TextView>(android.R.id.message)
+                        assertTrue(message.text.contains("ยังไม่ผ่านการตรวจรับภาพจริง"))
+                        assertTrue(message.text.contains("ขาดหรืออ่านไม่ได้"))
+                        assertTrue(message.text.contains("ไฟล์ซ้ำ"))
+                        val actions = listOf(android.R.id.button1, android.R.id.button2, android.R.id.button3)
+                            .map { id -> requireNotNull(panel.findViewById<android.widget.Button>(id)) }
+                        for (view in actions + message) {
+                            val layout = requireNotNull(view.layout)
+                            assertTrue(layout.lineCount > 0)
+                            for (line in 0 until layout.lineCount) {
+                                assertEquals(0, layout.getEllipsisCount(line))
+                                assertTrue(layout.getLineWidth(line) <= view.width - view.compoundPaddingLeft - view.compoundPaddingRight + 1f)
+                            }
+                            assertTrue(layout.height <= view.height - view.compoundPaddingTop - view.compoundPaddingBottom)
+                        }
+                        val bounds = actions.map { button ->
+                            android.graphics.Rect().also { rect ->
+                                assertTrue(button.getGlobalVisibleRect(rect))
+                                assertEquals(button.width, rect.width())
+                                assertEquals(button.height, rect.height())
+                            }
+                        }
+                        bounds.forEachIndexed { index, rect ->
+                            assertTrue(bounds.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                        }
+                    }
+                    clickVisible("◀ ย้อนกลับ")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    val exported = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
+                    scenario.onActivity { it.installStandExportTest { intent -> exported.add(intent) } }
+                    // The audit is built asynchronously. Wait for the real export button
+                    // before dispatching exactly one UI-thread click.
+                    val exportDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                    var exportClicked = false
+                    while (!exportClicked && android.os.SystemClock.uptimeMillis() < exportDeadline) {
+                        scenario.onActivity {
+                            val buttons = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
+                                .filter { it.isShown && it.isEnabled && it.text.toString() == "✅ Export ZIP" }
+                            assertTrue("Ambiguous export buttons", buttons.size <= 1)
+                            if (buttons.size == 1) {
+                                assertTrue("Export button did not handle click", buttons.single().performClick())
+                                exportClicked = true
+                            }
+                        }
+                        if (!exportClicked) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Export dialog did not become ready for $channel width=$width font=$scale", exportClicked)
+                    // Android 14 and 15 use different resolver packages; inspect the actual resumed
+                    // activity as well as accessibility, which can lag behind the chooser animation.
+                    fun resumedActivity(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        automation.executeShellCommand("dumpsys activity activities")
+                    ).bufferedReader().use { reader ->
+                        reader.readLines().filter { it.contains("mResumedActivity") || it.contains("topResumedActivity") }.joinToString("\n")
+                    }
+                    fun chooserVisible(): Boolean {
+                        val root = automation.rootInActiveWindow
+                        return root?.packageName?.toString() == "com.android.intentresolver" ||
+                            root?.className?.toString()?.contains("ChooserActivity") == true ||
+                            resumedActivity().contains("ChooserActivity")
+                    }
+                    val chooserIntent = requireNotNull(exported.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                    assertEquals(android.content.Intent.ACTION_CHOOSER, chooserIntent.action)
+                    if (android.os.Build.VERSION.SDK_INT >= 29) assertFalse(chooserIntent.getBooleanExtra(android.content.Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, true))
+                    @Suppress("DEPRECATION")
+                    val send = requireNotNull(chooserIntent.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
+                    assertEquals(android.content.Intent.ACTION_SEND, send.action)
+                    assertEquals("application/zip", send.type)
+                    assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+                    @Suppress("DEPRECATION")
+                    val uri = requireNotNull(send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+                    assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
+                    assertEquals(instrumentation.targetContext.packageName + ".fileprovider", uri.authority)
+                    java.util.zip.ZipInputStream(requireNotNull(instrumentation.targetContext.contentResolver.openInputStream(uri))).use { zip ->
+                        var manifestFound = false
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (entry.name == "manifest.json") {
+                                val rows = org.json.JSONArray(String(zip.readBytes(), Charsets.UTF_8))
+                                assertEquals(66, rows.length())
+                                manifestFound = true
+                            }
+                        }
+                        assertTrue("Missing export manifest", manifestFound)
+                    }
+                    val deadline = android.os.SystemClock.uptimeMillis() + 30000
+                    fun bluetoothFallback(): Boolean = resumedActivity().contains("com.android.settings/.bluetooth.DevicePickerActivity")
+                    var opened = chooserVisible()
+                    while (!opened && android.os.SystemClock.uptimeMillis() < deadline) {
+                        android.os.SystemClock.sleep(250)
+                        opened = chooserVisible()
+                    }
+                    assertTrue("Expected actual Android Sharesheet; resumed=" + resumedActivity() +
+                        "; window=" + automation.rootInActiveWindow?.packageName +
+                        "; class=" + automation.rootInActiveWindow?.className, opened)
+                    assertFalse("Bluetooth picker is not a visible Sharesheet", bluetoothFallback())
+                    val outcome = "CHOOSER_VISIBLE"
+                    // Back may return from Bluetooth to the chooser, not to Studio.
+                    // Drain only the known share surfaces and verify foreground before the next case.
+                    val returnDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                    val appPackage = instrumentation.targetContext.packageName
+                    fun studioForeground(): Boolean =
+                        automation.rootInActiveWindow?.packageName?.toString() == appPackage &&
+                            resumedActivity().contains(appPackage + "/")
+                    var backCount = 0
+                    while (!studioForeground() && android.os.SystemClock.uptimeMillis() < returnDeadline) {
+                        if ((chooserVisible() || bluetoothFallback()) && backCount < 4) {
+                            assertTrue("Could not dismiss share surface", automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                            backCount++
+                            android.os.SystemClock.sleep(1000)
+                        } else android.os.SystemClock.sleep(200)
+                    }
+                    assertTrue("Share flow did not return to Studio; resumed=" + resumedActivity(), studioForeground())
+                    instrumentation.waitForIdleSync()
+                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale verified ZIP share intent; outcome=$outcome; returnedToStudio=true")
+                }
+            }
+        }
+    }
+
+    @Test fun historicalHumanExportThroughRealMenuBothChannels() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeTrue(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        val automation = instrumentation.uiAutomation
+        fun resumed(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("dumpsys activity activities")
+        ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
+        fun studioForeground() = automation.rootInActiveWindow?.packageName?.toString() == context.packageName &&
+            resumed().contains(context.packageName + "/")
+        for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                val exported = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
+                scenario.onActivity { activity ->
+                    activity.installStandExportTest { exported.add(it) }
+                    activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }
+                        .set(activity, org.json.JSONObject().put("channel", title))
+                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
+                }
+                val menuDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                while (!studioForeground() && android.os.SystemClock.uptimeMillis() < menuDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Studio must be foreground before selecting $channel", studioForeground())
+                clickVisible("มนุษย์")
+                val humanDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                while (automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("คลัง MASTER • มนุษย์").orEmpty().isEmpty()
+                    && android.os.SystemClock.uptimeMillis() < humanDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Human library must be visible for $channel", automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("คลัง MASTER • มนุษย์").orEmpty().isNotEmpty())
+                clickVisible("Export Historical HUMAN ZIP")
+                val chooser = requireNotNull(exported.poll(30, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+                @Suppress("DEPRECATION")
+                val send = requireNotNull(chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
+                assertEquals("application/zip", send.type)
+                assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+                @Suppress("DEPRECATION")
+                val uri = requireNotNull(send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+                val hashes = linkedMapOf<String, String>()
+                var manifest: org.json.JSONArray? = null
+                java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val bytes = zip.readBytes()
+                        if (entry.name == "manifest.json") manifest = org.json.JSONArray(String(bytes, Charsets.UTF_8))
+                        else assertNull(hashes.put(entry.name, MasterLibrary.digest(bytes)))
+                    }
+                }
+                val rows = requireNotNull(manifest)
+                assertTrue(rows.length() > 0)
+                val aliases = mutableSetOf<String>()
+                val physical = mutableSetOf<String>()
+                var verified = 0
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    assertEquals(rows.length(), row.getInt("observedCount"))
+                    assertEquals(44, row.getInt("baselineCount"))
+                    assertTrue(physical.add(row.getString("physicalId")))
+                    assertTrue(aliases.add(row.getString("shortId")))
+                    if (!row.isNull("sha256")) {
+                        assertEquals(row.getString("sha256"), hashes.remove(row.getString("archivePath")))
+                        verified++
+                    } else assertEquals("MISSING_OR_INVALID", row.getString("status"))
+                }
+                assertTrue(hashes.isEmpty())
+                assertTrue(verified > 0)
+                val deadline = android.os.SystemClock.uptimeMillis() + 30000
+                var visible = false
+                while (!visible && android.os.SystemClock.uptimeMillis() < deadline) {
+                    val root = automation.rootInActiveWindow
+                    visible = root?.packageName?.toString() == "com.android.intentresolver" || root?.className?.toString()?.contains("ChooserActivity") == true
+                    if (!visible) android.os.SystemClock.sleep(250)
+                }
+                assertTrue("Historical ZIP Sharesheet not visible", visible)
+                assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                val returnDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                while (!studioForeground() && android.os.SystemClock.uptimeMillis() < returnDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Historical export did not return to Studio for $channel: " + resumed(), studioForeground())
+                instrumentation.waitForIdleSync()
+                android.util.Log.i("HistoricalExportE2E", "$channel actual menu rows=${rows.length()} verified=$verified CHOOSER_VISIBLE returnedToStudio=true; device baseline not claimed")
+            }
+        }
+    }
+
+    @Test fun signedReleaseMasterSharesheetWithoutDebugFixture() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        // This test is invoked explicitly by the signed candidate upgrade script.
+        org.junit.Assume.assumeTrue(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
+        val automation = instrumentation.uiAutomation
+        assertTrue(context.packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip"), 0)
+            .none { it.activityInfo.name.endsWith("ZipShareFixtureActivity") })
+        fun resumed(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("dumpsys activity activities")
+        ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
+        val historical = InstrumentationRegistry.getArguments().getString("historical_menu_phase") == "export"
+        val fixture = HistoricalMenuFixture(context)
+        fun exercise() = forEachDisplayConfiguration { width, scale ->
+            for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+                val exportRoot = java.io.File(context.cacheDir, "master_exports")
+                val prior = if (historical) exportRoot.listFiles().orEmpty().toSet() else emptySet()
+                val before = if (historical) fixture.snapshot().toString() else ""
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }.set(activity, org.json.JSONObject().put("channel", title))
+                        activity.javaClass.getDeclaredMethod(if (historical) "unifiedMasterMenu" else "actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
+                    }
+                    if (historical) {
+                        clickVisible("มนุษย์")
+                        val countDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                        while (automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isEmpty()
+                            && android.os.SystemClock.uptimeMillis() < countDeadline) android.os.SystemClock.sleep(100)
+                        assertTrue("44 fixture rows must be visible", automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isNotEmpty())
+                        clickVisible("Export Historical HUMAN ZIP")
+                    } else {
+                    clickVisible("📚 ดู MASTER คลังเดิม")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+                    val deadline = android.os.SystemClock.uptimeMillis() + 20000
+                    var clicked = false
+                    while (!clicked && android.os.SystemClock.uptimeMillis() < deadline) {
+                        scenario.onActivity {
+                            val buttons = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
+                                .filter { it.isShown && it.isEnabled && it.text.toString() == "✅ Export ZIP" }
+                            assertTrue(buttons.size <= 1)
+                            if (buttons.size == 1) clicked = buttons.single().performClick()
+                        }
+                        if (!clicked) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Export not ready", clicked)
+                    }
+                    val shareDeadline = android.os.SystemClock.uptimeMillis() + 30000
+                    while (!resumed().contains("ChooserActivity") && android.os.SystemClock.uptimeMillis() < shareDeadline) android.os.SystemClock.sleep(250)
+                    assertTrue("Release chooser not visible: " + resumed(), resumed().contains("ChooserActivity"))
+                    if (historical) {
+                        // Resumed activity can precede the accessibility window transition.
+                        val evidenceDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                        var window = automation.rootInActiveWindow
+                        fun isChooserWindow(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean =
+                            node?.packageName?.toString() == "com.android.intentresolver" ||
+                                node?.className?.toString()?.contains("ChooserActivity") == true
+                        while (!isChooserWindow(window) && android.os.SystemClock.uptimeMillis() < evidenceDeadline) {
+                            android.os.SystemClock.sleep(200)
+                            window = automation.rootInActiveWindow
+                        }
+                        assertTrue("Sharesheet XML must capture resolver, not Studio: " + window?.packageName, isChooserWindow(window))
+                        assertTrue("Chooser must remain resumed during evidence capture", resumed().contains("ChooserActivity"))
+                        val xml = android.util.Xml.newSerializer()
+                        java.io.File(fixture.evidence, "$channel-${width}dp-$scale.xml").outputStream().use { output ->
+                            xml.setOutput(output, "UTF-8")
+                            xml.startDocument("UTF-8", true)
+                            fun writeNode(node: android.view.accessibility.AccessibilityNodeInfo) {
+                                xml.startTag(null, "node")
+                                xml.attribute(null, "class", node.className?.toString().orEmpty())
+                                xml.attribute(null, "package", node.packageName?.toString().orEmpty())
+                                xml.attribute(null, "text", node.text?.toString().orEmpty())
+                                for (i in 0 until node.childCount) node.getChild(i)?.let { writeNode(it) }
+                                xml.endTag(null, "node")
+                            }
+                            writeNode(requireNotNull(window))
+                            xml.endDocument()
+                        }
+                    }
+                    assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                    val backDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                    while (!resumed().contains(context.packageName + "/") && android.os.SystemClock.uptimeMillis() < backDeadline) android.os.SystemClock.sleep(200)
+                    assertTrue("Release did not return: " + resumed(), resumed().contains(context.packageName + "/"))
+                    if (historical) {
+                        val archive = (exportRoot.listFiles().orEmpty().toSet() - prior)
+                            .map { java.io.File(it, "DIRECTOR-X-HISTORICAL-HUMAN.zip") }.single { it.isFile }
+                        fixture.verifyZip(archive)
+                        assertEquals(before, fixture.snapshot().toString())
+                        if (width == 320 && scale == 1.3f) archive.copyTo(java.io.File(fixture.evidence, "$channel.zip"), overwrite = true)
+                    }
+                    android.util.Log.i(if (historical) "HistoricalMenuE2E" else "ReleaseSharesheetE2E", "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true")
+                }
+            }
+        }
+        if (historical) fixture.withVisibleFixture { exercise() } else exercise()
+    }
+
     @Test fun productionDraftSurvivesActivityRecreation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("studio", 0)

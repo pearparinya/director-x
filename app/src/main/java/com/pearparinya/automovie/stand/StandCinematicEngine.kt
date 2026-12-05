@@ -4,7 +4,8 @@ import com.pearparinya.automovie.UnifiedPowerRegistry
 
 enum class StandAspect(val ratio: String) { VERTICAL("9:16"), LANDSCAPE("16:9") }
 data class StandCinematicRequest(val imagePrompt: String, val videoPrompt: String,
-    val references: List<StandOriginalReference>, val continuity: StandContinuityFrame)
+    val references: List<StandOriginalReference>, val continuity: StandContinuityFrame,
+    val costumeReferences: List<CostumeMasterStore.Reference> = emptyList())
 
 object StandCinematicEngine {
     /** Select only actual summoned STANDs belonging to the chosen cover owners. */
@@ -49,7 +50,8 @@ object StandCinematicEngine {
         }
         val common = buildString {
             appendLine(StandSignatureFashion.direction(ownership, scene.presences.map { it.ownerId }.toSet()))
-            appendLine("Photorealistic cinematic Thai drama. Aspect ratio " + aspect.ratio)
+            appendLine("Photorealistic cinematic supernatural adventure. Aspect ratio " + aspect.ratio)
+            appendLine("LOCATION PRIORITY: Render the actual country, city, architecture and environment specified by the story setting below. FACE MASTER supplies identity only; COSTUME MASTER supplies clothing only; STAND MASTER supplies companion appearance only. Never copy reference backgrounds or default to an office, meeting room or studio unless the story explicitly requires it. Preserve the established location until a scripted transition.")
             appendLine("Setting: " + setting)
             appendLine(StandContinuityEngine.VISUAL_LOCK)
             appendLine("Only render the explicitly bound stands. No text, captions or watermark.")
