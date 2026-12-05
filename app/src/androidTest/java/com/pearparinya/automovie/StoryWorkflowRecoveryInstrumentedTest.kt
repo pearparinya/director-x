@@ -121,6 +121,25 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     android.util.Log.i("SceneGeographicE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
                 }
                 androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    for (beat in saved.beats) {
+                        val scenes = java.util.concurrent.LinkedBlockingQueue<StandCinematicRequest>()
+                        scenario.onActivity { activity ->
+                            activity.installStandPosterTest(masters to costumes, records) { error("Unexpected poster") }
+                            activity.installStandSceneTest { scenes.add(it) }
+                            StudioActivity::class.java.getDeclaredMethod("standSavedEpisodes", StandProject::class.java)
+                                .apply { isAccessible = true }.invoke(activity, project)
+                        }
+                        clickVisible("EP 2 • " + saved.beats.size + " ฉาก")
+                        clickVisible("ฉาก " + beat.scene.number + " • " + beat.narrative)
+                        clickVisible("ChatGPT • ภาพ START STATE")
+                        val actual = requireNotNull(scenes.poll(15, java.util.concurrent.TimeUnit.SECONDS))
+                        val expected = sceneRequests.single { it.first.scene.number == beat.scene.number }.second
+                        assertEquals(expected.imagePrompt, actual.imagePrompt)
+                        assertTrue(actual.imagePrompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                        assertTrue(actual.imagePrompt.contains("structured location takes precedence"))
+                        assertEquals(beat.scene.presences.map { it.ownerId }.toSet(), actual.costumeReferences.map { it.humanId }.toSet())
+                        android.util.Log.i("SceneGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                    }
                     for (aspect in StandAspect.values()) {
                         val received = java.util.concurrent.LinkedBlockingQueue<StandSceneMedia.CoverRequest>()
                         scenario.onActivity { activity ->
