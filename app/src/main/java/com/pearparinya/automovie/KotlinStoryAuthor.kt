@@ -43,7 +43,20 @@ internal class KotlinStoryAuthor(
     }.shuffled(random)
     private val lead = cast.firstOrNull()?.optString("name").orEmpty()
     private val firstClue = threads.first()
-    private val title = if (factual) topic else when(firstClue.objectName) {
+    private val standStory = !factual && GenreCharacterNames.standEnabled(spec.optString("category"), spec.optString("category_id"))
+    private val leadStand = cast.firstOrNull()?.let { actor ->
+        val owner = actor.optString("stand_owner_id").ifBlank {
+            actor.optString("library_id")
+        }
+        com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)?.standId
+    }
+    private fun standPhase(index: Int): Int = when(total) {
+        1 -> 3
+        2 -> if(index == 0) 3 else 6
+        3 -> listOf(2,3,6)[index]
+        else -> index * 7 / (total - 1)
+    }
+    private val title = if (factual) topic else if (standStory && leadStand != null) "ภารกิจช่วยชีวิตด้วยสแตนด์" else when(firstClue.objectName) {
         "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
         "กระจก" -> "ภาพสะท้อนผิดเวลา"
         "นาฬิกา" -> "ก่อนเข็มสุดท้ายหยุดเดิน"
@@ -57,17 +70,10 @@ internal class KotlinStoryAuthor(
         require(!factual || facts.isNotEmpty()) { "กรุณาระบุข้อมูลจริงที่ตรวจสอบแล้ว" }
     }
 
-    private val standStory = !factual && GenreCharacterNames.standEnabled(spec.optString("category"), spec.optString("category_id"))
-    private val leadStand = cast.firstOrNull()?.let { actor ->
-        val owner = actor.optString("stand_owner_id").ifBlank {
-            actor.optString("library_id")
-        }
-        com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)?.standId
-    }
     private fun standBeat(index: Int): Beat {
         val id = requireNotNull(leadStand) { "ตัวเอกไม่มีสแตนด์ในทะเบียน กรุณาตรวจสอบตัวละคร" }
         val profile = com.pearparinya.automovie.stand.StandCombatCatalog.profile(id)
-        val phase = if(total == 1) 3 else index * 7 / (total - 1)
+        val phase = standPhase(index)
         return when(phase) {
             0 -> Beat("พบทางออกถูกปิดและได้ยินเสียงขอความช่วยเหลือจากอีกด้าน", "ต้องหาทางเปิดทางโดยไม่ทำให้ผู้ติดอยู่ตกอยู่ในอันตราย", "มีใครอยู่ข้างในไหม")
             1 -> Beat("ตรวจทางออกและพบว่าการฝืนเปิดอาจทำให้สิ่งกีดขวางพังลง", "ตัดสินใจขอให้คนที่อยู่ด้านในถอยห่าง", "ถอยออกจากประตูก่อน")
@@ -117,7 +123,7 @@ internal class KotlinStoryAuthor(
     }
 
     fun outline(): JSONObject = JSONObject().put("title", title)
-        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else "คำตอบอยู่ที่${firstClue.detail}")
+        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else if (standStory && leadStand != null) "พลังที่ต้องใช้ด้วยความรับผิดชอบ" else "คำตอบอยู่ที่${firstClue.detail}")
         .put("episodes", JSONArray().apply {
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)
@@ -137,7 +143,7 @@ internal class KotlinStoryAuthor(
         val index = (episode - 1) * scenesPerEpisode + number - 1
         val beat = beat(index)
         val registeredGenre = GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
-        val actors = if (registeredGenre && !factual && cast.size > 2) {
+        val actors = if (standStory && leadStand != null && cast.size <= 2) cast else if (registeredGenre && !factual && cast.size > 2) {
             val leadActor = cast.first()
             val supporting = cast.drop(1)
             val incident = beat.action + " " + beat.result + " " + beat.dialogue
@@ -190,7 +196,7 @@ internal class KotlinStoryAuthor(
                 if (actor.has(key)) person.put(key, actor.get(key))
             }
             if (standStory && actor == cast.first() && leadStand != null) {
-                val phase = if(total == 1) 3 else index * 7 / (total - 1)
+                val phase = standPhase(index)
                 person.put("stand_active", phase in 2..6)
             }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
