@@ -57,12 +57,36 @@ internal class KotlinStoryAuthor(
         require(!factual || facts.isNotEmpty()) { "กรุณาระบุข้อมูลจริงที่ตรวจสอบแล้ว" }
     }
 
+    private val standStory = !factual && GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
+    private val leadStand = cast.firstOrNull()?.let { actor ->
+        val owner = actor.optString("stand_owner_id").ifBlank {
+            actor.optString("library_id").let { if(it == "CHAR_1999999999") "PIEROS" else it }
+        }
+        com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)?.standId
+    }
+    private fun standBeat(index: Int): Beat {
+        val id = requireNotNull(leadStand) { "ตัวเอกไม่มีสแตนด์ในทะเบียน กรุณาตรวจสอบตัวละคร" }
+        val profile = com.pearparinya.automovie.stand.StandCombatCatalog.profile(id)
+        val phase = if(total == 1) 3 else index * 7 / (total - 1)
+        return when(phase) {
+            0 -> Beat("พบทางออกถูกปิดและได้ยินเสียงขอความช่วยเหลือจากอีกด้าน", "ต้องหาทางเปิดทางโดยไม่ทำให้ผู้ติดอยู่ตกอยู่ในอันตราย", "มีใครอยู่ข้างในไหม")
+            1 -> Beat("ตรวจทางออกและพบว่าการฝืนเปิดอาจทำให้สิ่งกีดขวางพังลง", "ตัดสินใจขอให้คนที่อยู่ด้านในถอยห่าง", "ถอยออกจากประตูก่อน")
+            2 -> Beat("เรียกสแตนด์ $id ขึ้นข้างตัวเพื่อประเมินทางช่วยเหลือ", "สแตนด์ปรากฏพร้อมความสามารถตามทะเบียน: ${profile.ability}", "ต้องตั้งสติไว้")
+            3 -> Beat("ใช้สแตนด์ $id ตามความสามารถ ${profile.ability} เพื่อหาทางช่วยผู้ติดอยู่", "พบข้อจำกัดของพลัง: ${profile.weakness}", "ใช้พลังมากกว่านี้ไม่ได้")
+            4 -> Beat("หยุดใช้พลังชั่วคราวและเปลี่ยนแผนตามข้อจำกัดของสแตนด์ $id", "เลือกทางที่ไม่ต้องฝืนข้อจำกัดของพลัง", "เราต้องเปลี่ยนวิธี")
+            5 -> Beat("ให้สแตนด์ $id คุ้มกันขณะพาผู้ติดอยู่ไปยังทางออกที่ปลอดภัย", "ผู้ติดอยู่พ้นจากพื้นที่อันตราย", "ออกมาทางนี้")
+            6 -> Beat("ตรวจว่าทุกคนปลอดภัยก่อนเก็บสแตนด์ $id", "เหตุฉุกเฉินสิ้นสุดและสแตนด์หายไป", "ปลอดภัยแล้ว")
+            else -> Beat("ทบทวนสิ่งที่เรียนรู้จากการช่วยเหลือและข้อจำกัดของสแตนด์ $id", "เข้าใจว่าพลังต้องใช้ด้วยความรับผิดชอบ", "ครั้งหน้าต้องระวังให้มากกว่านี้")
+        }
+    }
+
     private fun beat(index: Int): Beat {
         if (factual) {
             val fact = facts[minOf(index * facts.size / total, facts.lastIndex)]
             return Beat("ทบทวนข้อมูลที่ผู้ใช้ยืนยัน: $fact", "แยกข้อมูลยืนยันออกจากข้อสงสัย",
                 if (index == 0) "เรามาดูข้อมูลที่ยืนยันแล้ว" else "")
         }
+        if (standStory && leadStand != null) return standBeat(index)
         if (careStory) {
             val item = threads[(index / 4) % threads.size]
             if (index == 0) return Beat("วาง${item.objectName}ไว้ให้หลังเหตุการณ์ $topic",
