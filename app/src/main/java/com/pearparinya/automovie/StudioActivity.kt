@@ -1389,6 +1389,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         standPosterTestStores = stores
         standPosterTestObserver = observer
     }
+    private var standSceneTestObserver: ((com.pearparinya.automovie.stand.StandCinematicRequest) -> Unit)? = null
+    internal fun installStandSceneTest(observer: (com.pearparinya.automovie.stand.StandCinematicRequest) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standSceneTestObserver = observer
+    }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
         AlertDialog.Builder(this).setTitle("ผลิตฉากสแตนด์ • EP " + episode)
@@ -1415,9 +1420,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val beat = beats[index - 2]
                 Thread {
                     val result = runCatching {
-                        val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
-                        val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
-                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation)
+                        val records = standPosterTestRecords ?: com.pearparinya.automovie.stand.VerifiedStandMasters.records
+                        val masters = standPosterTestStores?.first ?: com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
+                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standPosterTestStores?.second ?: standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation)
                             .first { (current, _) -> current.scene.number == beat.scene.number }.second
                     }
                     runOnUiThread {
@@ -1428,7 +1433,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                                 val stamp = runCatching { StandSceneMedia.stamp(folder,request,standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
-                                    0 -> standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
+                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
                                     3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
