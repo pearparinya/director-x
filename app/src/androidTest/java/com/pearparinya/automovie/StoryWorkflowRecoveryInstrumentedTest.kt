@@ -64,6 +64,27 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun visualAcceptanceCenterNeverConfusesByteAuditWithHumanReview() {
+        androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(activity)
+            }
+            clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val deadline = android.os.SystemClock.uptimeMillis() + 15000
+            var verified = false
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                val nodes = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Visual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง").orEmpty()
+                if (nodes.any { it.text?.toString()?.contains("Visual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง") == true }) {
+                    verified = true
+                    break
+                }
+                android.os.SystemClock.sleep(200)
+            }
+            assertTrue("Byte audit must not claim visual approval", verified)
+        }
+    }
+
     @Test fun posterMenuCreatesVerifiedPromptAfterArchivedTravelBothChannelsAndRatios() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
