@@ -183,6 +183,17 @@ internal object SocialPostText {
         val tagLine=selected.joinToString(" ")
         val bodyLimit=field.limit-(if(tagLine.isBlank()) 0 else tagLine.length+2)
         var result=heading
+        if(plot.isNotEmpty()) {
+            val label=when(field) {
+                Field.FACEBOOK -> "เรื่องราวในตอนนี้"
+                Field.TIKTOK -> "เหตุการณ์สำคัญ"
+                Field.INSTAGRAM -> "จุดเปลี่ยนของเรื่อง"
+                Field.DESCRIPTION -> "เรื่องย่อ"
+                else -> ""
+            }
+            if(label.isNotBlank() && heading.length+label.length+4+plot.first().length<=bodyLimit)
+                result=listOf(heading,label).filter { it.isNotBlank() }.joinToString("\n\n")
+        }
         val ctaReserve=if(cta.isNotBlank() && bodyLimit-heading.length>cta.length+15) cta.length+2 else 0
         for(line in body+extra) {
             val remaining=bodyLimit-result.length-ctaReserve-(if(result.isEmpty()) 0 else 2)
