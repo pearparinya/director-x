@@ -1736,6 +1736,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             zip.write(rows.toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
         }
     }
+    private var standExportTestObserver: ((Intent) -> Unit)? = null
+    internal fun installStandExportTest(observer: (Intent) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standExportTestObserver = observer
+    }
     private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>) {
         Thread {
             val folder = File(cacheDir, "master_exports/" + UUID.randomUUID())
@@ -1756,7 +1761,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             clipData = ClipData.newUri(contentResolver, "MASTER archive", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(intent, "ส่งออก MASTER ต้นฉบับ"))
+                        val chooser = Intent.createChooser(intent, "ส่งออก MASTER ต้นฉบับ")
+                        standExportTestObserver?.invoke(chooser)
+                        startActivity(chooser)
                     }.onFailure { notice("เปิดแชร์ไม่ได้: " + it.message) }
                 }
             }
