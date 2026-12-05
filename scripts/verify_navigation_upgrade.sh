@@ -32,6 +32,17 @@ social_verify() {
 }
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
+historical_verify() {
+    local phase="$1" output marker
+    adb logcat -c
+    output="$(adb shell am instrument -w -e class "$package.ShortCatalogIdsTest#signedHistorical44PersistentFixture" -e historical_phase "$phase" "$runner")"
+    echo "$output" >&2
+    grep -Fq 'OK (1 test)' <<< "$output"
+    marker="$(adb logcat -d -s Historical44Upgrade:I '*:S' | sed -nE "s/.*PASS phase=$phase count=44 manifest=([a-f0-9]{64}) isolated fixture.*/\1/p")"
+    [[ "$marker" =~ ^[a-f0-9]{64}$ ]]
+    printf '%s\n' "$marker"
+}
+historical_before="$(historical_verify seed)"
 snapshot() {
     local output fingerprint
     output="$(adb shell am instrument -w -r -e class "$package.NavigationUpgradeTest#fingerprintPersistentData" "$runner")"
@@ -45,6 +56,9 @@ before="$(snapshot)"
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
 after="$(snapshot)"
+historical_after="$(historical_verify verify)"
+test "$historical_before" = "$historical_after"
+printf 'Historical44 fixture before=%s after=%s\n' "$historical_before" "$historical_after"
 printf 'Persistent files (count:SHA-256) before=%s after=%s\n' "$before" "$after"
 test "$before" = "$after"
 verify "${CANDIDATE_BUILD:-1246}" verify
