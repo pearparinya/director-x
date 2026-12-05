@@ -1077,7 +1077,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     clickVisible("◀ ย้อนกลับ")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
-                    clickVisible("✅ Export ZIP")
+                    // Dispatch exactly one click on the real dialog button on the UI thread.
+                    // Avoid coordinate fallback or walking clickable ancestors during window transitions.
+                    scenario.onActivity {
+                        val button = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
+                            .single { it.isShown && it.text.toString() == "✅ Export ZIP" }
+                        assertTrue(button.isEnabled)
+                        assertTrue("Export button did not handle click", button.performClick())
+                    }
                     // Android 14 and 15 use different resolver packages; inspect the actual resumed
                     // activity as well as accessibility, which can lag behind the chooser animation.
                     fun resumedActivity(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
