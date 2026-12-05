@@ -57,10 +57,10 @@ internal class KotlinStoryAuthor(
         require(!factual || facts.isNotEmpty()) { "กรุณาระบุข้อมูลจริงที่ตรวจสอบแล้ว" }
     }
 
-    private val standStory = !factual && GenreCharacterNames.enabled(spec.optString("category"), spec.optString("category_id"))
+    private val standStory = !factual && GenreCharacterNames.standEnabled(spec.optString("category"), spec.optString("category_id"))
     private val leadStand = cast.firstOrNull()?.let { actor ->
         val owner = actor.optString("stand_owner_id").ifBlank {
-            actor.optString("library_id").let { if(it == "CHAR_1999999999") "PIEROS" else it }
+            actor.optString("library_id")
         }
         com.pearparinya.automovie.stand.StandOwnershipRegistry.find(owner)?.standId
     }
@@ -188,6 +188,10 @@ internal class KotlinStoryAuthor(
             // Preserve registry bindings through local scene checkpoints and downstream exports.
             listOf("library_id", "genre_name", "genre_reading", "english_name", "signature_outfit", "wardrobe_source", "preferred_stand_name", "power_contract", "stand_owner_id", "stand_id", "costume_id", "stand_power_contract").forEach { key ->
                 if (actor.has(key)) person.put(key, actor.get(key))
+            }
+            if (standStory && actor == cast.first() && leadStand != null) {
+                val phase = if(total == 1) 3 else index * 7 / (total - 1)
+                person.put("stand_active", phase in 2..6)
             }
             if (actor.has("character_age")) person.put("character_age", actor.get("character_age"))
             people.put(person)
