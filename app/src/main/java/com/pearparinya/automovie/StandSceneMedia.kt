@@ -49,7 +49,7 @@ internal object StandSceneMedia {
     fun requests(ownership: StandOwnership, beats: List<StandStoryBeat>,
                  records: List<StandMasterRecord>, masters: StandMasterStore,
                  initialWeaponState: Map<String, WeaponStateMachine.State> = emptyMap(),
-                 costumes: CostumeMasterStore) = sequence {
+                 costumes: CostumeMasterStore, currentLocation: StandWorldBuilder.CurrentLocation? = null) = sequence {
         require(!ownership.legacyReadOnly) { "โครงการเดิมเปิดอ่านได้เท่านั้น" }
         var previous: StandContinuityFrame? = null
         var weaponState = initialWeaponState
@@ -58,8 +58,9 @@ internal object StandSceneMedia {
             weaponState = weaponFrame.end
             val costumeRefs = costumes.requireReferences(beat.scene.presences.map { it.ownerId }.toSet())
             val costumePrompt = if (costumeRefs.isEmpty()) "" else "\n" + costumeDirection(costumeRefs)
+            val geographicSetting = currentLocation?.let { "SCENE GEOGRAPHIC LOCK (authoritative): " + posterGeography(it) + "\nStory action: " + beat.narrative } ?: beat.narrative
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
-                beat.scene.presences.first().ownerId, beat.narrative, emptyList(), previous = previous)
+                beat.scene.presences.first().ownerId, geographicSetting, emptyList(), previous = previous)
             val stateDirection = beat.scene.presences.joinToString(" | ") { presence ->
                 presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
                     "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
@@ -73,7 +74,7 @@ internal object StandSceneMedia {
                         episode: StandPersistentEpisode, records: List<StandMasterRecord>,
                         masters: StandMasterStore, costumes: CostumeMasterStore) =
         requests(ownership, episode.beats, records, masters,
-            archive.weaponStateBefore(ownership.project, episode.number), costumes)
+            archive.weaponStateBefore(ownership.project, episode.number), costumes, episode.currentLocation)
 
     fun episodeCover(archive: StandUniverseArchive, ownership: StandOwnership,
                      episode: StandPersistentEpisode, owners: Set<String>,
