@@ -11,6 +11,22 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CharacterMasterUpgradeTest {
+    @Test fun originalStandTestAssetsMatchVerifiedRegistryAndDecode() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
+        val owners = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+        assertEquals(16, records.size)
+        assertEquals(owners.mapNotNull { it.standId }.toSet(), records.map { it.standId }.toSet())
+        for (record in records) {
+            val bytes = assets.open("stand_masters/${record.standId}.master").use { it.readBytes() }
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+            assertEquals(record.standId, record.sha256, hash)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            assertTrue(record.standId, bounds.outWidth > 0 && bounds.outHeight > 0)
+            android.util.Log.i("HistoricalMasterIntegrity", "PASS STAND test asset ${record.standId} SHA256=$hash; visual review pending")
+        }
+    }
     @Test fun canonicalHumanCatalogMatchesRegistryWithoutReplacingPresenter() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val rows = JSONObject(context.assets.open("master_library/catalog.json").bufferedReader().use { it.readText() }).getJSONArray("records")
