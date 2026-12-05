@@ -665,6 +665,46 @@ class StoryWorkflowRecoveryInstrumentedTest {
         error("Missing clickable control: $label. Window: " + automation.rootInActiveWindow?.let { describe(it) })
     }
 
+    @Test fun completeCanonicalMasterArchivePreservesEveryFixtureByte() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(context.cacheDir, "master_exports/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
+            val keys = entries.map { "HUMAN" to it.humanId } +
+                entries.mapNotNull { it.standId?.let { id -> "STAND" to id } } +
+                entries.map { "COSTUME" to it.costumeId }
+            assertEquals(mapOf("HUMAN" to 25, "STAND" to 16, "COSTUME" to 25), keys.groupingBy { it.first }.eachCount())
+            val sources = keys.mapIndexed { index, key ->
+                key to java.io.File(root, "fixture-" + index).apply { writeBytes(("synthetic fixture " + index).toByteArray()) }
+            }.toMap()
+            val manifest = org.json.JSONArray()
+            keys.forEach { key ->
+                manifest.put(org.json.JSONObject().put("kind", key.first).put("id", key.second)
+                    .put("sha256", EpisodeMedia.digest(sources.getValue(key))).put("status", "PRESENT")
+                    .put("visualAcceptance", "PENDING_HUMAN_REVIEW"))
+            }
+            val archive = java.io.File(root, "complete.zip")
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { it.writeStandMasterArchive(archive, manifest.toString(), sources) }
+            }
+            java.util.zip.ZipFile(archive).use { zip ->
+                assertEquals(67, zip.size())
+                keys.forEach { key ->
+                    val entry = requireNotNull(zip.getEntry(key.first + "/" + key.second + ".master"))
+                    assertArrayEquals(sources.getValue(key).readBytes(), zip.getInputStream(entry).use { it.readBytes() })
+                }
+                val rows = org.json.JSONArray(zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() })
+                assertEquals(66, rows.length())
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    assertEquals("PENDING_HUMAN_REVIEW", row.getString("visualAcceptance"))
+                    assertEquals(EpisodeMedia.digest(sources.getValue(row.getString("kind") to row.getString("id"))), row.getString("sha256"))
+                }
+            }
+            android.util.Log.i("VisualAcceptanceE2E", "PASS synthetic archive HUMAN25 STAND16 COSTUME25; review pending")
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun masterArchiveProviderSharesOriginalZipBytes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.io.File(context.cacheDir, "master_exports/" + java.util.UUID.randomUUID())
