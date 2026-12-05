@@ -61,11 +61,15 @@ internal object StandSceneMedia {
             val geographicSetting = currentLocation?.let { "SCENE GEOGRAPHIC LOCK (authoritative): " + posterGeography(it) + "\nStory action: " + beat.narrative } ?: beat.narrative
             val request = StandCinematicEngine.compose(ownership, beat.scene, records, masters,
                 beat.scene.presences.first().ownerId, geographicSetting, emptyList(), previous = previous)
+            val flowGeography = currentLocation?.let {
+                "\nFLOW GEOGRAPHIC LOCK (authoritative): country=" + it.country + "; city=" + it.city +
+                    "; environment=" + it.environment + ". Preserve the exact approved START STATE location, architecture and environment throughout all 8 seconds. No geographic transition, relocation or MASTER background substitution within this shot. If story prose conflicts, this structured location takes precedence."
+            }.orEmpty()
             val stateDirection = beat.scene.presences.joinToString(" | ") { presence ->
                 presence.standId + " weapon START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) +
                     "; END=" + (weaponFrame.end[presence.standId] ?: WeaponStateMachine.State.DORMANT)
             }
-            yield(beat to request.copy(costumeReferences = costumeRefs, imagePrompt = request.imagePrompt + costumePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + costumePrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
+            yield(beat to request.copy(costumeReferences = costumeRefs, imagePrompt = request.imagePrompt + costumePrompt + "\nWeapon first frame: " + beat.scene.presences.joinToString(" | ") { presence -> presence.standId + " START=" + (weaponFrame.start[presence.standId] ?: WeaponStateMachine.State.DORMANT) } + "\nDo not invent weapon activation.", videoPrompt = request.videoPrompt + flowGeography + costumePrompt + "\n" + stateDirection + "\nOrdered weapon events: " + weaponFrame.actions.joinToString(" | ") { it.profileId + ": " + it.event.name + " " + it.weapon }))
             previous = request.continuity
         }
     }
