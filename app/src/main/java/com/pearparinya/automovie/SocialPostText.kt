@@ -98,7 +98,9 @@ internal object SocialPostText {
             val scenes=group.optJSONArray("scenes") ?: continue
             val candidates=(0 until scenes.length()).mapNotNull { i ->
                 val scene=scenes.optJSONObject(i) ?: return@mapNotNull null
-                val text=genreNames(story,safe(value(scene,"end_state")))
+                val action=genreNames(story,safe(value(scene,"action")))
+                val result=genreNames(story,safe(value(scene,"end_state")))
+                val text=unique(listOf(action,result)).joinToString(" — ")
                 if(i >= (scenes.length()+1)/2 || scenes.length()==1 || text.length<8 ||
                     !text.any { it in '\u0E00'..'\u0E7F' } ||
                     Regex("กล้อง|ซูม|แพน|มุมภาพ|เฟรม|camera|zoom|cut to",RegexOption.IGNORE_CASE).containsMatchIn(text)) null
@@ -133,7 +135,7 @@ internal object SocialPostText {
         val speaker=safe(value(opening,"speaker"))
         val dialogue=safe(value(opening,"dialogue"))
         val mood=safe(value(source,"mood"))
-        val context=unique(listOf(synopsis,promo,hook,action).filter { it.any { c -> c in '\u0E00'..'\u0E7F' } }).filter { it!=title && it!=epTitle }
+        val context=unique((if(plot.isNotEmpty()) listOf(action) else listOf(synopsis,promo,hook)).filter { it.any { c -> c in '\u0E00'..'\u0E7F' } }).filter { it!=title && it!=epTitle }
         val keywords=unique(listOf(channel,title,categoryName,epTitle,topic,genreNames(story,speaker))+styles).filter { !spoiler.containsMatchIn(it) }
         val tags=keywords.map(::tag).filter { it.isNotBlank() }.distinct()
         if(field==Field.TAGS) {
@@ -150,7 +152,7 @@ internal object SocialPostText {
             fit(title,room-shortTail.length)+suffix+shortTail
         }
         if(field==Field.TITLE) {
-            val extra=unique(listOf(hook,promo,topic)).firstOrNull { it!=title && it!=epTitle }.orEmpty()
+            val extra=unique(if(plot.isNotEmpty()) plot else listOf(hook,promo,topic)).firstOrNull { it!=title && it!=epTitle }.orEmpty()
             return listOf(heading,extra).filter { it.isNotBlank() }.joinToString(" | ").let { if(it.length<=field.limit) it else heading }
         }
         val (ctaA,ctaB)=tone(categoryName+" "+styles.joinToString(" "))
@@ -178,15 +180,11 @@ internal object SocialPostText {
         val tagLine=selected.joinToString(" ")
         val bodyLimit=field.limit-(if(tagLine.isBlank()) 0 else tagLine.length+2)
         var result=heading
-        if(plot.isNotEmpty() && field!=Field.DESCRIPTION) {
-            val lead=if(field==Field.TIKTOK) "เรื่องราวจะเป็นอย่างไรต่อไป?" else if(field==Field.INSTAGRAM) "ร่วมติดตามจุดเปลี่ยนของเรื่องราว" else "เมื่อเรื่องราวเริ่มเปลี่ยนไป จะเกิดอะไรขึ้นต่อ?"
-            if(lead.length+2+heading.length+cta.length+2<bodyLimit) result=lead+"\n\n"+heading
-        }
         val ctaReserve=if(cta.isNotBlank() && bodyLimit-heading.length>cta.length+15) cta.length+2 else 0
         for(line in body+extra) {
             val remaining=bodyLimit-result.length-ctaReserve-(if(result.isEmpty()) 0 else 2)
             if(remaining<=0) break
-            val part=if(line.length<=remaining) line else line.split(Regex("(?<=[.!?。！？])\\s*")).firstOrNull { it.isNotBlank() && it.length<=remaining }.orEmpty()
+            val part=if(line.length<=remaining) line else fit(line,remaining)
             if(part.isNotBlank()) result=listOf(result,part).filter { it.isNotBlank() }.joinToString("\n\n")
         }
         if(ctaReserve>0) result=listOf(result,cta).filter { it.isNotBlank() }.joinToString("\n\n")
