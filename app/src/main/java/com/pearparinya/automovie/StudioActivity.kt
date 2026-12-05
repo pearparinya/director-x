@@ -3563,13 +3563,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         })
         titlePanel.addView(paintedCaption("🎬 ตรวจภาพก่อนส่ง",16f,Color.WHITE,true),
             LinearLayout.LayoutParams(-1,dp(36)))
-        titlePanel.addView(paintedCaption("ซ้าย: ใบหน้า  •  ขวา: ภาพต้นฉบับ",11f,Color.rgb(255,204,107),true),
+        titlePanel.addView(paintedCaption("แสดงภาพอ้างอิงตามประเภท MASTER",11f,Color.rgb(255,204,107),true),
             LinearLayout.LayoutParams(-1,dp(30)))
         // Pair face crops (left) with the original MASTER (right) by MASTER ID.
         // Preview layout never changes attachment order, files, or the outgoing intent.
         val imageGrid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         preview.addView(imageGrid)
-        data class PreviewRef(val index: Int,val uri: Uri,val label: String,val masterId: String,val face: Boolean)
+        data class PreviewRef(val index: Int,val uri: Uri,val label: String,val masterId: String,val face: Boolean, val costume: com.pearparinya.automovie.stand.StandOwnershipRegistry.Entry?, val stand: com.pearparinya.automovie.stand.StandOwnershipRegistry.Entry?)
         val imageRefs=uris.filter { contentResolver.getType(it)?.startsWith("image/")==true }
             .mapIndexed { index,uri ->
                 val filename=uri.lastPathSegment?.substringAfterLast('/').orEmpty()
@@ -3578,14 +3578,16 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val masterId=if(face) {
                     label.substringAfter(" จาก MASTER ","").ifBlank { referenceId(filename).removeSuffix("_FACE_CROP") }
                 } else referenceId(filename)
-                PreviewRef(index,uri,label.ifBlank { filename },masterId,face)
+                val costume=com.pearparinya.automovie.stand.StandOwnershipRegistry.all.firstOrNull { it.costumeId.equals(masterId,true) }
+                val stand=com.pearparinya.automovie.stand.StandOwnershipRegistry.all.firstOrNull { it.standId?.equals(masterId,true)==true }
+                PreviewRef(index,uri,label.ifBlank { filename },masterId,face,costume,stand)
             }
         val used=mutableSetOf<Int>()
         val displayRows=mutableListOf<Pair<PreviewRef?,PreviewRef?>>()
         // Use the MASTER's stable ID rather than adjacency: order may be face-first or master-first.
         imageRefs.filter { !it.face }.forEach { master ->
             if(master.index in used) return@forEach
-            val face=imageRefs.firstOrNull { it.face && it.index !in used && it.masterId.equals(master.masterId,true) }
+            val face=if(master.costume!=null || master.stand!=null) null else imageRefs.firstOrNull { it.face && it.index !in used && it.masterId.equals(master.masterId,true) }
             used.add(master.index)
             if(face!=null) used.add(face.index)
             displayRows.add(face to master)
@@ -3640,7 +3642,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val cropName=face?.label?.takeIf { it.startsWith("ภาพครอปใบหน้า ") }
                 ?.removePrefix("ภาพครอปใบหน้า ")?.substringBefore(" จาก MASTER ")?.trim().orEmpty()
             val masterName=master?.label?.trim().orEmpty()
-            val personName=cropName.ifBlank {
+            val personName=master?.costume?.let { "${it.alias} • ${it.costumeId}" } ?: master?.stand?.let { "${it.standId} • ${it.alias}" } ?: cropName.ifBlank {
                 masterName.takeIf { it.isNotBlank() && !it.startsWith("MASTER") && !it.startsWith("SUPPORT_") }
                     ?: "ตัวละคร • ${master?.masterId ?: face?.masterId ?: "ไม่ทราบรหัส"}"
             }
@@ -3666,8 +3668,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             })
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
             block.addView(row)
-            addPreviewCell(row,face,"ใบหน้า")
-            addPreviewCell(row,master,"ภาพต้นฉบับ")
+            when {
+                master?.costume!=null -> addPreviewCell(row,master,"ภาพต้นแบบเครื่องแต่งกาย")
+                master?.stand!=null -> addPreviewCell(row,master,"ภาพต้นแบบสแตนด์")
+                bodyOnly -> addPreviewCell(row,master ?: face,"ภาพอ้างอิงรูปร่าง")
+                else -> {
+                    addPreviewCell(row,face,"ใบหน้า")
+                    addPreviewCell(row,master,"ภาพต้นแบบตัวละคร")
+                }
+            }
             block.addView(TextView(this).apply {
                 text="รหัส MASTER  •  ${master?.masterId ?: face?.masterId ?: "ไม่พบ"}"
                 textSize=10f
@@ -3676,7 +3685,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 maxLines=2
             })
         }
-        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null }
+        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null && master.costume==null && master.stand==null && !bodyOnly }
         if(missingFaceCount>0) {
             preview.addView(TextView(this).apply {
                 text="⚠ ยังไม่มีภาพใบหน้า $missingFaceCount ตัวละคร • กรุณาเลือกภาพใบหน้าก่อนส่ง"
