@@ -1046,15 +1046,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     assertTrue("Missing audit for $channel", auditVisible)
                     scenario.onActivity {
-                        val root = android.view.inspector.WindowInspector.getGlobalWindowViews().single { view ->
-                            view.findViewById<android.widget.TextView>(android.R.id.message)?.text?.contains("Visual Acceptance:") == true
-                        }
-                        val message = root.findViewById<android.widget.TextView>(android.R.id.message)
+                        val panel = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .mapNotNull { it.findViewById<android.view.ViewGroup>(androidx.appcompat.R.id.custom) }
+                            .single { it.findViewById<android.widget.TextView>(android.R.id.message)?.text?.contains("Visual Acceptance:") == true }
+                        val message = panel.findViewById<android.widget.TextView>(android.R.id.message)
                         assertTrue(message.text.contains("ยังไม่ผ่านการตรวจรับภาพจริง"))
                         assertTrue(message.text.contains("ขาดหรืออ่านไม่ได้"))
                         assertTrue(message.text.contains("ไฟล์ซ้ำ"))
                         val actions = listOf(android.R.id.button1, android.R.id.button2, android.R.id.button3)
-                            .map { id -> requireNotNull(root.findViewById<android.widget.Button>(id)) }
+                            .map { id -> requireNotNull(panel.findViewById<android.widget.Button>(id)) }
                         for (view in actions + message) {
                             val layout = requireNotNull(view.layout)
                             assertTrue(layout.lineCount > 0)
