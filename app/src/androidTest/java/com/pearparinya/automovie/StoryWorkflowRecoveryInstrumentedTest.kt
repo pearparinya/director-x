@@ -1077,15 +1077,24 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     clickVisible("◀ ย้อนกลับ")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
-                    // Dispatch exactly one click on the real dialog button on the UI thread.
-                    // Avoid coordinate fallback or walking clickable ancestors during window transitions.
-                    scenario.onActivity {
-                        val button = android.view.inspector.WindowInspector.getGlobalWindowViews()
-                            .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
-                            .single { it.isShown && it.text.toString() == "✅ Export ZIP" }
-                        assertTrue(button.isEnabled)
-                        assertTrue("Export button did not handle click", button.performClick())
+                    // The audit is built asynchronously. Wait for the real export button
+                    // before dispatching exactly one UI-thread click.
+                    val exportDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                    var exportClicked = false
+                    while (!exportClicked && android.os.SystemClock.uptimeMillis() < exportDeadline) {
+                        scenario.onActivity {
+                            val buttons = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewById<android.widget.Button>(android.R.id.button1) }
+                                .filter { it.isShown && it.isEnabled && it.text.toString() == "✅ Export ZIP" }
+                            assertTrue("Ambiguous export buttons", buttons.size <= 1)
+                            if (buttons.size == 1) {
+                                assertTrue("Export button did not handle click", buttons.single().performClick())
+                                exportClicked = true
+                            }
+                        }
+                        if (!exportClicked) android.os.SystemClock.sleep(100)
                     }
+                    assertTrue("Export dialog did not become ready for $channel width=$width font=$scale", exportClicked)
                     // Android 14 and 15 use different resolver packages; inspect the actual resumed
                     // activity as well as accessibility, which can lag behind the chooser animation.
                     fun resumedActivity(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
