@@ -1672,16 +1672,40 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val group = rows.filter { it.first == kind }
                     kind + " " + group.count { it.third != "MISSING_OR_INVALID" && it.third !in duplicates } + "/" + group.size
                 }
-                Triple(summary + "\nVisual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
+                val blocked = rows.count { it.third == "MISSING_OR_INVALID" }
+                val repeated = rows.count { it.third in duplicates }
+                Triple(summary + "\nขาดหรืออ่านไม่ได้ $blocked • ไฟล์ซ้ำ $repeated\nVisual Acceptance: ยังไม่ผ่านการตรวจรับภาพจริง\nตรวจไฟล์และ SHA-256 เท่านั้น • ยังไม่ใช่การอนุมัติภาพจริง", manifest.toString(2), sources.toMap())
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     result.onSuccess { (summary, manifest, sources) ->
-                        AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
-                            .setMessage(summary)
-                            .setPositiveButton("Export ZIP") { _, _ -> exportStandMasterArchive(manifest, sources) }
-                            .setNeutralButton("คัดลอก Manifest") { _, _ -> copyCommand(manifest) }
-                            .setNegativeButton("กลับ", null).showNavigationDirector()
+                        val panel = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(16), dp(8), dp(16), dp(8))
+                        }
+                        val message = TextView(this).apply {
+                            id = android.R.id.message
+                            text = summary
+                        }
+                        panel.addView(ScrollView(this).apply { addView(message) },
+                            LinearLayout.LayoutParams(-1, -2, 1f))
+                        val dialog = AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
+                            .setView(panel).create()
+                        fun action(viewId: Int, label: String, run: () -> Unit) {
+                            panel.addView(Button(this).apply {
+                                id = viewId
+                                text = label
+                                isAllCaps = false
+                                minHeight = dp(48)
+                                setOnClickListener { dialog.dismiss(); run() }
+                            }, LinearLayout.LayoutParams(-1, -2))
+                        }
+                        action(android.R.id.button1, "✅ Export ZIP") { exportStandMasterArchive(manifest, sources) }
+                        action(android.R.id.button3, "คัดลอก Manifest") { copyCommand(manifest) }
+                        action(android.R.id.button2, "◀ ย้อนกลับ") { }
+                        dialog.show()
+                        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(),
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
                     }.onFailure { notice("ตรวจ MASTER ไม่สำเร็จ: " + it.message) }
                 }
             }

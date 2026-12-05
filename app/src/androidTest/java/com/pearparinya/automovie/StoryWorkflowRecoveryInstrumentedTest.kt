@@ -1051,6 +1051,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         }
                         val message = root.findViewById<android.widget.TextView>(android.R.id.message)
                         assertTrue(message.text.contains("ยังไม่ผ่านการตรวจรับภาพจริง"))
+                        assertTrue(message.text.contains("ขาดหรืออ่านไม่ได้"))
+                        assertTrue(message.text.contains("ไฟล์ซ้ำ"))
                         val actions = listOf(android.R.id.button1, android.R.id.button2, android.R.id.button3)
                             .map { id -> requireNotNull(root.findViewById<android.widget.Button>(id)) }
                         for (view in actions + message) {
@@ -1073,6 +1075,8 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             assertTrue(bounds.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
                         }
                     }
+                    clickVisible("◀ ย้อนกลับ")
+                    clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
                     clickVisible("✅ Export ZIP")
                     val deadline = android.os.SystemClock.uptimeMillis() + 10000
                     while (automation.rootInActiveWindow?.packageName?.toString() != "com.android.intentresolver" &&
