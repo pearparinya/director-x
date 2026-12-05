@@ -1174,6 +1174,11 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val context = instrumentation.targetContext
         org.junit.Assume.assumeTrue(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
         val automation = instrumentation.uiAutomation
+        fun resumed(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("dumpsys activity activities")
+        ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
+        fun studioForeground() = automation.rootInActiveWindow?.packageName?.toString() == context.packageName &&
+            resumed().contains(context.packageName + "/")
         for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 val exported = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
@@ -1183,7 +1188,14 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         .set(activity, org.json.JSONObject().put("channel", title))
                     activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
                 }
+                val menuDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                while (!studioForeground() && android.os.SystemClock.uptimeMillis() < menuDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Studio must be foreground before selecting $channel", studioForeground())
                 clickVisible("มนุษย์")
+                val humanDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                while (automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("คลัง MASTER • มนุษย์").orEmpty().isEmpty()
+                    && android.os.SystemClock.uptimeMillis() < humanDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Human library must be visible for $channel", automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("คลัง MASTER • มนุษย์").orEmpty().isNotEmpty())
                 clickVisible("Export Historical HUMAN ZIP")
                 val chooser = requireNotNull(exported.poll(30, java.util.concurrent.TimeUnit.SECONDS))
                 assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
@@ -1230,7 +1242,11 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 }
                 assertTrue("Historical ZIP Sharesheet not visible", visible)
                 assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                android.util.Log.i("HistoricalExportE2E", "$channel actual menu rows=${rows.length()} verified=$verified CHOOSER_VISIBLE; device baseline not claimed")
+                val returnDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                while (!studioForeground() && android.os.SystemClock.uptimeMillis() < returnDeadline) android.os.SystemClock.sleep(200)
+                assertTrue("Historical export did not return to Studio for $channel: " + resumed(), studioForeground())
+                instrumentation.waitForIdleSync()
+                android.util.Log.i("HistoricalExportE2E", "$channel actual menu rows=${rows.length()} verified=$verified CHOOSER_VISIBLE returnedToStudio=true; device baseline not claimed")
             }
         }
     }
