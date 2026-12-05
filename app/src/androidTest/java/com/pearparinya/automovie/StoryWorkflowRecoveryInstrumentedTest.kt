@@ -1112,6 +1112,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     }
                     val chooserIntent = requireNotNull(exported.poll(15, java.util.concurrent.TimeUnit.SECONDS))
                     assertEquals(android.content.Intent.ACTION_CHOOSER, chooserIntent.action)
+                    if (android.os.Build.VERSION.SDK_INT >= 29) assertFalse(chooserIntent.getBooleanExtra(android.content.Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, true))
                     @Suppress("DEPRECATION")
                     val send = requireNotNull(chooserIntent.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
                     assertEquals(android.content.Intent.ACTION_SEND, send.action)
