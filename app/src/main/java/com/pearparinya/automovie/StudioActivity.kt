@@ -1741,10 +1741,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         standExportTestObserver = observer
     }
-    private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>) {
+    private fun exportStandMasterArchive(manifest: String, sources: Map<Pair<String, String>, File>, filename: String = "DIRECTOR-X-MASTER.zip") {
         Thread {
             val folder = File(cacheDir, "master_exports/" + UUID.randomUUID())
-            val archive = File(folder, "DIRECTOR-X-MASTER.zip")
+            val archive = File(folder, filename)
             val result = runCatching {
                 check(folder.mkdirs())
                 writeStandMasterArchive(archive, manifest, sources)
@@ -1997,6 +1997,40 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     },actionParams())
                     panel.addView(actions, 0)
                 }
+                if (category == "มนุษย์") panel.addView(Button(this).apply {
+                    text = "Export Historical HUMAN ZIP"
+                    isAllCaps = false
+                    setOnClickListener {
+                        val visible = all.filter { it.category == "มนุษย์" && it.id !in hiddenPiaMasters() }
+                        val snapshot = visible.map { item -> Triple(item, legacyKey(item), shortIds[legacyKey(item)]) }
+                        dialog.dismiss()
+                        Thread {
+                            val result = runCatching {
+                                val manifest = JSONArray()
+                                val sources = mutableMapOf<Pair<String, String>, File>()
+                                snapshot.forEachIndexed { index, (item, physical, shortId) ->
+                                    val id = "ROW_" + (index + 1).toString().padStart(3, '0')
+                                    val source = item.file?.takeIf { it.isFile && it.length() > 0 }
+                                    val hash = source?.let { MasterLibrary.digest(it.readBytes()) }
+                                    manifest.put(JSONObject().put("kind", "HISTORICAL").put("id", id)
+                                        .put("characterId", item.id).put("physicalId", physical)
+                                        .put("shortId", shortId ?: JSONObject.NULL).put("name", item.name)
+                                        .put("sha256", hash ?: JSONObject.NULL)
+                                        .put("status", if (hash == null || shortId == null) "MISSING_OR_INVALID" else "PRESENT")
+                                        .put("visualAcceptance", "PENDING_HUMAN_REVIEW")
+                                        .put("observedCount", snapshot.size).put("baselineCount", 44))
+                                    if (source != null) sources["HISTORICAL" to id] = source
+                                }
+                                manifest.toString(2) to sources.toMap()
+                            }
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) result.onSuccess { (manifest, sources) ->
+                                    exportStandMasterArchive(manifest, sources, "DIRECTOR-X-HISTORICAL-HUMAN.zip")
+                                }.onFailure { notice("Export ไม่สำเร็จ: " + it.message) }
+                            }
+                        }.start()
+                    }
+                }, 1)
                 fun show(query: String) {
                     grid.removeAllViews()
                     val found=all.filter { it.id !in hiddenPiaMasters() && (category=="ทั้งหมด" || it.category==category) && (it.name+" "+it.id+" "+shortIds[legacyKey(it)].orEmpty()).contains(query,ignoreCase=true) }
