@@ -1030,8 +1030,12 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             .set(activity, org.json.JSONObject().put("channel", title))
                         activity.javaClass.getDeclaredMethod("actorCatalogMenu").apply { isAccessible = true }.invoke(activity)
                     }
-                    automation.waitForIdle(100, 5000)
-                    assertTrue(automation.rootInActiveWindow.findAccessibilityNodeInfosByText("คลังตัวละคร • $title").isNotEmpty())
+                    instrumentation.waitForIdleSync()
+                    scenario.onActivity {
+                        val observedTitles = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .mapNotNull { view -> view.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)?.text?.toString() }
+                        assertTrue("Expected channel $title; open dialogs: $observedTitles", "คลังตัวละคร • $title" in observedTitles)
+                    }
                     clickVisible("📚 ดู MASTER คลังเดิม")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
                     val timeout = android.os.SystemClock.uptimeMillis() + 15000
