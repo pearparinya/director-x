@@ -42,7 +42,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
-          expected = {"completeCanonicalMasterArchivePreservesEveryFixtureByte", "visualAcceptanceCenterNeverConfusesByteAuditWithHumanReview", "historicalOwnerMenuShowsReadOnlyAndOriginalOwner", "approvedCostumePickerResultPersistsOriginalBytes", "compactStudioWindowUsesRealDisplayAndFontScale", "activityRecreationPreservesDraftStorage", "persistedReadinessRejectsChangedInputsAndDuplicateSubmission", "productionDraftSurvivesActivityRecreation"}
+          expected = {"channelVisualAcceptanceMenuAtSupportedDisplaySizes", "completeCanonicalMasterArchivePreservesEveryFixtureByte", "visualAcceptanceCenterNeverConfusesByteAuditWithHumanReview", "historicalOwnerMenuShowsReadOnlyAndOriginalOwner", "approvedCostumePickerResultPersistsOriginalBytes", "compactStudioWindowUsesRealDisplayAndFontScale", "activityRecreationPreservesDraftStorage", "persistedReadinessRejectsChangedInputsAndDuplicateSubmission", "productionDraftSurvivesActivityRecreation"}
           passed = set()
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
               for t in ET.parse(p).iter("testcase"):

@@ -1034,7 +1034,42 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     assertTrue(automation.rootInActiveWindow.findAccessibilityNodeInfosByText("คลังตัวละคร • $title").isNotEmpty())
                     clickVisible("📚 ดู MASTER คลังเดิม")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
-                    clickVisible("Export ZIP")
+                    val timeout = android.os.SystemClock.uptimeMillis() + 15000
+                    var auditVisible = false
+                    while (!auditVisible && android.os.SystemClock.uptimeMillis() < timeout) {
+                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("MASTER Asset Verification").orEmpty().isNotEmpty()
+                        if (!auditVisible) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Missing audit for $channel", auditVisible)
+                    scenario.onActivity {
+                        val root = android.view.inspector.WindowInspector.getGlobalWindowViews().single { view ->
+                            view.findViewById<android.widget.TextView>(android.R.id.message)?.text?.contains("Visual Acceptance:") == true
+                        }
+                        val message = root.findViewById<android.widget.TextView>(android.R.id.message)
+                        assertTrue(message.text.contains("ยังไม่ผ่านการตรวจรับภาพจริง"))
+                        val actions = listOf(android.R.id.button1, android.R.id.button2, android.R.id.button3)
+                            .map { id -> requireNotNull(root.findViewById<android.widget.Button>(id)) }
+                        for (view in actions + message) {
+                            val layout = requireNotNull(view.layout)
+                            assertTrue(layout.lineCount > 0)
+                            for (line in 0 until layout.lineCount) {
+                                assertEquals(0, layout.getEllipsisCount(line))
+                                assertTrue(layout.getLineWidth(line) <= view.width - view.compoundPaddingLeft - view.compoundPaddingRight + 1f)
+                            }
+                            assertTrue(layout.height <= view.height - view.compoundPaddingTop - view.compoundPaddingBottom)
+                        }
+                        val bounds = actions.map { button ->
+                            android.graphics.Rect().also { rect ->
+                                assertTrue(button.getGlobalVisibleRect(rect))
+                                assertEquals(button.width, rect.width())
+                                assertEquals(button.height, rect.height())
+                            }
+                        }
+                        bounds.forEachIndexed { index, rect ->
+                            assertTrue(bounds.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                        }
+                    }
+                    clickVisible("✅ Export ZIP")
                     val deadline = android.os.SystemClock.uptimeMillis() + 10000
                     while (automation.rootInActiveWindow?.packageName?.toString() != "com.android.intentresolver" &&
                         automation.rootInActiveWindow?.className?.toString()?.contains("ChooserActivity") != true &&
