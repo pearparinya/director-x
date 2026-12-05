@@ -100,6 +100,27 @@ for suite in CharacterAliasRegistryTest AutomaticStoryRouterTest; do
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' <<< "$output"; then exit 1; fi
 done
 
+mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
+adb logcat -c
+output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" -e historical_menu_phase export "$runner")"
+dest="$RUNNER_TEMP/historical-menu-evidence"
+printf '%s\n' "$output" | tee "$dest/instrumentation-export.txt"
+adb logcat -d -s HistoricalMenuE2E:I TestRunner:E '*:S' > "$dest/sharesheet.log"
+adb pull "/sdcard/Android/data/$package/files/historical-menu-evidence/." "$dest/"
+grep -Fq 'OK (1 test)' <<< "$output"
+for channel in PIA_STAND UNIVERSE_STAND; do
+    for width in 320 411; do
+        for scale in 1.0 1.3; do
+            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$dest/sharesheet.log"
+        done
+    done
+done
+cp "$RUNNER_TEMP/candidate.apk.cert" "$dest/signing-cert.sha256"
+cp "$RUNNER_TEMP/candidate.apk.sha256" "$dest/"
+cmp "$dest/before.json" "$dest/after.json"
+cmp "$dest/before-registry.json" "$dest/after-registry.json"
+(cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)
+
 # Exercise the category controls on the installed release-signed upgraded app.
 output="$(adb shell am instrument -w -e class "$package.HumanMasterMenuTest#everyCategoryArchivesAndRestoresThroughRealControls" "$runner")"
 echo "$output"
@@ -118,25 +139,3 @@ for channel in PIA_STAND UNIVERSE_STAND; do
         done
     done
 done
-
-mkdir -p "$RUNNER_TEMP/historical-menu-evidence"
-adb logcat -c
-output="$(adb shell am instrument -w -e class "$package.StoryWorkflowRecoveryInstrumentedTest#signedReleaseMasterSharesheetWithoutDebugFixture" -e historical_menu_phase export "$runner")"
-echo "$output"
-grep -Fq 'OK (1 test)' <<< "$output"
-dest="$RUNNER_TEMP/historical-menu-evidence"
-adb logcat -d -s HistoricalMenuE2E:I '*:S' > "$dest/sharesheet.log"
-for channel in PIA_STAND UNIVERSE_STAND; do
-    for width in 320 411; do
-        for scale in 1.0 1.3; do
-            grep -F "$channel width=$width font=$scale CHOOSER_VISIBLE returnedToStudio=true" "$dest/sharesheet.log"
-        done
-    done
-done
-adb pull "/sdcard/Android/data/$package/files/historical-menu-evidence/." "$dest/"
-printf '%s\n' "$output" > "$dest/instrumentation-export.txt"
-cp "$RUNNER_TEMP/candidate.apk.cert" "$dest/signing-cert.sha256"
-cp "$RUNNER_TEMP/candidate.apk.sha256" "$dest/"
-cmp "$dest/before.json" "$dest/after.json"
-cmp "$dest/before-registry.json" "$dest/after-registry.json"
-(cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)

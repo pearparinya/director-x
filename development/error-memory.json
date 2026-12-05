@@ -31,5 +31,9 @@
     "lesson": "A HISTORICAL archive must keep the catalog original filename when its storage filename differs. A nonempty export does not verify 44 IDs.",
     "evidence": "c45ba0c writeStandMasterArchive uses source.name; CHAR_103__1000030764.jpg in storage has original filename 1000030764.jpg.",
     "regression": "HistoricalMenuFixture compares original filename, IDs, names, size, image decode and digest for 44 controlled rows on signed upgrade."
+  },
+  {
+    "evidence": "18615a1 / Android 15 signed job 145629866479 / HumanMasterMenuTest.kt:258",
+    "lesson": "The larger seeded catalog exceeded the page-scanning deadline in the all-items archive/restore regression. Reveal the rendered row, then require a visible accessibility click. Collect the historical export evidence before unrelated regressions."
   }
 ]

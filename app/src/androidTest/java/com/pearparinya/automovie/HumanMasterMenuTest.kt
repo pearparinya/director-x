@@ -14,6 +14,16 @@ class HumanMasterMenuTest {
         val deadline = started + 20000
         var nextScroll = started + 2500
         var forward = true
+        fun reveal(view: android.view.View): Boolean {
+            if (view is android.widget.TextView && view.isShown && view.text.toString().contains(label)) {
+                val rect = android.graphics.Rect(0, 0, view.width, view.height)
+                return view.requestRectangleOnScreen(rect, true)
+            }
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) if (reveal(view.getChildAt(i))) return true
+            }
+            return false
+        }
         fun scroll(n: AccessibilityNodeInfo?, action: Int): Boolean {
             if(n==null) return false
             if(n.isScrollable && n.performAction(action)) return true
@@ -28,7 +38,14 @@ class HumanMasterMenuTest {
             val now=SystemClock.elapsedRealtime()
             if(now>=nextScroll && root!=null) {
                 val action=if(forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                if(!scroll(root,action)) forward=!forward
+                var revealed = false
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        val window = android.view.inspector.WindowInspector.getGlobalWindowViews().lastOrNull { it.hasWindowFocus() }
+                        if (window != null) revealed = reveal(window)
+                    }
+                }
+                if (!revealed && !scroll(root,action)) forward=!forward
                 nextScroll=now+700
             }
             SystemClock.sleep(150)
