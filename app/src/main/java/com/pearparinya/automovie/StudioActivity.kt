@@ -1650,6 +1650,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeFile(file.path, bounds)
                         require(bounds.outWidth > 0 && bounds.outHeight > 0)
+                        // Header dimensions alone do not establish that image pixels can be decoded.
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+                        val decoded = requireNotNull(android.graphics.BitmapFactory.decodeFile(file.path,
+                            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }))
+                        decoded.recycle()
                         file.inputStream().use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) }
                     }.getOrNull()
                     rows.add(Triple(kind, id, hash ?: "MISSING_OR_INVALID"))
