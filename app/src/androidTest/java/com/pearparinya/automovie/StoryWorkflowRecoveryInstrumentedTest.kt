@@ -1078,13 +1078,28 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     clickVisible("◀ ย้อนกลับ")
                     clickVisible("ตรวจสอบ MASTER ทั้งโครงการ")
                     clickVisible("✅ Export ZIP")
-                    val deadline = android.os.SystemClock.uptimeMillis() + 10000
-                    while (automation.rootInActiveWindow?.packageName?.toString() != "com.android.intentresolver" &&
-                        automation.rootInActiveWindow?.className?.toString()?.contains("ChooserActivity") != true &&
-                        android.os.SystemClock.uptimeMillis() < deadline) android.os.SystemClock.sleep(100)
-                    val chooser = automation.rootInActiveWindow
-                    assertTrue("Expected Android Sharesheet", chooser?.packageName?.toString() == "com.android.intentresolver" ||
-                        chooser?.className?.toString()?.contains("ChooserActivity") == true)
+                    // Android 14 and 15 use different resolver packages; inspect the actual resumed
+                    // activity as well as accessibility, which can lag behind the chooser animation.
+                    fun resumedActivity(): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        automation.executeShellCommand("dumpsys activity activities")
+                    ).bufferedReader().use { reader ->
+                        reader.readLines().filter { it.contains("mResumedActivity") || it.contains("topResumedActivity") }.joinToString("\n")
+                    }
+                    fun chooserVisible(): Boolean {
+                        val root = automation.rootInActiveWindow
+                        return root?.packageName?.toString() == "com.android.intentresolver" ||
+                            root?.className?.toString()?.contains("ChooserActivity") == true ||
+                            resumedActivity().contains("ChooserActivity")
+                    }
+                    val deadline = android.os.SystemClock.uptimeMillis() + 30000
+                    var opened = chooserVisible()
+                    while (!opened && android.os.SystemClock.uptimeMillis() < deadline) {
+                        android.os.SystemClock.sleep(250)
+                        opened = chooserVisible()
+                    }
+                    assertTrue("Expected Android Sharesheet; resumed=" + resumedActivity() +
+                        "; window=" + automation.rootInActiveWindow?.packageName +
+                        "; class=" + automation.rootInActiveWindow?.className, opened)
                     assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
                     android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale opened MASTER audit and ZIP Sharesheet")
                 }
