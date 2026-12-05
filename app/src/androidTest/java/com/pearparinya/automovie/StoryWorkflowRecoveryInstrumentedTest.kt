@@ -175,6 +175,32 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             assertTrue(prompt.contains(beat.narrative))
                             assertTrue(StandSceneMedia.approved(folder, stamp))
                             android.util.Log.i("FlowGeographicMenuE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                            // Final regression: each bound asset and both prompts participate in approval.
+                            assertEquals(actual.references.map { it.binding }, expected.references.map { it.binding })
+                            assertEquals(actual.costumeReferences.map { it.sha256 }, expected.costumeReferences.map { it.sha256 })
+                            actual.references.forEach { ref ->
+                                assertEquals(ref.binding.masterSha256, EpisodeMedia.digest(ref.file))
+                            }
+                            actual.costumeReferences.forEach { ref ->
+                                assertEquals(ref.sha256, EpisodeMedia.digest(ref.file))
+                            }
+                            fun rejectMutation(file: java.io.File) {
+                                val original = file.readBytes()
+                                try {
+                                    file.appendBytes(byteArrayOf(1))
+                                    assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual, humans)))
+                                } finally { file.writeBytes(original) }
+                                assertTrue(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual, humans)))
+                            }
+                            humans.forEach { rejectMutation(it.second) }
+                            actual.references.forEach { rejectMutation(it.file) }
+                            actual.costumeReferences.forEach { rejectMutation(it.file) }
+                            rejectMutation(java.io.File(folder, "frame.png"))
+                            assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual.copy(videoPrompt = prompt + " changed"), humans)))
+                            assertFalse(StandSceneMedia.approved(folder, StandSceneMedia.stamp(folder, actual.copy(imagePrompt = actual.imagePrompt + " changed"), humans)))
+                            assertEquals(destination, archive.history(project).last().currentLocation)
+                            android.util.Log.i("FinalProductionRegressionE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " integrity and approval")
+
                         } finally { mediaRoot.deleteRecursively() }
 
                     }
