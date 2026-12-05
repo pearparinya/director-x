@@ -1169,6 +1169,71 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun historicalHumanExportThroughRealMenuBothChannels() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeTrue(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        val automation = instrumentation.uiAutomation
+        for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                val exported = java.util.concurrent.LinkedBlockingQueue<android.content.Intent>()
+                scenario.onActivity { activity ->
+                    activity.installStandExportTest { exported.add(it) }
+                    activity.javaClass.getDeclaredField("plan").apply { isAccessible = true }
+                        .set(activity, org.json.JSONObject().put("channel", title))
+                    activity.javaClass.getDeclaredMethod("unifiedMasterMenu").apply { isAccessible = true }.invoke(activity)
+                }
+                clickVisible("มนุษย์")
+                clickVisible("Export Historical HUMAN ZIP")
+                val chooser = requireNotNull(exported.poll(30, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+                @Suppress("DEPRECATION")
+                val send = requireNotNull(chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT))
+                assertEquals("application/zip", send.type)
+                @Suppress("DEPRECATION")
+                val uri = requireNotNull(send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+                val hashes = linkedMapOf<String, String>()
+                var manifest: org.json.JSONArray? = null
+                java.util.zip.ZipInputStream(requireNotNull(context.contentResolver.openInputStream(uri))).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val bytes = zip.readBytes()
+                        if (entry.name == "manifest.json") manifest = org.json.JSONArray(String(bytes, Charsets.UTF_8))
+                        else assertNull(hashes.put(entry.name, MasterLibrary.digest(bytes)))
+                    }
+                }
+                val rows = requireNotNull(manifest)
+                assertTrue(rows.length() > 0)
+                val aliases = mutableSetOf<String>()
+                val physical = mutableSetOf<String>()
+                var verified = 0
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    assertEquals(rows.length(), row.getInt("observedCount"))
+                    assertEquals(44, row.getInt("baselineCount"))
+                    assertTrue(physical.add(row.getString("physicalId")))
+                    assertTrue(aliases.add(row.getString("shortId")))
+                    if (!row.isNull("sha256")) {
+                        assertEquals(row.getString("sha256"), hashes.remove(row.getString("archivePath")))
+                        verified++
+                    } else assertEquals("MISSING_OR_INVALID", row.getString("status"))
+                }
+                assertTrue(hashes.isEmpty())
+                assertTrue(verified > 0)
+                val deadline = android.os.SystemClock.uptimeMillis() + 30000
+                var visible = false
+                while (!visible && android.os.SystemClock.uptimeMillis() < deadline) {
+                    val root = automation.rootInActiveWindow
+                    visible = root?.packageName?.toString() == "com.android.intentresolver" || root?.className?.toString()?.contains("ChooserActivity") == true
+                    if (!visible) android.os.SystemClock.sleep(250)
+                }
+                assertTrue("Historical ZIP Sharesheet not visible", visible)
+                assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                android.util.Log.i("HistoricalExportE2E", "$channel actual menu rows=${rows.length()} verified=$verified CHOOSER_VISIBLE; device baseline not claimed")
+            }
+        }
+    }
+
     @Test fun signedReleaseMasterSharesheetWithoutDebugFixture() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
