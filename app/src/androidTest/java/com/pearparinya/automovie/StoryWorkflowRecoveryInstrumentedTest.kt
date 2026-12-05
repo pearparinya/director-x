@@ -1286,7 +1286,18 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     while (!resumed().contains("ChooserActivity") && android.os.SystemClock.uptimeMillis() < shareDeadline) android.os.SystemClock.sleep(250)
                     assertTrue("Release chooser not visible: " + resumed(), resumed().contains("ChooserActivity"))
                     if (historical) {
-                        val window = automation.rootInActiveWindow
+                        // Resumed activity can precede the accessibility window transition.
+                        val evidenceDeadline = android.os.SystemClock.uptimeMillis() + 15000
+                        var window = automation.rootInActiveWindow
+                        fun isChooserWindow(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean =
+                            node?.packageName?.toString() == "com.android.intentresolver" ||
+                                node?.className?.toString()?.contains("ChooserActivity") == true
+                        while (!isChooserWindow(window) && android.os.SystemClock.uptimeMillis() < evidenceDeadline) {
+                            android.os.SystemClock.sleep(200)
+                            window = automation.rootInActiveWindow
+                        }
+                        assertTrue("Sharesheet XML must capture resolver, not Studio: " + window?.packageName, isChooserWindow(window))
+                        assertTrue("Chooser must remain resumed during evidence capture", resumed().contains("ChooserActivity"))
                         val xml = android.util.Xml.newSerializer()
                         java.io.File(fixture.evidence, "$channel-${width}dp-$scale.xml").outputStream().use { output ->
                             xml.setOutput(output, "UTF-8")
