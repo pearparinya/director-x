@@ -111,6 +111,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 costumeRecords.forEach { record ->
                     assertTrue(costumes.importOriginal(record.humanId, record.costumeId, costumeBytes.getValue(record.humanId).inputStream()))
                 }
+                val sceneRequests = StandSceneMedia.episodeRequests(archive, next.ownership, saved, records, masters, costumes).toList()
+                assertEquals(saved.beats.size, sceneRequests.size)
+                sceneRequests.forEach { (beat, request) ->
+                    assertTrue(request.imagePrompt.contains("SCENE GEOGRAPHIC LOCK (authoritative)"))
+                    assertTrue(request.imagePrompt.contains("country=Japan; city=Tokyo; environment=" + destination.environment))
+                    assertTrue(request.imagePrompt.contains("structured location takes precedence"))
+                    assertTrue(request.imagePrompt.contains(beat.narrative))
+                    android.util.Log.i("SceneGeographicE2E", "PASS " + channel.id + "/scene " + beat.scene.number + " Tokyo")
+                }
                 androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     for (aspect in StandAspect.values()) {
                         val received = java.util.concurrent.LinkedBlockingQueue<StandSceneMedia.CoverRequest>()
