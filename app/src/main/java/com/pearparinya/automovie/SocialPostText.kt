@@ -98,8 +98,11 @@ internal object SocialPostText {
             val scenes=group.optJSONArray("scenes") ?: continue
             val candidates=(0 until scenes.length()).mapNotNull { i ->
                 val scene=scenes.optJSONObject(i) ?: return@mapNotNull null
-                val action=genreNames(story,safe(value(scene,"action")))
-                val result=genreNames(story,safe(value(scene,"end_state")))
+                fun narrative(key: String): String = genreNames(story,safe(value(scene,key))).takeUnless {
+                    Regex("กล้อง|ซูม|แพน|มุมภาพ|เฟรม|camera|zoom|cut to",RegexOption.IGNORE_CASE).containsMatchIn(it)
+                }.orEmpty()
+                val action=narrative("action")
+                val result=narrative("end_state")
                 val text=unique(listOf(action,result)).joinToString(" — ")
                 if(i >= (scenes.length()+1)/2 || scenes.length()==1 || text.length<8 ||
                     !text.any { it in '\u0E00'..'\u0E7F' } ||
