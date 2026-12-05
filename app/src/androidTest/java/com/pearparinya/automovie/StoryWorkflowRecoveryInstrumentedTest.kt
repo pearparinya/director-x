@@ -1144,8 +1144,24 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         "; window=" + automation.rootInActiveWindow?.packageName +
                         "; class=" + automation.rootInActiveWindow?.className, opened)
                     val outcome = if (bluetoothFallback()) "OS_BLUETOOTH_FALLBACK" else "CHOOSER_VISIBLE"
-                    assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale verified ZIP share intent; outcome=$outcome")
+                    // Back may return from Bluetooth to the chooser, not to Studio.
+                    // Drain only the known share surfaces and verify foreground before the next case.
+                    val returnDeadline = android.os.SystemClock.uptimeMillis() + 20000
+                    val appPackage = instrumentation.targetContext.packageName
+                    fun studioForeground(): Boolean =
+                        automation.rootInActiveWindow?.packageName?.toString() == appPackage &&
+                            resumedActivity().contains(appPackage + "/")
+                    var backCount = 0
+                    while (!studioForeground() && android.os.SystemClock.uptimeMillis() < returnDeadline) {
+                        if ((chooserVisible() || bluetoothFallback()) && backCount < 4) {
+                            assertTrue("Could not dismiss share surface", automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                            backCount++
+                            android.os.SystemClock.sleep(1000)
+                        } else android.os.SystemClock.sleep(200)
+                    }
+                    assertTrue("Share flow did not return to Studio; resumed=" + resumedActivity(), studioForeground())
+                    instrumentation.waitForIdleSync()
+                    android.util.Log.i("VisualAcceptanceE2E", "$channel width=$width font=$scale verified ZIP share intent; outcome=$outcome; returnedToStudio=true")
                 }
             }
         }
