@@ -1394,6 +1394,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         standSceneTestObserver = observer
     }
+    private var standFlowTestObserver: ((String) -> Unit)? = null
+    private var standFlowTestHumans: List<Pair<String, File>>? = null
+    internal fun installStandFlowTest(humans: List<Pair<String, File>>, observer: (String) -> Unit) {
+        check((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        standFlowTestHumans = humans
+        standFlowTestObserver = observer
+    }
     private fun standScenePromptMenu(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
         AlertDialog.Builder(this).setTitle("ผลิตฉากสแตนด์ • EP " + episode)
@@ -1430,13 +1437,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         AlertDialog.Builder(this).setTitle("EP " + episode + " • ฉาก " + beat.scene.number)
                             .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ")) { _, choice ->
                                 val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
-                                val stamp = runCatching { StandSceneMedia.stamp(folder,request,standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
+                                val stamp = runCatching { StandSceneMedia.stamp(folder,request,standFlowTestHumans?.filter { it.first in beat.scene.presences.map { p -> p.ownerId } } ?: standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
                                     0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
-                                    3 -> if(approved) showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") else notice("ต้องอนุมัติภาพก่อน")
+                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
                                     5 -> runCatching { StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }
                                         .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
