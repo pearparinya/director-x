@@ -53,6 +53,13 @@ class HomeStoryLabelsTest {
         assertEquals("สแตนด์", HomeStoryLabels.category("สแตนด์", "", raw))
     }
 
+    @Test fun duplicateCategoryAndChannelLabels() {
+        val category = "ศึกสแตนด์เหนือโชคชะตา"
+        assertEquals(category, HomeStoryLabels.category("$category ($category)", "", "ภารกิจช่วยชีวิตด้วยสแตนด์"))
+        assertEquals("ชื่อช่อง : นายเปีย บ้านคลองขุด", HomeStoryLabels.channel("นายเปีย บ้านคลองขุด"))
+        assertEquals("ชื่อช่อง : ร้อยฉาก", HomeStoryLabels.channel("ร้อยฉาก"))
+    }
+
     @Test fun legacyCategoryPrefixIsRemovedOnlyWhenItMatches() {
         assertEquals("ภาพสะท้อนที่มาช้า", HomeStoryLabels.title("การค้นพบพลังครั้งแรก", "การค้นพบพลังครั้งแรก • ภาพสะท้อนที่มาช้า"))
         assertEquals("ชื่ออื่น • ตอนใหม่", HomeStoryLabels.title("หมวดหมู่", "ชื่ออื่น • ตอนใหม่"))
