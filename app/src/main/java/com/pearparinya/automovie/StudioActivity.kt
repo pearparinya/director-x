@@ -1329,7 +1329,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val result = runCatching {
                 val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
                 val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir,records)
-                val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore()).map { (beat, request) ->
+                val clips = StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation).map { (beat, request) ->
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                     StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet()))
                 }.toList()
@@ -1417,7 +1417,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val result = runCatching {
                         val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
                         val masters = com.pearparinya.automovie.stand.StandMasterStore(filesDir, records)
-                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore())
+                        StandSceneMedia.requests(ownership, beats, records, masters, com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).weaponStateBefore(ownership.project, episode), standCostumeStore(), com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE)).history(ownership.project).firstOrNull { it.number == episode }?.currentLocation)
                             .first { (current, _) -> current.scene.number == beat.scene.number }.second
                     }
                     runOnUiThread {
