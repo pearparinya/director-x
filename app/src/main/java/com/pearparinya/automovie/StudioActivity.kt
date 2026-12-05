@@ -1762,6 +1762,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         val chooser = Intent.createChooser(intent, "ส่งออก MASTER ต้นฉบับ")
+                    if (android.os.Build.VERSION.SDK_INT >= 29) chooser.putExtra(Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, false)
                         standExportTestObserver?.invoke(chooser)
                         startActivity(chooser)
                     }.onFailure { notice("เปิดแชร์ไม่ได้: " + it.message) }
