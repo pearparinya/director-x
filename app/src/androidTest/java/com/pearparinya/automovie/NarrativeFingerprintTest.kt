@@ -24,4 +24,13 @@ class NarrativeFingerprintTest {
         assertNotEquals(original, narrativeFingerprint(story("เดิม", "เปิดประตู", "พบหลักฐาน")))
         assertTrue(narrativeFingerprint(story("ไม่ครบ", "พบหลักฐาน", "")).isEmpty())
     }
+
+    @Test fun minorEditsMatchButDifferentEventsDoNot() {
+        val a = narrativeFingerprint(story("เดิม", "นักรบตรวจสอบหลักฐานในหอจดหมายเหตุและพบร่องรอยสำคัญ", "เปิดประตู"))
+        val b = narrativeFingerprint(story("ใหม่", "นักรบตรวจสอบหลักฐานในหอจดหมายเหตุและพบร่องรอยสำคัญอีก", "เปิดประตู"))
+        assertTrue(similarNarrativeEvents(a, b))
+        assertFalse(similarNarrativeEvents(a, narrativeFingerprint(story("ใหม่", "ช่วยเด็กออกจากอาคาร", "เปิดประตู"))))
+        assertFalse(similarNarrativeEvents(a, a.reversed()))
+        assertFalse(similarNarrativeEvents(emptyList(), emptyList()))
+    }
 }
