@@ -308,10 +308,12 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val base=deduplicatePromptLines(rawBase)
         // The structural plan and identity registry are already persisted. Send only
         // creative context here, not the full scene production / image / audio rules.
+        val standCreativeRule = if (!factual && GenreCharacterNames.standEnabled(category,spec.optString("category_id"))) "Develop the selected situation into a specific conflict with concrete stakes, a distinctive location, an obstacle and an earned resolution. Do not default to a blocked exit or rescue unless the premise calls for it. Use the creative seed to vary actual events, not just names. Respect registered Stand ownership, ability and limitations; never invent a new owner or power. Show the Stand when its power is used." else ""
         val creativeContext = buildString {
             append("Write Thai creative story content only. Kotlin owns episode and scene structure.\n")
             append("Exactly $sceneCount scenes per episode; Kotlin fixes scene count and duration.\n")
             append("Category: ").append(category).append("\n")
+            if (standCreativeRule.isNotBlank()) append(standCreativeRule).append("\n")
             append(ChannelCatalog.direction(category)).append("\n")
             append("Premise: ").append(spec.optString("premise")).append("\n")
             append("Situation: ").append(spec.optString("story_situation")).append("\n")
@@ -341,7 +343,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         .put("outline",outlineSchema(spec.optString("clip_format")=="short"))
                         .put("scenes",batchSchema(spec.optInt("story_clock_version")>=1,GenreCharacterNames.enabled(category,spec.optString("category_id"))).getJSONObject("properties").getJSONObject("scenes")))
                         .put("required",JSONArray(listOf("outline","scenes")))
-                    val combinedPrompt=base+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
+                    val combinedPrompt=base+"\n"+standCreativeRule+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
                     GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("before_dedup_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size + rawBase.toByteArray(Charsets.UTF_8).size - base.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
                     generate(combinedPrompt,schema).also {
                         check(); GeminiStoryFiles.write(combinedFile,it)
