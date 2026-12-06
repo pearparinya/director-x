@@ -1,0 +1,51 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.UUID
+
+class SocialPostContractTest {
+    @get:Rule val folder=TemporaryFolder()
+    private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
+        SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
+        put("quote",quote); put("topic","คำคมชีวิต"); put("size",0); put("id",UUID.randomUUID().toString())
+    }
+    @Test fun allTwelveCategories() {
+        assertEquals(12,SocialPostContract.categories.distinct().size)
+        (0..9).forEach { assertEquals(SocialPostContract.categories[it],SocialPostContract.topic(it)) }
+        assertEquals("หัวข้อใหม่",SocialPostContract.topic(10," หัวข้อใหม่ "))
+        (0..9).forEach { assertEquals(SocialPostContract.topic(it),SocialPostContract.topic(11,randomIndex=it)) }
+        assertTrue(runCatching { SocialPostContract.topic(10," ") }.isFailure)
+    }
+    @Test fun sizes() {
+        assertEquals("4:5 • 1080 × 1350",SocialPostContract.dimensions(0))
+        assertEquals("1:1 • 1080 × 1080",SocialPostContract.dimensions(1))
+        assertTrue(runCatching { SocialPostContract.dimensions(2) }.isFailure)
+    }
+    @Test fun requiredCaptionSeoAndVisualFields() {
+        SocialPostContract.validate(post(),emptyList())
+        assertTrue(SocialPostContract.fields.containsAll(listOf("caption","hashtags","facebook","tiktok","youtube","instagram","outfit","pose","location","camera","lighting","typography")))
+        SocialPostContract.fields.forEach { key ->
+            assertTrue(key,runCatching { SocialPostContract.validate(post().apply { remove(key) },emptyList()) }.isFailure)
+        }
+    }
+    @Test fun diversityRejectsNormalizedDuplicate() {
+        assertTrue(runCatching { SocialPostContract.validate(post("คำคม  ใหม่"),listOf(post(" คำคม ใหม่ "))) }.isFailure)
+        SocialPostContract.validate(post("อีกข้อความ"),listOf(post()))
+    }
+    @Test fun historyRoundTripAndCorruptFile() {
+        val dir=folder.newFolder()
+        val value=post()
+        SocialPostContract.save(dir,value)
+        File(dir,"bad.json").writeText("invalid")
+        val restored=SocialPostContract.read(dir)
+        assertEquals(1,restored.size)
+        SocialPostContract.fields.forEach { assertEquals(value.getString(it),restored.single().getString(it)) }
+        assertEquals(value.getString("id"),restored.single().getString("id"))
+        assertFalse(dir.listFiles()!!.any { it.extension=="tmp" })
+    }
+}
