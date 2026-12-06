@@ -340,8 +340,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val combinedFallback=File(folder,"creative_first_fallback.json")
         // Only uncommitted creative outlines may change their plot. Existing scene
         // checkpoints and factual/local author routes are never rewritten.
-        val canRepairOutline = localAuthor == null && !factual && !legacyOutline.isFile &&
-            !folder.listFiles().orEmpty().any { it.name.startsWith("EP") && it.name.endsWith(".json") }
+        val canRepairOutline = localAuthor == null && !factual && outlineRepairAllowed(folder)
         val previousOutlines = if (canRepairOutline) {
             previousOutlineHistory(folder.parentFile, channel)
         } else emptyList()
@@ -869,3 +868,8 @@ internal fun previousOutlineHistory(project: File?, channel: String): List<List<
                     if (old.optString("channel") == channel) outlineEventFingerprint(old) else emptyList()
                 }.getOrNull() }.filter { it.isNotEmpty() }.take(100).toList()
 }
+
+/** Never regenerate a plot once any episode checkpoint or accepted outline exists. */
+internal fun outlineRepairAllowed(folder: File): Boolean =
+    !File(folder, "outline.json").exists() &&
+        !folder.listFiles().orEmpty().any { it.name.startsWith("EP") && it.name.endsWith(".json") }
