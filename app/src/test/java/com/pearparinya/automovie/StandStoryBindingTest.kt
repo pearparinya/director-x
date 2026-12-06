@@ -6,11 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StandStoryBindingTest {
+    @Test fun selectedCinemaLeadKeepsOwnStandAndCostume() {
+        val actor = JSONObject().put("library_id", "CHAR_103").put("master", "original-gawin.jpg")
+        GenreCharacterNames.apply(ChannelCatalog.universeStand.name, ChannelCatalog.universeStand.id,
+            JSONArray().put(actor), "CHAR_103", ChannelCatalog.channel)
+        assertEquals("VALTOR", actor.getString("genre_name"))
+        assertEquals("CHAR_103", actor.getString("stand_owner_id"))
+        assertEquals("ST-001", actor.getString("stand_id"))
+        assertEquals("CST-002", actor.getString("costume_id"))
+        assertEquals("original-gawin.jpg", actor.getString("master"))
+    }
+
     @Test fun canonicalBindingsPreservePhysicalMasterAndNonOwners() {
         val actors = JSONArray()
             .put(JSONObject().put("library_id", "H041").put("name", "Presenter").put("master", "original-presenter.png"))
             .put(JSONObject().put("library_id", "CHAR_136").put("name", "Eldros").put("master", "original-eldros.png"))
-        GenreCharacterNames.apply("PIA_STAND", "PIA_STAND", actors, "H041")
+        GenreCharacterNames.apply("PIA_STAND", "PIA_STAND", actors, "H041", "นายเปีย บ้านคลองขุด")
         val lead = actors.getJSONObject(0)
         val other = actors.getJSONObject(1)
         assertEquals("H041", lead.getString("library_id"))

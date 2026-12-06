@@ -9,6 +9,10 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun kotlinProductionMatrixBothChannels() {
+        KotlinProductionMatrix.verify()
+    }
+
     @Test fun posterMenuUsesArchivedTravelLocationBothChannelsAndRatios() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
@@ -1347,10 +1351,23 @@ class StoryWorkflowRecoveryInstrumentedTest {
                             xml.endDocument()
                         }
                     }
-                    assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                    val backDeadline = android.os.SystemClock.uptimeMillis() + 20000
-                    while (!resumed().contains(context.packageName + "/") && android.os.SystemClock.uptimeMillis() < backDeadline) android.os.SystemClock.sleep(200)
-                    assertTrue("Release did not return: " + resumed(), resumed().contains(context.packageName + "/"))
+                    // The launcher can be resumed before its chooser window accepts Back.
+                    val backDeadline = android.os.SystemClock.uptimeMillis() + 30000
+                    var backAttempts = 0
+                    while (android.os.SystemClock.uptimeMillis() < backDeadline) {
+                        val foreground = resumed()
+                        if (foreground.contains(context.packageName + "/")) break
+                        val active = automation.rootInActiveWindow
+                        if (foreground.contains("ChooserActivity") &&
+                            active?.packageName?.toString() == "com.android.intentresolver" &&
+                            backAttempts < 3) {
+                            backAttempts++
+                            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                            android.os.SystemClock.sleep(2000)
+                        } else android.os.SystemClock.sleep(200)
+                    }
+                    assertTrue("Release did not return after $backAttempts Back attempts: " + resumed(),
+                        resumed().contains(context.packageName + "/"))
                     if (historical) {
                         val archive = (exportRoot.listFiles().orEmpty().toSet() - prior)
                             .map { java.io.File(it, "DIRECTOR-X-HISTORICAL-HUMAN.zip") }.single { it.isFile }

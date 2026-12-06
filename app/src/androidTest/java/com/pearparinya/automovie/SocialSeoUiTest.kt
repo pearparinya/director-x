@@ -191,8 +191,18 @@ class SocialSeoUiTest {
             close(); finish()
             launch(id); open(); expect("ข้อความทดสอบ FACEBOOK POST")
             close(); finish()
-            launch(other); open()
-            main { assertNotEquals("ข้อความทดสอบ FACEBOOK POST",edit().text.toString()) }
+            launch(other)
+            val fresh=JSONObject().put("title","ปริศนาหอจดหมายเหตุ").put("episodes",JSONArray()
+                .put(JSONObject().put("ep",1).put("title","หลักฐานใหม่").put("scenes",JSONArray()
+                    .put(JSONObject().put("end_state","กวินพบหลักฐานใหม่ในหอจดหมายเหตุ"))
+                    .put(JSONObject().put("end_state","กวินตรวจสอบบันทึก"))
+                    .put(JSONObject().put("end_state","กวินเปิดเผยความจริง")))))
+            open(fresh)
+            main {
+                assertNotEquals("ข้อความทดสอบ FACEBOOK POST",edit().text.toString())
+                assertTrue(edit().text.toString().contains("ปริศนาหอจดหมายเหตุ"))
+                assertTrue(edit().text.toString().contains("กวินพบหลักฐานใหม่ในหอจดหมายเหตุ"))
+            }
             close()
             open(JSONObject().put("title","เรื่องเก่า"))
             main { assertFalse(button("ก่อนหน้า").isEnabled); assertFalse(button("ถัดไป").isEnabled) }

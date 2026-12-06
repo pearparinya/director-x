@@ -1911,6 +1911,106 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         } }
     }
     private data class UnifiedMasterItem(val name: String,val id: String,val category: String,val file: File?,val open: ()->Unit)
+    private val historicalHumanPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            Thread {
+                val staging = File(cacheDir, "historical_import/" + UUID.randomUUID())
+                val result = runCatching {
+                    check(staging.mkdirs())
+                    requireNotNull(contentResolver.openInputStream(uri)) { "เปิด ZIP ไม่ได้" }.use {
+                        HistoricalHumanArchive.read(it, staging)
+                    }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || result.isFailure) {
+                        staging.deleteRecursively()
+                        if (!isFinishing && !isDestroyed) notice("ตรวจ ZIP ไม่สำเร็จ: " + result.exceptionOrNull()?.message)
+                    } else {
+                        val rows = result.getOrThrow()
+                        val dialog = AlertDialog.Builder(this)
+                            .setTitle("นำเข้า Historical HUMAN ZIP")
+                            .setMessage("ตรวจ ZIP ผ่าน ${rows.size} รายการ • เพิ่มเฉพาะรายการที่ขาด ไม่เขียนทับภาพเดิม")
+                            .setNegativeButton("ยกเลิก") { _, _ -> staging.deleteRecursively() }
+                            .setPositiveButton("นำเข้า") { _, _ ->
+                                val restored = runCatching { recoverHistoricalHumans(rows) }
+                                staging.deleteRecursively()
+                                restored.onSuccess { count -> notice("นำเข้า MASTER ใหม่ $count รายการ") }
+                                    .onFailure { notice("นำเข้าไม่สำเร็จ: " + it.message) }
+                            }.create()
+                        dialog.setOnCancelListener { staging.deleteRecursively() }
+                        dialog.show()
+                    }
+                }
+            }.start()
+        }
+    }
+
+    private fun recoverHistoricalHumans(rows: List<HistoricalHumanArchive.Row>): Int {
+        val catalog = piaCatalog(includeAllTypes = true, includeHidden = true)
+        val existing = (0 until catalog.length()).map { catalog.getJSONObject(it) }.associateBy { it.getString("id") }
+        val aliasesFile = File(filesDir, "short_catalog_ids.json")
+        val aliases = if (aliasesFile.isFile) JSONObject(aliasesFile.readText()) else JSONObject()
+        val incoming = JSONObject()
+        val custom = actorCatalog()
+        val additions = mutableListOf<HistoricalHumanArchive.Row>()
+        val conflicts = mutableListOf<String>()
+        for (row in rows) {
+            val old = existing[row.characterId]
+            val physical = if (row.characterId == piaActorId)
+                presenterSourceIdentity(piaStoryMasterOverride ?: prefs.getString(piaChannelMasterKey, "original").orEmpty(), piaActorId)
+                else row.characterId
+            if (row.physicalId != physical || !row.shortId.matches(Regex("H[0-9]{3,}")) ||
+                (aliases.has(physical) && aliases.getString(physical) != row.shortId) ||
+                aliases.keys().asSequence().any { it != physical && aliases.getString(it) == row.shortId }) {
+                conflicts.add(row.characterId + " • รหัสอ้างอิงขัดแย้ง")
+                continue
+            }
+            if (old != null) {
+                val source = runCatching { castingSource(old) }.getOrNull()
+                if (source?.isFile != true || MasterLibrary.digest(source.readBytes()) != row.sha256)
+                    conflicts.add(row.characterId + " • ภาพเดิมไม่ตรง")
+            } else {
+                if (row.characterId == piaActorId || !row.characterId.matches(Regex("CHAR_[0-9]+")))
+                    conflicts.add(row.characterId + " • รหัสไม่รองรับ")
+                else additions.add(row)
+            }
+            incoming.put(physical, row.shortId)
+        }
+        require(conflicts.isEmpty()) { conflicts.joinToString("\n") }
+        val dir = File(filesDir, "actor_master_v2").apply { mkdirs() }
+        val created = mutableListOf<File>()
+        val aliasBackup = if (aliasesFile.isFile) aliasesFile.readBytes() else null
+        val catalogBackup = if (actorCatalogFile.isFile) actorCatalogFile.readBytes() else null
+        val aliasSource = File(cacheDir, "historical_alias_" + UUID.randomUUID())
+        val catalogPending = File(filesDir, "historical_catalog_" + UUID.randomUUID())
+        try {
+            for (row in additions) {
+                val filename = row.characterId + ".image"
+                val target = File(dir, filename)
+                require(!target.exists()) { "ไฟล์เดิมขัดแย้ง: " + row.characterId }
+                check(target.createNewFile()) { "สร้างไฟล์ไม่ได้" }
+                created.add(target)
+                row.source.copyTo(target, overwrite = true)
+                check(MasterLibrary.digest(target.readBytes()) == row.sha256)
+                custom.put(JSONObject().put("id", row.characterId).put("display_name", row.name)
+                    .put("character_type", "human").put("file", filename)
+                    .put("original_filename", row.originalFilename).put("sha256", row.sha256))
+            }
+            aliasSource.writeText(incoming.toString())
+            catalogPending.writeText(JSONObject().put("records", custom).toString(2))
+            ShortCatalogIds(aliasesFile).mergeBackup(aliasSource)
+            if (additions.isNotEmpty()) check(catalogPending.renameTo(actorCatalogFile)) { "บันทึกทะเบียนไม่ได้" }
+            return additions.size
+        } catch (e: Exception) {
+            if (aliasBackup == null) aliasesFile.delete() else aliasesFile.writeBytes(aliasBackup)
+            if (catalogBackup == null) actorCatalogFile.delete() else actorCatalogFile.writeBytes(catalogBackup)
+            created.forEach { it.delete() }
+            throw e
+        } finally {
+            aliasSource.delete()
+            catalogPending.delete()
+        }
+    }
     private fun unifiedMasterMenu() {
         runCatching {
             val all=mutableListOf<UnifiedMasterItem>()
@@ -2003,6 +2103,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     },actionParams())
                     panel.addView(actions, 0)
                 }
+                if (category == "มนุษย์") panel.addView(Button(this).apply {
+                    text = "นำเข้า Historical HUMAN ZIP"
+                    isAllCaps = false
+                    setOnClickListener {
+                        dialog.dismiss()
+                        historicalHumanPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    }
+                }, 1)
                 if (category == "มนุษย์") panel.addView(Button(this).apply {
                     text = "Export Historical HUMAN ZIP"
                     isAllCaps = false
@@ -2405,7 +2513,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun adoptGeminiProject(incoming: Intent?) {
         val id=incoming?.getStringExtra("gemini_project") ?: return
-        if(Regex("[a-zA-Z0-9-]+").matches(id) && File(base,"$id/gemini_job/spec.json").isFile) prefs.edit().putString("project",id).apply()
+        if(!Regex("[a-zA-Z0-9-]+").matches(id)) return
+        // A notification for an older job must not replace a newer pending project.
+        val pending=prefs.getString("pending_kotlin_project",null)
+        if(pending!=null) {
+            if(pending==id) reconcilePendingKotlinProject()
+            return
+        }
+        if(File(base,"$id/gemini_job/spec.json").isFile && File(base,"$id/story.json").isFile)
+            prefs.edit().putString("project",id).commit()
     }
     private fun receiveProductLink(incoming: Intent?) {
         if (incoming?.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
