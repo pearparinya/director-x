@@ -23,6 +23,29 @@ class KotlinStoryVariationTest {
         assertTrue(variants.distinct().size > 1)
     }
 
+    @Test fun sameBriefVariesActualEventsInBothChannelsAndResumesDeterministically() {
+        for (category in listOf(ChannelCatalog.piaStand.id, ChannelCatalog.universeStand.id)) {
+            val pia = category == ChannelCatalog.piaStand.id
+            val ownerId = if (pia) "PIEROS" else "CHAR_103"
+            val owner = JSONObject().put("name",if (pia) "นายเปีย บ้านคลองขุด" else "กวิน")
+                .put("master","MASTER.png").put("library_id",ownerId).put("stand_owner_id",ownerId)
+                .put("stand_id",if (pia) "ST-013" else "ST-001").put("costume_id",if (pia) "CST-001" else "CST-002")
+            val events = mutableSetOf<String>()
+            val locations = mutableSetOf<String>()
+            for (i in 0 until 20) {
+                val spec = JSONObject().put("category_id",category).put("story_situation","การค้นพบพลังครั้งแรก").put("creative_seed","job-$i")
+                fun author() = KotlinStoryAuthor(spec,1,8,listOf(owner),false)
+                val scenes = author().batch(1,1,8).getJSONArray("scenes")
+                events.add(scenes.getJSONObject(5).getString("end_state"))
+                locations.add(scenes.getJSONObject(0).getString("location"))
+                assertEquals(scenes.getJSONObject(3).toString(),author().batch(1,4,1).getJSONArray("scenes").getJSONObject(0).toString())
+                assertEquals(ownerId,FlowReferencePrompt.people(scenes.getJSONObject(3)).first().getString("stand_owner_id"))
+            }
+            assertTrue(events.size > 1)
+            assertTrue(locations.size > 1)
+        }
+    }
+
     @Test fun twentyStandBriefsProduceDistinctNarratives() {
         val owner = JSONObject().put("name","กวิน").put("master","CHAR_103.png").put("library_id","CHAR_103")
             .put("stand_owner_id","CHAR_103").put("stand_id","ST-001").put("costume_id","CST-002")
