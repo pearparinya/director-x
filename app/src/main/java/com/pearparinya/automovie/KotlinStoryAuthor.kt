@@ -138,7 +138,7 @@ internal class KotlinStoryAuthor(
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)
                 val last = beat((index + 1) * scenesPerEpisode - 1)
-                put(JSONObject().put("ep", index + 1).put("title", if (standStory && leadStand != null) "ตอนที่ ${index + 1} • ${first.action.take(60)}" else "ตอนที่ ${index + 1}")
+                put(JSONObject().put("ep", index + 1).put("title", "ตอนที่ ${index + 1} • ${first.action.take(60)}")
                     .put("tagline", last.result).put("synopsis", (index * scenesPerEpisode until (index + 1) * scenesPerEpisode).joinToString(" ") { n -> val event=beat(n); "${event.action} จน${event.result}" })
                     .put("cover_incident", first.action.take(120)).put("ending", last.result))
             }

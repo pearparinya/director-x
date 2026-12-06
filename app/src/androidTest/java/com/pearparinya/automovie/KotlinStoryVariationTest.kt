@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KotlinStoryVariationTest {
+    @Test fun episodeTitlesUseTheirOwnOpeningSceneOutsideStandMode() {
+        val cast = listOf(JSONObject().put("name", "นที").put("master", "CHARACTER_1.png"))
+        val author = KotlinStoryAuthor(JSONObject().put("story_situation", "จดหมายถึงครอบครัว"), 2, 4, cast, false)
+        val episodes = author.outline().getJSONArray("episodes")
+        for (ep in 1..2) {
+            val opening = author.batch(ep, 1, 1).getJSONArray("scenes").getJSONObject(0)
+            val action = opening.getString("action").removePrefix("นที ").take(60)
+            assertTrue(action.isNotBlank())
+            assertEquals("ตอนที่ $ep • $action", episodes.getJSONObject(ep - 1).getString("title"))
+        }
+    }
+
     @Test fun separateStoriesUseTheirBriefAndResumeTheirOwnScenes() {
         val cast = listOf(JSONObject().put("name","นที").put("master","CHARACTER_1.png"))
         fun author(topic: String, seed: String, count: Int) = KotlinStoryAuthor(
