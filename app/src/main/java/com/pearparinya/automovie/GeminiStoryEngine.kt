@@ -345,11 +345,13 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val previousOutlines = if (canRepairOutline) {
             val project = folder.parentFile
             project?.parentFile?.listFiles().orEmpty().filter { it.isDirectory && it != project }
-                .sortedByDescending { File(it, "story.json").lastModified() }.take(100)
+                .sortedByDescending { File(it, "story.json").lastModified() }.asSequence()
                 .mapNotNull { previous -> runCatching {
-                    val old = GeminiStoryFiles.read(File(previous, "story.json"))
+                    val saved = File(previous, "story.json")
+                    if (!saved.isFile) return@runCatching emptyList<String>()
+                    val old = GeminiStoryFiles.read(saved)
                     if (old.optString("channel") == channel) outlineEventFingerprint(old) else emptyList()
-                }.getOrNull() }.filter { it.isNotEmpty() }
+                }.getOrNull() }.filter { it.isNotEmpty() }.take(100).toList()
         } else emptyList()
         fun rejectRepeatedOutline(candidate: JSONObject) {
             val events = outlineEventFingerprint(candidate)
