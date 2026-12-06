@@ -64,6 +64,8 @@ internal class KotlinStoryAuthor(
         listOf("ลึกลับ", "ความลับ", "สืบ", "หาย").any { it in topic } -> listOf(StandPlot("ปริศนาที่ไร้คำตอบ", "archive room", "สืบหาความจริงจากหลักฐาน", "บันทึกที่ขัดกับเหตุการณ์", "หลักฐานสองชิ้นขัดแย้งกัน", "ตรวจสอบหลักฐานจนเปิดเผยความจริง"), StandPlot("รหัสในหอจดหมายเหตุ", "old library", "ตามหาที่มาของข้อความปริศนา", "หน้ากระดาษที่ถูกสลับ", "ลำดับบันทึกไม่ตรงกัน", "เรียงหลักฐานจนพบที่มาของข้อความ")).random(random)
         else -> listOf(StandPlot("เงื่อนงำแห่ง${firstClue.objectName}", "old town courtyard", "คลี่คลายเหตุการณ์ $topic", firstClue.detail, "ข้อมูลที่พบไม่ตรงกับสิ่งที่คาดไว้", "ใช้หลักฐานที่ตรวจสอบแล้วตัดสินใจแก้ปัญหา"), StandPlot("ร่องรอยก่อนรุ่งสาง", "covered market", "ตรวจสอบเหตุการณ์ $topic", "ร่องรอยที่จุดนัดพบ", "คำบอกเล่าขัดแย้งกัน", "ยืนยันเหตุการณ์จากหลักฐาน")).random(random)
     }
+    // Keep short and long episode metadata tied to the selected narrative.
+    private val standTagline get() = "${standPlot.goal} • ${standPlot.obstacle}"
     private val title = if (factual) topic else if (standStory && leadStand != null) "${standPlot.title} • สแตนด์: $topic" else when(firstClue.objectName) {
         "รอยเงา" -> "เงาที่ไม่เชื่อฟัง"
         "กระจก" -> "ภาพสะท้อนผิดเวลา"
@@ -131,7 +133,7 @@ internal class KotlinStoryAuthor(
     }
 
     fun outline(): JSONObject = JSONObject().put("title", title)
-        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else if (standStory && leadStand != null) "พลังที่ต้องใช้ด้วยความรับผิดชอบ" else "คำตอบอยู่ที่${firstClue.detail}")
+        .put("tagline", if (factual) "ทบทวนข้อมูลที่ตรวจสอบแล้ว" else if (standStory && leadStand != null) standTagline else "คำตอบอยู่ที่${firstClue.detail}")
         .put("episodes", JSONArray().apply {
             repeat(episodes) { index ->
                 val first = beat(index * scenesPerEpisode)
