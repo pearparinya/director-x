@@ -6969,9 +6969,7 @@ $context"""
         },LinearLayout.LayoutParams(-1,-2))
     }
     private fun socialPostMenu() {
-        val categories = listOf("คำคมกวน ๆ","มุกตลกหักมุม","คำคมชีวิต","คำคมธรรมะ",
-            "แคปชั่นประชดประชัน","แคปชั่นความรัก","ชีวิตและชุมชน","ให้กำลังใจ",
-            "สาระและข้อคิด","เทศกาลและวันสำคัญ","กำหนดหัวข้อเอง","สุ่มหัวข้ออัตโนมัติ")
+        val categories = SocialPostContract.categories
         choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + "ประวัติภาพโพสต์") { index ->
             when(index) {
                 12 -> socialPostHistory()
@@ -6980,16 +6978,16 @@ $context"""
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
                         .setPositiveButton("ต่อไป") { _,_ ->
                             val topic=input.text.toString().trim()
-                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
+                            if(topic.isBlank()) socialPostMenu() else socialPostSize(SocialPostContract.topic(10,topic))
                         }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
                         .showNavigationDirector { socialPostMenu() }
                 }
-                11 -> socialPostSize(categories.take(10).random())
-                else -> socialPostSize(categories[index])
+                11 -> socialPostSize(SocialPostContract.topic(11,randomIndex=(0..9).random()))
+                else -> socialPostSize(SocialPostContract.topic(index))
             }
         }
     }
-    private val socialFields get() = listOf("title","quote","outfit","pose","location","camera","lighting","typography","caption","hashtags","facebook","tiktok","youtube","instagram")
+    private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
         choiceMenu("เลือกขนาดภาพ • "+topic,listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
@@ -7017,15 +7015,14 @@ $context"""
                 val properties=JSONObject()
                 fields.forEach { properties.put(it,JSONObject().put("type","string")) }
                 val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
-                val previous=socialHistory.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }?.take(15).orEmpty().mapNotNull { runCatching { JSONObject(it.readText()) }.getOrNull() }
+                val previous=SocialPostContract.read(socialHistory)
                 val avoid=previous.joinToString("\n") { fields.take(7).joinToString(" | ") { key -> it.optString(key) } }
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 val answer=client.generate("สร้างเนื้อหาภาษาไทยสำหรับภาพโพสต์นายเปีย บ้านคลองขุด หัวข้อ "+topic+" ขนาด "+(if(size==0) "4:5" else "1:1")+" เลือกเสื้อผ้าได้ทุกรูปแบบตามบริบท ท่าทาง สถานที่ มุมกล้อง แสง และตัวอักษรอย่างสร้างสรรค์ ไม่เปลี่ยนใบหน้า ไม่ทำวิดีโอ ให้ผล JSON ครบทุกช่อง: "+fields.joinToString()+". หลีกเลี่ยงเนื้อหาและองค์ประกอบเดิม: "+avoid,schema)
-                require(fields.all { answer.optString(it).isNotBlank() }) { "API ส่งข้อมูลไม่ครบ" }
-                require(previous.none { it.optString("quote").trim()==answer.optString("quote").trim() }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
+                SocialPostContract.validate(answer,previous)
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
@@ -7037,7 +7034,7 @@ $context"""
     private fun showSocialPost(post: JSONObject) {
         val topic=post.optString("topic")
         val size=post.optInt("size")
-        val dimensions=if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
+        val dimensions=SocialPostContract.dimensions(size)
         val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").joinToString("\n") { it+": "+post.optString(it) }
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)) }
@@ -7052,7 +7049,7 @@ $context"""
         }
         action("คัดลอกทั้งหมด") { copyCommand(outputs.joinToString("\n\n") { it.first+"\n"+it.second }) }
         action("บันทึกประวัติ") {
-            runCatching { val id=UUID.fromString(post.getString("id")).toString(); val target=File(socialHistory,id+".json"); val tmp=File(socialHistory,id+".tmp"); tmp.writeText(post.toString()); check(tmp.renameTo(target)) }
+            runCatching { SocialPostContract.save(socialHistory,post) }
                 .onSuccess { Toast.makeText(this,"บันทึกแล้ว",Toast.LENGTH_SHORT).show() }.onFailure { notice("บันทึกไม่สำเร็จ") }
         }
         action("สร้างใหม่") { dialog.dismiss(); generateSocialPost(topic,size) }
@@ -7072,7 +7069,7 @@ $context"""
         }
     }
     private fun socialPostHistory() {
-        val posts=socialHistory.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty().mapNotNull { runCatching { JSONObject(it.readText()) }.getOrNull() }
+        val posts=SocialPostContract.read(socialHistory)
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() }
         choiceMenu("ประวัติภาพโพสต์",posts.map { it.optString("title") }) { showSocialPost(posts[it]) }
     }
