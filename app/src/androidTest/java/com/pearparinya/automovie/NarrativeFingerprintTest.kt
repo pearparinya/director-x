@@ -71,4 +71,25 @@ class NarrativeFingerprintTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun outlineRepairProtectsPendingAndAcceptedSceneCheckpoints() {
+        val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "repair-guard-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            assertTrue(outlineRepairAllowed(root))
+            val pending = root.resolve("outline.json.pending.json")
+            pending.writeText("{}")
+            assertTrue(outlineRepairAllowed(root))
+            for (name in listOf("EP01_01.json.pending.json", "EP01_01.json", "outline.json")) {
+                val checkpoint = root.resolve(name)
+                checkpoint.writeText("original")
+                assertFalse(outlineRepairAllowed(root))
+                assertEquals("original", checkpoint.readText())
+                assertTrue(checkpoint.delete())
+            }
+            assertTrue(outlineRepairAllowed(root))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
