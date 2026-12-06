@@ -6961,7 +6961,7 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.categories
-        choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + "ประวัติภาพโพสต์") { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + "ประวัติภาพโพสต์") { index ->
             when(index) {
                 12 -> socialPostHistory()
                 10 -> {
@@ -9088,7 +9088,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val entries=groups.take(1).map { it.first }+
                 listOf("🎵 เพลงและมิวสิกวิดีโอ")+
                 groups.drop(1).map { it.first }+
-                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "⚙️ ตั้งค่า MASTER ประจำช่อง", "🖼️ ภาพโพสต์และแคปชั่น")
+                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "🖼️ ภาพโพสต์และแคปชั่น", "⚙️ ตั้งค่า MASTER ประจำช่อง")
             choiceMenu("หมวดช่อง • นายเปีย บ้านคลองขุด",entries) { selected ->
                 if(selected==6) {
                     val index=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
@@ -9099,8 +9099,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     return@choiceMenu
                 }
-                if(selected==8) { socialPostMenu(); return@choiceMenu }
-                if(selected==7) { piaMasterSettings(); return@choiceMenu }
+                if(selected==7) { socialPostMenu(); return@choiceMenu }
+                if(selected==8) { piaMasterSettings(); return@choiceMenu }
                 if(selected==1) { musicMvMenu(); return@choiceMenu }
                 val group=groups[if(selected==0) 0 else selected-1]
                 choiceMenu("ขั้นที่ 2 • เลือกแนวย่อย",group.third) { sub ->
