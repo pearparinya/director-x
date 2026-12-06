@@ -129,4 +129,27 @@ class NarrativeFingerprintTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun finalNarrativeHistoryFiltersBeforeLimit() {
+        val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "final-history-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val current = root.resolve("current").apply { mkdirs() }
+            fun save(dir: java.io.File, channel: String, event: String) {
+                dir.mkdirs()
+                dir.resolve("story.json").writeText(story("ชื่อ", event).put("channel", channel).toString())
+            }
+            save(current, "A", "เรื่องปัจจุบัน")
+            val previous = root.resolve("previous")
+            save(previous, "A", "พบหลักฐาน")
+            previous.resolve("story.json").setLastModified(1000L)
+            repeat(101) { save(root.resolve("other-$it"), "B", "เรื่องช่องอื่น") }
+            save(root.resolve("incomplete"), "A", "")
+            assertEquals(listOf(narrativeFingerprint(story("ชื่อ", "พบหลักฐาน"))),
+                previousNarrativeHistory(current, "A"))
+            assertEquals(100, previousNarrativeHistory(current, "B").size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
