@@ -343,15 +343,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val canRepairOutline = localAuthor == null && !factual && !legacyOutline.isFile &&
             !folder.listFiles().orEmpty().any { it.name.startsWith("EP") && it.name.endsWith(".json") }
         val previousOutlines = if (canRepairOutline) {
-            val project = folder.parentFile
-            project?.parentFile?.listFiles().orEmpty().filter { it.isDirectory && it != project }
-                .sortedByDescending { File(it, "story.json").lastModified() }.asSequence()
-                .mapNotNull { previous -> runCatching {
-                    val saved = File(previous, "story.json")
-                    if (!saved.isFile) return@runCatching emptyList<String>()
-                    val old = GeminiStoryFiles.read(saved)
-                    if (old.optString("channel") == channel) outlineEventFingerprint(old) else emptyList()
-                }.getOrNull() }.filter { it.isNotEmpty() }.take(100).toList()
+            previousOutlineHistory(folder.parentFile, channel)
         } else emptyList()
         fun rejectRepeatedOutline(candidate: JSONObject) {
             val events = outlineEventFingerprint(candidate)
@@ -864,4 +856,16 @@ internal fun outlineEventFingerprint(outline: JSONObject): List<String> {
         }
     }
     return result
+}
+
+/** Limit history after filtering channel and valid plot fields. */
+internal fun previousOutlineHistory(project: File?, channel: String): List<List<String>> {
+    return project?.parentFile?.listFiles().orEmpty().filter { it.isDirectory && it != project }
+                .sortedByDescending { File(it, "story.json").lastModified() }.asSequence()
+                .mapNotNull { previous -> runCatching {
+                    val saved = File(previous, "story.json")
+                    if (!saved.isFile) return@runCatching emptyList<String>()
+                    val old = GeminiStoryFiles.read(saved)
+                    if (old.optString("channel") == channel) outlineEventFingerprint(old) else emptyList()
+                }.getOrNull() }.filter { it.isNotEmpty() }.take(100).toList()
 }
