@@ -92,4 +92,19 @@ class NarrativeFingerprintTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun repairRetryBudgetSurvivesResume() {
+        val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "repair-budget-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            assertEquals(1, reserveOutlineRepairAttempt(root))
+            assertEquals(2, reserveOutlineRepairAttempt(java.io.File(root.absolutePath)))
+            assertEquals(3, reserveOutlineRepairAttempt(java.io.File(root.absolutePath)))
+            assertNull(reserveOutlineRepairAttempt(root))
+            assertNull(reserveOutlineRepairAttempt(java.io.File(root.absolutePath)))
+            assertEquals(3, JSONObject(root.resolve("outline-duplicate-retry.json").readText()).getInt("attempts"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
