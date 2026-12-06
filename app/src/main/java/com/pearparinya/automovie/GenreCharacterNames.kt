@@ -60,12 +60,13 @@ internal object GenreCharacterNames {
             ChannelCatalog.universeStand.id, ChannelCatalog.universeStand.name, ChannelCatalog.universeStand.label,
             "PIA_STAND", "UNIVERSE_STAND") }
 
-    fun apply(category: String, categoryId: String, cast: JSONArray, presenterId: String) {
+    fun apply(category: String, categoryId: String, cast: JSONArray, presenterId: String, channel: String) {
         if (!enabled(category, categoryId) && !standEnabled(category, categoryId)) return
         for (i in 0 until cast.length()) {
             val actor = cast.getJSONObject(i)
             val id = actor.optString("library_id")
-            val entry = if (id.isNotBlank() && id == presenterId) presenter else entries[id] ?: continue
+            val piaPresenter = channel == "นายเปีย บ้านคลองขุด" && id.isNotBlank() && id == presenterId
+            val entry = if (piaPresenter) presenter else entries[id] ?: continue
             actor.put("english_name", entry.alias)
                 .put("genre_name", entry.alias.uppercase(java.util.Locale.ROOT))
                 .put("genre_reading", entry.reading)
@@ -73,10 +74,10 @@ internal object GenreCharacterNames {
                 .put("genre_personality", entry.personality)
                 .put("genre_ability", entry.ability)
                 .put("power_contract", UnifiedPowerRegistry.humanDirection(
-                    if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id))
+                    if (piaPresenter) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id))
                 .put("signature_outfit", requireNotNull(CharacterCostumeRegistry.outfit(entry.alias)))
             if (standEnabled(category, categoryId)) {
-                val ownerId = if (id == presenterId) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id
+                val ownerId = if (piaPresenter) com.pearparinya.automovie.stand.StandCatalog.PIEROS else id
                 val binding = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.find(ownerId))
                 actor.put("signature_outfit", requireNotNull(StandBattleCostumeRegistry.outfit(entry.alias)))
                     .put("stand_owner_id", binding.humanId)

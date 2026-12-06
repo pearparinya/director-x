@@ -230,7 +230,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             if (channel == "นายเปีย บ้านคลองขุด" && presenterId.isNotBlank()) {
                 PresenterIdentityRouting.apply(category, spec.optString("category_id"), presenterId, appliedCast, catalog, folder.parentFile!!)
             }
-            GenreCharacterNames.apply(category, spec.optString("category_id"), appliedCast, presenterId)
+            GenreCharacterNames.apply(category, spec.optString("category_id"), appliedCast, presenterId, channel)
             spec.put("supporting_characters",appliedCast)
             spec.put("cast_concept",casting.getString("story_concept"))
             GeminiStoryFiles.write(File(folder,"spec.json"),spec)
