@@ -6957,6 +6957,30 @@ $context"""
             { storiesMenu() })
         splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
             { extraToolsMenu(current) },{ flowSettings() })
+        root.addView(Button(this).apply {
+            text = "9. ภาพโพสต์และแคปชั่น"
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            minimumHeight = dp(56)
+            backgroundTintList = null
+            background = backdrop(Color.rgb(0,67,165),Color.rgb(80,35,160),cyan)
+            setOnClickListener { if(!importing) socialPostMenu() }
+        },LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun socialPostMenu() {
+        val categories = listOf("คำคมกวน ๆ","มุกตลกหักมุม","คำคมชีวิต","คำคมธรรมะ",
+            "แคปชั่นประชดประชัน","แคปชั่นความรัก","ชีวิตและชุมชน","ให้กำลังใจ",
+            "สาระและข้อคิด","เทศกาลและวันสำคัญ","กำหนดหัวข้อเอง","สุ่มหัวข้ออัตโนมัติ")
+        choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) }) { index ->
+            choiceMenu("เลือกขนาดภาพ • "+categories[index],listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
+                val dimensions = if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
+                AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น")
+                    .setMessage("นายเปีย บ้านคลองขุด\n"+categories[index]+"\n"+dimensions+"\n\nเลือกหมวดและขนาดแล้ว • ระบบสร้างเนื้อหาและแนบ MASTER ยังอยู่ระหว่างพัฒนา")
+                    .setPositiveButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
+                    .showNavigationDirector { socialPostMenu() }
+            }
+        }
     }
     private fun flowSettings() {
         choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่า API")) { i -> when(i) {
