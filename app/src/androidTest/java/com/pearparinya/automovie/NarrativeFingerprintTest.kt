@@ -107,4 +107,26 @@ class NarrativeFingerprintTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun duplicateDecisionAndRetryBudgetRejectRepeatedProposals() {
+        val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "repair-cycle-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val original = outlineEventFingerprint(outline("เดิม", "พบหลักฐาน", "เปิดเผยความจริง"))
+            val history = listOf(original)
+            val duplicate = outlineEventFingerprint(outline("ชื่อใหม่", "พบหลักฐาน", "เปิดเผยความจริง"))
+            val repaired = outlineEventFingerprint(outline("ชื่อใหม่", "ช่วยเด็ก", "ส่งเด็กกลับบ้าน"))
+            assertTrue(repeatedOutline(duplicate, history))
+            repeat(3) {
+                assertTrue(outlineRepairAllowed(root))
+                assertEquals(it + 1, reserveOutlineRepairAttempt(root))
+                assertTrue(repeatedOutline(duplicate, history))
+            }
+            assertNull(reserveOutlineRepairAttempt(root))
+            assertFalse(repeatedOutline(repaired, history))
+            assertEquals(original, history.single())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
