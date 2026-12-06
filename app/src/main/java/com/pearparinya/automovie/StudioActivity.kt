@@ -6957,16 +6957,7 @@ $context"""
             { storiesMenu() })
         splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
             { extraToolsMenu(current) },{ flowSettings() })
-        root.addView(Button(this).apply {
-            text = "9. ภาพโพสต์และแคปชั่น"
-            isAllCaps = false
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            minimumHeight = dp(56)
-            backgroundTintList = null
-            background = backdrop(Color.rgb(0,67,165),Color.rgb(80,35,160),cyan)
-            setOnClickListener { if(!importing) socialPostMenu() }
-        },LinearLayout.LayoutParams(-1,-2))
+
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.categories
@@ -9079,7 +9070,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val entries=groups.take(1).map { it.first }+
                 listOf("🎵 เพลงและมิวสิกวิดีโอ")+
                 groups.drop(1).map { it.first }+
-                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "⚙️ ตั้งค่า MASTER ประจำช่อง")
+                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "⚙️ ตั้งค่า MASTER ประจำช่อง", "🖼️ ภาพโพสต์และแคปชั่น")
             choiceMenu("หมวดช่อง • นายเปีย บ้านคลองขุด",entries) { selected ->
                 if(selected==6) {
                     val index=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
@@ -9090,6 +9081,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     return@choiceMenu
                 }
+                if(selected==8) { socialPostMenu(); return@choiceMenu }
                 if(selected==7) { piaMasterSettings(); return@choiceMenu }
                 if(selected==1) { musicMvMenu(); return@choiceMenu }
                 val group=groups[if(selected==0) 0 else selected-1]
