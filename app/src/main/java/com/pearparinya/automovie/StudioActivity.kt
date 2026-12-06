@@ -6972,8 +6972,9 @@ $context"""
         val categories = listOf("คำคมกวน ๆ","มุกตลกหักมุม","คำคมชีวิต","คำคมธรรมะ",
             "แคปชั่นประชดประชัน","แคปชั่นความรัก","ชีวิตและชุมชน","ให้กำลังใจ",
             "สาระและข้อคิด","เทศกาลและวันสำคัญ","กำหนดหัวข้อเอง","สุ่มหัวข้ออัตโนมัติ")
-        choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) }) { index ->
+        choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + "ประวัติภาพโพสต์") { index ->
             when(index) {
+                12 -> socialPostHistory()
                 10 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -6988,9 +6989,74 @@ $context"""
             }
         }
     }
+    private val socialFields get() = listOf("title","quote","outfit","pose","location","camera","lighting","typography","caption","hashtags","facebook","tiktok","youtube","instagram")
+    private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
         choiceMenu("เลือกขนาดภาพ • "+topic,listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
-            val dimensions=if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
+            generateSocialPost(topic,size)
+        }
+    }
+    private fun generateSocialPost(topic: String,size: Int) {
+        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
+            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val started=android.os.SystemClock.elapsedRealtime()
+        val progress=AlertDialog.Builder(this).setTitle("กำลังสร้างภาพโพสต์และแคปชั่น")
+            .setMessage(provider.label+" • กำลังขอเนื้อหา").setNegativeButton("ยกเลิก",null).showNavigationDirector()
+        progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
+        val timer=object: Runnable { override fun run() {
+            if(!progress.isShowing) return
+            progress.setMessage(provider.label+" • รอผล API "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+            storyUiHandler.postDelayed(this,1000)
+        } }
+        storyUiHandler.post(timer)
+        Thread {
+            val result=runCatching {
+                val fields=socialFields
+                val properties=JSONObject()
+                fields.forEach { properties.put(it,JSONObject().put("type","string")) }
+                val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
+                val previous=socialHistory.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }?.take(15).orEmpty().mapNotNull { runCatching { JSONObject(it.readText()) }.getOrNull() }
+                val avoid=previous.joinToString("\n") { fields.take(7).joinToString(" | ") { key -> it.optString(key) } }
+                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                active.set(client)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                val answer=client.generate("สร้างเนื้อหาภาษาไทยสำหรับภาพโพสต์นายเปีย บ้านคลองขุด หัวข้อ "+topic+" ขนาด "+(if(size==0) "4:5" else "1:1")+" เลือกเสื้อผ้าได้ทุกรูปแบบตามบริบท ท่าทาง สถานที่ มุมกล้อง แสง และตัวอักษรอย่างสร้างสรรค์ ไม่เปลี่ยนใบหน้า ไม่ทำวิดีโอ ให้ผล JSON ครบทุกช่อง: "+fields.joinToString()+". หลีกเลี่ยงเนื้อหาและองค์ประกอบเดิม: "+avoid,schema)
+                require(fields.all { answer.optString(it).isNotBlank() }) { "API ส่งข้อมูลไม่ครบ" }
+                require(previous.none { it.optString("quote").trim()==answer.optString("quote").trim() }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
+            }
+            runOnUiThread {
+                if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                active.set(null); progress.dismiss()
+                result.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice("สร้างเนื้อหาไม่สำเร็จ กรุณาตรวจ API แล้วลองใหม่") { socialPostSize(topic) } }
+            }
+        }.start()
+    }
+    private fun showSocialPost(post: JSONObject) {
+        val topic=post.optString("topic")
+        val size=post.optInt("size")
+        val dimensions=if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
+        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด\n"+
+            listOf("quote","outfit","pose","location","camera","lighting","typography").joinToString("\n") { it+": "+post.optString(it) }
+        val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)) }
+        val dialog=AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น • "+dimensions)
+            .setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }.showNavigationDirector { socialPostMenu() }
+        fun action(label: String,run: ()->Unit) { panel.addView(Button(this).apply { text=label; isAllCaps=false; setOnClickListener { run() } }) }
+        val labels=listOf("ชื่อเรื่อง","คำคม","เสื้อผ้า","ท่าทาง","สถานที่","มุมกล้อง","แสง","ตัวอักษร","แคปชั่น","แฮชแท็ก","Facebook SEO","TikTok SEO","YouTube SEO","Instagram SEO")
+        val outputs=socialFields.zip(labels).map { (key,label) -> label to post.optString(key) } + ("คำสั่งสร้างภาพ" to prompt)
+        outputs.forEach { (label,value) ->
+            panel.addView(TextView(this).apply { text=label+"\n"+value; setTextIsSelectable(true) })
+            action("คัดลอก "+label) { copyCommand(value) }
+        }
+        action("คัดลอกทั้งหมด") { copyCommand(outputs.joinToString("\n\n") { it.first+"\n"+it.second }) }
+        action("บันทึกประวัติ") {
+            runCatching { val id=UUID.fromString(post.getString("id")).toString(); val target=File(socialHistory,id+".json"); val tmp=File(socialHistory,id+".tmp"); tmp.writeText(post.toString()); check(tmp.renameTo(target)) }
+                .onSuccess { Toast.makeText(this,"บันทึกแล้ว",Toast.LENGTH_SHORT).show() }.onFailure { notice("บันทึกไม่สำเร็จ") }
+        }
+        action("สร้างใหม่") { dialog.dismiss(); generateSocialPost(topic,size) }
+        action("ส่งภาพพร้อม MASTER") {
             runCatching {
                 val master=if(piaIdentityFile.isFile) piaIdentityFile else File(cacheDir,"social_post_original.png").also { target ->
                     assets.open("pia_identity_431.png").use { input -> target.outputStream().use { input.copyTo(it) } }
@@ -7000,16 +7066,15 @@ $context"""
                 require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER ใบหน้าต้นฉบับอ่านไม่ได้" }
                 val refs=listOf("PIA_PRESENTER" to master)
                 val digests=ReferenceSnapshot.capture(refs)
-                val prompt="สร้างภาพโพสต์จริง 1 ภาพ ขนาด $dimensions หัวข้อ: $topic\\n"+
-                    "ใช้เฉพาะ MASTER ใบหน้าที่แนบของนายเปีย บ้านคลองขุด รักษาเอกลักษณ์ใบหน้าและสีผิว เปลี่ยนชุด ท่าทาง สถานที่และแสงให้เหมาะกับหัวข้อ ภาพถ่ายสมจริง จัดองค์ประกอบใหม่ตามสัดส่วน ไม่ยืดภาพ\\n"+
-                    "สร้างคำคมภาษาไทยที่อ่านง่ายและลายน้ำ นายเปีย บ้านคลองขุด พร้อมแคปชั่น แฮชแท็ก และ SEO สำหรับ Facebook, TikTok, YouTube, Instagram แยกจากภาพ"
-                AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น")
-                    .setMessage("นายเปีย บ้านคลองขุด\\n$topic\\n$dimensions\\nMASTER ต้นฉบับพร้อมแนบ\\nส่งไปสร้างภาพในแอปภายนอก")
-                    .setPositiveButton("ส่งพร้อม MASTER") { _,_ -> shareImageCommand(prompt,refs,lockedMasterDigests=digests) }
-                    .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }
-                    .showNavigationDirector { socialPostSize(topic) }
+                dialog.dismiss()
+                shareImageCommand(prompt,refs,lockedMasterDigests=digests)
             }.onFailure { notice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") }
         }
+    }
+    private fun socialPostHistory() {
+        val posts=socialHistory.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty().mapNotNull { runCatching { JSONObject(it.readText()) }.getOrNull() }
+        if(posts.isEmpty()) return showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() }
+        choiceMenu("ประวัติภาพโพสต์",posts.map { it.optString("title") }) { showSocialPost(posts[it]) }
     }
     private fun flowSettings() {
         choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่า API")) { i -> when(i) {
