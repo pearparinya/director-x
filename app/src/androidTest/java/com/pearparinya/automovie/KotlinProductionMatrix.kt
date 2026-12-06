@@ -20,6 +20,7 @@ internal object KotlinProductionMatrix {
         val presenter = JSONObject().put("id", "CHAR_1999999999").put("display_name", "นายเปีย บ้านคลองขุด")
             .put("file", "PIA_PRESENTER.png").put("sha256", assets.open("pia_identity_431.png").use { MasterLibrary.digest(it.readBytes()) })
         val briefs = listOf("การค้นพบพลังครั้งแรก", "ช่วยผู้สูญหาย", "ประลองคู่แข่ง", "สืบความลับ")
+        val projects = File(context.cacheDir, "matrix-" + UUID.randomUUID())
         val failures = mutableListOf<String>()
         for (category in listOf(ChannelCatalog.piaStand, ChannelCatalog.universeStand)) {
             val pia = category == ChannelCatalog.piaStand
@@ -29,7 +30,7 @@ internal object KotlinProductionMatrix {
             val seen = mutableMapOf<String, String>()
             for (index in 0 until 20) {
                 val id = UUID.randomUUID().toString()
-                val root = File(context.cacheDir, id)
+                val root = File(projects, id)
                 val folder = File(root, "gemini_job").apply { check(mkdirs()) }
                 val topic = if (index < 10) briefs.first() else briefs[index % briefs.size] + " ที่จุดนัดพบ " + index
                 val row = JSONObject().put("project_id", id).put("channel", channel).put("mode", "Kotlin").put("topic", topic)
@@ -62,6 +63,7 @@ internal object KotlinProductionMatrix {
                     row.put("social", JSONObject().apply {
                         for (field in SocialPostText.Field.values()) put(field.name, SocialPostText.platform(story, 0, field))
                     })
+                    check(row.getString("duplicate_events_with").isEmpty()) { "Repeated event sequence" }
                     val lead = scenes.getJSONObject(0).getJSONArray("characters").getJSONObject(0)
                     check(lead.getString("library_id") == ids.first())
                     check(lead.getString("stand_id") == if (pia) "ST-013" else "ST-001")
@@ -75,10 +77,11 @@ internal object KotlinProductionMatrix {
                 } finally {
                     row.put("provider_requests", requests)
                     File(output, "${category.id}-$index.json").writeText(row.toString())
-                    root.deleteRecursively()
+
                 }
             }
         }
+        projects.deleteRecursively()
         check(failures.isEmpty()) { failures.joinToString("\n") }
     }
 }

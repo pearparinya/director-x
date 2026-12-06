@@ -265,7 +265,7 @@ SILENT: speaker=""; dialogue=""; dialogue_turns=[]; narration=""; all mouths clo
 Never fill unused fields with descriptions, "none", "ไม่มี", "N/A", or stage directions. Put acting in action, never narration. Do not combine dialogue and narration in one scene. flow_prompt must match this mode exactly, without extra spoken lines. Example dialogue fields: {"speaker":"เมย์","dialogue":"ซองนี้ของใครคะ","narration":""}. Example narration fields: {"speaker":"","dialogue":"","narration":"คืนนั้น ความจริงเริ่มปรากฏ"}.
         """.trimIndent()
         val factual=ChannelCatalog.personalCategories.any { it.label==category || it.name==category }
-        val localAuthor = if (spec.optBoolean("kotlin_story")) KotlinStoryAuthor(spec,plannedCount,sceneCount,identityDefinitions,factual) else null
+        val localAuthor = if (spec.optBoolean("kotlin_story")) KotlinStoryAuthor(spec,plannedCount,sceneCount,identityDefinitions,factual,folder) else null
         onCompactRules(speechRules, "Use exactly one audio mode. Preserve exact Thai lines, canonical speakers and ordered dialogue_turns within eight seconds. For exchanges leave speaker/dialogue/narration empty. Narration is external with visible mouths closed. Silent scenes have empty speech fields. Match flow_prompt to the same speech mode and words.")
         val roster = identityRegistry
         val rawBase="""
