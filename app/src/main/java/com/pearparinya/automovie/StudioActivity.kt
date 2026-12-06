@@ -1911,6 +1911,26 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         } }
     }
     private data class UnifiedMasterItem(val name: String,val id: String,val category: String,val file: File?,val open: ()->Unit)
+    private val historicalHumanPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            Thread {
+                val staging = File(cacheDir, "historical_import/" + UUID.randomUUID())
+                val result = runCatching {
+                    check(staging.mkdirs())
+                    val rows = requireNotNull(contentResolver.openInputStream(uri)) { "เปิด ZIP ไม่ได้" }.use {
+                        HistoricalHumanArchive.read(it, staging)
+                    }
+                    rows.size
+                }
+                staging.deleteRecursively()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) result.onSuccess { count ->
+                        notice("ตรวจ ZIP ผ่าน $count รายการ • ยังไม่ได้เขียนคลัง MASTER")
+                    }.onFailure { notice("ตรวจ ZIP ไม่สำเร็จ: " + it.message) }
+                }
+            }.start()
+        }
+    }
     private fun unifiedMasterMenu() {
         runCatching {
             val all=mutableListOf<UnifiedMasterItem>()
@@ -2003,6 +2023,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     },actionParams())
                     panel.addView(actions, 0)
                 }
+                if (category == "มนุษย์") panel.addView(Button(this).apply {
+                    text = "ตรวจ ZIP ก่อนนำเข้า Historical HUMAN"
+                    isAllCaps = false
+                    setOnClickListener {
+                        dialog.dismiss()
+                        historicalHumanPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    }
+                }, 1)
                 if (category == "มนุษย์") panel.addView(Button(this).apply {
                     text = "Export Historical HUMAN ZIP"
                     isAllCaps = false
