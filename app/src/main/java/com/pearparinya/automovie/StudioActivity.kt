@@ -7007,11 +7007,11 @@ $context"""
                 fields.forEach { properties.put(it,JSONObject().put("type","string")) }
                 val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
                 val previous=SocialPostContract.read(socialHistory)
-                val avoid=previous.joinToString("\n") { fields.take(7).joinToString(" | ") { key -> it.optString(key) } }
+                val avoid=previous.take(30).joinToString("\n") { fields.take(7).joinToString(" | ") { key -> it.optString(key) } }
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
-                val answer=client.generate("สร้างเนื้อหาภาษาไทยสำหรับภาพโพสต์นายเปีย บ้านคลองขุด หัวข้อ "+topic+" ขนาด "+(if(size==0) "4:5" else "1:1")+" เลือกเสื้อผ้าได้ทุกรูปแบบตามบริบท ท่าทาง สถานที่ มุมกล้อง แสง และตัวอักษรอย่างสร้างสรรค์ ไม่เปลี่ยนใบหน้า ไม่ทำวิดีโอ ให้ผล JSON ครบทุกช่อง: "+fields.joinToString()+". หลีกเลี่ยงเนื้อหาและองค์ประกอบเดิม: "+avoid,schema)
+                val answer=client.generate("สร้างเนื้อหาภาษาไทยสำหรับภาพโพสต์นายเปีย บ้านคลองขุด หัวข้อ "+topic+" ขนาด "+(if(size==0) "4:5" else "1:1")+" เลือกเสื้อผ้าได้ทุกรูปแบบตามบริบท ท่าทางและสีหน้าสื่อคำคม สถานที่ มุมกล้อง แสง และตัวอักษรไทยอ่านง่ายอย่างสร้างสรรค์ ทุกองค์ประกอบสัมพันธ์กัน แคปชั่นเป็นธรรมชาติพร้อมโพสต์ ไม่เปลี่ยนใบหน้า ไม่ทำวิดีโอ ให้ผล JSON ครบทุกช่อง: "+fields.joinToString()+". หลีกเลี่ยงเนื้อหาและองค์ประกอบเดิม: "+avoid,schema)
                 SocialPostContract.validate(answer,previous)
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
@@ -7026,25 +7026,39 @@ $context"""
         val topic=post.optString("topic")
         val size=post.optInt("size")
         val dimensions=SocialPostContract.dimensions(size)
-        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด\n"+
-            listOf("quote","outfit","pose","location","camera","lighting","typography").joinToString("\n") { it+": "+post.optString(it) }
-        val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)) }
-        val dialog=AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น • "+dimensions)
-            .setView(ScrollView(this).apply { addView(panel) }).setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }.showNavigationDirector { socialPostMenu() }
-        fun action(label: String,run: ()->Unit) { panel.addView(Button(this).apply { text=label; isAllCaps=false; setOnClickListener { run() } }) }
-        val labels=listOf("ชื่อเรื่อง","คำคม","เสื้อผ้า","ท่าทาง","สถานที่","มุมกล้อง","แสง","ตัวอักษร","แคปชั่น","แฮชแท็ก","Facebook SEO","TikTok SEO","YouTube SEO","Instagram SEO")
-        val outputs=socialFields.zip(labels).map { (key,label) -> label to post.optString(key) } + ("คำสั่งสร้างภาพ" to prompt)
-        outputs.forEach { (label,value) ->
-            panel.addView(TextView(this).apply { text=label+"\n"+value; setTextIsSelectable(true) })
-            action("คัดลอก "+label) { copyCommand(value) }
+        val caption=listOf(post.optString("caption"),post.optString("hashtags")).filter { it.isNotBlank() }.joinToString("\n\n")
+        val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
+        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด ไม่สร้างวิดีโอ\n"+
+            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(16),dp(16),dp(16),dp(12))
+            background=backdrop(Color.rgb(7,31,59),navy,cyan)
         }
-        action("คัดลอกทั้งหมด") { copyCommand(outputs.joinToString("\n\n") { it.first+"\n"+it.second }) }
-        action("บันทึกประวัติ") {
-            runCatching { SocialPostContract.save(socialHistory,post) }
-                .onSuccess { Toast.makeText(this,"บันทึกแล้ว",Toast.LENGTH_SHORT).show() }.onFailure { notice("บันทึกไม่สำเร็จ") }
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) })
+            .showNavigationDirector { socialPostMenu() }
+        fun label(value: String, heading: Boolean=false) {
+            panel.addView(TextView(this).apply {
+                text=value; textSize=if(heading) 20f else 16f
+                setTextColor(if(heading) gold else Color.WHITE)
+                if(heading) setTypeface(null,Typeface.BOLD)
+                setTextIsSelectable(!heading)
+                setPadding(0,dp(6),0,dp(10))
+            })
         }
-        action("สร้างใหม่") { dialog.dismiss(); generateSocialPost(topic,size) }
-        action("ส่งภาพพร้อม MASTER") {
+        fun action(value: String, from: Int, to: Int, run: ()->Unit) {
+            panel.addView(Button(this).apply {
+                text=value; isAllCaps=false; textSize=16f; setTextColor(Color.WHITE)
+                minimumHeight=dp(52); backgroundTintList=null
+                background=backdrop(from,to,cyan)
+                setOnClickListener { run() }
+            },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+        }
+        label("ภาพโพสต์และแคปชั่น",true)
+        label(dimensions)
+        label("แคปชั่นพร้อมแฮชแท็ก",true)
+        label(caption)
+        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             runCatching {
                 val master=if(piaIdentityFile.isFile) piaIdentityFile else File(cacheDir,"social_post_original.png").also { target ->
                     assets.open("pia_identity_431.png").use { input -> target.outputStream().use { input.copyTo(it) } }
@@ -7054,10 +7068,14 @@ $context"""
                 require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER ใบหน้าต้นฉบับอ่านไม่ได้" }
                 val refs=listOf("PIA_PRESENTER" to master)
                 val digests=ReferenceSnapshot.capture(refs)
+                copyCommand(caption)
                 dialog.dismiss()
                 shareImageCommand(prompt,refs,lockedMasterDigests=digests)
             }.onFailure { notice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") }
         }
+        action("📋 คัดลอกแคปชั่น",Color.rgb(8,112,164),Color.rgb(5,59,112)) { copyCommand(caption) }
+        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
+        action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
     }
     private fun socialPostHistory() {
         val posts=SocialPostContract.read(socialHistory)
