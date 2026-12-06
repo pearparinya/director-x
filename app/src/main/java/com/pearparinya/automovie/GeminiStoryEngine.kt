@@ -597,7 +597,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                     saved.isFile && runCatching {
                         val old = GeminiStoryFiles.read(saved)
                         old.optString("channel") == story.optString("channel") &&
-                            narrativeFingerprint(old) == fingerprint
+                            similarNarrativeEvents(narrativeFingerprint(old), fingerprint)
                     }.getOrDefault(false)
                 }
                 if (duplicate) warnings.put("พบลำดับเหตุการณ์ซ้ำกับโครงการก่อนหน้าในช่องเดียวกัน")
@@ -800,4 +800,22 @@ internal fun narrativeFingerprint(story: JSONObject): List<String> {
         }
     }
     return events
+}
+
+/** Conservative lexical near-duplicate heuristic, not a semantic embedding model. */
+internal fun similarNarrativeEvents(first: List<String>, second: List<String>): Boolean {
+    if (first.isEmpty() || first.size != second.size) return false
+    if (first == second) return true
+    fun grams(value: String): Set<String> =
+        if (value.length < 3) setOf(value) else value.windowed(3).toSet()
+    return first.zip(second).all { (a, b) ->
+        if (a == b) true
+        else if (minOf(a.length, b.length) < 12) false
+        else {
+            val left = grams(a)
+            val right = grams(b)
+            val union = (left union right).size
+            union > 0 && (left intersect right).size.toDouble() / union >= 0.82
+        }
+    }
 }
