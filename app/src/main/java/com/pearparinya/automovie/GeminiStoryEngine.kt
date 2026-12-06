@@ -101,6 +101,13 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 val backup = File(folder, name + ".repair-original.json")
                 if (!backup.exists()) GeminiStoryFiles.write(backup, value)
                 rows.put(target,repairedScene)
+            } else if(name=="outline.json" && issue.message.orEmpty().startsWith("โครงเรื่องซ้ำ")) {
+                if (attempt >= 3) break
+                attempt++
+                val backup = File(folder, name + ".repair-original.json")
+                if (!backup.exists()) GeminiStoryFiles.write(backup, value)
+                value = generate(prompt + "\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n" +
+                    "The outline repeats an earlier story. Create a genuinely different conflict, opening event, obstacle and resolution. Preserve the requested premise, registered cast, genre and episode count. Do not merely rename characters or titles. Rejected outline:\n" + value.toString(), schema)
             } else if(name=="outline.json" && issue.message.orEmpty().startsWith("ชื่อเรื่อง")) {
                 // Repair only the generated title: do not rewrite the validated plot, cast or episodes.
                 if (attempt >= 3) break
@@ -331,6 +338,25 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val firstPending=File(folder,"EP01_01.json.pending.json")
         val firstAccepted=File(folder,"EP01_01.json")
         val combinedFallback=File(folder,"creative_first_fallback.json")
+        // Only uncommitted creative outlines may change their plot. Existing scene
+        // checkpoints and factual/local author routes are never rewritten.
+        val canRepairOutline = localAuthor == null && !factual && !legacyOutline.isFile &&
+            !folder.listFiles().orEmpty().any { it.name.startsWith("EP") && it.name.endsWith(".json") }
+        val previousOutlines = if (canRepairOutline) {
+            val project = folder.parentFile
+            project?.parentFile?.listFiles().orEmpty().filter { it.isDirectory && it != project }
+                .sortedByDescending { File(it, "story.json").lastModified() }.take(100)
+                .mapNotNull { previous -> runCatching {
+                    val old = GeminiStoryFiles.read(File(previous, "story.json"))
+                    if (old.optString("channel") == channel) outlineEventFingerprint(old) else emptyList()
+                }.getOrNull() }.filter { it.isNotEmpty() }
+        } else emptyList()
+        fun rejectRepeatedOutline(candidate: JSONObject) {
+            val events = outlineEventFingerprint(candidate)
+            require(previousOutlines.none { similarNarrativeEvents(it, events) }) {
+                "โครงเรื่องซ้ำ: เปลี่ยนเป้าหมาย อุปสรรค เหตุการณ์เปิดและบทสรุป โดยรักษาหัวข้อและตัวละครเดิม"
+            }
+        }
         if(localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
             try {
@@ -353,6 +379,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 validateOutline(metadata,plannedCount)
                 StoryTitleGuard.cleanMetadata(metadata,channel)
                 StoryTitleGuard.validate(metadata.getString("title"),channel)
+                rejectRepeatedOutline(metadata)
                 val first=JSONObject().put("scenes",combined.getJSONArray("scenes"))
                 require(first.getJSONArray("scenes").length()==firstSize) { "จำนวนซีนชุดแรกไม่ตรงกับแผน Kotlin" }
                 check()
@@ -373,6 +400,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             validateOutline(it,plannedCount)
             StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)
+            rejectRepeatedOutline(it)
         }
         // Continue from the validated outline automatically, including legacy jobs awaiting approval.
         val eps=outline.getJSONArray("episodes"); val output=JSONArray(); var completed=0
@@ -818,4 +846,20 @@ internal fun similarNarrativeEvents(first: List<String>, second: List<String>): 
             union > 0 && (left intersect right).size.toDouble() / union >= 0.82
         }
     }
+}
+
+/** Compare plot fields rather than titles or publishing metadata. */
+internal fun outlineEventFingerprint(outline: JSONObject): List<String> {
+    val episodes = outline.optJSONArray("episodes") ?: return emptyList()
+    val result = mutableListOf<String>()
+    for (i in 0 until episodes.length()) {
+        val ep = episodes.optJSONObject(i) ?: return emptyList()
+        for (key in listOf("synopsis", "cover_incident", "ending")) {
+            val value = java.text.Normalizer.normalize(ep.optString(key), java.text.Normalizer.Form.NFC)
+                .lowercase(java.util.Locale.ROOT).replace(Regex("[\\p{P}\\p{Z}\\s]+"), "")
+            if (value.isBlank()) return emptyList()
+            result.add(value)
+        }
+    }
+    return result
 }
