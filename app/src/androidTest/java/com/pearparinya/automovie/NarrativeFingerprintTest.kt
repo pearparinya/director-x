@@ -47,4 +47,28 @@ class NarrativeFingerprintTest {
             outlineEventFingerprint(outline("ชื่อใหม่", "พบหลักฐาน", "ช่วยเด็กออกจากอาคาร"))))
         assertTrue(outlineEventFingerprint(outline("ไม่ครบ", "", "เปิดเผยความจริง")).isEmpty())
     }
+
+    @Test fun historyLimitExcludesOtherChannelsAndCurrentProject() {
+        val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "outline-history-" + java.util.UUID.randomUUID())
+        try {
+            val current = java.io.File(root, "current").apply { mkdirs() }
+            fun save(dir: java.io.File, channel: String, opening: String) {
+                dir.mkdirs()
+                java.io.File(dir, "story.json").writeText(
+                    outline("ชื่อ", opening, "เปิดเผยความจริง").put("channel", channel).toString())
+            }
+            save(current, "A", "เรื่องปัจจุบัน")
+            val previous = java.io.File(root, "previous")
+            save(previous, "A", "พบหลักฐาน")
+            java.io.File(previous, "story.json").setLastModified(1000L)
+            repeat(101) { save(java.io.File(root, "other-$it"), "B", "เรื่องช่องอื่น") }
+            java.io.File(root, "broken").apply { mkdirs() }.resolve("story.json").writeText("invalid")
+            assertEquals(listOf(outlineEventFingerprint(outline("ชื่อ", "พบหลักฐาน", "เปิดเผยความจริง"))),
+                previousOutlineHistory(current, "A"))
+            assertEquals(100, previousOutlineHistory(current, "B").size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
