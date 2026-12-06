@@ -103,10 +103,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 rows.put(target,repairedScene)
             } else if(name=="outline.json" && issue.message.orEmpty().startsWith("โครงเรื่องซ้ำ")) {
                 if (attempt >= 3) break
-                attempt++
                 val backup = File(folder, name + ".repair-original.json")
                 if (!backup.exists()) GeminiStoryFiles.write(backup, value)
-                value = generate(prompt + "\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$attempt\n" +
+                val repairAttempt = reserveOutlineRepairAttempt(folder) ?: break
+                attempt++
+                value = generate(prompt + "\nDIRECTOR_INTERNAL_REPAIR_ATTEMPT=$repairAttempt\n" +
                     "The outline repeats an earlier story. Create a genuinely different conflict, opening event, obstacle and resolution. Preserve the requested premise, registered cast, genre and episode count. Do not merely rename characters or titles. Rejected outline:\n" + value.toString(), schema)
             } else if(name=="outline.json" && issue.message.orEmpty().startsWith("ชื่อเรื่อง")) {
                 // Repair only the generated title: do not rewrite the validated plot, cast or episodes.
@@ -873,3 +874,14 @@ internal fun previousOutlineHistory(project: File?, channel: String): List<List<
 internal fun outlineRepairAllowed(folder: File): Boolean =
     !File(folder, "outline.json").exists() &&
         !folder.listFiles().orEmpty().any { it.name.startsWith("EP") && it.name.endsWith(".json") }
+
+/** Persist the retry reservation before the provider call, including across resume. */
+internal fun reserveOutlineRepairAttempt(folder: File): Int? {
+    val ledger = File(folder, "outline-duplicate-retry.json")
+    val used = if (ledger.exists()) GeminiStoryFiles.read(ledger).getInt("attempts") else 0
+    require(used in 0..3) { "Invalid outline repair retry ledger" }
+    if (used == 3) return null
+    val next = used + 1
+    GeminiStoryFiles.write(ledger, JSONObject().put("attempts", next))
+    return next
+}
