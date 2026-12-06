@@ -6973,13 +6973,42 @@ $context"""
             "แคปชั่นประชดประชัน","แคปชั่นความรัก","ชีวิตและชุมชน","ให้กำลังใจ",
             "สาระและข้อคิด","เทศกาลและวันสำคัญ","กำหนดหัวข้อเอง","สุ่มหัวข้ออัตโนมัติ")
         choiceMenu("9. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) }) { index ->
-            choiceMenu("เลือกขนาดภาพ • "+categories[index],listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
-                val dimensions = if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
-                AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น")
-                    .setMessage("นายเปีย บ้านคลองขุด\n"+categories[index]+"\n"+dimensions+"\n\nเลือกหมวดและขนาดแล้ว • ระบบสร้างเนื้อหาและแนบ MASTER ยังอยู่ระหว่างพัฒนา")
-                    .setPositiveButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
-                    .showNavigationDirector { socialPostMenu() }
+            when(index) {
+                10 -> {
+                    val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
+                    AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
+                        .setPositiveButton("ต่อไป") { _,_ ->
+                            val topic=input.text.toString().trim()
+                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
+                        }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
+                        .showNavigationDirector { socialPostMenu() }
+                }
+                11 -> socialPostSize(categories.take(10).random())
+                else -> socialPostSize(categories[index])
             }
+        }
+    }
+    private fun socialPostSize(topic: String) {
+        choiceMenu("เลือกขนาดภาพ • "+topic,listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
+            val dimensions=if(size==0) "4:5 • 1080 × 1350" else "1:1 • 1080 × 1080"
+            runCatching {
+                val master=if(piaIdentityFile.isFile) piaIdentityFile else File(cacheDir,"social_post_original.png").also { target ->
+                    assets.open("pia_identity_431.png").use { input -> target.outputStream().use { input.copyTo(it) } }
+                }
+                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
+                require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER ใบหน้าต้นฉบับอ่านไม่ได้" }
+                val refs=listOf("PIA_PRESENTER" to master)
+                val digests=ReferenceSnapshot.capture(refs)
+                val prompt="สร้างภาพโพสต์จริง 1 ภาพ ขนาด $dimensions หัวข้อ: $topic\\n"+
+                    "ใช้เฉพาะ MASTER ใบหน้าที่แนบของนายเปีย บ้านคลองขุด รักษาเอกลักษณ์ใบหน้าและสีผิว เปลี่ยนชุด ท่าทาง สถานที่และแสงให้เหมาะกับหัวข้อ ภาพถ่ายสมจริง จัดองค์ประกอบใหม่ตามสัดส่วน ไม่ยืดภาพ\\n"+
+                    "สร้างคำคมภาษาไทยที่อ่านง่ายและลายน้ำ นายเปีย บ้านคลองขุด พร้อมแคปชั่น แฮชแท็ก และ SEO สำหรับ Facebook, TikTok, YouTube, Instagram แยกจากภาพ"
+                AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่น")
+                    .setMessage("นายเปีย บ้านคลองขุด\\n$topic\\n$dimensions\\nMASTER ต้นฉบับพร้อมแนบ\\nส่งไปสร้างภาพในแอปภายนอก")
+                    .setPositiveButton("ส่งพร้อม MASTER") { _,_ -> shareImageCommand(prompt,refs,lockedMasterDigests=digests) }
+                    .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }
+                    .showNavigationDirector { socialPostSize(topic) }
+            }.onFailure { notice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") }
         }
     }
     private fun flowSettings() {
