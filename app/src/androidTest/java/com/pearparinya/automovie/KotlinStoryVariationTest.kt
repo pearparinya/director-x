@@ -32,17 +32,20 @@ class KotlinStoryVariationTest {
                 .put("stand_id",if (pia) "ST-013" else "ST-001").put("costume_id",if (pia) "CST-001" else "CST-002")
             val events = mutableSetOf<String>()
             val locations = mutableSetOf<String>()
+            val obstacles = mutableSetOf<String>()
             for (i in 0 until 20) {
                 val spec = JSONObject().put("category_id",category).put("story_situation","การค้นพบพลังครั้งแรก").put("creative_seed","job-$i")
                 fun author() = KotlinStoryAuthor(spec,1,8,listOf(owner),false)
                 val scenes = author().batch(1,1,8).getJSONArray("scenes")
                 events.add(scenes.getJSONObject(5).getString("end_state"))
+                obstacles.add(scenes.getJSONObject(1).getString("end_state"))
                 locations.add(scenes.getJSONObject(0).getString("location"))
                 assertEquals(scenes.getJSONObject(3).toString(),author().batch(1,4,1).getJSONArray("scenes").getJSONObject(0).toString())
                 assertEquals(ownerId,FlowReferencePrompt.people(scenes.getJSONObject(3)).first().getString("stand_owner_id"))
             }
-            assertTrue(events.size > 1)
-            assertTrue(locations.size > 1)
+            assertTrue("Expected at least four distinct resolutions: $events", events.size >= 4)
+            assertTrue("Expected at least four distinct locations: $locations", locations.size >= 4)
+            assertTrue("Expected at least four distinct obstacles: $obstacles", obstacles.size >= 4)
         }
     }
 
