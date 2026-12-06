@@ -609,19 +609,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         // Read-only review: never discard accepted checkpoints or silently change engine mode.
         if (localAuthor == null && !factual) {
             val warnings = story.getJSONArray("quality_review_warnings")
-            val project = folder.parentFile
-            val history = project?.parentFile?.listFiles()?.filter { it.isDirectory && it != project }
-                ?.sortedByDescending { File(it, "story.json").lastModified() }?.take(100).orEmpty()
             val fingerprint = narrativeFingerprint(story)
             if (fingerprint.isNotEmpty()) {
-                val duplicate = history.any { previous ->
-                    val saved = File(previous, "story.json")
-                    saved.isFile && runCatching {
-                        val old = GeminiStoryFiles.read(saved)
-                        old.optString("channel") == story.optString("channel") &&
-                            similarNarrativeEvents(narrativeFingerprint(old), fingerprint)
-                    }.getOrDefault(false)
-                }
+                val history = previousNarrativeHistory(folder.parentFile, story.optString("channel"))
+                val duplicate = history.any { similarNarrativeEvents(it, fingerprint) }
                 if (duplicate) warnings.put("พบลำดับเหตุการณ์ซ้ำกับโครงการก่อนหน้าในช่องเดียวกัน")
             }
         }
@@ -888,3 +879,14 @@ internal fun reserveOutlineRepairAttempt(folder: File): Int? {
 
 internal fun repeatedOutline(events: List<String>, history: List<List<String>>): Boolean =
     history.any { similarNarrativeEvents(it, events) }
+
+/** Final review uses the same channel-scoped history limit as outline review. */
+internal fun previousNarrativeHistory(project: File?, channel: String): List<List<String>> =
+    project?.parentFile?.listFiles().orEmpty().filter { it.isDirectory && it != project }
+        .sortedByDescending { File(it, "story.json").lastModified() }.asSequence()
+        .mapNotNull { previous -> runCatching {
+            val saved = File(previous, "story.json")
+            if (!saved.isFile) return@runCatching emptyList<String>()
+            val old = GeminiStoryFiles.read(saved)
+            if (old.optString("channel") == channel) narrativeFingerprint(old) else emptyList()
+        }.getOrNull() }.filter { it.isNotEmpty() }.take(100).toList()
