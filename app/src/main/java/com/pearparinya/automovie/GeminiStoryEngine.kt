@@ -584,6 +584,25 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val structuralIssues = WholeStoryQualityGate.issues(story, count, sceneCount)
         require(structuralIssues.isEmpty()) { "บทไม่ผ่านตรวจโครงสร้าง: " + structuralIssues.take(6).joinToString("; ") }
         story.put("quality_review_warnings", JSONArray(WholeStoryQualityGate.warnings(story)))
+        // Read-only review: never discard accepted checkpoints or silently change engine mode.
+        if (localAuthor == null && !factual) {
+            val warnings = story.getJSONArray("quality_review_warnings")
+            val project = folder.parentFile
+            val history = project?.parentFile?.listFiles()?.filter { it.isDirectory && it != project }
+                ?.sortedByDescending { File(it, "story.json").lastModified() }?.take(100).orEmpty()
+            val fingerprint = narrativeFingerprint(story)
+            if (fingerprint.isNotEmpty()) {
+                val duplicate = history.any { previous ->
+                    val saved = File(previous, "story.json")
+                    saved.isFile && runCatching {
+                        val old = GeminiStoryFiles.read(saved)
+                        old.optString("channel") == story.optString("channel") &&
+                            narrativeFingerprint(old) == fingerprint
+                    }.getOrDefault(false)
+                }
+                if (duplicate) warnings.put("พบลำดับเหตุการณ์ซ้ำกับโครงการก่อนหน้าในช่องเดียวกัน")
+            }
+        }
         progress(100,"ตรวจบทครบแล้ว พร้อมส่งออก Flow")
         return story
     }
@@ -763,4 +782,22 @@ internal object OrderedSceneWork {
 internal fun deduplicatePromptLines(prompt: String): String {
     val seen=HashSet<String>()
     return prompt.lineSequence().filter { it.isBlank() || seen.add(it) }.joinToString("\n")
+}
+
+
+/** Exact normalized event sequence, independent of title and publishing metadata. */
+internal fun narrativeFingerprint(story: JSONObject): List<String> {
+    val episodes = story.optJSONArray("episodes") ?: return emptyList()
+    val events = mutableListOf<String>()
+    for (e in 0 until episodes.length()) {
+        val scenes = episodes.optJSONObject(e)?.optJSONArray("scenes") ?: return emptyList()
+        for (i in 0 until scenes.length()) {
+            val event = scenes.optJSONObject(i)?.optString("end_state").orEmpty()
+            val normalized = java.text.Normalizer.normalize(event, java.text.Normalizer.Form.NFC)
+                .lowercase(java.util.Locale.ROOT).replace(Regex("[\\p{P}\\p{Z}\\s]+"), "")
+            if (normalized.isBlank()) return emptyList()
+            events.add(normalized)
+        }
+    }
+    return events
 }
