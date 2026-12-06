@@ -7059,23 +7059,52 @@ $context"""
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
-            runCatching {
-                val master=if(piaIdentityFile.isFile) piaIdentityFile else File(cacheDir,"social_post_original.png").also { target ->
-                    assets.open("pia_identity_431.png").use { input -> target.outputStream().use { input.copyTo(it) } }
-                }
-                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
-                require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER ใบหน้าต้นฉบับอ่านไม่ได้" }
-                val refs=listOf("PIA_PRESENTER" to master)
-                val digests=ReferenceSnapshot.capture(refs)
-                copyCommand(caption)
-                dialog.dismiss()
-                shareImageCommand(prompt,refs,lockedMasterDigests=digests)
-            }.onFailure { notice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") }
+            dialog.dismiss()
+            chooseSocialImageApp(post,prompt)
         }
         action("📋 คัดลอกแคปชั่น",Color.rgb(8,112,164),Color.rgb(5,59,112)) { copyCommand(caption) }
         action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
+    }
+    private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
+        val selected=runCatching {
+            val key=prefs.getString(piaChannelMasterKey,"original").orEmpty()
+            val master=piaMasterChoices().firstOrNull { it.first==key && it.second.isFile }?.second
+                ?: error("MASTER ประจำช่องไม่พร้อม กรุณาเลือกใหม่ในเมนู 9")
+            val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+            android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
+            require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER อ่านไม่ได้" }
+            Triple(key,master,MasterLibrary.digest(master.readBytes()))
+        }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
+        val providers=imageProviderOptions(prefs.getString("image_provider","ChatGPT") ?: "ChatGPT")
+        choiceMenu("ส่งสร้างภาพ • MASTER "+piaMasterLabel(selected.first),providers,onCancel={ showSocialPost(post) }) { index ->
+            runCatching {
+                require(prefs.getString(piaChannelMasterKey,"original")==selected.first) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
+                val master=selected.second
+                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
+                val ext=when(bounds.outMimeType) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> error("ชนิดภาพ MASTER ไม่รองรับ") }
+                val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+ext)
+                out.parentFile!!.mkdirs()
+                ReferenceSnapshot.copyVerified(master,out,selected.third)
+                val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
+                val provider=providers[index]
+                val intent=if(provider=="Gemini") buildGeminiImageShareIntent(prompt,arrayListOf(uri)) else buildChatShareIntent(prompt,arrayListOf(uri))
+                val targets=if(provider=="Gemini") listOf("com.google.android.apps.bard") else listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
+                var opened=false
+                for(target in targets) {
+                    try {
+                        grantUriPermission(target,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent(intent).setPackage(target))
+                        opened=true
+                        break
+                    } catch (_: android.content.ActivityNotFoundException) { } catch (_: SecurityException) { }
+                }
+                require(opened) { "ไม่สามารถเปิด "+provider+" กรุณาตรวจการติดตั้งแอป" }
+                prefs.edit().putString("image_provider",provider).apply()
+                copyCommand(prompt)
+            }.onFailure { showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) } }
+        }
     }
     private fun socialPostHistory() {
         val posts=SocialPostContract.read(socialHistory)
