@@ -58,7 +58,7 @@ internal object HistoricalHumanArchive {
                 require(character.matches(Regex("[A-Za-z0-9_-]+")) && physical.matches(Regex("[A-Za-z0-9_-]+")) &&
                     short.isNotBlank() && short.length <= 80 && name.isNotBlank() &&
                     filename.isNotBlank() && filename != "." && filename != ".." &&
-                    filename == File(filename).name && !filename.contains('\\\\')) { "ข้อมูลตัวละครไม่ถูกต้อง: $id" }
+                    filename == File(filename).name && !filename.contains(92.toChar())) { "ข้อมูลตัวละครไม่ถูกต้อง: $id" }
                 val hash = row.getString("sha256")
                 require(hash.matches(Regex("[a-f0-9]{64}")) && source.length() == row.getLong("originalSize") &&
                     source.inputStream().use { com.pearparinya.automovie.stand.StandMasterIntegrity.digest(it) } == hash) { "ขนาดหรือ SHA-256 ไม่ตรง: $character" }
