@@ -33,4 +33,18 @@ class NarrativeFingerprintTest {
         assertFalse(similarNarrativeEvents(a, a.reversed()))
         assertFalse(similarNarrativeEvents(emptyList(), emptyList()))
     }
+
+    private fun outline(title: String, opening: String, ending: String): JSONObject =
+        JSONObject().put("title", title).put("episodes", JSONArray().put(
+            JSONObject().put("synopsis", "นักรบตรวจสอบหลักฐานในหอจดหมายเหตุ")
+                .put("cover_incident", opening).put("ending", ending)))
+
+    @Test fun outlineComparisonIgnoresTitleButRequiresPlotChange() {
+        val original = outlineEventFingerprint(outline("เดิม", "พบหลักฐาน", "เปิดเผยความจริง"))
+        assertTrue(similarNarrativeEvents(original,
+            outlineEventFingerprint(outline("ชื่อใหม่", "พบ หลักฐาน!", "เปิดเผยความจริง"))))
+        assertFalse(similarNarrativeEvents(original,
+            outlineEventFingerprint(outline("ชื่อใหม่", "พบหลักฐาน", "ช่วยเด็กออกจากอาคาร"))))
+        assertTrue(outlineEventFingerprint(outline("ไม่ครบ", "", "เปิดเผยความจริง")).isEmpty())
+    }
 }
