@@ -347,7 +347,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         } else emptyList()
         fun rejectRepeatedOutline(candidate: JSONObject) {
             val events = outlineEventFingerprint(candidate)
-            require(previousOutlines.none { similarNarrativeEvents(it, events) }) {
+            require(!repeatedOutline(events, previousOutlines)) {
                 "โครงเรื่องซ้ำ: เปลี่ยนเป้าหมาย อุปสรรค เหตุการณ์เปิดและบทสรุป โดยรักษาหัวข้อและตัวละครเดิม"
             }
         }
@@ -885,3 +885,6 @@ internal fun reserveOutlineRepairAttempt(folder: File): Int? {
     GeminiStoryFiles.write(ledger, JSONObject().put("attempts", next))
     return next
 }
+
+internal fun repeatedOutline(events: List<String>, history: List<List<String>>): Boolean =
+    history.any { similarNarrativeEvents(it, events) }
