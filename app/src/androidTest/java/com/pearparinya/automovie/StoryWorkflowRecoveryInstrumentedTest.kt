@@ -9,6 +9,10 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StoryWorkflowRecoveryInstrumentedTest {
+    @Test fun kotlinProductionMatrixBothChannels() {
+        KotlinProductionMatrix.verify()
+    }
+
     @Test fun posterMenuUsesArchivedTravelLocationBothChannelsAndRatios() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("stand_projects", 0)
