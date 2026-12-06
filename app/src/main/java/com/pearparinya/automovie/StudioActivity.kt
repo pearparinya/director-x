@@ -2405,7 +2405,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun adoptGeminiProject(incoming: Intent?) {
         val id=incoming?.getStringExtra("gemini_project") ?: return
-        if(Regex("[a-zA-Z0-9-]+").matches(id) && File(base,"$id/gemini_job/spec.json").isFile) prefs.edit().putString("project",id).apply()
+        if(!Regex("[a-zA-Z0-9-]+").matches(id)) return
+        // A notification for an older job must not replace a newer pending project.
+        val pending=prefs.getString("pending_kotlin_project",null)
+        if(pending!=null) {
+            if(pending==id) reconcilePendingKotlinProject()
+            return
+        }
+        if(File(base,"$id/gemini_job/spec.json").isFile && File(base,"$id/story.json").isFile)
+            prefs.edit().putString("project",id).commit()
     }
     private fun receiveProductLink(incoming: Intent?) {
         if (incoming?.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
