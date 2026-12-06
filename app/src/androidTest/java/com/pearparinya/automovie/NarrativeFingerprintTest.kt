@@ -1,0 +1,27 @@
+package com.pearparinya.automovie
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class NarrativeFingerprintTest {
+    private fun story(title: String, vararg events: String): JSONObject {
+        val scenes = JSONArray()
+        events.forEach { scenes.put(JSONObject().put("end_state", it)) }
+        return JSONObject().put("title", title).put("episodes",
+            JSONArray().put(JSONObject().put("scenes", scenes)))
+    }
+
+    @Test fun renamedStoryStillMatches() {
+        assertEquals(narrativeFingerprint(story("เรื่องแรก", "พบ หลักฐาน!", "เปิดประตู")),
+            narrativeFingerprint(story("เรื่องใหม่", "พบหลักฐาน", "เปิดประตู")))
+    }
+
+    @Test fun changedEventsAndOrderDoNotMatch() {
+        val original = narrativeFingerprint(story("เดิม", "พบหลักฐาน", "เปิดประตู"))
+        assertNotEquals(original, narrativeFingerprint(story("เดิม", "พบหลักฐาน", "ช่วยคน")))
+        assertNotEquals(original, narrativeFingerprint(story("เดิม", "เปิดประตู", "พบหลักฐาน")))
+        assertTrue(narrativeFingerprint(story("ไม่ครบ", "พบหลักฐาน", "")).isEmpty())
+    }
+}
