@@ -150,7 +150,7 @@ internal class SocialIntelligence(private val context:Context) {
                 val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
                 val response=try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
                     // Only bounded failover for authentication/model availability, never quota.
-                    if(stopped() || fallbackUsed || selection("writer")!="auto" || modelChoice("writer").isNotBlank() || e.status !in listOf(401,403,404)) throw e
+                    if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("writer"),modelChoice("writer"))) throw e
                     val replacement=route("writer",excludedProviders=setOf(writer.provider))
                     val nextReviewer=route("reviewer",replacement)
                     writer=replacement; reviewer=nextReviewer; fallbackUsed=true
@@ -215,4 +215,9 @@ internal object SocialReviewContract {
         while(out.length()<3) out.put(JSONObject())
         return JSONObject().put("candidates",out)
     }
+}
+
+internal object SocialFallbackPolicy {
+    fun allowed(status:Int,cancelled:Boolean,alreadyUsed:Boolean,selection:String,model:String):Boolean =
+        !cancelled && !alreadyUsed && selection=="auto" && model.isBlank() && status in setOf(401,403,404)
 }
