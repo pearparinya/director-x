@@ -236,4 +236,13 @@ class SocialPostContractTest {
         assertTrue(runCatching { SocialPostContract.selectEditorialCandidate(alternatives(goodEditorial()),emptyList()) }.isFailure)
         assertEquals(1335,SocialPostContract.auditReport(emptyList(),1335).getInt("targetBuild"))
     }
+    @Test fun conceptualParaphraseAcrossCategoriesAndDistinctAlternatives() {
+        val old=post("เงินหาใหม่ได้ แต่เวลาที่หมดไปไม่มีวันได้คืน").put("caption","อย่าลืมใช้ชีวิตในวันนี้")
+        val newer=post("วันคืนผ่านไปแล้วไม่อาจย้อนกลับ").put("caption","เก็บช่วงชีวิตที่มีไว้ให้ดี")
+        assertTrue(SocialPostContract.repeatsMeaning(newer,listOf(old)))
+        assertFalse(SocialPostContract.repeatsMeaning(post("เวลาพักคือสิ่งจำเป็น"),listOf(old)))
+        val good=goodEditorial()
+        val result=SocialPostContract.selectEditorialCandidate(alternatives(good,good,good),emptyList())
+        assertEquals(1,result.getInt("editorialAccepted"))
+    }
 }
