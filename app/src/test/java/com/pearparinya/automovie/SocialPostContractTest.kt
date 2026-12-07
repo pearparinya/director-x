@@ -146,6 +146,69 @@ class SocialPostContractTest {
                 post("คำคมใหม่!")
             }
         }.isFailure)
-        assertEquals(1,calls)
+        assertEquals(2,calls)
+    }
+    @Test fun wifiParaphrasesAcrossCategoriesAreRejected() {
+        val old=post("ไม่มี Wi-Fi แต่มีสัญญาณหัวเราะฟรี").put("caption","หัวเราะฟรีทุกวัน")
+        val newer=post("สัญญาณ Wi-Fi ขาด เรามีรอยยิ้มแทน").put("caption","ยิ้มได้ทุกเช้า")
+        assertTrue(SocialPostContract.isNearDuplicate(newer,listOf(old)))
+    }
+    @Test fun fifteenCategoriesAndHundredPlanningCases() {
+        val topics=SocialPostContract.shareCategories
+        assertEquals(15,topics.distinct().size)
+        val history=mutableListOf<JSONObject>()
+        repeat(100) { n ->
+            val topic=topics[n%topics.size]
+            val theme=SocialPostContract.plannedTheme(topic,history)
+            assertTrue(theme.isNotBlank())
+            assertFalse(history.take(30).any { it.optString("creativeTheme")==theme })
+            history.add(0,post("กรณีทดสอบ "+n).put("topic",topic).put("creativeTheme",theme))
+        }
+        assertEquals(100,history.size)
+    }
+    @Test fun engagementDistinguishesMissingAndZeroAndPersists() {
+        val topic=SocialPostContract.shareCategories.first()
+        val value=post().put("topic",topic)
+        assertNull(SocialPostContract.shareRate(listOf(value),topic))
+        SocialPostContract.recordEngagement(value,100,5,0,1)
+        assertEquals(0.0,SocialPostContract.shareRate(listOf(value),topic)!!,0.00001)
+        SocialPostContract.recordEngagement(value,100,5,10,1)
+        val dir=folder.newFolder()
+        SocialPostContract.save(dir,value)
+        val saved=SocialPostContract.read(dir)
+        assertEquals(0.1,SocialPostContract.shareRate(saved,topic)!!,0.00001)
+        assertEquals("manual",saved.single().getJSONObject("engagement").getString("source"))
+        assertTrue(runCatching { SocialPostContract.recordEngagement(value,-1,0,0,0) }.isFailure)
+    }
+    @Test fun editorialHeuristicAndEmotionAreNotEngagementForecast() {
+        val good=post("บางวันแค่กลับบ้านได้กินข้าวพร้อมกันก็มีความสุข").put("caption","เวลาที่ได้อยู่กับครอบครัวมีความหมายเสมอ")
+        val bait=JSONObject(good.toString()).put("caption","กดแชร์ด่วนเพื่อความโชคดี")
+        assertTrue(SocialPostContract.editorialScore(good)>SocialPostContract.editorialScore(bait))
+        assertTrue(SocialPostContract.emotionDirection(SocialPostContract.shareCategories[8]).contains("ขบขัน"))
+        assertTrue(SocialPostContract.emotionDirection(SocialPostContract.shareCategories[5]).contains("อบอุ่น"))
+        repeat(100) { n ->
+            assertTrue(SocialPostContract.smartCategory(listOf(good),kotlin.random.Random(n)) in SocialPostContract.shareCategories)
+        }
+    }
+    @Test fun auditReportCountsUniqueValidRowsAndExcludesSecrets() {
+        val rows=(0 until 100).map { index ->
+            post("คำคมทดสอบ "+index).put("auditIndex",index)
+                .put("topic",SocialPostContract.shareCategories[index%15])
+                .put("engine","Hybrid").put("qualityValidated",true)
+                .put("creativeCalls",1).put("auditProvider","test fixture")
+                .put("apiKey","never export").put("MASTER","private")
+        }
+        val complete=SocialPostContract.auditReport(rows)
+        assertEquals(100,complete.getInt("acceptedCount"))
+        assertTrue(complete.getBoolean("complete"))
+        assertEquals(15,complete.getJSONObject("categoryCounts").length())
+        assertEquals("pending",complete.getString("editorialReview"))
+        assertFalse(complete.toString().contains("never export"))
+        assertFalse(complete.getJSONArray("posts").getJSONObject(0).has("MASTER"))
+        val invalid=JSONObject(rows[0].toString()).put("topic","wrong")
+        val partial=SocialPostContract.auditReport(rows.dropLast(1)+rows[0]+invalid)
+        assertEquals(99,partial.getInt("acceptedCount"))
+        assertEquals(2,partial.getInt("invalidOrDuplicateRows"))
+        assertFalse(partial.getBoolean("complete"))
     }
 }

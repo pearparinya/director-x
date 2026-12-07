@@ -533,6 +533,9 @@ class StudioActivity : AppCompatActivity() {
                 dialog.setOnDismissListener { handler.removeCallbacks(updater) }
             }
         }
+        if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
+            text="● Hybrid • Kotlin + AI • กำลังใช้งาน"; textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+        })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
         })
@@ -6960,22 +6963,24 @@ $context"""
 
     }
     private fun socialPostMenu() {
-        val categories = SocialPostContract.categories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin • Offline" else "Hybrid"))) { index ->
+        val categories = SocialPostContract.shareCategories
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์")) { index ->
             when(index) {
-                12 -> socialPostHistory()
-                13 -> choiceMenu("โหมดสร้างเนื้อหา",SocialPostContract.modeChoices(prefs.getBoolean("social_local_mode",true)),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
-                10 -> {
+                17 -> socialPostHistory()
+                18 -> socialPostStats()
+                15 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
                         .setPositiveButton("ต่อไป") { _,_ ->
                             val topic=input.text.toString().trim()
-                            if(topic.isBlank()) socialPostMenu() else socialPostSize(SocialPostContract.topic(10,topic))
+                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
                         }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
                         .showNavigationDirector { socialPostMenu() }
                 }
-                11 -> socialPostSize(SocialPostContract.topic(11,randomIndex=(0..9).random()))
-                else -> socialPostSize(SocialPostContract.topic(index))
+                16 -> {
+                    socialPostSize(SocialPostContract.smartCategory(SocialPostContract.read(socialHistory)))
+                }
+                else -> socialPostSize(categories[index])
             }
         }
     }
@@ -6987,17 +6992,6 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
-        if(prefs.getBoolean("social_local_mode",true)) {
-            runCatching {
-                val previous=SocialPostContract.read(socialHistory)
-                LocalSocialCaption.generate(topic,previous).put("topic",topic).put("size",size)
-                    .put("id",UUID.randomUUID().toString()).put("engine","Kotlin")
-                    .also { SocialPostContract.save(socialHistory,it) }
-            }.onSuccess { showSocialPost(it) }.onFailure {
-                showMenuNotice(it.message ?: "สร้างเนื้อหาไม่สำเร็จ") { socialPostMenu() }
-            }
-            return
-        }
         val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
             ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -7091,10 +7085,6 @@ $context"""
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         label("ภาพโพสต์และแคปชั่น",true)
-        label(SocialPostContract.engineLabel(post))
-        if(post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated")) {
-            label("Kotlin ตรวจสอบโครงสร้างแล้ว • AI creative calls: "+post.optInt("creativeCalls"))
-        }
         label(dimensions)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
@@ -7105,6 +7095,127 @@ $context"""
         label(caption)
         action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
+        panel.addView(TextView(this).apply {
+            text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
+            textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
+        })
+    }
+    private fun socialPostStats() {
+        val posts=SocialPostContract.read(socialHistory)
+        val counts=SocialPostContract.shareCategories.map { category ->
+            val rate=SocialPostContract.shareRate(posts,category)
+            category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
+        }
+        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)","ดูและส่งออกผล Live AI Audit")
+        choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
+            if(index==0) {
+                if(posts.isEmpty()) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostStats() }
+                else choiceMenu("เลือกโพสต์เพื่อบันทึกยอด",posts.map { it.optString("title") },onCancel={ socialPostStats() }) { editSocialEngagement(posts[it]) }
+            } else if(index==2) confirmSocialAudit() else if(index==3) socialAuditResults() else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
+        }
+    }
+    private fun socialAuditResults() {
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1334")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts)
+        val count=report.getInt("acceptedCount")
+        val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
+            posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
+        choiceMenu("ผล Live AI Audit",options,onCancel={ socialPostStats() }) { index ->
+            when(index) {
+                0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
+                1 -> runCatching {
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1334.json")
+                    check(export.parentFile!!.mkdirs())
+                    export.writeText(report.toString(2),Charsets.UTF_8)
+                    val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
+                    val intent=Intent(Intent.ACTION_SEND).apply {
+                        type="application/json"; putExtra(Intent.EXTRA_STREAM,uri)
+                        clipData=ClipData.newUri(contentResolver,"Live AI Audit",uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent,"ส่งออกผล Live AI Audit"))
+                }.onFailure { showMenuNotice(it.message ?: "ส่งออกไม่สำเร็จ") { socialAuditResults() } }
+                else -> {
+                    val post=posts[index-2]
+                    showMenuNotice(listOf("หมวด: "+post.optString("topic"),"คำคม: "+post.optString("quote"),"แคปชั่น: "+post.optString("caption"),"แนวคิด: "+post.optString("creativeTheme"),"สถานที่: "+post.optString("location"),"ท่าทาง: "+post.optString("pose"),"คะแนนรูปแบบ: "+post.optInt("editorialScore"),"AI creative calls: "+post.optInt("creativeCalls")).joinToString("\n\n")) { socialAuditResults() }
+                }
+            }
+        }
+    }
+    private fun confirmSocialAudit() {
+        AlertDialog.Builder(this).setTitle("ทดสอบ Hybrid 100 โพสต์")
+            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 200 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
+            .setPositiveButton("เริ่ม / ทำต่อ") { _,_ -> runSocialAudit() }
+            .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }.showNavigationDirector { socialPostStats() }
+    }
+    private fun runSocialAudit() {
+        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
+            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
+        val directory=File(filesDir,"social_audit_1334").apply { mkdirs() }
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val dialog=AlertDialog.Builder(this).setTitle("Hybrid • Live AI Audit").setView(message)
+            .setNegativeButton("หยุด",null).showNavigationDirector { socialPostStats() }
+        dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
+        Thread {
+            val outcome=runCatching {
+                val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
+                val properties=JSONObject()
+                socialFields.forEach { properties.put(it,JSONObject().put("type","string")) }
+                val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(socialFields))
+                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                active.set(client)
+                val done=history.map { it.optInt("auditIndex",-1) }.toSet()
+                for(index in 0 until 100) {
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    if(index in done) continue
+                    val topic=SocialPostContract.shareCategories[index%15]
+                    runOnUiThread { if(dialog.isShowing) message.text="ผ่าน "+history.size+"/100 • "+topic }
+                    val answer=SocialPostContract.generateHybrid(topic,index%2,history,{ stopped.get() }) { brief -> client.generate(brief,schema) }
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
+                        .put("auditIndex",index).put("auditProvider",provider.label)
+                    SocialPostContract.save(directory,answer)
+                    history.add(0,answer)
+                }
+                history.size
+            }
+            runOnUiThread {
+                if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                active.set(null); dialog.dismiss()
+                outcome.onSuccess { showMenuNotice("สร้างผ่านเกณฑ์อัตโนมัติ "+it+"/100 โพสต์ • ยังต้องตรวจคุณภาพภาษาและความหมายด้วยคน") { socialAuditResults() } }
+                    .onFailure { showMenuNotice("หยุดการทดสอบ: "+(it.message?.take(180) ?: "ไม่สำเร็จ")+" • ผลที่บันทึกไว้ยังอยู่") { socialPostStats() } }
+            }
+        }.start()
+    }
+    private fun editSocialEngagement(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val previous=post.optJSONObject("engagement")
+        val keys=listOf("reach","likes","shares","comments")
+        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น").mapIndexed { index, label ->
+            panel.addView(TextView(this).apply { text=label; textSize=14f })
+            EditText(this).apply {
+                inputType=android.text.InputType.TYPE_CLASS_NUMBER
+                hint=label
+                if(previous?.has(keys[index])==true) setText(previous.optLong(keys[index]).toString())
+                panel.addView(this)
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("บันทึกผลตอบรับจริง (กรอกเอง)")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }
+            .showNavigationDirector { socialPostStats() }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val values=fields.map { it.text.toString().toLongOrNull() ?: error("กรุณากรอกทุกช่องเป็นตัวเลข") }
+                val updated=SocialPostContract.recordEngagement(JSONObject(post.toString()),values[0],values[1],values[2],values[3])
+                SocialPostContract.save(socialHistory,updated)
+            }.onSuccess { dialog.dismiss(); socialPostStats() }.onFailure {
+                fields.first().error=it.message ?: "บันทึกไม่สำเร็จ"
+            }
+        }
     }
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val selected=runCatching {
