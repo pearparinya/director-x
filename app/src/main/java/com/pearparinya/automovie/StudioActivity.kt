@@ -7031,17 +7031,14 @@ $context"""
         storyUiHandler.post(timer)
         Thread {
             val result=runCatching {
-                val fields=socialFields
-                val properties=JSONObject()
-                fields.forEach { properties.put(it,JSONObject().put("type","string")) }
-                val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
+                val schema=SocialPostContract.editorialSchema()
                 val previous=SocialPostContract.read(socialHistory)
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 val answer=SocialPostContract.generateHybrid(topic,size,previous,{ stopped.get() }) { brief ->
-                    runOnUiThread { if(progress.isShowing) stage.text="AI กำลังสร้างเนื้อหา" }
-                    client.generate(brief,schema).also { runOnUiThread { if(progress.isShowing) stage.text="Kotlin กำลังตรวจสอบคุณภาพ" } }
+                    runOnUiThread { if(progress.isShowing) stage.text="AI กำลังสร้าง 3 ทางเลือก" }
+                    client.generate(brief,schema).also { runOnUiThread { if(progress.isShowing) stage.text="Kotlin กำลังคัดเลือกและตรวจคุณภาพ" } }
                 }
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
@@ -7116,8 +7113,8 @@ $context"""
         }
     }
     private fun socialAuditResults() {
-        val posts=SocialPostContract.read(File(filesDir,"social_audit_1334")).sortedBy { it.optInt("auditIndex",-1) }
-        val report=SocialPostContract.auditReport(posts)
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1335")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts,1335)
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
@@ -7125,7 +7122,7 @@ $context"""
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
-                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1334.json")
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1335.json")
                     check(export.parentFile!!.mkdirs())
                     export.writeText(report.toString(2),Charsets.UTF_8)
                     val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
@@ -7152,7 +7149,7 @@ $context"""
     private fun runSocialAudit() {
         val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
             ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
-        val directory=File(filesDir,"social_audit_1334").apply { mkdirs() }
+        val directory=File(filesDir,"social_audit_1335").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
@@ -7162,9 +7159,7 @@ $context"""
         Thread {
             val outcome=runCatching {
                 val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
-                val properties=JSONObject()
-                socialFields.forEach { properties.put(it,JSONObject().put("type","string")) }
-                val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(socialFields))
+                val schema=SocialPostContract.editorialSchema()
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
