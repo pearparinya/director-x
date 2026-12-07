@@ -41,7 +41,7 @@ internal class SocialIntelligence(private val context:Context) {
         for(provider in order) {
             val candidates=all.filter { it.provider==provider }
             // Do not switch project/provider to bypass a known quota limit.
-            if(candidates.any { blocked(it) }) throw IllegalStateException("API อยู่ระหว่างพักตามโควตา กรุณาลองภายหลัง")
+            if(candidates.isNotEmpty() && routes().filter { it.provider==provider }.any { blocked(it) }) throw IllegalStateException("API อยู่ระหว่างพักตามโควตา กรุณาลองภายหลัง")
             if(candidates.isNotEmpty()) {
                 val cursor=prefs.getInt("cursor_"+role,0)
                 val picked=candidates[Math.floorMod(cursor,candidates.size)]
@@ -74,8 +74,10 @@ internal class SocialIntelligence(private val context:Context) {
                         if(route.slot>0) GeminiPacing.keyCooldownMillis(secret) else 0L)
                     prefs.edit().putLong("cooldown_"+route.provider.id+"_"+route.slot,until).apply()
                     // A Gemini quota failure pauses the entire social Gemini route group.
-                    if(route.slot>0) routes().filter { it.slot>0 }.forEach {
-                        prefs.edit().putLong("cooldown_gemini_"+it.slot,until).apply()
+                    if(route.slot>0) {
+                        val edit=prefs.edit()
+                        (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
+                        edit.apply()
                     }
                 }
                 throw e
@@ -120,9 +122,11 @@ internal object SocialReviewContract {
         val passed=mutableListOf<JSONObject>()
         for(i in 0 until reviews.length()) {
             val row=reviews.optJSONObject(i) ?: throw IllegalArgumentException("ผลตรวจผิดรูปแบบ")
-            val index=row.optInt("index",-1)
+            val rawIndex=row.opt("index")
+            require(rawIndex is Number && rawIndex.toDouble()==rawIndex.toInt().toDouble())
+            val index=rawIndex.toInt()
             require(index in 0..2 && seen.add(index))
-            require(row.opt("fatal") is Boolean && row.optString("reason").isNotBlank())
+            require(row.opt("fatal") is Boolean && row.opt("reason") is String && row.optString("reason").isNotBlank())
             val scores=row.optJSONObject("scores") ?: throw IllegalArgumentException("คะแนนไม่ครบ")
             var total=0
             weights.forEach { (k,max) ->
