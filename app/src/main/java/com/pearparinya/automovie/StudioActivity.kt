@@ -7049,7 +7049,7 @@ $context"""
         progress.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         val timer=object: Runnable { override fun run() {
             if(!progress.isShowing) return
-            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที"
+            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,1000)
         } }
         storyUiHandler.post(timer)
