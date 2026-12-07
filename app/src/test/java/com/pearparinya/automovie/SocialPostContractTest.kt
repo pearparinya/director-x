@@ -108,13 +108,15 @@ class SocialPostContractTest {
         assertTrue(SocialPostContract.engineLabel(value.put("engine","Kotlin")).contains("Kotlin"))
         assertTrue(SocialPostContract.engineLabel(value.put("engine","AI")).contains("AI"))
     }
+    private fun alternatives(vararg rows:JSONObject)=JSONObject().put("candidates",org.json.JSONArray(rows.toList()))
+    private fun goodEditorial()=post("อย่ามัวแต่หาเงินจนลืมแบ่งเวลาให้คนที่รัก").put("caption","กลับบ้านไปกินข้าวด้วยกันบ้าง ความสุขบางอย่างไม่ต้องใช้เงิน")
     @Test fun hybridPlansBeforeOneCreativeCall() {
         var calls=0
         val result=SocialPostContract.generateHybrid("คำคมชีวิต",0,emptyList(),{false}) { brief ->
             calls++
             assertTrue(brief.contains("Kotlin วางแผนก่อนเรียก AI"))
             assertTrue(brief.contains("ตัวอย่างแนวคิดจากคลังภายใน"))
-            post("ความสุขเกิดจากการลงมือทำ")
+            alternatives(post("มองดูนาฬิกาเองบ้าง"),goodEditorial(),post("ความสุขคือพลังแห่งความสุข"))
         }
         assertEquals(1,calls)
         assertEquals("Hybrid",result.getString("engine"))
@@ -143,7 +145,7 @@ class SocialPostContractTest {
         assertTrue(runCatching {
             SocialPostContract.generateHybrid("หัวข้อเฉพาะ",0,listOf(post("คำคมใหม่")),{false}) {
                 calls++
-                post("คำคมใหม่!")
+                alternatives(post("คำคมใหม่!"),post("คำคมใหม่!"),post("คำคมใหม่!"))
             }
         }.isFailure)
         assertEquals(2,calls)
@@ -210,5 +212,37 @@ class SocialPostContractTest {
         assertEquals(99,partial.getInt("acceptedCount"))
         assertEquals(2,partial.getInt("invalidOrDuplicateRows"))
         assertFalse(partial.getBoolean("complete"))
+    }
+    @Test fun ownerClockRegressionRejectedAndValidAlternativeSelected() {
+        val bad=post("เมื่อเราตั้งเป้าหมายไว้สูง อย่าลืมมองดูนาฬิกาเองบ้าง เวลาที่เสียไปก็เป็นบทเรียนของชีวิตที่แท้จริง")
+            .put("caption","ทำงานหนักและตั้งเป้าหมายให้ชีวิตมีคุณค่า")
+        assertTrue(SocialPostContract.editorialIssues(bad).contains("สำนวนไทยผิดธรรมชาติ"))
+        val chosen=SocialPostContract.selectEditorialCandidate(alternatives(bad,goodEditorial(),post("หัวเราะจนฟ้าเต็ม")),emptyList())
+        assertEquals(goodEditorial().getString("quote"),chosen.getString("quote"))
+        assertEquals(1,chosen.getInt("editorialAccepted"))
+    }
+    @Test fun editorialAllInvalidRetriesExactlyTwice() {
+        var calls=0
+        val bad=post("อย่าลืมมองดูนาฬิกาเองบ้าง")
+        assertTrue(runCatching {
+            SocialPostContract.generateHybrid("หัวข้อเฉพาะ",0,emptyList(),{false}) {
+                calls++
+                alternatives(bad,bad,bad)
+            }
+        }.isFailure)
+        assertEquals(2,calls)
+    }
+    @Test fun malformedCandidateEnvelopeRejected() {
+        assertTrue(runCatching { SocialPostContract.selectEditorialCandidate(alternatives(goodEditorial()),emptyList()) }.isFailure)
+        assertEquals(1335,SocialPostContract.auditReport(emptyList(),1335).getInt("targetBuild"))
+    }
+    @Test fun conceptualParaphraseAcrossCategoriesAndDistinctAlternatives() {
+        val old=post("เงินหาใหม่ได้ แต่เวลาที่หมดไปไม่มีวันได้คืน").put("caption","อย่าลืมใช้ชีวิตในวันนี้")
+        val newer=post("วันคืนผ่านไปแล้วไม่อาจย้อนกลับ").put("caption","เก็บช่วงชีวิตที่มีไว้ให้ดี")
+        assertTrue(SocialPostContract.repeatsMeaning(newer,listOf(old)))
+        assertFalse(SocialPostContract.repeatsMeaning(post("เวลาพักคือสิ่งจำเป็น"),listOf(old)))
+        val good=goodEditorial()
+        val result=SocialPostContract.selectEditorialCandidate(alternatives(good,good,good),emptyList())
+        assertEquals(1,result.getInt("editorialAccepted"))
     }
 }
