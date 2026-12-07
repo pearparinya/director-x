@@ -166,4 +166,28 @@ class SocialPostContractTest {
         }
         assertEquals(100,history.size)
     }
+    @Test fun engagementDistinguishesMissingAndZeroAndPersists() {
+        val topic=SocialPostContract.shareCategories.first()
+        val value=post().put("topic",topic)
+        assertNull(SocialPostContract.shareRate(listOf(value),topic))
+        SocialPostContract.recordEngagement(value,100,5,0,1)
+        assertEquals(0.0,SocialPostContract.shareRate(listOf(value),topic)!!,0.00001)
+        SocialPostContract.recordEngagement(value,100,5,10,1)
+        val dir=folder.newFolder()
+        SocialPostContract.save(dir,value)
+        val saved=SocialPostContract.read(dir)
+        assertEquals(0.1,SocialPostContract.shareRate(saved,topic)!!,0.00001)
+        assertEquals("manual",saved.single().getJSONObject("engagement").getString("source"))
+        assertTrue(runCatching { SocialPostContract.recordEngagement(value,-1,0,0,0) }.isFailure)
+    }
+    @Test fun editorialHeuristicAndEmotionAreNotEngagementForecast() {
+        val good=post("บางวันแค่กลับบ้านได้กินข้าวพร้อมกันก็มีความสุข").put("caption","เวลาที่ได้อยู่กับครอบครัวมีความหมายเสมอ")
+        val bait=JSONObject(good.toString()).put("caption","กดแชร์ด่วนเพื่อความโชคดี")
+        assertTrue(SocialPostContract.editorialScore(good)>SocialPostContract.editorialScore(bait))
+        assertTrue(SocialPostContract.emotionDirection(SocialPostContract.shareCategories[8]).contains("ขบขัน"))
+        assertTrue(SocialPostContract.emotionDirection(SocialPostContract.shareCategories[5]).contains("อบอุ่น"))
+        repeat(100) { n ->
+            assertTrue(SocialPostContract.smartCategory(listOf(good),kotlin.random.Random(n)) in SocialPostContract.shareCategories)
+        }
+    }
 }
