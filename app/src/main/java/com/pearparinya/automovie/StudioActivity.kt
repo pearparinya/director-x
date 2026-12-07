@@ -6978,9 +6978,7 @@ $context"""
                         .showNavigationDirector { socialPostMenu() }
                 }
                 16 -> {
-                    val recent=SocialPostContract.read(socialHistory).take(15)
-                    val counts=categories.associateWith { category -> recent.count { it.optString("topic")==category } }
-                    socialPostSize(categories.filter { counts[it]==counts.values.minOrNull() }.random())
+                    socialPostSize(SocialPostContract.smartCategory(SocialPostContract.read(socialHistory)))
                 }
                 else -> socialPostSize(categories[index])
             }
@@ -7099,13 +7097,50 @@ $context"""
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
     }
     private fun socialPostStats() {
         val posts=SocialPostContract.read(socialHistory)
-        val counts=SocialPostContract.shareCategories.map { category -> category+" : "+posts.count { it.optString("topic")==category }+" โพสต์" }
-        showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\n"+counts.joinToString("\n")+"\nยังไม่มีข้อมูลยอดเข้าถึงหรือยอดแชร์จริง") { socialPostMenu() }
+        val counts=SocialPostContract.shareCategories.map { category ->
+            val rate=SocialPostContract.shareRate(posts,category)
+            category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
+        }
+        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์")
+        choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
+            if(index==0) {
+                if(posts.isEmpty()) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostStats() }
+                else choiceMenu("เลือกโพสต์เพื่อบันทึกยอด",posts.map { it.optString("title") },onCancel={ socialPostStats() }) { editSocialEngagement(posts[it]) }
+            } else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
+        }
+    }
+    private fun editSocialEngagement(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val previous=post.optJSONObject("engagement")
+        val keys=listOf("reach","likes","shares","comments")
+        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น").mapIndexed { index, label ->
+            panel.addView(TextView(this).apply { text=label; textSize=14f })
+            EditText(this).apply {
+                inputType=android.text.InputType.TYPE_CLASS_NUMBER
+                hint=label
+                if(previous?.has(keys[index])==true) setText(previous.optLong(keys[index]).toString())
+                panel.addView(this)
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("บันทึกผลตอบรับจริง (กรอกเอง)")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }
+            .showNavigationDirector { socialPostStats() }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val values=fields.map { it.text.toString().toLongOrNull() ?: error("กรุณากรอกทุกช่องเป็นตัวเลข") }
+                val updated=SocialPostContract.recordEngagement(JSONObject(post.toString()),values[0],values[1],values[2],values[3])
+                SocialPostContract.save(socialHistory,updated)
+            }.onSuccess { dialog.dismiss(); socialPostStats() }.onFailure {
+                fields.first().error=it.message ?: "บันทึกไม่สำเร็จ"
+            }
+        }
     }
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val selected=runCatching {
