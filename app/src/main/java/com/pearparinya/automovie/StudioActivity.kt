@@ -6987,7 +6987,7 @@ $context"""
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark"),onCancel={ socialPostMenu() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -6997,14 +6997,72 @@ $context"""
                         socialBrainMenu()
                     }
                 }
-                2 -> showMenuNotice(brain.status()+"\n"+brain.routes().joinToString("\n") { it.label() }) { socialBrainMenu() }
+                2 -> showMenuNotice(brain.status()+"\n"+brain.routes().joinToString("\n") { it.label()+" • "+brain.health(it) }) { socialBrainMenu() }
                 3 -> { brain.choose("writer","auto"); brain.choose("reviewer","auto"); socialBrainMenu() }
                 4,5 -> {
                     val role=if(index==4) "writer" else "reviewer"
                     val models=brain.routes().filter { brain.selection(role)=="auto" || it.provider.id==brain.selection(role) }.map { it.model }.distinct()
                     choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models,onCancel={ socialBrainMenu() }) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
                 }
-                else -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
+                6 -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
+                7,8 -> socialBrainTest(index==8)
+                else -> socialBenchmarkResults()
+            }
+        }
+    }
+    private val socialBenchmarkDir get()=File(filesDir,"social_benchmark_1336").apply { mkdirs() }
+    private fun socialBrainTest(benchmark:Boolean) {
+        val brain=SocialIntelligence(this)
+        val routes=brain.routes()
+        if(routes.isEmpty()) return showMenuNotice("ยังไม่มี API ที่ตั้งค่าและอนุญาต") { socialBrainMenu() }
+        choiceMenu(if(benchmark) "Thai AI Benchmark" else "ทดสอบ API ราย Project",routes.map { it.label()+" • "+brain.health(it) },onCancel={ socialBrainMenu() }) { index ->
+            val route=routes[index]
+            AlertDialog.Builder(this).setTitle(route.label())
+                .setMessage("เรียก API จริงสูงสุด 1 คำขอ อาจมีค่าใช้จ่าย ไม่เผยแพร่โพสต์")
+                .setPositiveButton("ทดสอบ") { _,_ -> runSocialBrainTest(brain,route,benchmark) }
+                .setNegativeButton("ย้อนกลับ") { _,_ -> socialBrainMenu() }.showNavigationDirector { socialBrainMenu() }
+        }
+    }
+    private fun runSocialBrainTest(brain:SocialIntelligence,route:SocialIntelligence.Route,benchmark:Boolean) {
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val message=TextView(this).apply { text=route.label(); textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val dialog=AlertDialog.Builder(this).setTitle("กำลังทดสอบ API").setView(message)
+            .setNegativeButton("ยกเลิก",null).showNavigationDirector { socialBrainMenu() }
+        dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
+        Thread {
+            val result=runCatching {
+                if(benchmark) {
+                    val row=brain.benchmark(route,{ stopped.get() },active)
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    GeminiStoryFiles.write(File(socialBenchmarkDir,UUID.randomUUID().toString()+".json"),row)
+                    "บันทึกผลจริงแล้ว • รอประเมินโดยผู้ใช้"
+                } else brain.probe(route,{ stopped.get() },active)
+            }
+            runOnUiThread {
+                if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                showMenuNotice(result.getOrElse { "ทดสอบไม่สำเร็จ • ตรวจการตั้งค่าและโควตา" }) { if(benchmark) socialBenchmarkResults() else socialBrainMenu() }
+            }
+        }.start()
+    }
+    private fun socialBenchmarkResults() {
+        val rows=socialBenchmarkDir.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty()
+            .mapNotNull { file -> runCatching { file to GeminiStoryFiles.read(file) }.getOrNull() }
+        if(rows.isEmpty()) return showMenuNotice("ยังไม่มีผลทดสอบจริง") { socialBrainMenu() }
+        choiceMenu("ผล Thai AI Benchmark",rows.map { (_,row) -> row.optString("provider")+" • "+row.optString("model")+" • Project "+row.optInt("slot")+" • "+(if(row.has("humanScore")) row.optInt("humanScore").toString()+"/100" else "รอประเมิน") },onCancel={ socialBrainMenu() }) { index ->
+            val (file,row)=rows[index]
+            val samples=row.getJSONArray("samples")
+            val detail=SocialThaiBenchmark.topics.mapIndexed { i,topic -> topic+"\n"+samples.getString(i) }.joinToString("\n\n")
+            val input=EditText(this).apply { hint="คะแนนภาษาไทยและความคิดสร้างสรรค์ 0–100"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; if(row.has("humanScore")) setText(row.optInt("humanScore").toString()) }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\nเวลา "+row.optLong("elapsedMs")+" ms"; textSize=16f }); addView(input) }
+            val dialog=AlertDialog.Builder(this).setTitle("ประเมินผลด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
+                .setPositiveButton("บันทึกคะแนน",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialBenchmarkResults() }.showNavigationDirector { socialBenchmarkResults() }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val score=input.text.toString().toIntOrNull()
+                if(score==null || score !in 0..100) { input.error="กรอกคะแนน 0–100"; return@setOnClickListener }
+                runCatching { GeminiStoryFiles.write(file,row.put("humanScore",score).put("humanReview","manual")) }
+                    .onSuccess { dialog.dismiss(); socialBenchmarkResults() }.onFailure { input.error="บันทึกไม่สำเร็จ" }
             }
         }
     }
@@ -7162,7 +7220,7 @@ $context"""
     }
     private fun confirmSocialAudit() {
         AlertDialog.Builder(this).setTitle("ทดสอบ Hybrid 100 โพสต์")
-            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 400 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
+            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 500 ครั้งต่อการทดสอบหนึ่งรอบ (รวม Fallback)และมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
             .setPositiveButton("เริ่ม / ทำต่อ") { _,_ -> runSocialAudit() }
             .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }.showNavigationDirector { socialPostStats() }
     }
