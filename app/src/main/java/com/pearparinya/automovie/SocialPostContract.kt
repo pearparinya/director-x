@@ -164,6 +164,51 @@ internal object SocialPostContract {
         val available=choices.filterNot { it in used }.ifEmpty { choices }
         return available[(previous.size+attempt)%available.size]
     }
+    // Local checks reject known bad phrasing; they are not a semantic model or a popularity forecast.
+    private val awkwardThai=Regex("มองดูนาฬิกาเองบ้าง|บทเรียนของชีวิตที่แท้จริง|ชีวิตคือบทเรียนของชีวิต|ความสุขคือพลังแห่งความสุข|หัวเราะจนฟ้าเต็ม|ชีวิตต้องมีมุ[กข]เป็นส่วนผสม")
+    private val engagementBait=Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ")
+    fun editorialIssues(post:JSONObject):List<String> {
+        val quote=post.optString("quote").trim()
+        val caption=post.optString("caption").trim()
+        val combined="$quote $caption"
+        return buildList {
+            if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
+            if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
+            if(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) &&
+                (combined.contains("ผัก") || combined.contains("สัญญาณหัวเราะ"))) add("แนวคิดเปรียบเทียบไม่สัมพันธ์กัน")
+            if(compact(quote)==compact(caption) || similar(quote,caption)) add("แคปชั่นกล่าวซ้ำคำคม")
+            if(editorialScore(post)<85) add("คะแนนรูปแบบต่ำกว่า 85")
+        }
+    }
+    fun editorialSchema():JSONObject {
+        val properties=JSONObject()
+        fields.forEach { properties.put(it,JSONObject().put("type","string")) }
+        val item=JSONObject().put("type","object").put("properties",properties).put("required",org.json.JSONArray(fields))
+        return JSONObject().put("type","object").put("properties",JSONObject().put("candidates",
+            JSONObject().put("type","array").put("items",item))).put("required",org.json.JSONArray(listOf("candidates")))
+    }
+    fun selectEditorialCandidate(response:JSONObject,previous:List<JSONObject>,seed:JSONObject?=null):JSONObject {
+        val candidates=response.optJSONArray("candidates")
+        require(candidates!=null && candidates.length()==3) { "AI ต้องส่งทางเลือกครบ 3 แบบ" }
+        val accepted=mutableListOf<JSONObject>()
+        val reasons=mutableListOf<String>()
+        for(index in 0 until candidates.length()) {
+            val raw=candidates.optJSONObject(index)
+            if(raw==null) { reasons.add("รูปแบบข้อมูลผิด"); continue }
+            try {
+                val candidate=JSONObject(raw.toString())
+                finalizeCreative(candidate,previous)
+                require(!isNearDuplicate(candidate,previous)) { "แนวคิดหรือข้อความคล้ายประวัติ" }
+                require(seed==null || compact(seed.optString("quote"))!=compact(candidate.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
+                val issues=editorialIssues(candidate)
+                require(issues.isEmpty()) { issues.joinToString(" / ") }
+                accepted.add(candidate)
+            } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
+        }
+        require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
+        return accepted.maxByOrNull { editorialScore(it) }!!.put("editorialCandidates",3)
+            .put("editorialAccepted",accepted.size).put("editorialRevision",2)
+    }
     fun generateHybrid(topic:String,size:Int,previous:List<JSONObject>,cancelled:()->Boolean,
                        generate:(String)->JSONObject):JSONObject {
         fun checkActive() { if(cancelled()) throw java.util.concurrent.CancellationException() }
@@ -190,15 +235,10 @@ internal object SocialPostContract {
                 "\nภาพเป็นส่วนเสริมข้อความ ตัวอักษรไทยชัดเจน ฉากและสีหน้าตรงความหมาย ไม่เน้นความเท่"+
                 "\nแคปชั่นต้องเสริมคำคม ไม่โยงสิ่งที่ไม่เกี่ยวข้อง เช่น ผักกับสัญญาณโทรศัพท์"+
                 if(attempt==0) "" else "\nเปลี่ยนแนวคิดใหม่ทั้งหมด ผลรอบก่อนถูกปฏิเสธ: "+failure?.message
-            val answer=generate(brief)
+            val response=generate(brief+"\nส่ง JSON object ที่มี candidates เป็น array จำนวน 3 ทางเลือกครบทุกฟิลด์ แต่ละทางเลือกใช้มุมมองต่างกัน ตรวจภาษาไทยด้วยการอ่านออกเสียงในใจ ตัดคำฟุ่มเฟือย ตรวจเหตุผลและความหมายเดียวกันทั้งคำคม แคปชั่น และภาพ ห้ามใช้คะแนนที่ AI ให้ตัวเอง")
             checkActive()
             try {
-                finalizeCreative(answer,previous)
-                require(!isNearDuplicate(answer,previous)) { "แนวคิดหรือข้อความคล้ายประวัติ" }
-                require(seed==null || compact(seed.optString("quote"))!=compact(answer.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
-                val combined=answer.optString("quote")+" "+answer.optString("caption")
-                require(!(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) && combined.contains("ผัก"))) { "แนวคิดไม่สัมพันธ์กัน" }
-                require(!Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ").containsMatchIn(combined)) { "ห้ามใช้ข้อความล่อให้กดแชร์" }
+                val answer=selectEditorialCandidate(response,previous,seed)
                 checkActive()
                 return answer.put("editorialScore",editorialScore(answer)).put("engine","Hybrid").put("creativeCalls",attempt+1).put("qualityValidated",true).put("creativeTheme",theme)
             } catch(e:IllegalArgumentException) { failure=e }
@@ -238,7 +278,7 @@ internal object SocialPostContract {
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)
     }
-    fun auditReport(posts:List<JSONObject>):JSONObject {
+    fun auditReport(posts:List<JSONObject>,targetBuild:Int=1334):JSONObject {
         val valid=posts.filter { post ->
             val index=post.optInt("auditIndex",-1)
             index in 0 until 100 && post.optString("topic")==shareCategories[index%shareCategories.size] &&
@@ -252,12 +292,12 @@ internal object SocialPostContract {
         // Explicit allowlist: no API keys, account data, MASTER or internal paths.
         unique.forEach { post ->
             val row=JSONObject()
-            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","auditIndex","auditProvider")).forEach { key ->
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","auditIndex","auditProvider")).forEach { key ->
                 if(post.has(key)) row.put(key,post.get(key))
             }
             entries.put(row)
         }
-        return JSONObject().put("schemaVersion",1).put("targetBuild",1334)
+        return JSONObject().put("schemaVersion",1).put("targetBuild",targetBuild)
             .put("acceptedCount",unique.size).put("invalidOrDuplicateRows",posts.size-unique.size)
             .put("complete",unique.size==100 && posts.size==unique.size)
             .put("editorialReview","pending").put("categoryCounts",counts).put("posts",entries)
