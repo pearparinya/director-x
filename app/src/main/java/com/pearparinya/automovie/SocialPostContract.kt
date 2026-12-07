@@ -35,7 +35,7 @@ internal object SocialPostContract {
     )
     fun creativeBrief(topic: String, size: Int, previous: List<JSONObject>): String {
         val direction=visualDirections[previous.size % visualDirections.size]
-        val recent=previous.take(12).joinToString("\n") { post ->
+        val recent=previous.take(12).filter { it.optString("quote").isNotBlank() }.joinToString("\n") { post ->
             listOf("quote","outfit","pose","location","camera","lighting","typography").joinToString(" | ") { post.optString(it).take(180) }
         }
         return """
@@ -114,6 +114,50 @@ internal object SocialPostContract {
             similar(answer.optString("caption"),old.optString("caption"))
         } || previous.take(30).any { old -> tags.intersect(motif(old)).isNotEmpty() }
     }
+    // A transparent editorial heuristic, not a forecast of Facebook engagement.
+    fun editorialScore(post:JSONObject):Int {
+        val quote=post.optString("quote").trim()
+        val caption=post.optString("caption").trim()
+        val thai=quote.count { it in '\u0E01'..'\u0E5B' }
+        val bait=Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ")
+        val score=(if(quote.length in 12..85) 25 else if(quote.length in 5..120) 15 else 0)+
+            (if(thai>=8 && thai*2>=quote.count { !it.isWhitespace() }) 25 else 0)+
+            (if(caption.length in 12..220) 20 else if(caption.length in 5..320) 10 else 0)+
+            (if(!bait.containsMatchIn(quote+" "+caption)) 15 else 0)+
+            (if(compact(quote)!=compact(caption) && !similar(quote,caption)) 15 else 0)
+        return score
+    }
+    fun emotionDirection(topic:String):String = when(shareCategories.indexOf(topic)) {
+        8,9 -> "ขบขันจากสถานการณ์จริง มีจังหวะหักมุม สีหน้าขบขันตามเหตุการณ์"
+        10 -> "ประชดอย่างสุขุม ไม่ด่าหรือโจมตีบุคคล สีหน้าเรียบ"
+        1,2,3,4 -> "สะท้อนความรู้สึกและความสัมพันธ์ สีหน้าสงบหรือครุ่นคิด ไม่บังคับให้เศร้า"
+        5,13 -> "อบอุ่น ผูกพัน คิดถึง ใช้รายละเอียดชีวิตที่จับต้องได้"
+        11,12 -> "ปลอบใจอย่างจริงใจ ไม่สัญญาผลลัพธ์เกินจริง สีหน้าผ่อนคลาย"
+        else -> "สื่อความจริงในชีวิตอย่างเป็นธรรมชาติ สีหน้าตรงสาร"
+    }
+    fun recordEngagement(post:JSONObject,reach:Long,likes:Long,shares:Long,comments:Long):JSONObject {
+        require(listOf(reach,likes,shares,comments).all { it>=0 }) { "ตัวเลขต้องไม่ติดลบ" }
+        require(reach>0 || (likes==0L && shares==0L && comments==0L)) { "กรุณาตรวจยอดเข้าถึง" }
+        return post.put("engagement",JSONObject().put("reach",reach).put("likes",likes).put("shares",shares)
+            .put("comments",comments).put("source","manual").put("recordedAt",System.currentTimeMillis()))
+    }
+    fun shareRate(posts:List<JSONObject>,topic:String):Double? {
+        val measured=posts.filter { it.optString("topic")==topic }.mapNotNull { it.optJSONObject("engagement") }
+            .filter { it.optString("source")=="manual" && it.optLong("reach",0)>0 }
+        if(measured.isEmpty()) return null
+        return measured.sumOf { it.optLong("shares",0).toDouble() } / measured.sumOf { it.optLong("reach",0).toDouble() }
+    }
+    fun smartCategory(previous:List<JSONObject>,random:kotlin.random.Random=kotlin.random.Random.Default):String {
+        val recent=previous.take(15)
+        val weights=shareCategories.map { topic ->
+            val count=recent.count { it.optString("topic")==topic }
+            val rate=shareRate(previous,topic) ?: 0.0
+            (1.0+rate.coerceIn(0.0,1.0)*4.0)/(1+count)
+        }
+        var pick=random.nextDouble(weights.sum())
+        for(i in weights.indices) { pick-=weights[i]; if(pick<0) return shareCategories[i] }
+        return shareCategories.last()
+    }
     fun plannedTheme(topic:String,previous:List<JSONObject>,attempt:Int=0):String {
         val choices=themes.getOrNull(shareCategories.indexOf(topic)) ?: return topic
         val used=previous.take(30).map { it.optString("creativeTheme") }.toSet()
@@ -136,12 +180,13 @@ internal object SocialPostContract {
             checkActive()
             val theme=plannedTheme(topic,previous,attempt)
             val blocked=previous.take(30).flatMap { motif(it) }.distinct()
-            val brief=creativeBrief(topic,size,emptyList())+
+            val brief=creativeBrief(topic,size,previous.map { JSONObject().put("quote","") })+
                 "\nKotlin วางแผนก่อนเรียก AI: หัวข้อเฉพาะ $theme ต้องตรงหมวด $topic"+
                 "\nตัวอย่างแนวคิดจากคลังภายใน: ใช้เฉพาะแนวทางภาษาและอารมณ์ ห้ามคัดลอกคำคม"+
                 "\nแนวทางภาพจากคลัง: "+(seed?.optString("location") ?: "สถานที่สัมพันธ์กับเรื่อง")+
                 "\nห้ามวนแนวคิดล่าสุด: "+blocked.joinToString()+" ห้ามใช้เรื่อง Wi-Fi หรือสัญญาณหัวเราะซ้ำ"+
                 "\nเน้นข้อความที่คนไทยรู้สึกร่วมและอยากส่งต่อโดยไม่ขอให้กดแชร์ ใช้ภาษาพูดธรรมชาติ แบ่งบรรทัดตามอารมณ์ ไม่แต่งเหตุการณ์จริงหรือคำกล่าวอ้างไร้หลักฐาน"+
+                "\nอารมณ์หลัก: "+emotionDirection(topic)+
                 "\nภาพเป็นส่วนเสริมข้อความ ตัวอักษรไทยชัดเจน ฉากและสีหน้าตรงความหมาย ไม่เน้นความเท่"+
                 "\nแคปชั่นต้องเสริมคำคม ไม่โยงสิ่งที่ไม่เกี่ยวข้อง เช่น ผักกับสัญญาณโทรศัพท์"+
                 if(attempt==0) "" else "\nเปลี่ยนแนวคิดใหม่ทั้งหมด ผลรอบก่อนถูกปฏิเสธ: "+failure?.message
@@ -153,8 +198,9 @@ internal object SocialPostContract {
                 require(seed==null || compact(seed.optString("quote"))!=compact(answer.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
                 val combined=answer.optString("quote")+" "+answer.optString("caption")
                 require(!(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) && combined.contains("ผัก"))) { "แนวคิดไม่สัมพันธ์กัน" }
+                require(!Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ").containsMatchIn(combined)) { "ห้ามใช้ข้อความล่อให้กดแชร์" }
                 checkActive()
-                return answer.put("engine","Hybrid").put("creativeCalls",attempt+1).put("qualityValidated",true).put("creativeTheme",theme)
+                return answer.put("editorialScore",editorialScore(answer)).put("engine","Hybrid").put("creativeCalls",attempt+1).put("qualityValidated",true).put("creativeTheme",theme)
             } catch(e:IllegalArgumentException) { failure=e }
         }
         throw failure ?: IllegalArgumentException("เนื้อหาไม่ผ่านเกณฑ์")
