@@ -544,7 +544,7 @@ class StudioActivity : AppCompatActivity() {
         fun restoreParentMenu() {
             if (backRestored) return
             backRestored = true
-            panel.post {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (!isFinishing && !isDestroyed) {
                     if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
                 }
