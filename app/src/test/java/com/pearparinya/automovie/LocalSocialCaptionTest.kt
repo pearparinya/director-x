@@ -2,12 +2,12 @@ package com.pearparinya.automovie
 import org.junit.Test
 import org.junit.Assert.*
 class LocalSocialCaptionTest {
-    @Test fun everyStandardCategoryHasDistinctDistinctPostsAndNoSilentReuse() {
+    @Test fun everyStandardCategoryHasExactly100DistinctPostsAndNoSilentReuse() {
         val all=mutableSetOf<String>()
         SocialPostContract.categories.take(10).forEach { topic ->
             val history=mutableListOf<org.json.JSONObject>()
             val count=LocalSocialCaption.count(topic)
-            assertTrue(count>=6)
+            assertEquals(100,count)
             repeat(count) {
                 val post=LocalSocialCaption.generate(topic,history)
                 assertTrue(post.getString("caption").length <= 320)
@@ -20,6 +20,7 @@ class LocalSocialCaptionTest {
             assertEquals(count,history.map { it.getString("quote") }.distinct().size)
             assertTrue(runCatching { LocalSocialCaption.generate(topic,history) }.isFailure)
         }
+        assertEquals(1000,all.size)
     }
     @Test fun customTopicDoesNotSilentlySwitchMode() {
         assertTrue(runCatching { LocalSocialCaption.generate("หัวข้อเฉพาะ",emptyList()) }.isFailure)
