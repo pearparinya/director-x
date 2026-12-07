@@ -146,6 +146,24 @@ class SocialPostContractTest {
                 post("คำคมใหม่!")
             }
         }.isFailure)
-        assertEquals(1,calls)
+        assertEquals(2,calls)
+    }
+    @Test fun wifiParaphrasesAcrossCategoriesAreRejected() {
+        val old=post("ไม่มี Wi-Fi แต่มีสัญญาณหัวเราะฟรี").put("caption","หัวเราะฟรีทุกวัน")
+        val newer=post("สัญญาณ Wi-Fi ขาด เรามีรอยยิ้มแทน").put("caption","ยิ้มได้ทุกเช้า")
+        assertTrue(SocialPostContract.isNearDuplicate(newer,listOf(old)))
+    }
+    @Test fun fifteenCategoriesAndHundredPlanningCases() {
+        val topics=SocialPostContract.shareCategories
+        assertEquals(15,topics.distinct().size)
+        val history=mutableListOf<JSONObject>()
+        repeat(100) { n ->
+            val topic=topics[n%topics.size]
+            val theme=SocialPostContract.plannedTheme(topic,history)
+            assertTrue(theme.isNotBlank())
+            assertFalse(history.take(30).any { it.optString("creativeTheme")==theme })
+            history.add(0,post("กรณีทดสอบ "+n).put("topic",topic).put("creativeTheme",theme))
+        }
+        assertEquals(100,history.size)
     }
 }
