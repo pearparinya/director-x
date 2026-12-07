@@ -6987,7 +6987,7 @@ $context"""
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้"),onCancel={ socialPostMenu() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -6998,7 +6998,13 @@ $context"""
                     }
                 }
                 2 -> showMenuNotice(brain.status()+"\n"+brain.routes().joinToString("\n") { it.label() }) { socialBrainMenu() }
-                else -> { brain.choose("writer","auto"); brain.choose("reviewer","auto"); socialBrainMenu() }
+                3 -> { brain.choose("writer","auto"); brain.choose("reviewer","auto"); socialBrainMenu() }
+                4,5 -> {
+                    val role=if(index==4) "writer" else "reviewer"
+                    val models=brain.routes().filter { brain.selection(role)=="auto" || it.provider.id==brain.selection(role) }.map { it.model }.distinct()
+                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models,onCancel={ socialBrainMenu() }) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
+                }
+                else -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
             }
         }
     }
@@ -7107,7 +7113,7 @@ $context"""
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
-            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนผู้ตรวจ: "+post.optInt("reviewScore")+"/100 (ไม่ใช่ยอดแชร์จริง)\n"+post.optString("reviewReason")
+            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนผู้ตรวจ: "+post.optInt("reviewScore")+"/100 (ไม่ใช่ยอดแชร์จริง)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
@@ -7199,13 +7205,13 @@ $context"""
     private fun editSocialEngagement(post:JSONObject) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
         val previous=post.optJSONObject("engagement")
-        val keys=listOf("reach","likes","shares","comments")
-        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น").mapIndexed { index, label ->
+        val keys=listOf("reach","likes","shares","comments","views","followers","revenueBaht","publishedAt")
+        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น","ยอดวิว (ไม่บังคับ)","ผู้ติดตามใหม่ (ไม่บังคับ)","รายได้บาท (ไม่บังคับ)","วันเวลาเผยแพร่ (ไม่บังคับ)").mapIndexed { index, label ->
             panel.addView(TextView(this).apply { text=label; textSize=14f })
             EditText(this).apply {
-                inputType=android.text.InputType.TYPE_CLASS_NUMBER
+                inputType=when(index) { 6 -> android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; 7 -> android.text.InputType.TYPE_CLASS_TEXT; else -> android.text.InputType.TYPE_CLASS_NUMBER }
                 hint=label
-                if(previous?.has(keys[index])==true) setText(previous.optLong(keys[index]).toString())
+                if(previous?.has(keys[index])==true) setText(previous.optString(keys[index]))
                 panel.addView(this)
             }
         }
@@ -7215,8 +7221,11 @@ $context"""
             .showNavigationDirector { socialPostStats() }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             runCatching {
-                val values=fields.map { it.text.toString().toLongOrNull() ?: error("กรุณากรอกทุกช่องเป็นตัวเลข") }
+                val values=fields.take(4).map { it.text.toString().toLongOrNull() ?: error("กรุณากรอก 4 ช่องแรกเป็นตัวเลข") }
                 val updated=SocialPostContract.recordEngagement(JSONObject(post.toString()),values[0],values[1],values[2],values[3])
+                fun optionalLong(i:Int):Long?=fields[i].text.toString().trim().takeIf { it.isNotEmpty() }?.let { it.toLongOrNull() ?: error("ตัวเลขไม่ถูกต้อง") }
+                val revenue=fields[6].text.toString().trim().takeIf { it.isNotEmpty() }?.let { it.toDoubleOrNull() ?: error("รายได้ไม่ถูกต้อง") }
+                SocialEngagementLearning.extend(updated,optionalLong(4),optionalLong(5),revenue,fields[7].text.toString())
                 SocialPostContract.save(socialHistory,updated)
             }.onSuccess { dialog.dismiss(); socialPostStats() }.onFailure {
                 fields.first().error=it.message ?: "บันทึกไม่สำเร็จ"
