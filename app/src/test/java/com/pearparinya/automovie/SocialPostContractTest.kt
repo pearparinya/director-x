@@ -190,4 +190,25 @@ class SocialPostContractTest {
             assertTrue(SocialPostContract.smartCategory(listOf(good),kotlin.random.Random(n)) in SocialPostContract.shareCategories)
         }
     }
+    @Test fun auditReportCountsUniqueValidRowsAndExcludesSecrets() {
+        val rows=(0 until 100).map { index ->
+            post("คำคมทดสอบ "+index).put("auditIndex",index)
+                .put("topic",SocialPostContract.shareCategories[index%15])
+                .put("engine","Hybrid").put("qualityValidated",true)
+                .put("creativeCalls",1).put("auditProvider","test fixture")
+                .put("apiKey","never export").put("MASTER","private")
+        }
+        val complete=SocialPostContract.auditReport(rows)
+        assertEquals(100,complete.getInt("acceptedCount"))
+        assertTrue(complete.getBoolean("complete"))
+        assertEquals(15,complete.getJSONObject("categoryCounts").length())
+        assertEquals("pending",complete.getString("editorialReview"))
+        assertFalse(complete.toString().contains("never export"))
+        assertFalse(complete.getJSONArray("posts").getJSONObject(0).has("MASTER"))
+        val invalid=JSONObject(rows[0].toString()).put("topic","wrong")
+        val partial=SocialPostContract.auditReport(rows.dropLast(1)+rows[0]+invalid)
+        assertEquals(99,partial.getInt("acceptedCount"))
+        assertEquals(2,partial.getInt("invalidOrDuplicateRows"))
+        assertFalse(partial.getBoolean("complete"))
+    }
 }
