@@ -534,7 +534,7 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
-            text="● Hybrid • Kotlin + AI • กำลังใช้งาน"; textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+            text=SocialIntelligence(this@StudioActivity).status(); textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
         })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
