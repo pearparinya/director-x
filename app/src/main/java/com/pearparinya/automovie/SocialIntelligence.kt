@@ -51,6 +51,40 @@ internal class SocialIntelligence(private val context:Context) {
         }
         error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
     }
+    private fun healthKey(route:Route):String {
+        val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest((key(route)+"\n"+route.model).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return "health_"+route.provider.id+"_"+route.slot+"_"+fingerprint
+    }
+    fun health(route:Route):String {
+        if(blocked(route)) return "พักตามโควตา"
+        return prefs.getString(healthKey(route),"ยังไม่ได้ทดสอบ") ?: "ยังไม่ได้ทดสอบ"
+    }
+    fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
+        require(!blocked(route)) { "API อยู่ระหว่างพักตามโควตา" }
+        if(stopped()) throw CancellationException()
+        val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+        active.set(client)
+        try {
+            if(stopped()) { client.cancel(); throw CancellationException() }
+            val schema=JSONObject().put("type","object").put("properties",JSONObject().put("answer",JSONObject().put("type","string"))).put("required",JSONArray(listOf("answer")))
+            val answer=client.generate("ตอบ JSON answer เป็นคำว่า พร้อม เท่านั้น",schema)
+            if(stopped()) throw CancellationException()
+            require(answer.optString("answer").trim()=="พร้อม") { "คำตอบทดสอบไม่ตรง" }
+            prefs.edit().putString(healthKey(route),"ทดสอบผ่าน "+DisplayText.thaiDateTime(System.currentTimeMillis())).apply()
+            return health(route)
+        } catch(e:Exception) {
+            if(e is CancellationException || stopped()) throw CancellationException()
+            if(e is StoryHttpFailure && e.status==429) {
+                val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(key(route)) else 0L)
+                val edit=prefs.edit()
+                if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
+                else edit.putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
+                edit.apply()
+            }
+            prefs.edit().putString(healthKey(route),"ทดสอบไม่ผ่าน "+DisplayText.thaiDateTime(System.currentTimeMillis())).apply()
+            return health(route)
+        } finally { active.compareAndSet(client,null) }
+    }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
                  active:AtomicReference<StoryTextClient?>,onStage:(String)->Unit):JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
