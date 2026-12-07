@@ -60,13 +60,44 @@ internal object SocialPostContract {
     private val hashtagPattern=Regex("#[\\p{L}\\p{M}\\p{N}_]+")
     const val channelTag="#นายเปียบ้านคลองขุด"
     fun modeChoices(local:Boolean):List<String> = listOf(
-        "Kotlin • ไม่ใช้ API"+if(local) " ✅ กำลังใช้งาน" else "",
-        "AI • สร้างเนื้อหาใหม่"+if(!local) " ✅ กำลังใช้งาน" else ""
+        "Kotlin • Offline"+if(local) " ✅ กำลังใช้งาน" else "",
+        "Hybrid • Kotlin + AI"+if(!local) " ✅ กำลังใช้งาน" else ""
     )
     fun engineLabel(post:JSONObject):String = when(post.optString("engine")) {
         "Kotlin" -> "สร้างด้วย Kotlin • Offline"
         "AI" -> "สร้างด้วย AI"
+        "Hybrid" -> "สร้างด้วย Hybrid • Kotlin + AI"
         else -> "โหมดที่สร้าง: ไม่ทราบ (ประวัติเดิม)"
+    }
+    // Local planning and validation happen before and after the single creative call.
+    fun generateHybrid(topic:String,size:Int,previous:List<JSONObject>,cancelled:()->Boolean,
+                       generate:(String)->JSONObject):JSONObject {
+        fun checkActive() { if(cancelled()) throw java.util.concurrent.CancellationException() }
+        checkActive()
+        require(topic.isNotBlank())
+        dimensions(size)
+        val seed=if(LocalSocialCaption.supports(topic)) {
+            try { LocalSocialCaption.generate(topic,previous) } catch(e:IllegalStateException) { null }
+        } else null
+        val brief=creativeBrief(topic,size,previous)+
+            "\nKotlin วางแผนก่อนเรียก AI: "+(seed?.let {
+                "ตัวอย่างแนวคิดจากคลังภายใน (ห้ามคัดลอกข้อความ): "+
+                listOf("quote","location","pose").joinToString(" | ") { key -> it.optString(key) }
+            } ?: "สร้างแนวคิดใหม่ตามหัวข้อและประวัติ โดยไม่ใช้คำคมเดิม")+
+            "\nตรวจความสัมพันธ์ของคำคม แคปชั่น สีหน้าและสถานที่ก่อนตอบ"
+        checkActive()
+        val answer=generate(brief)
+        checkActive()
+        finalizeCreative(answer,previous)
+        val key:(String)->String = { value ->
+            java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC)
+                .replace(Regex("[\\p{P}\\p{Z}\\s]+"),"").lowercase()
+        }
+        val quoteKey=key(answer.optString("quote"))
+        require(quoteKey.isNotBlank() && previous.none { key(it.optString("quote"))==quoteKey }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
+        require(seed==null || key(seed.optString("quote"))!=quoteKey) { "AI คัดลอกคำคมต้นแบบ กรุณาสร้างใหม่" }
+        checkActive()
+        return answer.put("engine","Hybrid").put("creativeCalls",1).put("qualityValidated",true)
     }
     fun readyCaption(post: JSONObject): String {
         val raw=post.optString("caption")
