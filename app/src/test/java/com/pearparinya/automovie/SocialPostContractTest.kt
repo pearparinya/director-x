@@ -108,4 +108,44 @@ class SocialPostContractTest {
         assertTrue(SocialPostContract.engineLabel(value.put("engine","Kotlin")).contains("Kotlin"))
         assertTrue(SocialPostContract.engineLabel(value.put("engine","AI")).contains("AI"))
     }
+    @Test fun hybridPlansBeforeOneCreativeCall() {
+        var calls=0
+        val result=SocialPostContract.generateHybrid("คำคมชีวิต",0,emptyList(),{false}) { brief ->
+            calls++
+            assertTrue(brief.contains("Kotlin วางแผนก่อนเรียก AI"))
+            assertTrue(brief.contains("ตัวอย่างแนวคิดจากคลังภายใน"))
+            post("ความสุขเกิดจากการลงมือทำ")
+        }
+        assertEquals(1,calls)
+        assertEquals("Hybrid",result.getString("engine"))
+        assertEquals(1,result.getInt("creativeCalls"))
+        assertTrue(result.getBoolean("qualityValidated"))
+        assertTrue(SocialPostContract.engineLabel(result).contains("Hybrid"))
+    }
+    @Test fun hybridCustomTopicAndFailureNeverSilentlyFallback() {
+        var calls=0
+        val result=runCatching {
+            SocialPostContract.generateHybrid("หัวข้อเฉพาะ",1,emptyList(),{false}) { brief ->
+                calls++
+                assertTrue(brief.contains("หัวข้อเฉพาะ"))
+                throw IllegalStateException("API unavailable")
+            }
+        }
+        assertEquals(1,calls)
+        assertEquals("API unavailable",result.exceptionOrNull()?.message)
+    }
+    @Test fun hybridRejectsCancelledAndDuplicateContent() {
+        var calls=0
+        assertTrue(runCatching {
+            SocialPostContract.generateHybrid("หัวข้อเฉพาะ",0,emptyList(),{true}) { calls++; post() }
+        }.isFailure)
+        assertEquals(0,calls)
+        assertTrue(runCatching {
+            SocialPostContract.generateHybrid("หัวข้อเฉพาะ",0,listOf(post("คำคมใหม่")),{false}) {
+                calls++
+                post("คำคมใหม่!")
+            }
+        }.isFailure)
+        assertEquals(1,calls)
+    }
 }
