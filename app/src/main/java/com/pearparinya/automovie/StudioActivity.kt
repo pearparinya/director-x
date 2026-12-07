@@ -6991,12 +6991,34 @@ $context"""
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
-        val progress=AlertDialog.Builder(this).setTitle("กำลังสร้างภาพโพสต์และแคปชั่น")
-            .setMessage(provider.label+" • กำลังขอเนื้อหา").setNegativeButton("ยกเลิก",null).showNavigationDirector()
-        progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            gravity=Gravity.CENTER
+            setPadding(dp(20),dp(20),dp(20),dp(16))
+            background=backdrop(Color.rgb(7,31,59),navy,cyan)
+        }
+        fun statusLabel(value: String, sizeSp: Float, color: Int)=TextView(this).apply {
+            text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
+            setPadding(0,dp(8),0,dp(8))
+        }
+        panel.addView(statusLabel("กำลังสร้างเนื้อหาโพสต์",20f,gold))
+        panel.addView(android.widget.ProgressBar(this).apply {
+            isIndeterminate=true
+            indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
+        },LinearLayout.LayoutParams(dp(48),dp(48)))
+        panel.addView(statusLabel("ออกแบบภาพและแคปชั่น",16f,Color.WHITE))
+        val elapsed=statusLabel(provider.label+" • 0 วินาที",14f,Color.WHITE)
+        panel.addView(elapsed)
+        val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
+        panel.addView(Button(this).apply {
+            text="ยกเลิกการสร้าง"; isAllCaps=false; setTextColor(Color.WHITE)
+            backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
+            setOnClickListener { progress.cancel() }
+        },LinearLayout.LayoutParams(-1,-2))
+        progress.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         val timer=object: Runnable { override fun run() {
             if(!progress.isShowing) return
-            progress.setMessage(provider.label+" • รอผล API "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+            elapsed.text=provider.label+" • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที"
             storyUiHandler.postDelayed(this,1000)
         } }
         storyUiHandler.post(timer)
@@ -7007,18 +7029,17 @@ $context"""
                 fields.forEach { properties.put(it,JSONObject().put("type","string")) }
                 val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
                 val previous=SocialPostContract.read(socialHistory)
-                val avoid=previous.take(30).joinToString("\n") { fields.take(7).joinToString(" | ") { key -> it.optString(key) } }
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
-                val answer=client.generate("สร้างเนื้อหาภาษาไทยสำหรับภาพโพสต์นายเปีย บ้านคลองขุด หัวข้อ "+topic+" ขนาด "+(if(size==0) "4:5" else "1:1")+" เลือกเสื้อผ้าได้ทุกรูปแบบตามบริบท ท่าทางและสีหน้าสื่อคำคม สถานที่ มุมกล้อง แสง และตัวอักษรไทยอ่านง่ายอย่างสร้างสรรค์ ทุกองค์ประกอบสัมพันธ์กัน แคปชั่นเป็นธรรมชาติพร้อมโพสต์ ไม่เปลี่ยนใบหน้า ไม่ทำวิดีโอ ให้ผล JSON ครบทุกช่อง: "+fields.joinToString()+". หลีกเลี่ยงเนื้อหาและองค์ประกอบเดิม: "+avoid,schema)
-                SocialPostContract.validate(answer,previous)
+                val answer=client.generate(SocialPostContract.creativeBrief(topic,size,previous),schema)
+                SocialPostContract.validateCreative(answer,previous)
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); progress.dismiss()
-                result.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice("สร้างเนื้อหาไม่สำเร็จ กรุณาตรวจ API แล้วลองใหม่") { socialPostSize(topic) } }
+                result.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice("สร้างเนื้อหาไม่สำเร็จ: "+(it.message?.take(180) ?: "กรุณาลองใหม่")) { socialPostSize(topic) } }
             }
         }.start()
     }
@@ -7028,7 +7049,7 @@ $context"""
         val dimensions=SocialPostContract.dimensions(size)
         val caption=listOf(post.optString("caption"),post.optString("hashtags")).filter { it.isNotBlank() }.joinToString("\n\n")
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
-        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด ไม่สร้างวิดีโอ\n"+
+        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
