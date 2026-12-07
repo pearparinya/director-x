@@ -35,5 +35,11 @@
   {
     "evidence": "18615a1 / Android 15 signed job 145629866479 / HumanMasterMenuTest.kt:258",
     "lesson": "The larger seeded catalog exceeded the page-scanning deadline in the all-items archive/restore regression. Reveal the rendered row, then require a visible accessibility click. Collect the historical export evidence before unrelated regressions."
+  },
+  {
+    "lesson": "Dialog navigation regression: preserve both Android Back and explicit Back, restore parent once on main looper independently of detached views, and prevent initial child focus from shifting saved scroll.",
+    "evidence": "fe9660e / Studio validation 47874478999 / instrumentation 146822362359: three FlowProductionPackTest assertions failed.",
+    "fix": "2c1b3a42, 6829a353",
+    "status": "Implementation committed; root-cause hypotheses and regression outcomes pending exact-head CI. Retain existing assertions."
   }
 ]
