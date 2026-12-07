@@ -533,6 +533,9 @@ class StudioActivity : AppCompatActivity() {
                 dialog.setOnDismissListener { handler.removeCallbacks(updater) }
             }
         }
+        if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
+            text="● Hybrid • Kotlin + AI • กำลังใช้งาน"; textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+        })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
         })
@@ -6960,22 +6963,26 @@ $context"""
 
     }
     private fun socialPostMenu() {
-        val categories = SocialPostContract.categories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin • Offline" else "Hybrid"))) { index ->
+        val categories = SocialPostContract.shareCategories
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์")) { index ->
             when(index) {
-                12 -> socialPostHistory()
-                13 -> choiceMenu("โหมดสร้างเนื้อหา",SocialPostContract.modeChoices(prefs.getBoolean("social_local_mode",true)),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
-                10 -> {
+                17 -> socialPostHistory()
+                18 -> socialPostStats()
+                15 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
                         .setPositiveButton("ต่อไป") { _,_ ->
                             val topic=input.text.toString().trim()
-                            if(topic.isBlank()) socialPostMenu() else socialPostSize(SocialPostContract.topic(10,topic))
+                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
                         }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
                         .showNavigationDirector { socialPostMenu() }
                 }
-                11 -> socialPostSize(SocialPostContract.topic(11,randomIndex=(0..9).random()))
-                else -> socialPostSize(SocialPostContract.topic(index))
+                16 -> {
+                    val recent=SocialPostContract.read(socialHistory).take(15)
+                    val counts=categories.associateWith { category -> recent.count { it.optString("topic")==category } }
+                    socialPostSize(categories.filter { counts[it]==counts.values.minOrNull() }.random())
+                }
+                else -> socialPostSize(categories[index])
             }
         }
     }
@@ -6987,17 +6994,6 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
-        if(prefs.getBoolean("social_local_mode",true)) {
-            runCatching {
-                val previous=SocialPostContract.read(socialHistory)
-                LocalSocialCaption.generate(topic,previous).put("topic",topic).put("size",size)
-                    .put("id",UUID.randomUUID().toString()).put("engine","Kotlin")
-                    .also { SocialPostContract.save(socialHistory,it) }
-            }.onSuccess { showSocialPost(it) }.onFailure {
-                showMenuNotice(it.message ?: "สร้างเนื้อหาไม่สำเร็จ") { socialPostMenu() }
-            }
-            return
-        }
         val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
             ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -7091,10 +7087,6 @@ $context"""
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         label("ภาพโพสต์และแคปชั่น",true)
-        label(SocialPostContract.engineLabel(post))
-        if(post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated")) {
-            label("Kotlin ตรวจสอบโครงสร้างแล้ว • AI creative calls: "+post.optInt("creativeCalls"))
-        }
         label(dimensions)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
@@ -7105,6 +7097,15 @@ $context"""
         label(caption)
         action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
+        panel.addView(TextView(this).apply {
+            text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
+        })
+    }
+    private fun socialPostStats() {
+        val posts=SocialPostContract.read(socialHistory)
+        val counts=SocialPostContract.shareCategories.map { category -> category+" : "+posts.count { it.optString("topic")==category }+" โพสต์" }
+        showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\n"+counts.joinToString("\n")+"\nยังไม่มีข้อมูลยอดเข้าถึงหรือยอดแชร์จริง") { socialPostMenu() }
     }
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val selected=runCatching {
