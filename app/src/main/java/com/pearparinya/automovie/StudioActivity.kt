@@ -6961,9 +6961,10 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.categories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + "ประวัติภาพโพสต์") { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin" else "AI"))) { index ->
             when(index) {
                 12 -> socialPostHistory()
+                13 -> choiceMenu("โหมดสร้างเนื้อหา",listOf("Kotlin • ไม่ใช้ API","AI • สร้างเนื้อหาใหม่"),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
                 10 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -6986,6 +6987,17 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
+        if(prefs.getBoolean("social_local_mode",true)) {
+            runCatching {
+                val previous=SocialPostContract.read(socialHistory)
+                LocalSocialCaption.generate(topic,previous).put("topic",topic).put("size",size)
+                    .put("id",UUID.randomUUID().toString()).put("engine","Kotlin")
+                    .also { SocialPostContract.save(socialHistory,it) }
+            }.onSuccess { showSocialPost(it) }.onFailure {
+                showMenuNotice(it.message ?: "สร้างเนื้อหาไม่สำเร็จ") { socialPostMenu() }
+            }
+            return
+        }
         val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
             ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
