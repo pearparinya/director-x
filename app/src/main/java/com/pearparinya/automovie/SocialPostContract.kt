@@ -238,6 +238,30 @@ internal object SocialPostContract {
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)
     }
+    fun auditReport(posts:List<JSONObject>):JSONObject {
+        val valid=posts.filter { post ->
+            val index=post.optInt("auditIndex",-1)
+            index in 0 until 100 && post.optString("topic")==shareCategories[index%shareCategories.size] &&
+                post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated") &&
+                post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank()
+        }.sortedBy { it.optInt("auditIndex") }
+        val unique=valid.distinctBy { it.optInt("auditIndex") }
+        val counts=JSONObject()
+        shareCategories.forEach { topic -> counts.put(topic,unique.count { it.optString("topic")==topic }) }
+        val entries=org.json.JSONArray()
+        // Explicit allowlist: no API keys, account data, MASTER or internal paths.
+        unique.forEach { post ->
+            val row=JSONObject()
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","auditIndex","auditProvider")).forEach { key ->
+                if(post.has(key)) row.put(key,post.get(key))
+            }
+            entries.put(row)
+        }
+        return JSONObject().put("schemaVersion",1).put("targetBuild",1334)
+            .put("acceptedCount",unique.size).put("invalidOrDuplicateRows",posts.size-unique.size)
+            .put("complete",unique.size==100 && posts.size==unique.size)
+            .put("editorialReview","pending").put("categoryCounts",counts).put("posts",entries)
+    }
     fun save(directory: File, post: JSONObject) {
         validate(post,emptyList())
         dimensions(post.getInt("size"))
