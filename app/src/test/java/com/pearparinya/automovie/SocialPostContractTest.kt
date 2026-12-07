@@ -74,13 +74,38 @@ class SocialPostContractTest {
     }
     @Test fun captionDeduplicatesThaiHashtags() {
         val value=post().apply { put("caption","วันนี้ไปตลาด #ตลาด #นายเปีย"); put("hashtags","#ตลาด #นายเปีย #ชีวิต") }
-        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #นายเปีย #ชีวิต",SocialPostContract.readyCaption(value))
+        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #นายเปีย #ชีวิต #ชีวิตชุมชน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
     }
     @Test fun finalizeRepairsRepeatedGesture() {
         val value=post().apply { put("pose","ชี้ขมับ"); put("caption","วันนี้ไปตลาด #ตลาด"); put("hashtags","#ตลาด") }
         SocialPostContract.finalizeCreative(value,emptyList())
         assertFalse(value.getString("pose").contains("ชี้ขมับ"))
         assertEquals("วันนี้ไปตลาด",value.getString("caption"))
-        assertEquals("#ตลาด",value.getString("hashtags"))
+        assertEquals("#ตลาด #ชีวิตชุมชน #นายเปียบ้านคลองขุด",value.getString("hashtags"))
+    }
+    @Test fun captionLimitReservesChannelTagAndPreservesBody() {
+        val value=post("เงินเดือน").apply {
+            put("caption","เงินเดือนมาแล้ว #หนึ่ง #สอง #หนึ่ง")
+            put("hashtags","#สาม #สี่ #ห้า #หก #นายเปียบ้านคลองขุด")
+        }
+        val caption=SocialPostContract.readyCaption(value)
+        assertEquals("เงินเดือนมาแล้ว\n\n#หนึ่ง #สอง #สาม #สี่ #นายเปียบ้านคลองขุด",caption)
+        assertEquals(5,caption.count { it=='#' })
+        assertEquals(1,Regex("#นายเปียบ้านคลองขุด").findAll(caption).count())
+    }
+    @Test fun offlineCaptionAddsRelevantTagAndChannel() {
+        val value=post("เงินเดือน").apply { put("caption","วางแผนรายจ่าย"); put("hashtags","") }
+        assertEquals("วางแผนรายจ่าย\n\n#การเงิน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
+    }
+    @Test fun selectedModeAndRecordedEngineAreIndependent() {
+        listOf(true,false).forEach { local ->
+            val labels=SocialPostContract.modeChoices(local)
+            assertEquals(1,labels.count { it.contains("กำลังใช้งาน") })
+            assertTrue(labels[if(local) 0 else 1].contains("✅"))
+        }
+        val value=post()
+        assertTrue(SocialPostContract.engineLabel(value).contains("ไม่ทราบ"))
+        assertTrue(SocialPostContract.engineLabel(value.put("engine","Kotlin")).contains("Kotlin"))
+        assertTrue(SocialPostContract.engineLabel(value.put("engine","AI")).contains("AI"))
     }
 }
