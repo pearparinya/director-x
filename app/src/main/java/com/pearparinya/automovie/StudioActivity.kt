@@ -403,7 +403,7 @@ class StudioActivity : AppCompatActivity() {
             val row=LinearLayout(this).apply {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 minimumHeight=dp(if(compactImageMenu) 54 else if(flowTools) 76 else 72); setPadding(dp(12),dp(if(compactImageMenu) 6 else 10),dp(12),dp(if(compactImageMenu) 6 else 10))
-                background=backdrop(palette[0],palette[1],palette[2]).apply { setStroke(dp(2),palette[2]) }
+                background=backdrop(palette[0],palette[1],palette[2]).apply { setStroke(dp(if(title=="โหมดสร้างเนื้อหา" && value.contains("✅ กำลังใช้งาน")) 3 else 2),if(title=="โหมดสร้างเนื้อหา" && value.contains("✅ กำลังใช้งาน")) gold else palette[2]) }
                 layoutParams=LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(if(compactImageMenu) 7 else 10) }
                 isClickable=true; isFocusable=true
                 contentDescription="ตัวเลือก ${index+1}: $value"
@@ -6964,7 +6964,7 @@ $context"""
         choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin" else "AI"))) { index ->
             when(index) {
                 12 -> socialPostHistory()
-                13 -> choiceMenu("โหมดสร้างเนื้อหา",listOf("Kotlin • ไม่ใช้ API","AI • สร้างเนื้อหาใหม่"),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
+                13 -> choiceMenu("โหมดสร้างเนื้อหา",SocialPostContract.modeChoices(prefs.getBoolean("social_local_mode",true)),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
                 10 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -7046,7 +7046,7 @@ $context"""
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 val answer=client.generate(SocialPostContract.creativeBrief(topic,size,previous),schema)
                 SocialPostContract.finalizeCreative(answer,previous)
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).put("engine","AI").also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
@@ -7088,6 +7088,7 @@ $context"""
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         label("ภาพโพสต์และแคปชั่น",true)
+        label(SocialPostContract.engineLabel(post))
         label(dimensions)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
