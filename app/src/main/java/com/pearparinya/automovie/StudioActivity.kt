@@ -7033,7 +7033,7 @@ $context"""
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 val answer=client.generate(SocialPostContract.creativeBrief(topic,size,previous),schema)
-                SocialPostContract.validateCreative(answer,previous)
+                SocialPostContract.finalizeCreative(answer,previous)
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
             runOnUiThread {
@@ -7047,7 +7047,7 @@ $context"""
         val topic=post.optString("topic")
         val size=post.optInt("size")
         val dimensions=SocialPostContract.dimensions(size)
-        val caption=listOf(post.optString("caption"),post.optString("hashtags")).filter { it.isNotBlank() }.joinToString("\n\n")
+        val caption=SocialPostContract.readyCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
         val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
@@ -7077,13 +7077,13 @@ $context"""
         }
         label("ภาพโพสต์และแคปชั่น",true)
         label(dimensions)
-        label("แคปชั่นพร้อมแฮชแท็ก",true)
-        label(caption)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
             chooseSocialImageApp(post,prompt)
         }
         action("📋 คัดลอกแคปชั่น",Color.rgb(8,112,164),Color.rgb(5,59,112)) { copyCommand(caption) }
+        label("แคปชั่นพร้อมแฮชแท็ก",true)
+        label(caption)
         action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
     }

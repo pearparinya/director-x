@@ -72,4 +72,15 @@ class SocialPostContractTest {
         SocialPostContract.save(dir,post("Legacy quote"))
         assertEquals("Legacy quote",SocialPostContract.read(dir).single().getString("quote"))
     }
+    @Test fun captionDeduplicatesThaiHashtags() {
+        val value=post().apply { put("caption","วันนี้ไปตลาด #ตลาด #นายเปีย"); put("hashtags","#ตลาด #นายเปีย #ชีวิต") }
+        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #นายเปีย #ชีวิต",SocialPostContract.readyCaption(value))
+    }
+    @Test fun finalizeRepairsRepeatedGesture() {
+        val value=post().apply { put("pose","ชี้ขมับ"); put("caption","วันนี้ไปตลาด #ตลาด"); put("hashtags","#ตลาด") }
+        SocialPostContract.finalizeCreative(value,emptyList())
+        assertFalse(value.getString("pose").contains("ชี้ขมับ"))
+        assertEquals("วันนี้ไปตลาด",value.getString("caption"))
+        assertEquals("#ตลาด",value.getString("hashtags"))
+    }
 }
