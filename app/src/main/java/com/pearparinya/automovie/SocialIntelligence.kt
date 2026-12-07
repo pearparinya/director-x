@@ -32,12 +32,12 @@ internal class SocialIntelligence(private val context:Context) {
         val until=prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)
         return until>System.currentTimeMillis() || (route.slot>0 && GeminiPacing.keyCooldownMillis(key(route))>0)
     }
-    fun route(role:String,exclude:Route?=null):Route {
+    fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet()):Route {
         val selected=selection(role)
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
-        val all=routes().filter { it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val all=routes().filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
         for(provider in order) {
             val candidates=all.filter { it.provider==provider }
             // Do not switch project/provider to bypass a known quota limit.
@@ -85,11 +85,38 @@ internal class SocialIntelligence(private val context:Context) {
             return health(route)
         } finally { active.compareAndSet(client,null) }
     }
+    fun benchmark(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):JSONObject {
+        require(!blocked(route)) { "API อยู่ระหว่างพักตามโควตา" }
+        if(stopped()) throw CancellationException()
+        val started=android.os.SystemClock.elapsedRealtime()
+        val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+        active.set(client)
+        try {
+            if(stopped()) { client.cancel(); throw CancellationException() }
+            val result=client.generate(SocialThaiBenchmark.prompt,SocialThaiBenchmark.schema())
+            if(stopped()) throw CancellationException()
+            val samples=SocialThaiBenchmark.validate(result)
+            return JSONObject().put("provider",route.provider.id).put("slot",route.slot).put("model",route.model)
+                .put("elapsedMs",android.os.SystemClock.elapsedRealtime()-started).put("samples",samples)
+                .put("recordedAt",System.currentTimeMillis()).put("humanReview","pending")
+        } catch(e:StoryHttpFailure) {
+            if(e.status==429) pause(route)
+            throw e
+        } finally { active.compareAndSet(client,null) }
+    }
+    private fun pause(route:Route) {
+        val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(key(route)) else 0L)
+        val edit=prefs.edit()
+        if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
+        else edit.putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
+        edit.apply()
+    }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
                  active:AtomicReference<StoryTextClient?>,onStage:(String)->Unit):JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
-        val writer=route("writer")
-        val reviewer=route("reviewer",writer)
+        var writer=route("writer")
+        var reviewer=route("reviewer",writer)
+        var fallbackUsed=false
         val requests=AtomicLong()
         fun call(route:Route,prompt:String,schema:JSONObject):JSONObject {
             if(stopped()) throw CancellationException()
@@ -120,7 +147,16 @@ internal class SocialIntelligence(private val context:Context) {
         StoryHttpAttempts.bind(requests)
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val response=call(writer,brief+SocialEngagementLearning.guidance(previous,topic),SocialPostContract.editorialSchema())
+                val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val response=try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
+                    // Only bounded failover for authentication/model availability, never quota.
+                    if(stopped() || fallbackUsed || selection("writer")!="auto" || modelChoice("writer").isNotBlank() || e.status !in listOf(401,403,404)) throw e
+                    val replacement=route("writer",excludedProviders=setOf(writer.provider))
+                    val nextReviewer=route("reviewer",replacement)
+                    writer=replacement; reviewer=nextReviewer; fallbackUsed=true
+                    onStage("เปลี่ยนผู้สร้าง: "+writer.label())
+                    call(writer,prompt,SocialPostContract.editorialSchema())
+                }
                 val candidates=response.optJSONArray("candidates")
                     ?: throw IllegalArgumentException("AI ส่งทางเลือกไม่ครบ")
                 require(candidates.length()==3) { "AI ต้องส่ง 3 ทางเลือก" }
@@ -129,7 +165,7 @@ internal class SocialIntelligence(private val context:Context) {
             }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
-                .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request")
+                .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed)
         } finally { StoryHttpAttempts.unbind() }
     }
 }
