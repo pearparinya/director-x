@@ -6961,7 +6961,7 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.categories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin" else "AI"))) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories.mapIndexed { i, name -> "%02d. %s".format(i+1,name) } + listOf("ประวัติภาพโพสต์","โหมดสร้างเนื้อหา • "+(if(prefs.getBoolean("social_local_mode",true)) "Kotlin • Offline" else "Hybrid"))) { index ->
             when(index) {
                 12 -> socialPostHistory()
                 13 -> choiceMenu("โหมดสร้างเนื้อหา",SocialPostContract.modeChoices(prefs.getBoolean("social_local_mode",true)),onCancel={ socialPostMenu() }) { mode -> prefs.edit().putBoolean("social_local_mode",mode==0).apply(); socialPostMenu() }
@@ -7013,12 +7013,13 @@ $context"""
             text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
             setPadding(0,dp(8),0,dp(8))
         }
-        panel.addView(statusLabel("กำลังสร้างเนื้อหาโพสต์",20f,gold))
+        panel.addView(statusLabel("Hybrid • Kotlin + AI",20f,gold))
         panel.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate=true
             indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
         },LinearLayout.LayoutParams(dp(48),dp(48)))
-        panel.addView(statusLabel("ออกแบบภาพและแคปชั่น",16f,Color.WHITE))
+        val stage=statusLabel("Kotlin กำลังวางแผน",16f,Color.WHITE)
+        panel.addView(stage)
         val elapsed=statusLabel(provider.label+" • 0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
         val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
@@ -7044,9 +7045,11 @@ $context"""
                 val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                 active.set(client)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
-                val answer=client.generate(SocialPostContract.creativeBrief(topic,size,previous),schema)
-                SocialPostContract.finalizeCreative(answer,previous)
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).put("engine","AI").also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
+                val answer=SocialPostContract.generateHybrid(topic,size,previous,{ stopped.get() }) { brief ->
+                    runOnUiThread { if(progress.isShowing) stage.text="AI กำลังสร้างเนื้อหา" }
+                    client.generate(brief,schema).also { runOnUiThread { if(progress.isShowing) stage.text="Kotlin กำลังตรวจสอบคุณภาพ" } }
+                }
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
@@ -7089,6 +7092,9 @@ $context"""
         }
         label("ภาพโพสต์และแคปชั่น",true)
         label(SocialPostContract.engineLabel(post))
+        if(post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated")) {
+            label("Kotlin ตรวจสอบโครงสร้างแล้ว • AI creative calls: "+post.optInt("creativeCalls"))
+        }
         label(dimensions)
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
