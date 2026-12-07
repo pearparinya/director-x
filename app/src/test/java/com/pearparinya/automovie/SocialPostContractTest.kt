@@ -48,4 +48,28 @@ class SocialPostContractTest {
         assertEquals(value.getString("id"),restored.single().getString("id"))
         assertFalse(dir.listFiles()!!.any { it.extension=="tmp" })
     }
+    @Test fun creativeBriefRotatesAndRetainsTopicAndSize() {
+        val first=SocialPostContract.creativeBrief("คำคมชีวิต",0,emptyList())
+        val next=SocialPostContract.creativeBrief("คำคมชีวิต",1,listOf(post()))
+        assertTrue(first.contains("ตลาดชุมชน"))
+        assertTrue(next.contains("ร้านกาแฟ"))
+        assertTrue(next.contains("1080 × 1080"))
+        assertTrue(next.contains("คำคมชีวิต"))
+        assertTrue(next.contains("คำคมใหม่"))
+    }
+    @Test fun creativeGateRejectsNonThaiLongAndRepeatedVisuals() {
+        SocialPostContract.validateCreative(post(),emptyList())
+        assertTrue(runCatching { SocialPostContract.validateCreative(post("English only"),emptyList()) }.isFailure)
+        assertTrue(runCatching { SocialPostContract.validateCreative(post("ก".repeat(121)),emptyList()) }.isFailure)
+        assertTrue(runCatching { SocialPostContract.validateCreative(post("อีกข้อความ"),listOf(post())) }.isFailure)
+        val distinct=post("อีกข้อความ").apply {
+            listOf("outfit","pose","location","camera").forEach { put(it,"ใหม่ "+it) }
+        }
+        SocialPostContract.validateCreative(distinct,listOf(post()))
+    }
+    @Test fun legacyHistoryRemainsReadable() {
+        val dir=folder.newFolder()
+        SocialPostContract.save(dir,post("Legacy quote"))
+        assertEquals("Legacy quote",SocialPostContract.read(dir).single().getString("quote"))
+    }
 }
