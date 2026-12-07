@@ -7107,12 +7107,40 @@ $context"""
             val rate=SocialPostContract.shareRate(posts,category)
             category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
         }
-        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)")
+        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)","ดูและส่งออกผล Live AI Audit")
         choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
             if(index==0) {
                 if(posts.isEmpty()) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostStats() }
                 else choiceMenu("เลือกโพสต์เพื่อบันทึกยอด",posts.map { it.optString("title") },onCancel={ socialPostStats() }) { editSocialEngagement(posts[it]) }
-            } else if(index==2) confirmSocialAudit() else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
+            } else if(index==2) confirmSocialAudit() else if(index==3) socialAuditResults() else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
+        }
+    }
+    private fun socialAuditResults() {
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1334")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts)
+        val count=report.getInt("acceptedCount")
+        val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
+            posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
+        choiceMenu("ผล Live AI Audit",options,onCancel={ socialPostStats() }) { index ->
+            when(index) {
+                0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
+                1 -> runCatching {
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1334.json")
+                    check(export.parentFile!!.mkdirs())
+                    export.writeText(report.toString(2),Charsets.UTF_8)
+                    val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
+                    val intent=Intent(Intent.ACTION_SEND).apply {
+                        type="application/json"; putExtra(Intent.EXTRA_STREAM,uri)
+                        clipData=ClipData.newUri(contentResolver,"Live AI Audit",uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent,"ส่งออกผล Live AI Audit"))
+                }.onFailure { showMenuNotice(it.message ?: "ส่งออกไม่สำเร็จ") { socialAuditResults() } }
+                else -> {
+                    val post=posts[index-2]
+                    showMenuNotice(listOf("หมวด: "+post.optString("topic"),"คำคม: "+post.optString("quote"),"แคปชั่น: "+post.optString("caption"),"แนวคิด: "+post.optString("creativeTheme"),"สถานที่: "+post.optString("location"),"ท่าทาง: "+post.optString("pose"),"คะแนนรูปแบบ: "+post.optInt("editorialScore"),"AI creative calls: "+post.optInt("creativeCalls")).joinToString("\n\n")) { socialAuditResults() }
+                }
+            }
         }
     }
     private fun confirmSocialAudit() {
@@ -7157,7 +7185,7 @@ $context"""
             runOnUiThread {
                 if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); dialog.dismiss()
-                outcome.onSuccess { showMenuNotice("สร้างผ่านเกณฑ์อัตโนมัติ "+it+"/100 โพสต์ • ยังต้องตรวจคุณภาพภาษาและความหมายด้วยคน") { socialPostStats() } }
+                outcome.onSuccess { showMenuNotice("สร้างผ่านเกณฑ์อัตโนมัติ "+it+"/100 โพสต์ • ยังต้องตรวจคุณภาพภาษาและความหมายด้วยคน") { socialAuditResults() } }
                     .onFailure { showMenuNotice("หยุดการทดสอบ: "+(it.message?.take(180) ?: "ไม่สำเร็จ")+" • ผลที่บันทึกไว้ยังอยู่") { socialPostStats() } }
             }
         }.start()
