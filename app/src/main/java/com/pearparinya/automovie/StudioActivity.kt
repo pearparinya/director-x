@@ -291,6 +291,10 @@ class StudioActivity : AppCompatActivity() {
                 true
             }
         }
+        // ComponentDialog also receives dispatcher-based Back on modern Android.
+        dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
+        })
     }
 
     private fun bindDialogNavigation(dialog: AlertDialog, back: () -> Unit) {
@@ -305,9 +309,6 @@ class StudioActivity : AppCompatActivity() {
                 }
             }
         }
-        dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
-        })
     }
 
     private fun AlertDialog.Builder.showNavigationDirector(back: (() -> Unit)? = takeMenuBack()): AlertDialog {
@@ -539,9 +540,19 @@ class StudioActivity : AppCompatActivity() {
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
         })
+        var backRestored = false
+        fun restoreParentMenu() {
+            if (backRestored) return
+            backRestored = true
+            panel.post {
+                if (!isFinishing && !isDestroyed) {
+                    if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+                }
+            }
+        }
         fun goBack() {
             dialog.dismiss()
-            if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+            restoreParentMenu()
         }
         panel.addView(TextView(this).apply {
             text = if (parentMenu != null && onCancel == null) "◀ ย้อนกลับ" else cancel
@@ -558,13 +569,17 @@ class StudioActivity : AppCompatActivity() {
                 setOnClickListener { dialog.dismiss(); render() }
             })
         }
-        dialog.setOnCancelListener {
-            if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
-        }
+        dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog)
+        // Avoid initial child focus moving the viewport after restoring its saved offset.
+        if (restoredScroll > 0) {
+            scroll.isFocusableInTouchMode = true
+            scroll.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        }
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(resources.displayMetrics.widthPixels - dp(24),-2)
+        if (restoredScroll > 0) scroll.requestFocus()
         panel.post {
             val maximum = (resources.displayMetrics.heightPixels * 0.85f).toInt()
             val available = maximum - (panel.height - scroll.height)
@@ -10385,17 +10400,19 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             .setPositiveButton("ยืนยันและบันทึก",null)
             .setNegativeButton(if(back==null) "ใช้บทเดิม" else "◀ ย้อนกลับ",null)
             .create()
-        val backCallback=object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { dialog.cancel() }
+        dialog.setOnCancelListener {
+            // Explicit cancel and system Back share the same idempotent restoration.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!isFinishing && !isDestroyed) restoreParent()
+            }
         }
         dialog.setOnDismissListener {
-            backCallback.remove()
-            // Restore only after the old dialog has been dismissed, so its window cannot steal focus.
-            android.os.Handler(android.os.Looper.getMainLooper()).post { restoreParent() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!isFinishing && !isDestroyed) restoreParent()
+            }
         }
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         dialog.show()
-        dialog.onBackPressedDispatcher.addCallback(backCallback)
         installDialogBackKey(dialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
