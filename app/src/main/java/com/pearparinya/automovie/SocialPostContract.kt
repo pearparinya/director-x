@@ -187,6 +187,21 @@ internal object SocialPostContract {
         return JSONObject().put("type","object").put("properties",JSONObject().put("candidates",
             JSONObject().put("type","array").put("items",item))).put("required",org.json.JSONArray(listOf("candidates")))
     }
+    // Concept fingerprints deliberately require combinations, not isolated generic words.
+    private val meaningPatterns=listOf(
+        listOf("เวลา|วันคืน|ช่วงชีวิต","คืนไม่ได้|ย้อนกลับ|ไม่มีวันได้คืน|หมดไป"),
+        listOf("เงิน|รายได้|ความสำเร็จ|ทำงาน","ครอบครัว|คนที่รัก|พ่อแม่","เวลา|กลับบ้าน|กินข้าว"),
+        listOf("คำพูด|คำสัญญา","การกระทำ|ลงมือ|ทำจริง"),
+        listOf("เหนื่อย|หมดแรง","พัก|หยุดพัก","เริ่มใหม่|ไปต่อ|เดินต่อ")
+    )
+    private fun meaningKeys(post:JSONObject):Set<Int> {
+        val text=post.optString("quote")+" "+post.optString("caption")
+        return meaningPatterns.indices.filter { i -> meaningPatterns[i].all { Regex(it).containsMatchIn(text) } }.toSet()
+    }
+    fun repeatsMeaning(post:JSONObject,previous:List<JSONObject>):Boolean {
+        val keys=meaningKeys(post)
+        return keys.isNotEmpty() && previous.take(60).any { keys.intersect(meaningKeys(it)).isNotEmpty() }
+    }
     fun selectEditorialCandidate(response:JSONObject,previous:List<JSONObject>,seed:JSONObject?=null):JSONObject {
         val candidates=response.optJSONArray("candidates")
         require(candidates!=null && candidates.length()==3) { "AI ต้องส่งทางเลือกครบ 3 แบบ" }
@@ -198,11 +213,11 @@ internal object SocialPostContract {
             try {
                 val candidate=JSONObject(raw.toString())
                 finalizeCreative(candidate,previous)
-                require(!isNearDuplicate(candidate,previous)) { "แนวคิดหรือข้อความคล้ายประวัติ" }
+                require(!isNearDuplicate(candidate,previous) && !repeatsMeaning(candidate,previous)) { "แนวคิดหรือข้อความคล้ายประวัติ" }
                 require(seed==null || compact(seed.optString("quote"))!=compact(candidate.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
                 val issues=editorialIssues(candidate)
                 require(issues.isEmpty()) { issues.joinToString(" / ") }
-                accepted.add(candidate)
+                if(accepted.none { old -> isNearDuplicate(candidate,listOf(old)) || repeatsMeaning(candidate,listOf(old)) }) accepted.add(candidate)
             } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
         }
         require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
@@ -225,7 +240,7 @@ internal object SocialPostContract {
             checkActive()
             val theme=plannedTheme(topic,previous,attempt)
             val blocked=previous.take(30).flatMap { motif(it) }.distinct()
-            val brief=creativeBrief(topic,size,previous.map { JSONObject().put("quote","") })+
+            val brief=creativeBrief(topic,size,previous.map { old -> JSONObject().put("quote",old.optString("quote")).put("location",old.optString("location")).put("pose",old.optString("pose")) })+
                 "\nKotlin วางแผนก่อนเรียก AI: หัวข้อเฉพาะ $theme ต้องตรงหมวด $topic"+
                 "\nตัวอย่างแนวคิดจากคลังภายใน: ใช้เฉพาะแนวทางภาษาและอารมณ์ ห้ามคัดลอกคำคม"+
                 "\nแนวทางภาพจากคลัง: "+(seed?.optString("location") ?: "สถานที่สัมพันธ์กับเรื่อง")+
@@ -235,7 +250,7 @@ internal object SocialPostContract {
                 "\nภาพเป็นส่วนเสริมข้อความ ตัวอักษรไทยชัดเจน ฉากและสีหน้าตรงความหมาย ไม่เน้นความเท่"+
                 "\nแคปชั่นต้องเสริมคำคม ไม่โยงสิ่งที่ไม่เกี่ยวข้อง เช่น ผักกับสัญญาณโทรศัพท์"+
                 if(attempt==0) "" else "\nเปลี่ยนแนวคิดใหม่ทั้งหมด ผลรอบก่อนถูกปฏิเสธ: "+failure?.message
-            val response=generate(brief+"\nส่ง JSON object ที่มี candidates เป็น array จำนวน 3 ทางเลือกครบทุกฟิลด์ แต่ละทางเลือกใช้มุมมองต่างกัน ตรวจภาษาไทยด้วยการอ่านออกเสียงในใจ ตัดคำฟุ่มเฟือย ตรวจเหตุผลและความหมายเดียวกันทั้งคำคม แคปชั่น และภาพ ห้ามใช้คะแนนที่ AI ให้ตัวเอง")
+            val response=generate(brief+"\nส่ง JSON object ที่มี candidates เป็น array จำนวน 3 ทางเลือกครบทุกฟิลด์ แต่ละทางเลือกใช้มุมมองต่างกัน ตรวจภาษาไทยด้วยการอ่านออกเสียงในใจ ตัดคำฟุ่มเฟือย ตรวจเหตุผลและความหมายเดียวกันทั้งคำคม แคปชั่น และภาพ ห้ามใช้คะแนนที่ AI ให้ตัวเอง แฮชแท็กต้องกล่าวถึงสารหลัก ไม่ใส่แท็กกระแสที่ไม่เกี่ยวข้อง จัดตัวอักษรโดยไม่ตัดคำไทยกลางคำ ไม่แยกคำปฏิเสธจากคำกริยา ให้ภาพเป็นเหตุการณ์ที่เกิดขึ้นได้จริงและไม่อ้างว่าเกิดขึ้นจริง")
             checkActive()
             try {
                 val answer=selectEditorialCandidate(response,previous,seed)
