@@ -7107,13 +7107,60 @@ $context"""
             val rate=SocialPostContract.shareRate(posts,category)
             category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
         }
-        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์")
+        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)")
         choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
             if(index==0) {
                 if(posts.isEmpty()) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostStats() }
                 else choiceMenu("เลือกโพสต์เพื่อบันทึกยอด",posts.map { it.optString("title") },onCancel={ socialPostStats() }) { editSocialEngagement(posts[it]) }
-            } else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
+            } else if(index==2) confirmSocialAudit() else showMenuNotice("ประวัติการสร้างทั้งหมด "+posts.size+" โพสต์\nอัตราแชร์ = ยอดแชร์ / ยอดเข้าถึง (ข้อมูลกรอกเอง)\n"+counts.joinToString("\n")) { socialPostStats() }
         }
+    }
+    private fun confirmSocialAudit() {
+        AlertDialog.Builder(this).setTitle("ทดสอบ Hybrid 100 โพสต์")
+            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 200 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
+            .setPositiveButton("เริ่ม / ทำต่อ") { _,_ -> runSocialAudit() }
+            .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }.showNavigationDirector { socialPostStats() }
+    }
+    private fun runSocialAudit() {
+        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
+            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
+        val directory=File(filesDir,"social_audit_1334").apply { mkdirs() }
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val dialog=AlertDialog.Builder(this).setTitle("Hybrid • Live AI Audit").setView(message)
+            .setNegativeButton("หยุด",null).showNavigationDirector { socialPostStats() }
+        dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
+        Thread {
+            val outcome=runCatching {
+                val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
+                val properties=JSONObject()
+                socialFields.forEach { properties.put(it,JSONObject().put("type","string")) }
+                val schema=JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(socialFields))
+                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                active.set(client)
+                val done=history.map { it.optInt("auditIndex",-1) }.toSet()
+                for(index in 0 until 100) {
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    if(index in done) continue
+                    val topic=SocialPostContract.shareCategories[index%15]
+                    runOnUiThread { if(dialog.isShowing) message.text="ผ่าน "+history.size+"/100 • "+topic }
+                    val answer=SocialPostContract.generateHybrid(topic,index%2,history,{ stopped.get() }) { brief -> client.generate(brief,schema) }
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
+                        .put("auditIndex",index).put("auditProvider",provider.label)
+                    SocialPostContract.save(directory,answer)
+                    history.add(0,answer)
+                }
+                history.size
+            }
+            runOnUiThread {
+                if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                active.set(null); dialog.dismiss()
+                outcome.onSuccess { showMenuNotice("สร้างผ่านเกณฑ์อัตโนมัติ "+it+"/100 โพสต์ • ยังต้องตรวจคุณภาพภาษาและความหมายด้วยคน") { socialPostStats() } }
+                    .onFailure { showMenuNotice("หยุดการทดสอบ: "+(it.message?.take(180) ?: "ไม่สำเร็จ")+" • ผลที่บันทึกไว้ยังอยู่") { socialPostStats() } }
+            }
+        }.start()
     }
     private fun editSocialEngagement(post:JSONObject) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
