@@ -248,6 +248,32 @@ class FlowProductionPackTest {
         }
     }
 
+    @Test fun sharedDialogDispatcherRestoresParentExactlyOnceAfterDismissal() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val restored = java.util.concurrent.atomic.AtomicInteger()
+        ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val dialog = androidx.appcompat.app.AlertDialog.Builder(activity)
+                    .setTitle("Navigation regression fixture").setNegativeButton("Back", null).create()
+                val bind = StudioActivity::class.java.getDeclaredMethod("bindDialogNavigation",
+                    androidx.appcompat.app.AlertDialog::class.java, Function0::class.java)
+                bind.isAccessible = true
+                val back: () -> Unit = {
+                    assertFalse("Parent must restore after dismissal", dialog.isShowing)
+                    restored.incrementAndGet()
+                    Unit
+                }
+                dialog.show()
+                bind.invoke(activity, dialog, back)
+                dialog.onBackPressedDispatcher.onBackPressed()
+                dialog.cancel()
+                dialog.dismiss()
+            }
+            instrumentation.waitForIdleSync()
+            assertEquals("Repeated dismissal must not restore the parent twice", 1, restored.get())
+        }
+    }
+
     @Test fun providerProbeReturnsToItsSettingsAfterBothBackControls() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
