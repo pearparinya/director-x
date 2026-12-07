@@ -40,9 +40,9 @@ internal object SocialPostContract {
         }
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
-            เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย
-            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ คำคมไม่เกิน 120 ตัวอักษร แคปชั่นขยายความอย่างเป็นธรรมชาติ แฮชแท็กตรงเรื่อง
-            ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ไม่ชี้ขมับหรือยิ้มกว้างทุกครั้ง ไม่วนสวนมะม่วง
+            เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
+            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค ไม่เกิน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวน 3–6 รายการ
+            ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
             ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
             หลีกเลี่ยงแนวคิดและองค์ประกอบล่าสุด:
@@ -56,6 +56,27 @@ internal object SocialPostContract {
         require(quote.length in 5..120 && quote.any { it in '\u0E01'..'\u0E5B' }) { "คำคมต้องเป็นภาษาไทยสั้นกระชับ" }
         val visual=listOf("outfit","pose","location","camera","lighting","typography")
         require(previous.take(12).none { old -> visual.count { normalized(old.optString(it))==normalized(answer.optString(it)) } >= 4 }) { "องค์ประกอบภาพซ้ำ กรุณาสร้างใหม่" }
+    }
+    private val hashtagPattern=Regex("#[\\p{L}\\p{M}\\p{N}_]+")
+    fun readyCaption(post: JSONObject): String {
+        val raw=post.optString("caption")
+        val tags=hashtagPattern.findAll(raw+" "+post.optString("hashtags"))
+            .map { it.value }.distinctBy { it.lowercase() }.take(8).toList()
+        val body=hashtagPattern.replace(raw,"").trim().replace(Regex("[ \\t]+")," ")
+        return listOf(body,tags.joinToString(" ")).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+    private val repeatedGesture=Regex("ชี้.{0,20}(ขมับ|ศีรษะ|หัว|หน้าผาก)|แตะ.{0,12}(ขมับ|หน้าผาก)|คิดมุ[กข]|คิดดวง")
+    fun finalizeCreative(answer: JSONObject, previous: List<JSONObject>) {
+        val direction=visualDirections[previous.size % visualDirections.size]
+        if(repeatedGesture.containsMatchIn(answer.optString("pose"))) {
+            answer.put("pose",direction[1]+" มืออยู่ห่างจากศีรษะ สีหน้าสอดคล้องกับข้อความบนภาพ")
+        }
+        val caption=readyCaption(answer)
+        val body=hashtagPattern.replace(caption,"").trim()
+        require(body.length in 5..320) { "แคปชั่นต้องกระชับ ไม่เกิน 320 ตัวอักษร" }
+        answer.put("caption",body)
+        answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
+        validateCreative(answer,previous)
     }
     fun save(directory: File, post: JSONObject) {
         validate(post,emptyList())
