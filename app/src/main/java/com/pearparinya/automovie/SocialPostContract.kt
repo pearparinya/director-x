@@ -91,7 +91,7 @@ internal object SocialPostContract {
         finalizeCreative(answer,previous)
         val key:(String)->String = { value ->
             java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC)
-                .replace(Regex("[\\\\p{P}\\\\p{Z}\\\\s]+"),"").lowercase()
+                .replace(Regex("[\\p{P}\\p{Z}\\s]+"),"").lowercase()
         }
         val quoteKey=key(answer.optString("quote"))
         require(quoteKey.isNotBlank() && previous.none { key(it.optString("quote"))==quoteKey }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
