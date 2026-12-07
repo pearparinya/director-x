@@ -56,4 +56,19 @@ class SocialIntelligenceTest {
         assertTrue(SocialEngagementLearning.guidance(emptyList(),"ตลกจากชีวิตจริง").contains("ไม่พอ"))
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
+    @Test fun fallbackOnlyForAuthorizedAutomaticNonQuotaFailure() {
+        for(status in listOf(401,403,404)) assertTrue(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
+        for(status in listOf(400,429,500,503)) assertFalse(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
+        assertFalse(SocialFallbackPolicy.allowed(401,true,false,"auto",""))
+        assertFalse(SocialFallbackPolicy.allowed(401,false,true,"auto",""))
+        assertFalse(SocialFallbackPolicy.allowed(401,false,false,"gemini",""))
+        assertFalse(SocialFallbackPolicy.allowed(401,false,false,"auto","configured-model"))
+    }
+    @Test fun benchmarkRejectsMissingDuplicateOrNonThaiSamples() {
+        fun result(vararg samples:String)=JSONObject().put("samples",JSONArray(samples.toList()))
+        assertEquals(3,SocialThaiBenchmark.validate(result("เงินเดือนหายไปแล้ว","เพื่อนฝากงานทุกวัน","แม่ยังคอยลูกอยู่")).length())
+        assertTrue(runCatching { SocialThaiBenchmark.validate(result("เงินเดือนหายไปแล้ว")) }.isFailure)
+        assertTrue(runCatching { SocialThaiBenchmark.validate(result("เงินเดือนหายไปแล้ว","เงินเดือนหายไปแล้ว","แม่ยังคอยลูกอยู่")) }.isFailure)
+        assertTrue(runCatching { SocialThaiBenchmark.validate(result("English","เพื่อนฝากงานทุกวัน","แม่ยังคอยลูกอยู่")) }.isFailure)
+    }
 }
