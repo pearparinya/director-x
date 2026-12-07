@@ -6964,10 +6964,11 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.shareCategories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์")) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI")) { index ->
             when(index) {
                 17 -> socialPostHistory()
                 18 -> socialPostStats()
+                19 -> socialBrainMenu()
                 15 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -6984,6 +6985,23 @@ $context"""
             }
         }
     }
+    private fun socialBrainMenu() {
+        val brain=SocialIntelligence(this)
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ"),onCancel={ socialPostMenu() }) { index ->
+            when(index) {
+                0,1 -> {
+                    val role=if(index==0) "writer" else "reviewer"
+                    val providers=StoryProvider.activeProviders
+                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label },onCancel={ socialBrainMenu() }) { choice ->
+                        brain.choose(role,if(choice==0) "auto" else providers[choice-1].id)
+                        socialBrainMenu()
+                    }
+                }
+                2 -> showMenuNotice(brain.status()+"\n"+brain.routes().joinToString("\n") { it.label() }) { socialBrainMenu() }
+                else -> { brain.choose("writer","auto"); brain.choose("reviewer","auto"); socialBrainMenu() }
+            }
+        }
+    }
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
@@ -6992,8 +7010,8 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
-        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
-            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
+        val brain=SocialIntelligence(this)
+        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7014,7 +7032,7 @@ $context"""
         },LinearLayout.LayoutParams(dp(48),dp(48)))
         val stage=statusLabel("Kotlin กำลังวางแผน",16f,Color.WHITE)
         panel.addView(stage)
-        val elapsed=statusLabel(provider.label+" • 0 วินาที",14f,Color.WHITE)
+        val elapsed=statusLabel("0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
         val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
         panel.addView(Button(this).apply {
@@ -7025,20 +7043,15 @@ $context"""
         progress.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         val timer=object: Runnable { override fun run() {
             if(!progress.isShowing) return
-            elapsed.text=provider.label+" • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที"
+            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที"
             storyUiHandler.postDelayed(this,1000)
         } }
         storyUiHandler.post(timer)
         Thread {
             val result=runCatching {
-                val schema=SocialPostContract.editorialSchema()
                 val previous=SocialPostContract.read(socialHistory)
-                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                active.set(client)
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
-                val answer=SocialPostContract.generateHybrid(topic,size,previous,{ stopped.get() }) { brief ->
-                    runOnUiThread { if(progress.isShowing) stage.text="AI กำลังสร้าง 3 ทางเลือก" }
-                    client.generate(brief,schema).also { runOnUiThread { if(progress.isShowing) stage.text="Kotlin กำลังคัดเลือกและตรวจคุณภาพ" } }
+                val answer=brain.generate(topic,size,previous,{ stopped.get() },active) { current ->
+                    runOnUiThread { if(progress.isShowing) stage.text=current }
                 }
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
@@ -7094,6 +7107,7 @@ $context"""
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนผู้ตรวจ: "+post.optInt("reviewScore")+"/100 (ไม่ใช่ยอดแชร์จริง)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
@@ -7113,8 +7127,8 @@ $context"""
         }
     }
     private fun socialAuditResults() {
-        val posts=SocialPostContract.read(File(filesDir,"social_audit_1335")).sortedBy { it.optInt("auditIndex",-1) }
-        val report=SocialPostContract.auditReport(posts,1335)
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1336")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts,1336)
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
@@ -7122,7 +7136,7 @@ $context"""
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
-                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1335.json")
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1336.json")
                     check(export.parentFile!!.mkdirs())
                     export.writeText(report.toString(2),Charsets.UTF_8)
                     val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
@@ -7142,14 +7156,14 @@ $context"""
     }
     private fun confirmSocialAudit() {
         AlertDialog.Builder(this).setTitle("ทดสอบ Hybrid 100 โพสต์")
-            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 200 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
+            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 400 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
             .setPositiveButton("เริ่ม / ทำต่อ") { _,_ -> runSocialAudit() }
             .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }.showNavigationDirector { socialPostStats() }
     }
     private fun runSocialAudit() {
-        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
-            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
-        val directory=File(filesDir,"social_audit_1335").apply { mkdirs() }
+        val brain=SocialIntelligence(this)
+        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
+        val directory=File(filesDir,"social_audit_1336").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
@@ -7159,19 +7173,16 @@ $context"""
         Thread {
             val outcome=runCatching {
                 val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
-                val schema=SocialPostContract.editorialSchema()
-                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                active.set(client)
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
                 for(index in 0 until 100) {
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     if(index in done) continue
                     val topic=SocialPostContract.shareCategories[index%15]
                     runOnUiThread { if(dialog.isShowing) message.text="ผ่าน "+history.size+"/100 • "+topic }
-                    val answer=SocialPostContract.generateHybrid(topic,index%2,history,{ stopped.get() }) { brief -> client.generate(brief,schema) }
+                    val answer=brain.generate(topic,index%2,history,{ stopped.get() },active) { current -> runOnUiThread { if(dialog.isShowing) message.text=current } }
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
-                        .put("auditIndex",index).put("auditProvider",provider.label)
+                        .put("auditIndex",index).put("auditProvider",answer.optString("writerProvider"))
                     SocialPostContract.save(directory,answer)
                     history.add(0,answer)
                 }
