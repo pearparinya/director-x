@@ -25,7 +25,8 @@ internal class CompatibleStoryClient(
     private val model: String,
     private val cancelled: () -> Boolean,
     private val onRetry: (String) -> Unit = {},
-    private val automaticRetry: Boolean = true
+    private val automaticRetry: Boolean = true,
+    private val openConnection: () -> HttpURLConnection = { URL(service.url).openConnection() as HttpURLConnection }
 ) : StoryTextClient {
     @Volatile private var connection: HttpURLConnection? = null
     override fun cancel() { connection?.disconnect() }
@@ -41,7 +42,7 @@ internal class CompatibleStoryClient(
         require(service in activeServices) { "API นี้ถูกยกเลิกถาวร" }
         require(apiKey.isNotBlank()) { "ตั้งค่า ${service.label} API Key ก่อนเริ่ม" }
         val body = buildRequest(service, model, prompt, schema)
-        val conn = URL(service.url).openConnection() as HttpURLConnection
+        val conn = openConnection()
         connection = conn
         val deadline=StoryConnectionDeadline(conn,connectTimeoutMillis+readTimeoutMillis)
         try {

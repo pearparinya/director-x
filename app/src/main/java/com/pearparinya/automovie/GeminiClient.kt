@@ -6,7 +6,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CancellationException
 
-internal class GeminiClient(private val apiKey: String, private val model: String, private val cancelled: () -> Boolean,private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true): StoryTextClient {
+internal class GeminiClient(private val apiKey: String, private val model: String, private val cancelled: () -> Boolean,private val onRetry: (String)->Unit={},private val automaticRetry: Boolean=true,
+    private val openConnection: () -> HttpURLConnection = { URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection }): StoryTextClient {
     @Volatile private var connection: HttpURLConnection?=null
     override fun cancel() { connection?.disconnect() }
     private var connectTimeoutMillis=20000
@@ -45,7 +46,7 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
         var conn: HttpURLConnection?=null
         var deadline: StoryConnectionDeadline?=null
         try {
-            conn=URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
+            conn=openConnection()
             connection=conn
             deadline=StoryConnectionDeadline(conn,connectTimeoutMillis+readTimeoutMillis)
             conn.requestMethod="POST"; conn.connectTimeout=connectTimeoutMillis; conn.readTimeout=readTimeoutMillis; conn.instanceFollowRedirects=false
