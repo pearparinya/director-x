@@ -1286,6 +1286,22 @@ class StoryWorkflowRecoveryInstrumentedTest {
         val historical = InstrumentationRegistry.getArguments().getString("historical_menu_phase") == "export"
         val fixture = HistoricalMenuFixture(context)
         fun captureEvidence(channel: String, width: Int, scale: Float, stage: String) {
+            // Accessibility can report the destination before its window animation has rendered.
+            instrumentation.waitForIdleSync()
+            android.os.SystemClock.sleep(1500)
+            automation.waitForIdle(500, 10000)
+            val active = requireNotNull(automation.rootInActiveWindow)
+            if (stage == "menu") {
+                assertEquals(context.packageName, active.packageName?.toString())
+                assertTrue("Historical menu must remain visible",
+                    active.findAccessibilityNodeInfosByText("Export Historical HUMAN ZIP").isNotEmpty() &&
+                    active.findAccessibilityNodeInfosByText("พบ 44 รายการ").isNotEmpty())
+            } else {
+                assertTrue("Chooser must remain visible after rendering", resumed().contains("ChooserActivity"))
+                assertTrue("Resolver window must remain active",
+                    active.packageName?.toString() == "com.android.intentresolver" ||
+                    active.className?.toString()?.contains("ChooserActivity") == true)
+            }
             val bitmap = requireNotNull(automation.takeScreenshot()) { "Cannot capture $stage screenshot" }
             try {
                 assertTrue("Invalid screenshot dimensions", bitmap.width > 0 && bitmap.height > 0)
