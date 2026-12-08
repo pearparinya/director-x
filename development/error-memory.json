@@ -66,5 +66,10 @@
     "lesson": "V5 soft ranking and Live Audit must use the same recorded hard floors; preserve legacy audit directory and never reuse legacy totals as V5 evidence. Cache reviewer output only after validating envelope and bind it to exact eligible snapshot and reviewer route.",
     "evidence": "PR656 HEAD 61437c95 source inspection; exact-head CI 9/9 before changes.",
     "status": "V5 audit isolation and reviewer response cache implemented; full state machine, stable post identity, transport matrix and device acceptance remain pending."
+  },
+  {
+    "lesson": "Persist final selected post with stable job/post UUID before writing history; detect an already-saved matching post after interruption and never create a new UUID for that resume. Use Thai sentence/word boundaries without arbitrary word truncation.",
+    "evidence": "PR656 d73d937b exact-head CI 9/9; prior history save generated random UUID on every resume.",
+    "status": "Final journal and reopen test added. Full stage transition journal, provider transport matrix, process death instrumentation and exact-head CI pending."
   }
 ]

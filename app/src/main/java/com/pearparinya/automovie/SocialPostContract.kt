@@ -299,7 +299,17 @@ internal object SocialPostContract {
         if(body.length in 5..320) return body
         if(body.length<5) return null
         val boundaries=Regex("[.!?。！？](?=\\s|$)|\\n+").findAll(body)
-        val end=boundaries.map { it.range.last+1 }.filter { it in 5..320 }.lastOrNull() ?: return null
+        val locale=java.util.Locale("th","TH")
+        val words=java.text.BreakIterator.getWordInstance(locale).apply { setText(body) }
+        val sentences=java.text.BreakIterator.getSentenceInstance(locale).apply { setText(body) }
+        val explicit=boundaries.map { it.range.last+1 }.filter { it in 5..320 }.toList()
+        val safe=mutableListOf<Int>()
+        var next=sentences.first()
+        while(next!=java.text.BreakIterator.DONE) {
+            if(next in 5..320 && words.isBoundary(next)) safe.add(next)
+            next=sentences.next()
+        }
+        val end=(explicit+safe).filter { words.isBoundary(it) }.maxOrNull() ?: return null
         return body.substring(0,end).trim().takeIf { it.length in 5..320 }
     }
     fun repairCaptionBeforeReview(post:JSONObject) {

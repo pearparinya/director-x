@@ -7090,11 +7090,13 @@ $context"""
     }
     private fun generateSocialPost(topic: String,size: Int) {
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
-        if(checkpoint.read()!=null) {
+        val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val pending=runCatching { job.read()!=null }.getOrDefault(true)
+        if(checkpoint.read()!=null || pending) {
             AlertDialog.Builder(this).setTitle("พบผลผู้สร้างที่ยังตรวจไม่เสร็จ")
                 .setMessage("ทำต่อจะใช้ผลเดิมเฉพาะเมื่อหัวข้อ ขนาด ประวัติ และ API ตรงกัน หากไม่ตรงจะสร้างใหม่")
                 .setPositiveButton("ทำต่อ") { _,_ -> runSocialPostGeneration(topic,size,checkpoint) }
-                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
         } else runSocialPostGeneration(topic,size,checkpoint)
     }
@@ -7144,10 +7146,23 @@ $context"""
         Thread {
             val result=runCatching {
                 val previous=SocialPostContract.read(socialHistory)
-                val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
-                    runOnUiThread { if(progress.isShowing) stage.text=current }
+                val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+                val history=SocialPostJob.historyKey(previous)
+                val restored=job.recoverFinal(topic,size,history,previous)
+                val post=restored ?: run {
+                    job.begin(topic,size,history)
+                    val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
+                        runOnUiThread { if(progress.isShowing) stage.text=current }
+                    }
+                    job.finalResult(answer)
                 }
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) { SocialPostContract.save(socialHistory,it); checkpoint.clear() } }
+                if(!stopped.get()) {
+                    if(previous.none { it.optString("id")==post.optString("id") }) SocialPostContract.save(socialHistory,post)
+                    job.markSaved()
+                    checkpoint.clear()
+                    job.clear()
+                }
+                post
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread

@@ -11,6 +11,28 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun finalJobReopensWithStablePostIdAndRejectsDifferentInputs() {
+        val dir=java.nio.file.Files.createTempDirectory("social-job").toFile()
+        try {
+            val file=java.io.File(dir,"job.json")
+            val job=SocialPostJob(file)
+            val planned=job.begin("ครอบครัว",0,"history")
+            val answer=JSONObject().put("caption","ฟังเรื่องราวของคนในบ้าน")
+                .put("qualityContract","V5").put("reviewFatal",false).put("reviewThai",18)
+                .put("reviewSense",18).put("reviewAlignment",9).put("reviewScore",80)
+            val post=job.finalResult(answer)
+            val reopened=SocialPostJob(file)
+            assertEquals(planned.getString("postId"),post.getString("id"))
+            assertEquals(post.toString(),reopened.recoverFinal("ครอบครัว",0,"history",emptyList())!!.toString())
+            assertNull(reopened.recoverFinal("อื่น",0,"history",emptyList()))
+            assertNull(reopened.recoverFinal("ครอบครัว",0,"changed",emptyList()))
+            assertEquals(post.toString(),reopened.recoverFinal("ครอบครัว",0,"changed",listOf(post))!!.toString())
+            reopened.markSaved()
+            assertEquals("POST_SAVED",reopened.read()!!.getString("state"))
+            reopened.clear()
+            assertNull(reopened.read())
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun v5AuditUsesRecordedHardFloorsNotOldTotal() {
         val post=JSONObject().put("qualityContract","V5").put("reviewFatal",false)
             .put("reviewThai",18).put("reviewSense",18).put("reviewAlignment",9).put("reviewScore",75)
