@@ -49,6 +49,20 @@ try:
         assert before[field]==saved[field]==final[field], field
     assert original==app("cat",filename)
     print(json.dumps({"test":"social-final-save-process-death","result":"PASS","phases":[before,saved,final]},ensure_ascii=False))
+    stop()
+    app("rm","-rf",ROOT)
+    writer=phase("writer")
+    assert writer["state"]=="WRITER_COMPLETED" and writer["posts"]==0
+    stop()
+    reviewer=phase("reviewer")
+    assert reviewer["state"]=="REVIEWER_COMPLETED" and reviewer["posts"]==0
+    stop()
+    resumed=phase("reviewer-resume")
+    assert resumed["state"]=="REVIEWER_COMPLETED" and resumed["posts"]==0
+    for field in ("jobId","postId","writerHash"):
+        assert writer[field]==reviewer[field]==resumed[field], field
+    assert reviewer["reviewHash"] and reviewer["reviewHash"]==resumed["reviewHash"]
+    print(json.dumps({"test":"social-writer-reviewer-checkpoint-process-death","result":"PASS","phases":[writer,reviewer,resumed]},ensure_ascii=False))
 finally:
     stop()
     app("rm","-rf",ROOT)

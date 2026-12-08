@@ -20,6 +20,52 @@ class SocialRecoveryProbeActivity : Activity() {
                 val rows=SocialPostContract.read(history)
                 val key=SocialPostJob.historyKey(rows)
                 val topic="ครอบครัว"
+                val checkpoint=SocialWriterCheckpoint(File(root,"writer.json"))
+                val writerPrompt="social-ci-writer"
+                val reviewerPrompt="social-ci-reviewer"
+                val writerRoute="fixture-writer"
+                val reviewerRoute="fixture-reviewer"
+                if(action in setOf("writer","reviewer","reviewer-resume")) {
+                    val planned=job.begin(topic,0,key)
+                    if(action=="writer") {
+                        job.transition(SocialJobState.WRITER_RUNNING,0,0)
+                        val response=JSONObject().put("candidates",org.json.JSONArray((0..2).map { i ->
+                            JSONObject().put("quote","คำคมทดสอบ "+i)
+                        }))
+                        checkpoint.save(writerPrompt,writerRoute,response)
+                        job.transition(SocialJobState.WRITER_COMPLETED,0,0)
+                    } else {
+                        val writer=checkpoint.load(writerPrompt,writerRoute) ?: error("writer checkpoint lost")
+                        check(writer.getJSONArray("candidates").length()==3)
+                        check(checkpoint.load(writerPrompt+"changed",writerRoute)==null)
+                        if(action=="reviewer") {
+                            job.resumeAttempt()
+                            job.transition(SocialJobState.WRITER_COMPLETED,0,0)
+                            job.transition(SocialJobState.KOTLIN_VALIDATED,0,0)
+                            job.transition(SocialJobState.REVIEWER_RUNNING,0,0)
+                            val review=JSONObject().put("reviews",org.json.JSONArray((0..2).map { i ->
+                                JSONObject().put("index",i).put("fatal",false).put("reason","fixture "+i)
+                                    .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
+                            }))
+                            SocialReviewContract.approved(writer,review)
+                            checkpoint.saveReview(writerPrompt,writerRoute,reviewerRoute,reviewerPrompt,review)
+                            job.transition(SocialJobState.REVIEWER_COMPLETED,0,0)
+                        } else {
+                            val review=checkpoint.loadReview(writerPrompt,writerRoute,reviewerRoute,reviewerPrompt)
+                                ?: error("review checkpoint lost")
+                            check(checkpoint.loadReview(writerPrompt,writerRoute,reviewerRoute,reviewerPrompt+"changed")==null)
+                            SocialReviewContract.approved(writer,review)
+                        }
+                    }
+                    result.put("jobId",planned.getString("jobId")).put("postId",planned.getString("postId"))
+                        .put("state",job.read()!!.getString("state")).put("posts",rows.size)
+                        .put("writerHash",checkpoint.read()!!.getString("responseHash"))
+                        .put("reviewHash",checkpoint.read()!!.optString("reviewHash")).put("ok",true)
+                    java.io.FileOutputStream(marker).use { out ->
+                        out.write(result.toString().toByteArray(Charsets.UTF_8)); out.fd.sync()
+                    }
+                    return@Thread
+                }
                 val post=when(action) {
                     "prepare" -> {
                         check(rows.isEmpty() && job.read()==null)
