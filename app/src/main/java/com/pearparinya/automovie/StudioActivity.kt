@@ -7251,21 +7251,38 @@ $context"""
         dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         Thread {
             val outcome=runCatching {
-                val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
+                val saved=SocialPostContract.read(directory)
+                val history=SocialPostContract.acceptedAuditRows(saved,1336).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
+                // Retain invalid or duplicate originals for review; only accepted rows are resumed.
+                val acceptedIds=history.map { it.getString("id") }.toSet()
+                val rejected=saved.filter { it.getString("id") !in acceptedIds }
+                if(rejected.isNotEmpty()) {
+                    val archive=File(directory,"rejected").apply { check(isDirectory || mkdirs()) }
+                    rejected.forEach { row ->
+                        val source=File(directory,row.getString("id")+".json")
+                        if(source.exists()) {
+                            val target=File(archive,source.name)
+                            check(!target.exists() && source.renameTo(target)) { "เก็บผลตรวจเดิมไม่สำเร็จ" }
+                        }
+                    }
+                }
                 for(index in 0 until 100) {
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     if(index in done) continue
-                    val topic=SocialPostContract.shareCategories[index%15]
+                    val topic=SocialPostContract.shareCategories[index%SocialPostContract.shareCategories.size]
                     runOnUiThread { if(dialog.isShowing) message.text="ผ่าน "+history.size+"/100 • "+topic }
                     val answer=brain.generate(topic,index%2,history,{ stopped.get() },active) { current -> runOnUiThread { if(dialog.isShowing) message.text=current } }
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
                         .put("auditIndex",index).put("auditProvider",answer.optString("writerProvider"))
+                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1336).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
                     SocialPostContract.save(directory,answer)
                     history.add(0,answer)
                 }
-                history.size
+                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1336)
+                check(report.getBoolean("complete")) { "ผลตรวจรับ Live Audit ยังไม่ครบ" }
+                report.getInt("acceptedCount")
             }
             runOnUiThread {
                 if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread

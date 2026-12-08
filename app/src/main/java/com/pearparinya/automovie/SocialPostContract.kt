@@ -293,7 +293,7 @@ internal object SocialPostContract {
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)
     }
-    fun auditReport(posts:List<JSONObject>,targetBuild:Int=1334):JSONObject {
+    fun acceptedAuditRows(posts:List<JSONObject>,targetBuild:Int):List<JSONObject> {
         val valid=posts.filter { post ->
             val index=post.optInt("auditIndex",-1)
             index in 0 until 100 && post.optString("topic")==shareCategories[index%shareCategories.size] &&
@@ -305,7 +305,10 @@ internal object SocialPostContract {
                     post.optLong("processingMs",-1)>=0 && post.optString("writerProvider").isNotBlank() &&
                     post.optString("reviewerProvider").isNotBlank() && (post.optString("writerProvider")!=post.optString("reviewerProvider") || post.optInt("writerSlot")!=post.optInt("reviewerSlot"))))
         }.sortedBy { it.optInt("auditIndex") }
-        val unique=valid.distinctBy { it.optInt("auditIndex") }
+        return valid.distinctBy { it.optInt("auditIndex") }
+    }
+    fun auditReport(posts:List<JSONObject>,targetBuild:Int=1334):JSONObject {
+        val unique=acceptedAuditRows(posts,targetBuild)
         val counts=JSONObject()
         shareCategories.forEach { topic -> counts.put(topic,unique.count { it.optString("topic")==topic }) }
         val entries=org.json.JSONArray()

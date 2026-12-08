@@ -213,6 +213,24 @@ class SocialPostContractTest {
         assertEquals(2,partial.getInt("invalidOrDuplicateRows"))
         assertFalse(partial.getBoolean("complete"))
     }
+    @Test fun auditV3ResumeUsesOnlyAcceptedEvidenceAndUniqueIndices() {
+        fun row(index:Int)=post("คำคมทดสอบ "+index).put("auditIndex",index)
+            .put("topic",SocialPostContract.shareCategories[index%SocialPostContract.shareCategories.size])
+            .put("engine","Hybrid").put("qualityValidated",true).put("creativeCalls",1)
+            .put("auditProvider","gemini").put("reviewMode","separate-request")
+            .put("reviewScore",95).put("reviewReason","เหตุผลทดสอบ")
+            .put("writerProvider","gemini").put("writerModel","fixture-w").put("writerSlot",1)
+            .put("reviewerProvider","groq").put("reviewerModel","fixture-r").put("reviewerSlot",0)
+            .put("httpAttempts",2).put("processingMs",10)
+        val good=row(0)
+        val bad=row(1).put("reviewScore",89)
+        val sameRoute=row(2).put("reviewerProvider","gemini").put("reviewerSlot",1)
+        val rows=listOf(good,JSONObject(good.toString()),bad,sameRoute)
+        assertEquals(listOf(0),SocialPostContract.acceptedAuditRows(rows,1336).map { it.getInt("auditIndex") })
+        assertEquals(1,SocialPostContract.auditReport(rows,1336).getInt("acceptedCount"))
+        assertFalse(SocialPostContract.auditReport(rows,1336).getBoolean("complete"))
+        assertTrue(SocialPostContract.auditReport((0 until 100).map { row(it) },1336).getBoolean("complete"))
+    }
     @Test fun ownerClockRegressionRejectedAndValidAlternativeSelected() {
         val bad=post("เมื่อเราตั้งเป้าหมายไว้สูง อย่าลืมมองดูนาฬิกาเองบ้าง เวลาที่เสียไปก็เป็นบทเรียนของชีวิตที่แท้จริง")
             .put("caption","ทำงานหนักและตั้งเป้าหมายให้ชีวิตมีคุณค่า")
