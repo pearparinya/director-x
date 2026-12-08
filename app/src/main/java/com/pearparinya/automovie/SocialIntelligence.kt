@@ -59,9 +59,13 @@ internal class SocialIntelligence(private val context:Context) {
         if(blocked(route)) return "พักตามโควตา"
         return prefs.getString(healthKey(route),"ยังไม่ได้ทดสอบ") ?: "ยังไม่ได้ทดสอบ"
     }
-    fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
-        require(!blocked(route)) { "API อยู่ระหว่างพักตามโควตา" }
+    private fun requireReady(route:Route,stopped:()->Boolean) {
         if(stopped()) throw CancellationException()
+        val available=routes()
+        SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
+    }
+    fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
+        requireReady(route,stopped)
         val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
         active.set(client)
         try {
@@ -86,8 +90,7 @@ internal class SocialIntelligence(private val context:Context) {
         } finally { active.compareAndSet(client,null) }
     }
     fun benchmark(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):JSONObject {
-        require(!blocked(route)) { "API อยู่ระหว่างพักตามโควตา" }
-        if(stopped()) throw CancellationException()
+        requireReady(route,stopped)
         val started=android.os.SystemClock.elapsedRealtime()
         val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
         active.set(client)
@@ -119,7 +122,7 @@ internal class SocialIntelligence(private val context:Context) {
         var fallbackUsed=false
         val requests=AtomicLong()
         fun call(route:Route,prompt:String,schema:JSONObject):JSONObject {
-            if(stopped()) throw CancellationException()
+            requireReady(route,stopped)
             onStage(route.label())
             val secret=key(route)
             // Gemini direct client pins the exact slot; no hidden pool rotation.
@@ -220,4 +223,12 @@ internal object SocialReviewContract {
 internal object SocialFallbackPolicy {
     fun allowed(status:Int,cancelled:Boolean,alreadyUsed:Boolean,selection:String,model:String):Boolean =
         !cancelled && !alreadyUsed && selection=="auto" && model.isBlank() && status in setOf(401,403,404)
+}
+
+/** Recheck current configuration and provider cooldown before every network request. */
+internal object SocialRouteGuard {
+    fun requireReady(available:Boolean,providerBlocked:Boolean) {
+        require(available) { "การตั้งค่า API เปลี่ยนแล้ว กรุณาเลือกใหม่" }
+        require(!providerBlocked) { "API อยู่ระหว่างพักตามโควตา" }
+    }
 }
