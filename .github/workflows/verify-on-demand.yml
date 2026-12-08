@@ -55,9 +55,11 @@ jobs:
           arch: x86_64
           script: |
             adb logcat -c
-            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
+            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests,com.pearparinya.automovie.StoryClientFactoryTest'
             adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
             grep -F 'mock baseline calls=' director-prompt-metrics.txt
+            adb logcat -d -s SocialTransportMatrix:I '*:S' | tee social-transport-matrix.txt
+            test "$(grep -c ' PASS$' social-transport-matrix.txt)" -eq 60
             bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.pearparinya.automovie
@@ -70,6 +72,7 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected/**
             director-prompt-metrics.txt
+            social-transport-matrix.txt
           if-no-files-found: error
       - name: Publish test report summary
         if: always()
