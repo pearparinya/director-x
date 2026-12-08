@@ -93,6 +93,44 @@ class SocialIntelligenceTest {
         }
         assertEquals(169,tested)
     }
+    @Test fun durablePostSaveIsIdempotentAndRejectsContentCollision() {
+        val dir=java.nio.file.Files.createTempDirectory("social-durable-save").toFile()
+        try {
+            val history=java.io.File(dir,"history")
+            val file=java.io.File(dir,"job.json")
+            val job=SocialPostJob(file)
+            val planned=job.begin("ครอบครัว",0,SocialPostJob.historyKey(emptyList()))
+            val answer=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+                put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+                put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วฟังคนในครอบครัว")
+                put("hashtags","#ครอบครัว")
+                put("qualityContract","V5").put("reviewFatal",false).put("reviewThai",18)
+                put("reviewSense",18).put("reviewAlignment",9).put("reviewScore",80)
+            }
+            val post=job.finalResult(answer)
+            SocialPostContract.save(history,post)
+            val target=java.io.File(history,planned.getString("postId")+".json")
+            val original=target.readBytes()
+            val reopened=SocialPostJob(file)
+            val rows=SocialPostContract.read(history)
+            val recovered=reopened.recoverFinal("ครอบครัว",0,SocialPostJob.historyKey(rows),rows)!!
+            assertEquals(planned.getString("postId"),recovered.getString("id"))
+            SocialPostContract.save(history,recovered)
+            assertArrayEquals(original,target.readBytes())
+            assertEquals(1,SocialPostContract.read(history).size)
+            val conflict=JSONObject(post.toString()).put("quote","เนื้อหาคนละโพสต์")
+            assertTrue(runCatching { SocialPostContract.save(history,conflict) }.isFailure)
+            assertArrayEquals(original,target.readBytes())
+            val metadata=JSONObject(post.toString()).put("fixtureMetadata","updated")
+            SocialPostContract.save(history,metadata)
+            assertEquals("updated",SocialPostContract.read(history).single().getString("fixtureMetadata"))
+            assertEquals(1,history.listFiles()!!.size)
+            reopened.markSaved()
+            reopened.markCompleted()
+            assertEquals("COMPLETED",reopened.read()!!.getString("state"))
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun finalJobReopensWithStablePostIdAndRejectsDifferentInputs() {
         val dir=java.nio.file.Files.createTempDirectory("social-job").toFile()
         try {
