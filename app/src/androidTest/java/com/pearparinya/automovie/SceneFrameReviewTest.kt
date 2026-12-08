@@ -44,4 +44,22 @@ class SceneFrameReviewTest {
             assertTrue(runCatching { SceneFrameReview.approve(scene,frame,listOf(master)) }.isFailure)
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun approvalSeparatesResolvedFactsFromOrderedReferenceDigests() {
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val frame=File(root,"frame").apply { writeText("frame") }
+            val first=File(root,"first").apply { writeText("first master") }
+            val second=File(root,"second").apply { writeText("second master") }
+            val scene=JSONObject().put("scene",1)
+            val facts="resolved"
+            val injected=facts+"|"+EpisodeMedia.digest(frame)
+            SceneFrameReview.approve(scene,frame,listOf(frame,second),facts)
+            // The legacy delimiter format produced the same input for these two tuples.
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(second),injected))
+            assertTrue(SceneFrameReview.current(JSONObject(scene.toString()),frame,listOf(frame,second),facts))
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(second,frame),facts))
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(frame,second,first),facts))
+        } finally { root.deleteRecursively() }
+    }
 }

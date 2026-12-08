@@ -119,7 +119,23 @@ cp "$RUNNER_TEMP/candidate.apk.cert" "$dest/signing-cert.sha256"
 cp "$RUNNER_TEMP/candidate.apk.sha256" "$dest/"
 cmp "$dest/before.json" "$dest/after.json"
 cmp "$dest/before-registry.json" "$dest/after-registry.json"
-(cd "$dest" && sha256sum *.json *.zip > SHA256SUMS)
+# Require actual PNG evidence for every channel/display combination, not just XML.
+python3 - "$dest" <<'PY'
+import pathlib, struct, sys
+root = pathlib.Path(sys.argv[1])
+for channel in ("PIA_STAND", "UNIVERSE_STAND"):
+    for width in (320, 411):
+        for scale in ("1.0", "1.3"):
+            for stage in ("menu", "chooser"):
+                path = root / f"{channel}-{width}dp-{scale}-{stage}.png"
+                with path.open("rb") as stream:
+                    header = stream.read(24)
+                assert len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR", path
+                w, h = struct.unpack(">II", header[16:24])
+                assert w > 0 and h > 0 and path.stat().st_size > 24, path
+print("PASS: 16 real screenshot files with PNG headers and dimensions")
+PY
+(cd "$dest" && sha256sum *.json *.zip *.xml *.png > SHA256SUMS && sha256sum --check SHA256SUMS)
 
 # Exercise the category controls on the installed release-signed upgraded app.
 output="$(adb shell am instrument -w -e class "$package.HumanMasterMenuTest#everyCategoryArchivesAndRestoresThroughRealControls" "$runner")"

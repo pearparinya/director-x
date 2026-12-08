@@ -53,3 +53,7 @@ Read `development/master-control-v6.1.md` alongside AGENTS.md. Recover actual cu
 
 ## CONTROL V6.2 fast execution
 Read `development/master-control-v6.2.md` and inherited V6.1. Apply dependency-aware batching, exact-diff preflight, runner-specific shell validation, isolated fixtures and cooldowns, and targeted development tests before full exact-head acceptance. Never claim local execution when unavailable. Preserve all mandatory gates, original signer, user data and explicit offline behavior. Prefer one coherent commit and no redundant polling; existing CI/CD only within verified capabilities.
+
+
+## CONTROL V7.0
+Follow development/master-control-v7.0.md. Separate frozen release and next-development work; batch independent implementation and preflight. Verify exact-head nine workflows plus acceptance before merge. Do not modify a frozen release merely to update control policy.

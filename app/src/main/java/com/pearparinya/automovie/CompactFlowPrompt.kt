@@ -8,19 +8,29 @@ internal object CompactFlowPrompt {
         val action=s.action.trim().ifBlank { "The scene remains still." }
         val dialogue=ThaiSpeechPacing.format(line(s.dialogue))
         val narration=ThaiSpeechPacing.format(line(s.narration))
-        val offscreen=s.offscreen.any { it.trim()==s.speaker.trim() }
+        val offscreen=s.offscreen.any { UnifiedIntelligenceCore.characterKey(it)==UnifiedIntelligenceCore.characterKey(s.speaker) }
         val voices=when {
             silent -> "No speech, narration, music or sound effects. Keep visible mouths closed."
+            s.turns.isNotEmpty() -> s.turns.mapIndexed { index, turn ->
+                val text = ThaiSpeechPacing.format(line(turn.text))
+                val absent = s.offscreen.any { UnifiedIntelligenceCore.characterKey(it) == UnifiedIntelligenceCore.characterKey(turn.speaker) }
+                val direction = if (absent) "Off-screen character ${turn.speaker} speaks; all visible mouths remain closed."
+                    else "Only ${turn.speaker} speaks; other visible characters remain silent."
+                "Turn ${index+1}: $direction Exact Thai dialogue: \"$text\""
+            }.joinToString("\n") + "\nSpeak each turn exactly once in order; no overlap or extra voices."
             narration.isNotEmpty() -> "Visible characters remain silent with mouths closed. An adult male narrator speaks off-screen in Thai: \"$narration\""
             dialogue.isNotEmpty() && offscreen -> "Visible characters remain silent with mouths closed. Off-screen character ${s.speaker} speaks in Thai: \"$dialogue\""
             dialogue.isNotEmpty() -> "Only ${s.speaker} speaks in Thai with natural lip movement: \"$dialogue\" Other visible characters remain silent."
             else -> "Visible characters remain silent with mouths closed. No speech or narration."
         }
         return listOf(
-            "Use the attached image as the first frame. One continuous 8-second vertical 9:16 shot.",
+            UnifiedIntelligenceCore.flowDirection(),
             action,
             "Preserve the people, faces, hair, body proportions, positions, clothes, shoes, props and location from the first frame. Keep objects and hands in contact naturally.",
             ScenePropContinuity.video,
+            IntelligenceVisualContract.VIDEO,
+            CinematicScenePreflight.promptDirection(s.cinematicProps),
+            if(s.storyTime!=SceneMoment.unknown) "Story time: "+s.storyTime+". Preserve first-frame lighting." else "",
             ReadingPropPolicy.forScene(s.action,s.startState,s.endState),
             "Camera: ${camera.trim()}",
             voices,
@@ -30,7 +40,7 @@ internal object CompactFlowPrompt {
     }
     fun voiceText(s: FlowSceneSpec): String {
         val dialogue=ThaiSpeechPacing.format(line(s.dialogue)); val narration=ThaiSpeechPacing.format(line(s.narration))
-        if(s.turns.isNotEmpty()) return s.turns.joinToString("\n") { "${it.speaker}: ${ThaiSpeechPacing.format(it.text)}" }
+        if(s.turns.isNotEmpty()) return s.turns.joinToString("\n") { "${it.speaker}: ${ThaiSpeechPacing.format(line(it.text))}" }
         return when {
             dialogue.isNotEmpty() -> "${s.speaker}: $dialogue"
             narration.isNotEmpty() -> "ผู้บรรยาย: $narration"

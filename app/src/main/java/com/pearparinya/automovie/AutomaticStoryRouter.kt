@@ -126,9 +126,13 @@ internal class AutomaticStoryRouter(
         val rotated=routes.drop(offset)+routes.take(offset)
         // A saved draft does not need another writer request. Otherwise prefer
         // a ready provider over waiting inside Groq's local pacing interval.
-        val ordered=rotated.sortedWith(compareBy<Pair<StoryProvider,StoryProvider?>> { (writer,_) -> if (draftFile(writer,prompt,schema).isFile) 0 else 1 }.thenBy { (writer,_) ->
-            if(draftFile(writer,prompt,schema).isFile) 0L else clients[writer]?.availableDelayMillis() ?: Long.MAX_VALUE
-        }.thenBy { (writer,_) -> failures[writer] ?: 0 }.thenBy { (writer,_) -> latency[writer] ?: requestTimeoutMillis }.thenBy { (writer,_) -> if (repair == 1 && writer == latestWriter) 0 else 1 })
+        val ordered=IntelligenceModelRouter.rank(rotated) { (writer,_) ->
+            val checkpoint = draftFile(writer,prompt,schema).isFile
+            IntelligenceModelRouter.RouteScore(checkpoint,
+                if(checkpoint) 0L else clients[writer]?.availableDelayMillis() ?: Long.MAX_VALUE,
+                failures[writer] ?: 0, latency[writer] ?: requestTimeoutMillis,
+                repair == 1 && writer == latestWriter)
+        }
         for((writer,formatter) in ordered) {
             if(cancelled()) throw CancellationException()
             // The preferred formatter may be unavailable; another configured provider

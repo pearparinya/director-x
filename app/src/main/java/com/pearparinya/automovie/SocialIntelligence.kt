@@ -41,19 +41,14 @@ internal class SocialIntelligence(private val context:Context,
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
-        val all=routes().filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
-        for(provider in order) {
-            val candidates=all.filter { it.provider==provider }
-            // Do not switch project/provider to bypass a known quota limit.
-            if(candidates.isNotEmpty() && routes().filter { it.provider==provider }.any { blocked(it) }) throw IllegalStateException("API อยู่ระหว่างพักตามโควตา กรุณาลองภายหลัง")
-            if(candidates.isNotEmpty()) {
-                val cursor=prefs.getInt("cursor_"+role,0)
-                val picked=candidates[Math.floorMod(cursor,candidates.size)]
-                prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
-                return picked
-            }
-        }
-        error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
+        val available=routes()
+        val all=available.filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val cursor=prefs.getInt("cursor_"+role,0)
+        val picked=IntelligenceModelRouter.select(order,all,{ it.provider },
+            { provider -> available.any { it.provider==provider && blocked(it) } },cursor)
+            ?: error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
+        prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
+        return picked
     }
     private fun healthKey(route:Route):String {
         val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest((key(route)+"\n"+route.model).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -103,9 +98,9 @@ internal class SocialIntelligence(private val context:Context,
             val result=client.generate(SocialThaiBenchmark.prompt,SocialThaiBenchmark.schema())
             if(stopped()) throw CancellationException()
             val samples=SocialThaiBenchmark.validate(result)
-            return JSONObject().put("provider",route.provider.id).put("slot",route.slot).put("model",route.model)
+            return IntelligenceBenchmark.record(JSONObject().put("provider",route.provider.id).put("slot",route.slot).put("model",route.model)
                 .put("elapsedMs",android.os.SystemClock.elapsedRealtime()-started).put("samples",samples)
-                .put("recordedAt",System.currentTimeMillis()).put("humanReview","pending")
+                .put("recordedAt",System.currentTimeMillis()),SocialThaiBenchmark.suiteId(),samples)
         } catch(e:StoryHttpFailure) {
             if(e.status==429) pause(route)
             throw e
@@ -186,7 +181,8 @@ internal class SocialIntelligence(private val context:Context,
         StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val basePrompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val prompt=IntelligenceAgentRoles.socialPrompt(basePrompt,false) { checkpoint?.load(it,healthKey(writer))!=null }
                 val resumed=checkpoint?.load(prompt,healthKey(writer))
                 if(resumed!=null) { resumedWriter=true; onStage("กู้คืนผลผู้สร้าง • ตรวจต่อโดยไม่เรียก Writer ซ้ำ") }
                 if(resumed==null) stage(SocialJobState.WRITER_RUNNING)
@@ -211,7 +207,8 @@ internal class SocialIntelligence(private val context:Context,
                     onRepaired={ checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.REPAIR_COMPLETED) },
                     review={ eligible ->
                         stage(SocialJobState.KOTLIN_VALIDATED)
-                        val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
+                        val baseReview=SocialReviewContract.prompt(topic,eligible,previous)
+                        val reviewPrompt=IntelligenceAgentRoles.socialPrompt(baseReview,true) { checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),it)!=null }
                         val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
                         if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
                         else {

@@ -1285,6 +1285,33 @@ class StoryWorkflowRecoveryInstrumentedTest {
         ).bufferedReader().use { it.readLines().filter { line -> line.contains("mResumedActivity") || line.contains("topResumedActivity") }.joinToString("\n") }
         val historical = InstrumentationRegistry.getArguments().getString("historical_menu_phase") == "export"
         val fixture = HistoricalMenuFixture(context)
+        fun captureEvidence(channel: String, width: Int, scale: Float, stage: String) {
+            // Accessibility can report the destination before its window animation has rendered.
+            instrumentation.waitForIdleSync()
+            android.os.SystemClock.sleep(1500)
+            automation.waitForIdle(500, 10000)
+            val active = requireNotNull(automation.rootInActiveWindow)
+            if (stage == "menu") {
+                assertEquals(context.packageName, active.packageName?.toString())
+                assertTrue("Historical menu must remain visible",
+                    active.findAccessibilityNodeInfosByText("Export Historical HUMAN ZIP").isNotEmpty() &&
+                    active.findAccessibilityNodeInfosByText("พบ 44 รายการ").isNotEmpty())
+            } else {
+                assertTrue("Chooser must remain visible after rendering", resumed().contains("ChooserActivity"))
+                assertTrue("Resolver window must remain active",
+                    active.packageName?.toString() == "com.android.intentresolver" ||
+                    active.className?.toString()?.contains("ChooserActivity") == true)
+            }
+            val bitmap = requireNotNull(automation.takeScreenshot()) { "Cannot capture $stage screenshot" }
+            try {
+                assertTrue("Invalid screenshot dimensions", bitmap.width > 0 && bitmap.height > 0)
+                val file = java.io.File(fixture.evidence, "$channel-${width}dp-$scale-$stage.png")
+                file.outputStream().use { output ->
+                    assertTrue("PNG compression failed", bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output))
+                }
+                assertTrue("Screenshot is empty", file.length() > 0)
+            } finally { bitmap.recycle() }
+        }
         fun exercise() = forEachDisplayConfiguration { width, scale ->
             for ((channel, title) in listOf("PIA_STAND" to "นายเปีย บ้านคลองขุด", "UNIVERSE_STAND" to "ร้อยฉาก")) {
                 val exportRoot = java.io.File(context.cacheDir, "master_exports")
@@ -1301,6 +1328,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         while (automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isEmpty()
                             && android.os.SystemClock.uptimeMillis() < countDeadline) android.os.SystemClock.sleep(100)
                         assertTrue("44 fixture rows must be visible", automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("พบ 44 รายการ").orEmpty().isNotEmpty())
+                        captureEvidence(channel, width, scale, "menu")
                         clickVisible("Export Historical HUMAN ZIP")
                     } else {
                     clickVisible("📚 ดู MASTER คลังเดิม")
@@ -1335,6 +1363,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         }
                         assertTrue("Sharesheet XML must capture resolver, not Studio: " + window?.packageName, isChooserWindow(window))
                         assertTrue("Chooser must remain resumed during evidence capture", resumed().contains("ChooserActivity"))
+                        captureEvidence(channel, width, scale, "chooser")
                         val xml = android.util.Xml.newSerializer()
                         java.io.File(fixture.evidence, "$channel-${width}dp-$scale.xml").outputStream().use { output ->
                             xml.setOutput(output, "UTF-8")

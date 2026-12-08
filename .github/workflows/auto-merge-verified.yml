@@ -10,6 +10,8 @@ on:
       - Pia category contract
       - Director X Release Dry Run
       - DIRECTOR X Gate Regression
+      - Smart Workflow Functional Acceptance
+      - DIRECTOR X Development Control Center
     types: [completed]
 
 permissions:
@@ -27,7 +29,7 @@ jobs:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Merge only when all eight required checks pass for exact PR head
+      - name: Merge only when all nine workflows and required checks pass for exact PR head
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -38,7 +40,7 @@ jobs:
           prs="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.state=="open" and .base.ref=="main" and .head.sha==env.SHA) | .number')"
           test -n "$prs" || { echo "No matching open PR"; exit 0; }
           runs="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" --jq '.workflow_runs | map({name, status, conclusion, event, head_sha})')"
-          for workflow in "DIRECTOR X Automatic Signed Candidate" "Studio validation"; do
+          for workflow in "DIRECTOR X Automatic Signed Candidate" "Studio validation" "On-demand Android verification" "Episode video export validation" "Pia category contract" "Director X Release Dry Run" "DIRECTOR X Gate Regression" "Smart Workflow Functional Acceptance" "DIRECTOR X Development Control Center"; do
             echo "$runs" | jq -e --arg name "$workflow" --arg sha "$SHA" 'any(.[]; .name==$name and .head_sha==$sha and .event=="pull_request" and .status=="completed" and .conclusion=="success")' | grep -qx true || {
               echo "Waiting for successful $workflow on exact commit $SHA"; exit 0;
             }
@@ -48,7 +50,7 @@ jobs:
           done
           # Fail closed on missing, pending, skipped or unsuccessful required checks.
           checks="$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?filter=latest&per_page=100" --jq '.check_runs[]' | jq -s '.')"
-          for check in verify test instrumentation category-contract candidate video inspect-release gate-regression; do
+          for check in verify test instrumentation category-contract 'candidate (34)' 'candidate (35)' video inspect-release gate-regression acceptance report; do
             if ! jq -e --arg name "$check" --arg sha "$SHA" '
               [.[] | select(.name==$name and .head_sha==$sha and .app.slug=="github-actions")]
               | length > 0 and all(.[]; .status=="completed" and .conclusion=="success")
@@ -58,8 +60,8 @@ jobs:
           done
           for pr in $prs; do
             # Recheck draft state and exact head immediately before merge.
-            gh pr view "$pr" --repo "$REPO" --json isDraft,headRefOid --jq '.isDraft == false and .headRefOid == env.SHA' | grep -qx true || continue
+            gh pr view "$pr" --repo "$REPO" --json isDraft,headRefOid,isCrossRepository,labels --jq '.isDraft == false and .headRefOid == env.SHA and .isCrossRepository == false and any(.labels[]; .name == "release-approved")' | grep -qx true || continue
             branch="$(gh pr view "$pr" --repo "$REPO" --json headRefName --jq '.headRefName')"
-            case "$branch" in feature/*|fix/*) ;; *) echo "Not an approved feature/fix branch"; continue ;; esac
+            case "$branch" in feature/*|feat/*|fix/*) ;; *) echo "Not an approved feature/fix branch"; continue ;; esac
             gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$SHA"
           done

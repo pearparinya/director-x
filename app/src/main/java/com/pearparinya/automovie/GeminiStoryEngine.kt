@@ -416,16 +416,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             val planned=eps.getJSONObject(i); val scenes=JSONArray()
             val returning = StoryContinuityLedger.returningCast(output, support,
                 spec.optJSONArray("master_catalog") ?: JSONArray(), planned.optString("synopsis"), category)
-            val priorRelations = linkedMapOf<Triple<String,String,String>,JSONObject>()
-            for (e in 0 until output.length()) {
-                val relations = output.getJSONObject(e).optJSONArray("character_relationships") ?: continue
-                for (r in 0 until relations.length()) {
-                    val fact = relations.getJSONObject(r)
-                    val key = Triple(fact.getString("subject_id"),fact.getString("relation"),fact.getString("object_id"))
-                    priorRelations[key] = JSONObject(fact.toString()).put("ep",output.getJSONObject(e).optInt("ep",e+1))
-                }
-            }
-            val relationshipContext = if (priorRelations.isEmpty()) "" else "\nEarlier episode relationship evidence: ${JSONArray(priorRelations.values.toList().takeLast(32))}"
+            val relationshipEvidence = IntelligenceRelationshipGraph.context(output,i+1,4000)
+            val relationshipContext = if (relationshipEvidence.isBlank()) "" else "\nEarlier episode relationship evidence (observations only; do not infer missing or current relationships):\n"+relationshipEvidence
             val returningContext = if (returning.length()==0) "" else
                 "\nVerified prior appearances. Reuse the exact identity when the script calls for this character. Prior appearance alone does not require a new appearance: $returning"
             var start=1
@@ -455,8 +447,17 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val retryMarker=File(folder,"regenerate_EP%02d_%02d.json".format(i+1,start))
                 val recoveryOriginal = if (retryMarker.isFile) requireNotNull(GeminiStoryFiles.read(retryMarker).optJSONObject("original_scene") ?: legacyRecoveryScene(folder,i+1,start)) { "ไม่พบข้อมูลซีนเดิมที่ยืนยันได้สำหรับตรวจ Recovery" } else null
                 val recoveryHint=if(retryMarker.isFile) "\nOriginal scene (immutable story fields): "+recoveryOriginal+"\nFresh scene recovery ID: "+GeminiStoryFiles.read(retryMarker).getString("id")+". Repair only the requested invalid scene fields using the story outline and registered cast. Preserve existing characters, dialogue, events, scene numbers and continuity. Never rewrite an accepted scene or guess identities. If identity cannot be confirmed, do not substitute another actor." else ""
-                val historyLedger=StoryContinuityLedger.summarize(output,scenes)
-                val historyContext=StoryContinuityLedger.promptContext(historyLedger,past,previous,compact)
+                val creativePlan = IntelligenceCreativePlanner.plan(i+1,start,end,retryMarker.isFile)
+                // Read persistent evidence only for a resumed job with prior scenes.
+                // This is diagnostic corroboration, not permission to resurrect or approve a scene.
+                if (savedBatch != null && start > 1) {
+                    val corroborated = runCatching {
+                        IntelligenceSavedSceneMemory.corroborated(folder,output,scenes,i+1,start)
+                    }.getOrDefault(0)
+                    android.util.Log.i("DirectorMemory","Previously replayed scene records corroborated: $corroborated")
+                }
+                val historyContext = IntelligenceCreativePlanner.context(folder.absolutePath,planned,
+                    output,scenes,past,previous,compact,creativePlan)
                 val clockGuide = if (spec.optInt("story_clock_version") >= 1) StoryClock.instruction else ""
                 val powerEnabled = GenreCharacterNames.enabled(category,spec.optString("category_id"))
                 val weaponGuide = if (powerEnabled) "\nWEAPON EVENTS: Return weapon_events array in every scene (empty when unused). Each event has profile_id, owner_id, weapon, event (ACTIVATE, USE, DISMISS, KEEP). Use only registered human profile IDs and exact weapon names below. Never assign STAND ownership here. ACTIVATE before USE; preserve state across scenes and episodes. Registry: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } else ""
@@ -603,9 +604,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             story.put("cast_size_recommendation",StoryCastPolicy.sizingGuide(output.length()*sceneCount))
             story.put("visible_cast_count",completedMasters.size)
         }
-        val structuralIssues = WholeStoryQualityGate.issues(story, count, sceneCount)
+        val qualityReport = IntelligenceQualityBrain.story(story, count, sceneCount)
+        val structuralIssues = qualityReport.blockers
         require(structuralIssues.isEmpty()) { "บทไม่ผ่านตรวจโครงสร้าง: " + structuralIssues.take(6).joinToString("; ") }
-        story.put("quality_review_warnings", JSONArray(WholeStoryQualityGate.warnings(story)))
+        story.put("quality_review_warnings", JSONArray(qualityReport.warnings))
         // Read-only review: never discard accepted checkpoints or silently change engine mode.
         if (localAuthor == null && !factual) {
             val warnings = story.getJSONArray("quality_review_warnings")

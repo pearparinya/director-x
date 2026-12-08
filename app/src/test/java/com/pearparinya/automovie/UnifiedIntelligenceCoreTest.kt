@@ -1,0 +1,26 @@
+package com.pearparinya.automovie
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class UnifiedIntelligenceCoreTest {
+    @Test fun aliasesUseSameIdentity() {
+        assertEquals(UnifiedIntelligenceCore.characterKey("รินรดา"), UnifiedIntelligenceCore.characterKey(" รินลดา "))
+        assertEquals(UnifiedIntelligenceCore.characterKey("เมย์"), UnifiedIntelligenceCore.characterKey("มายด์"))
+        assertNotEquals(UnifiedIntelligenceCore.characterKey("กวิน"), UnifiedIntelligenceCore.characterKey("เมย์"))
+        assertEquals("ตัวละครใหม่", UnifiedIntelligenceCore.characterKey(" ตัวละครใหม่ "))
+    }
+    @Test fun formatRejectsInconsistentVideo() {
+        assertTrue(UnifiedIntelligenceCore.formatIssues("9:16", 8).isEmpty())
+        assertEquals(1, UnifiedIntelligenceCore.formatIssues("16:9", 8).size)
+        assertEquals(1, UnifiedIntelligenceCore.formatIssues("9:16", 6).size)
+        assertEquals(2, UnifiedIntelligenceCore.formatIssues("16:9", 0).size)
+    }
+    @Test fun actualImageAndFlowUseSharedDirection() {
+        val image = ImagePromptPolicy.scene("กวิน", "ห้อง", "ยืน")
+        assertTrue(image.contains(UnifiedIntelligenceCore.STILL_FRAME))
+        val s = FlowSceneSpec(emptyList(), "", "", "", "", "room", "still", "still", 8, "9:16")
+        assertTrue(FlowScenePrompt.issues(s.copy(duration = 6)).contains("คำสั่งวิดีโอต้องมีความยาว 8 วินาที"))
+        assertTrue(UnifiedIntelligenceCore.flowDirection().contains("8-second vertical 9:16"))
+    }
+}

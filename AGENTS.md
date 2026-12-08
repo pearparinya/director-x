@@ -288,3 +288,7 @@ Read [development/master-control-v6.1.md](development/master-control-v6.1.md) fo
 
 ## MASTER CONTROL V6.2 — FAST INTELLIGENT EXECUTION (owner approved 2026-12-08)
 Read [development/master-control-v6.2.md](development/master-control-v6.2.md) and inherited V6.1. V6.2 is the current portable control; prior aliases remain valid. Batch coherent changes, parallelize independent reads, preflight exact generated files and actual runner shell boundaries, isolate fixtures and cooldown state, reuse valid caches, avoid needless HEAD churn. Targeted development checks never replace all mandatory exact-head CI and signed release gates. Phase 00 scope remains unchanged. New-chat bootstrap: `DIRECTOR X pearparinya/director-x — CONTROL V6.2 EXECUTE NOW`. This is a policy update, not installed automation or global ChatGPT capability.
+
+
+## MASTER CONTROL V7.0 — Parallel development and release freeze
+Read [development/master-control-v7.0.md](development/master-control-v7.0.md), V6.2 and V6.1. Freeze release scope; do not restart release CI for unrelated changes. Separate next-development/infrastructure work, preserve all nine gates and acceptance. Prior aliases remain compatible. No new policy version without a demonstrated need.

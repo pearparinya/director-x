@@ -197,13 +197,13 @@ internal object ShortFlowPrompt {
             "Do not introduce a megaphone absent from the first frame."
         else ""
         val location=typed(s,aliases(s,s.location.trim())).takeIf { it.isNotBlank() && !thai.containsMatchIn(it) }.orEmpty()
-        val visual=listOf("Use the attached first frame as the starting point. One continuous 8-second vertical 9:16 shot",cast,location.takeIf { it.isNotBlank() }?.let { "Environment: $it" }.orEmpty(),action,
-            "Preserve each character's identity, face or species-specific features, hair or fur, body proportions, position, clothing and props from the first frame. Keep the location and lighting consistent throughout",ScenePropContinuity.video,performance,direction,
+        val visual=listOf(IntelligenceVisualContract.shortFlowDirection(),cast,location.takeIf { it.isNotBlank() }?.let { "Environment: $it" }.orEmpty(),action,
+            "Preserve each character's identity, face or species-specific features, hair or fur, body proportions, position, clothing and props from the first frame. Keep the location and lighting consistent throughout",ScenePropContinuity.video,IntelligenceVisualContract.VIDEO,CinematicScenePreflight.promptDirection(s.cinematicProps),performance,direction,
             motion(s.action,s.location,s.startState,s.endState,s.sound),"Camera: ${camera.trim()}",multiCharacterLock,megaphoneDirection,speakerSequence,if(speakerSequence.isBlank()) instructions else "")
             .filter { it.isNotBlank() }.joinToString(". ")
         val lines=allSpokenTurns.joinToString("") { (name,text) ->
             val label=if(name.isBlank()) "Off-screen narrator" else speakerLabel(s,name)
-            val offscreen=name.isBlank() || s.offscreen.any { it.trim()==name.trim() }
+            val offscreen=name.isBlank() || s.offscreen.any { UnifiedIntelligenceCore.characterKey(it)==UnifiedIntelligenceCore.characterKey(name) }
             "<dialogue${if(offscreen) " off_screen=\"true\"" else ""}><speaker>${xml(label)}</speaker><text>${xml(speechText(text))}</text><language>th-TH</language></dialogue>"
         }
         val audio=if(silent) "No speech, narration, music or sound effects; visible characters remain silent." else if(lines.isEmpty()) "No dialogue or narration; visible characters remain silent." else "Speak the exact written Thai words in the XML dialogue order, once per assigned speaker. No earlier line replay, extra voices, overlap or subtitles. Other visible characters remain silent while the current speaker speaks; their lips remain still. Preserve anatomy and natural delivery; do not invent words to fill time."

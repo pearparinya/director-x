@@ -5411,7 +5411,8 @@ $context"""
     }
     private fun productionCheckMenu(story: JSONObject) {
         val problems=ProductionCommandCheck.issues(story)
-        val text=if(problems.isEmpty()) "ผ่านการตรวจโครงสร้าง ตัวละคร ผู้พูด ตำแหน่ง ชุดรายวัน และข้อขัดแย้งเสียงที่ระบบตรวจได้ • ยังต้องตรวจภาพและวิดีโอจริง" else problems.joinToString("\n\n")
+        val report=IntelligenceQualityBrain.assess(problems,WholeStoryQualityGate.warnings(story))
+        val text=IntelligenceQualityBrain.menuSummary(report)
         AlertDialog.Builder(this).setTitle("ตรวจคำสั่ง • ${problems.size} จุด").setMessage(text)
             .setPositiveButton("แก้ซีนที่เลือก") { _,_ ->
                 val scenes=rows(story)
@@ -7002,7 +7003,7 @@ $context"""
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -7021,6 +7022,7 @@ $context"""
                 }
                 6 -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
                 7,8 -> socialBrainTest(index==8)
+                10 -> socialBenchmarkImport()
                 else -> socialBenchmarkResults()
             }
         }
@@ -7061,6 +7063,33 @@ $context"""
             }
         }.start()
     }
+    private fun socialBenchmarkImport() {
+        val input=EditText(this).apply { hint="วาง JSON samples จาก ChatGPT"; minLines=4 }
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(16),dp(8),dp(16),dp(8))
+            addView(TextView(this@StudioActivity).apply { text="ใช้คำสั่งเดียวกับชุดทดสอบ Thai AI Benchmark แล้วนำผล JSON กลับมาวาง ระบบจะระบุว่าเป็นข้อมูลจากผู้ใช้ ไม่ใช่ผล API ที่ยืนยันแล้ว" })
+            addView(Button(this@StudioActivity).apply {
+                text="คัดลอกคำสั่ง Benchmark"
+                setOnClickListener {
+                    val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Thai AI Benchmark",SocialThaiBenchmark.prompt))
+                }
+            })
+            addView(input)
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("นำเข้าผลอ้างอิง ChatGPT")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialBrainMenu() }
+            .showNavigationDirector { socialBrainMenu() }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val row=IntelligenceBenchmark.importReference(input.text.toString(),System.currentTimeMillis())
+                GeminiStoryFiles.write(File(socialBenchmarkDir,UUID.randomUUID().toString()+".json"),row)
+            }.onSuccess { dialog.dismiss(); socialBenchmarkResults() }
+                .onFailure { input.error="ต้องเป็น JSON samples 3 ข้อตามชุดทดสอบเดิม หรือบันทึกไม่สำเร็จ" }
+        }
+    }
     private fun socialBenchmarkResults() {
         val rows=socialBenchmarkDir.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty()
             .mapNotNull { file -> runCatching { file to GeminiStoryFiles.read(file) }.getOrNull() }
@@ -7069,8 +7098,9 @@ $context"""
             val (file,row)=rows[index]
             val samples=row.getJSONArray("samples")
             val detail=SocialThaiBenchmark.topics.mapIndexed { i,topic -> topic+"\n"+samples.getString(i) }.joinToString("\n\n")
+            val comparison=rows.map { it.second }.filter { it !== row && it.optString("provenance")=="user_supplied_reference" && IntelligenceBenchmark.comparable(row,it) }.firstOrNull()?.let { "\nเทียบผลอ้างอิงที่ผู้ใช้นำเข้า: "+IntelligenceBenchmark.comparison(row,it) }.orEmpty()
             val input=EditText(this).apply { hint="คะแนนภาษาไทยและความคิดสร้างสรรค์ 0–100"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; if(row.has("humanScore")) setText(row.optInt("humanScore").toString()) }
-            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\nเวลา "+row.optLong("elapsedMs")+" ms"; textSize=16f }); addView(input) }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\n"+(if(row.has("elapsedMs")) "เวลา "+row.optLong("elapsedMs")+" ms\n" else "ผลอ้างอิงจากผู้ใช้ • ไม่ยืนยันแหล่งที่มา\n")+IntelligenceBenchmark.summary(row)+comparison; textSize=16f }); addView(input) }
             val dialog=AlertDialog.Builder(this).setTitle("ประเมินผลด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("บันทึกคะแนน",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialBenchmarkResults() }.showNavigationDirector { socialBenchmarkResults() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -10817,16 +10847,8 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             }
         }
     }
-    private fun flowSpec(s: JSONObject): FlowSceneSpec {
-        val cast = s.optJSONArray("characters") ?: JSONArray()
-        return FlowSceneSpec((0 until cast.length()).map { i ->
-            val person = cast.getJSONObject(i)
-            FlowPerson(person.optString("name"), person.optString("visual_description"), person.optString("screen_position"), sceneWardrobe(s,person),PerformanceDirection.text(person))
-        }, s.optString("speaker"), s.optString("dialogue"), s.optString("narration"),
-            s.optString("flow_action").ifBlank { s.optString("action") }, s.optString("location"),
-            s.optString("start_state"), s.optString("end_state"),
-            plan?.optInt("duration_seconds",8) ?: 8, plan?.optString("aspect_ratio","9:16") ?: "9:16",SoundDesign.notes(s),ProductionCommandCheck.offscreen(s),ProductionCommandCheck.dialogueTurns(s), storyTime=SceneMoment.resolve(plan,s.optInt("ep"),s).time)
-    }
+    private fun flowSpec(s: JSONObject): FlowSceneSpec =
+        ProductionCommandCheck.spec(s,plan) { person -> sceneWardrobe(s,person) }
     private fun flowMappingCurrent(s: JSONObject): Boolean = image(s).exists() &&
         s.optLong("flow_image_revision",-1L) == image(s).lastModified()
     private fun flowCommand(s: JSONObject): String {

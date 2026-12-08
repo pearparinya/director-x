@@ -32,7 +32,7 @@ internal object ReadingPropPolicy {
 
 /** Build from current structured facts, never append stale dialogue from an imported prompt. */
 internal object FlowScenePrompt {
-    private fun identity(name: String) = StoryIdentity.keyFor(name.trim()) ?: name.trim()
+    private fun identity(name: String) = UnifiedIntelligenceCore.characterKey(name)
     private fun refName(name: String): String = when (identity(name)) {
         "gawin" -> "Gawin"
         "rinlada" -> "Rinrada"
@@ -48,7 +48,7 @@ internal object FlowScenePrompt {
         val soundNight = Regex("\\b(night|nighttime|midnight)\\b|กลางคืน", RegexOption.IGNORE_CASE).containsMatchIn(s.sound)
         if(startDay && soundNight) add("ภาพเริ่มต้นระบุกลางวัน แต่เสียงระบุกลางคืน • กรุณาตรวจข้อมูลซีน")
         addAll(CinematicScenePreflight.issues(s.cinematicProps))
-        if(s.aspect!=LandscapeProduction.ASPECT) add("คำสั่งวิดีโอต้องเป็นแนวตั้ง 9:16")
+        addAll(UnifiedIntelligenceCore.formatIssues(s.aspect, s.duration))
         unknownActionNames(s).forEach { add("พบชื่อภาษาอังกฤษ '$it' ที่ยังจับคู่ตัวละครไม่ได้ ใน flow_action ให้แก้เป็นชื่อตัวละครภาษาไทยตามรายชื่อในซีน แล้วเปิดคำสั่งใหม่") }
         if (s.cast.isEmpty() && speech(s.dialogue).isNotEmpty()) add("ระบุตัวละครที่ปรากฏในภาพฉากนี้")
         if (s.cast.map { it.englishName.trim().lowercase() }.filter { it.isNotEmpty() }.let { it.distinct().size!=it.size }) add("ชื่ออังกฤษของตัวละครซ้ำ กรุณาตรวจรายชื่อ")
@@ -169,7 +169,7 @@ internal object FlowScenePrompt {
                 append("  </characters>\n")
             }
             val outfits = s.cast.filter { it.outfit.isNotBlank() }.joinToString(" ") { "${label(it.name)} outfit in scene: ${it.outfit.trim()}." }
-            append("  <prompt>(9:16 aspect ratio). Photorealistic. Full vertical continuous 8-second shot with no cuts. Use the attached image as the first frame. ${xml(action)}. ${xml(outfits)} ${xml(voice)}${xml(accentDirection)} Preserve the characters, their faces, hair, body proportions, positions, clothing and props from the first frame. Clothing remains securely in place. Use natural eye-level framing focused on expressions and action. Keep held objects together and in contact with the hands. Preserve their initial on/off state until the scripted action changes it. ${xml(ScenePropContinuity.video)} ${xml(CinematicFlowGuard.direction())}${CinematicScenePreflight.promptDirection(s.cinematicProps).takeIf { it.isNotBlank() }?.let { " ${xml(it)}" }.orEmpty()} ${ReadingPropPolicy.forScene(s.action, s.startState, s.endState).takeIf { it.isNotBlank() }?.let { "${xml(it)} " }.orEmpty()}Camera: ${xml(camera)}</prompt>\n")
+            append("  <prompt>(9:16 aspect ratio). Photorealistic. Full vertical continuous 8-second shot with no cuts. ${UnifiedIntelligenceCore.FIRST_FRAME} ${xml(action)}. ${xml(outfits)} ${xml(voice)}${xml(accentDirection)} Preserve the characters, their faces, hair, body proportions, positions, clothing and props from the first frame. Clothing remains securely in place. Use natural eye-level framing focused on expressions and action. Keep held objects together and in contact with the hands. Preserve their initial on/off state until the scripted action changes it. ${xml(ScenePropContinuity.video)} ${xml(IntelligenceVisualContract.VIDEO)} ${xml(CinematicFlowGuard.direction())}${CinematicScenePreflight.promptDirection(s.cinematicProps).takeIf { it.isNotBlank() }?.let { " ${xml(it)}" }.orEmpty()} ${ReadingPropPolicy.forScene(s.action, s.startState, s.endState).takeIf { it.isNotBlank() }?.let { "${xml(it)} " }.orEmpty()}Camera: ${xml(camera)}</prompt>\n")
 
             if (line.isNotEmpty()) {
                 append("  <$tag>\n    <speaker>${xml(speaker)}</speaker>\n    <text>${xml(ThaiSpeechPacing.format(line))}</text>\n    <language>th-TH</language>\n    <subtitles>false</subtitles>\n  </$tag>\n")
