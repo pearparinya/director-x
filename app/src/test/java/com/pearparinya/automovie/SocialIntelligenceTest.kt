@@ -43,6 +43,20 @@ class SocialIntelligenceTest {
             assertTrue(SocialPostContract.validCaption(selected))
         }
     }
+    @Test fun duplicateAlternativesRetainBestReviewedRepresentative() {
+        val candidate=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้")
+            put("hashtags","#ครอบครัว")
+        }
+        val rows=JSONArray().put(JSONObject(candidate.toString()).put("reviewScore",80))
+            .put(JSONObject(candidate.toString()).put("reviewScore",99))
+            .put(JSONObject(candidate.toString()).put("reviewScore",85))
+        val selected=SocialPostContract.selectEditorialCandidate(JSONObject().put("candidates",rows),emptyList())
+        assertEquals(1,selected.getInt("editorialAccepted"))
+        assertEquals(99,selected.getInt("reviewScore"))
+    }
     @Test fun invalidCandidatesNeverCallReviewer() {
         val invalid=JSONArray().put(JSONObject().put("caption","ข้อความยาว".repeat(60)))
         val out=SocialHybridV5.reviewEligible(invalid,emptyList()) { error("invalid candidate reached reviewer") }

@@ -56,5 +56,10 @@
     "lesson": "7.22 real-device caption length failure after green CI: do not send invalid candidates to reviewer, do not repair when a valid alternative exists, separate hard semantic floors from soft rank, add production-seam fixture matrix, and offer explicit offline recovery.",
     "evidence": "Owner screenshot 2026-12-08 11:09 ICT. Runtime payload unavailable; source permits overlength candidates to reach reviewer.",
     "status": "7.23 V5 changes and 100 synthetic preflight/review/selection iterations added; exact-head CI, full device and live provider acceptance pending."
+  },
+  {
+    "lesson": "V5 candidate ranking must retain semantic deduplication; choose the highest-scoring representative within a duplicate group instead of counting duplicates as distinct.",
+    "evidence": "a6b6cabe / On-demand Android verification 47984994713 / job 147203166058: SocialPostContractTest.conceptualParaphraseAcrossCategoriesAndDistinctAlternatives line 264 failed; 583 tests, 1 failed.",
+    "status": "Restore original deduplication invariant and add highest-score representative regression; exact-head CI pending."
   }
 ]

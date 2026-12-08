@@ -218,7 +218,9 @@ internal object SocialPostContract {
                 require(seed==null || compact(seed.optString("quote"))!=compact(candidate.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
                 val issues=editorialIssues(candidate)
                 require(issues.isEmpty()) { issues.joinToString(" / ") }
-                accepted.add(candidate)
+                val duplicate=accepted.indexOfFirst { old -> isNearDuplicate(candidate,listOf(old)) || repeatsMeaning(candidate,listOf(old)) }
+                if(duplicate<0) accepted.add(candidate)
+                else if(compareValuesBy(candidate,accepted[duplicate],{ it.optInt("reviewScore",0) },{ editorialScore(it) })>0) accepted[duplicate]=candidate
             } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
         }
         require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
