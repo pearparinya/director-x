@@ -21,7 +21,23 @@ internal object IntelligenceSavedSceneMemory {
             if(ep <= 0 || start <= 0 || ep > episode || (ep == episode && start >= beforeScene)) return@mapNotNull null
             runCatching {
                 if(!file.isFile || file.canonicalFile.parentFile != canonical || file.length() !in 1..4_000_000L) return@runCatching null
-                val rows = GeminiStoryFiles.read(file).getJSONArray("scenes")
+                // AtomicFile.openRead may perform recovery mutations and requires Android.
+                // This diagnostic must never alter a checkpoint or read an in-flight revision.
+                fun pendingWrite() = File(file.path+".new").exists() || File(file.path+".bak").exists()
+                if(pendingWrite()) return@runCatching null
+                val bytes = file.inputStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while(true) {
+                        val n = input.read(buffer)
+                        if(n < 0) break
+                        if(out.size()+n > 4_000_000) return@use ByteArray(0)
+                        out.write(buffer,0,n)
+                    }
+                    out.toByteArray()
+                }
+                if(bytes.size !in 1..4_000_000 || pendingWrite()) return@runCatching null
+                val rows = JSONObject(String(bytes,Charsets.UTF_8)).getJSONArray("scenes")
                 if(rows.length() !in 1..6) return@runCatching null
                 if((0 until rows.length()).any { rows.optJSONObject(it)?.optInt("scene",-1) != start+it }) return@runCatching null
                 if(ep == episode && start.toLong()+rows.length() > beforeScene.toLong()) return@runCatching null

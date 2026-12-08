@@ -24,6 +24,24 @@ class IntelligenceSavedSceneMemoryTest {
             assertEquals(listOf(1,2),IntelligenceSavedSceneMemory.read(folder,2,3).map { it.episode })
         } finally { folder.deleteRecursively() }
     }
+    @Test fun inFlightAndLegacyBackupFilesRemainUntouched() {
+        val folder = java.nio.file.Files.createTempDirectory("memory").toFile()
+        try {
+            val first=File(folder,"EP01_01.json")
+            val second=File(folder,"EP01_02.json")
+            batch(first,1)
+            batch(second,2)
+            val pending=File(first.path+".new").apply { writeText("pending") }
+            val backup=File(second.path+".bak").apply { writeText("backup") }
+            assertTrue(IntelligenceSavedSceneMemory.read(folder,1,3).isEmpty())
+            assertEquals("pending",pending.readText())
+            assertEquals("backup",backup.readText())
+            assertTrue(first.isFile && second.isFile)
+            pending.delete()
+            backup.delete()
+            assertEquals(2,IntelligenceSavedSceneMemory.read(folder,1,3).size)
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun overlapAndWrongNumberAreNotAccepted() {
         val folder = java.nio.file.Files.createTempDirectory("memory").toFile()
         try {
