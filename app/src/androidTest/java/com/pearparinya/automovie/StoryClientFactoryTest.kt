@@ -168,6 +168,146 @@ class StoryClientFactoryTest {
             }
         }
     }
+
+    @Test fun socialHybridProductionHttpRecoveryAndDurableSave() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
+        val prefs=context.getSharedPreferences("social_intelligence_1336",android.content.Context.MODE_PRIVATE)
+        val providerPrefs=context.getSharedPreferences("story_provider",android.content.Context.MODE_PRIVATE)
+        val settings=listOf(GeminiSettings(context,StoryProvider.GROQ),GeminiSettings(context,StoryProvider.GEMINI))
+        // Never replace existing user credentials. This test runs on a clean debug CI emulator.
+        check(settings.none { it.hasSaved() }) { "Requires clean fixture credentials" }
+        val originalPrefs=prefs.all
+        val originalProviderPrefs=providerPrefs.all
+        fun restore(p:android.content.SharedPreferences,values:Map<String,*>) {
+            val e=p.edit().clear()
+            values.forEach { (k,v) -> when(v) {
+                is String -> e.putString(k,v)
+                is Boolean -> e.putBoolean(k,v)
+                is Int -> e.putInt(k,v)
+                is Long -> e.putLong(k,v)
+                is Float -> e.putFloat(k,v)
+                is Set<*> -> e.putStringSet(k,v.filterIsInstance<String>().toSet())
+            } }
+            check(e.commit())
+        }
+        val root=java.io.File(context.cacheDir,"social-e2e-"+java.util.UUID.randomUUID())
+        check(root.mkdirs())
+        val server=java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout=15000
+        val calls=java.util.Collections.synchronizedList(mutableListOf<String>())
+        val failure=java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val candidate=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้")
+            put("hashtags","#ครอบครัว")
+        }
+        val writer=JSONObject().put("candidates",org.json.JSONArray().put(candidate).put(JSONObject()).put(JSONObject()))
+        val review=JSONObject().put("reviews",org.json.JSONArray().put(JSONObject().put("index",0)
+            .put("fatal",false).put("reason","ทดสอบความสอดคล้องของครอบครัว")
+            .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v)->put(k,v) } })))
+        val thread=Thread {
+            try {
+                // Writer succeeds; reviewer fails twice (one bounded retry); resumed reviewer succeeds.
+                for(i in 0..3) server.accept().use { socket ->
+                    socket.soTimeout=10000
+                    val input=socket.getInputStream()
+                    val header=java.io.ByteArrayOutputStream()
+                    while(!header.toString("US-ASCII").endsWith("\r\n\r\n")) {
+                        val b=input.read(); check(b>=0); header.write(b); check(header.size()<65536)
+                    }
+                    val headers=header.toString("US-ASCII")
+                    check(headers.startsWith("POST "))
+                    val length=Regex("(?im)^Content-Length: ([0-9]+)").find(headers)!!.groupValues[1].toInt()
+                    val body=ByteArray(length)
+                    java.io.DataInputStream(input).readFully(body)
+                    val request=JSONObject(String(body,Charsets.UTF_8))
+                    val prompt=if(i==0) request.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
+                        else request.getJSONArray("messages").getJSONObject(0).getString("content")
+                    check(prompt.contains(if(i==0) "Kotlin วางแผนก่อนเรียก AI" else "บรรณาธิการไทยอิสระ"))
+                    calls.add(if(i==0) "writer" else "reviewer")
+                    val status=if(i==1 || i==2) 503 else 200
+                    val payload=when {
+                        status!=200 -> "{}"
+                        i==0 -> JSONObject().put("candidates",org.json.JSONArray().put(JSONObject().put("finishReason","STOP")
+                            .put("content",JSONObject().put("parts",org.json.JSONArray().put(JSONObject().put("text",writer.toString())))))).toString()
+                        else -> JSONObject().put("choices",org.json.JSONArray().put(JSONObject().put("finish_reason","stop")
+                            .put("message",JSONObject().put("content",review.toString())))).toString()
+                    }
+                    val bytes=payload.toByteArray(Charsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 $status Fixture\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(bytes); flush()
+                    }
+                }
+            } catch(e:Throwable) { failure.set(e) }
+        }
+        try {
+            settings[0].save("ci-fixture-groq-key-000000",StoryProvider.GROQ.defaultModel)
+            settings[1].save("ci-fixture-gemini-key-000000",StoryProvider.GEMINI.defaultModel)
+            check(prefs.edit().clear().commit())
+            StoryProvider.setAllowed(context,setOf("gemini","groq"))
+            val factory:(SocialIntelligence.Route,String,()->Boolean)->StoryTextClient={ route,key,stopped ->
+                val connection={java.net.URL("http://127.0.0.1:${server.localPort}/social").openConnection() as java.net.HttpURLConnection}
+                when(route.provider) {
+                    StoryProvider.GEMINI -> GeminiClient(key,route.model,stopped,automaticRetry=false,openConnection=connection)
+                    StoryProvider.GROQ -> GroqClient(key,route.model,stopped,automaticRetry=false,openConnection=connection)
+                    else -> error("Unexpected route")
+                }
+            }
+            val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
+            val file=java.io.File(root,"job.json")
+            val checkpointFile=java.io.File(root,"writer.json")
+            val topic="ครอบครัว"
+            val history=java.io.File(root,"history")
+            val first=SocialPostJob(file)
+            val identity=first.begin(topic,0,SocialPostJob.historyKey(emptyList()))
+            thread.start()
+            val failed=runCatching { SocialIntelligence(context,factory).generate(topic,0,emptyList(),{false},active,
+                SocialWriterCheckpoint(checkpointFile),first) {} }
+            assertEquals(503,(failed.exceptionOrNull() as StoryHttpFailure).status)
+            val reopened=SocialPostJob(file)
+            val budget=reopened.read()!!
+            assertEquals("RECOVERY_REQUIRED",budget.getString("state"))
+            assertEquals(3,budget.getInt("clientCallsLifetime"))
+            assertEquals(3L,budget.getLong("httpPostsLifetime"))
+            assertEquals(1,budget.getInt("retryUsed"))
+            assertEquals(503,budget.getInt("httpStatus"))
+            assertNull(active.get())
+            val result=SocialIntelligence(context,factory).generate(topic,0,emptyList(),{false},active,
+                SocialWriterCheckpoint(checkpointFile),reopened) {}
+            thread.join(10000)
+            assertFalse(thread.isAlive)
+            assertNull(failure.get())
+            assertEquals(listOf("writer","reviewer","reviewer","reviewer"),calls.toList())
+            assertTrue(result.getBoolean("writerResumed"))
+            assertEquals(4L,result.getLong("httpAttempts"))
+            assertEquals(1L,result.getLong("httpAttemptsThisRun"))
+            assertEquals(1,result.getInt("recoveryRetries"))
+            assertEquals(4,reopened.read()!!.getInt("clientCallsLifetime"))
+            val post=reopened.finalResult(result)
+            assertEquals(identity.getString("postId"),post.getString("id"))
+            assertEquals(identity.getString("jobId"),post.getString("jobId"))
+            SocialPostContract.save(history,post)
+            val recovered=SocialPostJob(file).recoverFinal(topic,0,SocialPostJob.historyKey(SocialPostContract.read(history)),SocialPostContract.read(history))!!
+            SocialPostContract.save(history,recovered)
+            assertEquals(1,SocialPostContract.read(history).size)
+            reopened.markSaved()
+            reopened.markCompleted()
+            assertEquals("COMPLETED",reopened.read()!!.getString("state"))
+            assertNull(active.get())
+            android.util.Log.i("SocialProductionE2E","writer=1 reviewer=3 lifetime=4 resumed=1 history=1 PASS")
+        } finally {
+            server.close()
+            if(thread.isAlive) thread.join(1000)
+            settings.forEach { it.clear() }
+            restore(prefs,originalPrefs)
+            restore(providerPrefs,originalProviderPrefs)
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun activeProvidersAndLegacyIdsAreHandledSafely() {
         assertTrue(StoryClientFactory.create(StoryProvider.GROQ,"fake-key",StoryProvider.GROQ.defaultModel,{false}) is GroqClient)
         assertTrue(StoryClientFactory.create(StoryProvider.GEMINI,"fake-key",StoryProvider.GEMINI.defaultModel,{false}) is GeminiClient)

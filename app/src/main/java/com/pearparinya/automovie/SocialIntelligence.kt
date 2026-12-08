@@ -8,7 +8,11 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /** Social-only routing. Credentials remain in existing encrypted settings. */
-internal class SocialIntelligence(private val context:Context) {
+internal class SocialIntelligence(private val context:Context,
+    private val debugClientFactory: ((Route,String,()->Boolean)->StoryTextClient)?=null) {
+    init {
+        require(debugClientFactory==null || (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
+    }
     private val prefs=context.getSharedPreferences("social_intelligence_1336",Context.MODE_PRIVATE)
     data class Route(val provider:StoryProvider,val slot:Int,val model:String) {
         fun label()=provider.label+(if(slot>0) " Project $slot" else "")+" • "+model
@@ -141,7 +145,8 @@ internal class SocialIntelligence(private val context:Context) {
             onStage(route.label())
             val secret=key(route)
             // Gemini direct client pins the exact slot; no hidden pool rotation.
-            val client=StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,
+            val client=debugClientFactory?.invoke(route,secret,stopped)
+                ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,
                 context=if(route.slot>0) null else context)
             active.set(client)
             try {
