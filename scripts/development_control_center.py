@@ -8,10 +8,9 @@ repo = os.environ["REPO"]
 def api(path):
     return json.loads(subprocess.check_output(["gh", "api", path], text=True))
 
-expected = ["On-demand Android verification", "DIRECTOR X Gate Regression",
-            "Studio validation", "Episode video export validation", "Pia category contract",
-            "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate",
-            "Smart Workflow Functional Acceptance"]
+from development_diagnostics import GATES
+
+expected = sorted(GATES)
 pulls = api(f"repos/{repo}/pulls?state=open&per_page=100")
 main = api(f"repos/{repo}/branches/main")["commit"]["sha"]
 releases = api(f"repos/{repo}/releases?per_page=10")
@@ -26,8 +25,8 @@ for pr in pulls:
     runs = api(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")["workflow_runs"]
     gates = {}
     for name in expected:
-        matching = [r for r in runs if r["name"] == name and r["head_sha"] == sha and r["event"] in ("pull_request", "push", "workflow_dispatch")]
-        latest = max(matching, key=lambda r: (r["run_number"], r["run_attempt"]), default=None)
+        matching = [r for r in runs if r["name"] == name and r["head_sha"] == sha and r["event"] == "pull_request"]
+        latest = max(matching, key=lambda r: (r["run_number"], r["run_attempt"], r["id"]), default=None)
         gates[name] = {"status": latest["status"], "conclusion": latest["conclusion"], "url": latest["html_url"]} if latest else {"status": "not_found"}
     passed = sum(g.get("conclusion") == "success" and g.get("status") == "completed" for g in gates.values())
     status["pull_requests"].append({"number": pr["number"], "head": sha, "draft": pr["draft"], "gates": gates, "passed": passed, "release_authorized": False})

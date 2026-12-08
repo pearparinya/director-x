@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   workflow_run:
-    workflows: ["On-demand Android verification", "DIRECTOR X Gate Regression", "Studio validation", "Episode video export validation", "Pia category contract", "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate"]
+    workflows: ["On-demand Android verification", "DIRECTOR X Gate Regression", "Studio validation", "Episode video export validation", "Pia category contract", "Director X Release Dry Run", "DIRECTOR X Automatic Signed Candidate", "Smart Workflow Functional Acceptance"]
     types: [completed]
   workflow_dispatch:
 permissions:

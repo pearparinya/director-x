@@ -26,7 +26,7 @@ def gates(head, runs):
         raise ValueError("Expected full commit SHA")
     latest = {}
     for run in runs:
-        if run.get("head_sha") != head or run.get("name") not in GATES:
+        if run.get("head_sha") != head or run.get("name") not in GATES or run.get("event") != "pull_request":
             continue
         name = run["name"]
         key = (int(run.get("run_number", 0)), int(run.get("run_attempt", 1)), int(run.get("id", 0)))
@@ -35,7 +35,7 @@ def gates(head, runs):
     result = {}
     for name in sorted(GATES):
         run = latest.get(name, (None, {}))[1]
-        result[name] = "pass" if run.get("status") == "completed" and run.get("conclusion") == "success" else run.get("conclusion") or run.get("status") or "missing"
+        result[name] = "pass" if run.get("status") == "completed" and run.get("conclusion") == "success" else (run.get("status") if run.get("status") != "completed" else run.get("conclusion")) or "missing"
     return {"head": head, "ci_pass": all(v == "pass" for v in result.values()), "gates": result, "note": "CI alone does not authorize merge or establish official APK integrity."}
 
 def main():

@@ -21,7 +21,9 @@ jobs:
           import json, pathlib, re, subprocess, copy
           source = pathlib.Path('.github/workflows/auto-merge-verified.yml').read_text()
           predicate = re.search(r"if ! jq -e --arg name \"\$check\" --arg sha \"\$SHA\" '(.*?)' <<<", source, re.S).group(1)
-          names = 'verify test instrumentation category-contract candidate video inspect-release gate-regression'.split()
+          import shlex
+          names = shlex.split(re.search(r'for check in (.*?); do', source).group(1))
+          assert len(names) == 11 and 'candidate (34)' in names and 'candidate (35)' in names
           sha = 'a' * 40
           good = [dict(name=n, head_sha=sha, app=dict(slug='github-actions'), status='completed', conclusion='success') for n in names]
           def allowed(rows):
@@ -34,5 +36,6 @@ jobs:
               assert not allowed(good[:i]+good[i+1:]), ('missing',names[i])
               assert not allowed(good+[dict(good[i],conclusion='failure')]), ('duplicate failure',names[i])
           assert not allowed([])
-          print('PASS: 74 exact-head gate cases')
+          print(f'PASS: {2 + 9 * len(names)} exact-head gate cases')
           PY
+          python3 -m unittest discover -s scripts -p 'test_development_diagnostics.py'
