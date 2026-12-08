@@ -76,6 +76,57 @@ class SocialIntelligenceTest {
         assertTrue(SocialEngagementLearning.guidance(emptyList(),"ตลกจากชีวิตจริง").contains("ไม่พอ"))
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
+    @Test fun semanticRepairOnlyChangesRequestedCaptionAndRejectsInvalidRows() {
+        val rows=JSONArray().put(JSONObject().put("quote","คำคมเดิม").put("caption","ข้อความยาว".repeat(60)))
+            .put(JSONObject().put("quote","อีกคำคม").put("caption","ข้อความเดิม"))
+        val requested=SocialCaptionSemanticRepair.pending(rows)
+        assertEquals(1,requested.length())
+        SocialCaptionSemanticRepair.apply(rows,JSONObject().put("repairs",JSONArray()
+            .put(JSONObject().put("index",1).put("caption","ห้ามเปลี่ยน"))
+            .put(JSONObject().put("index",0).put("caption","ข้อความภาษาไทยที่กระชับ").put("quote","ห้ามเปลี่ยนคำคม"))),requested)
+        assertEquals("คำคมเดิม",rows.getJSONObject(0).getString("quote"))
+        assertEquals("ข้อความภาษาไทยที่กระชับ",rows.getJSONObject(0).getString("caption"))
+        assertEquals("ข้อความเดิม",rows.getJSONObject(1).getString("caption"))
+        assertEquals("semantic-ai",rows.getJSONObject(0).getString("captionRepair"))
+    }
+    @Test fun writerCheckpointSurvivesReopenAndRejectsChangedInputs() {
+        val dir=java.nio.file.Files.createTempDirectory("social-writer").toFile()
+        try {
+            val file=java.io.File(dir,"writer.json")
+            val response=candidates()
+            SocialWriterCheckpoint(file).save("topic-size-history","writer-route",response)
+            val reopened=SocialWriterCheckpoint(file)
+            assertEquals(response.toString(),reopened.load("topic-size-history","writer-route")!!.toString())
+            assertNull(reopened.load("different-topic","writer-route"))
+            assertNull(reopened.load("topic-size-history","different-route"))
+            reopened.clear()
+            assertNull(SocialWriterCheckpoint(file).read())
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun temporaryRetryBudgetIsGlobalAndNeverRetriesQuota() {
+        val budget=SocialRecoveryBudget()
+        for(status in listOf(400,401,403,404,429)) assertFalse(budget.takeRetry(status,false))
+        assertFalse(budget.takeRetry(503,true))
+        assertTrue(budget.takeRetry(503,false))
+        assertFalse(budget.takeRetry(500,false))
+        assertEquals(1,budget.used)
+        assertEquals(1500L,SocialRecoveryBudget.delayMillis(null))
+        assertEquals(3000L,SocialRecoveryBudget.delayMillis("3"))
+        assertNull(SocialRecoveryBudget.delayMillis("60"))
+        assertNull(SocialRecoveryBudget.delayMillis("invalid"))
+    }
+    @Test fun captionRepairPreservesWholeSentencesAndRejectsUnsafeCut() {
+        val first="พ่อทำงานหนักเพื่อให้ลูกได้เรียนหนังสือ."
+        val long=first+" "+ "ข้อความยาว".repeat(60)
+        assertEquals(first,SocialPostContract.shortenCaption(long))
+        assertNull(SocialPostContract.shortenCaption("ข้อความยาว".repeat(60)))
+        assertEquals(first,SocialPostContract.shortenCaption(first))
+        val candidate=JSONObject().put("caption",long+" #ครอบครัว").put("quote","พระคุณพ่อ")
+        SocialPostContract.repairCaptionBeforeReview(candidate)
+        assertEquals(first,candidate.getString("caption"))
+        assertTrue(candidate.getString("hashtags").contains("#ครอบครัว"))
+        assertEquals("whole-sentence",candidate.getString("captionRepair"))
+    }
     @Test fun routeGuardRejectsRemovedRouteOrProviderCooldown() {
         SocialRouteGuard.requireReady(true,false)
         assertTrue(runCatching { SocialRouteGuard.requireReady(false,false) }.isFailure)

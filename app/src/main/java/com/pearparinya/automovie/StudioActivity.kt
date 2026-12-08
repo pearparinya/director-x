@@ -7089,6 +7089,16 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
+        val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
+        if(checkpoint.read()!=null) {
+            AlertDialog.Builder(this).setTitle("พบผลผู้สร้างที่ยังตรวจไม่เสร็จ")
+                .setMessage("ทำต่อจะใช้ผลเดิมเฉพาะเมื่อหัวข้อ ขนาด ประวัติ และ API ตรงกัน หากไม่ตรงจะสร้างใหม่")
+                .setPositiveButton("ทำต่อ") { _,_ -> runSocialPostGeneration(topic,size,checkpoint) }
+                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
+        } else runSocialPostGeneration(topic,size,checkpoint)
+    }
+    private fun runSocialPostGeneration(topic:String,size:Int,checkpoint:SocialWriterCheckpoint) {
         val brain=SocialIntelligence(this)
         if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -7104,7 +7114,7 @@ $context"""
             text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
             setPadding(0,dp(8),0,dp(8))
         }
-        panel.addView(statusLabel("Hybrid • Kotlin + AI",20f,gold))
+        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • Hybrid",20f,gold))
         panel.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate=true
             indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
@@ -7129,15 +7139,20 @@ $context"""
         Thread {
             val result=runCatching {
                 val previous=SocialPostContract.read(socialHistory)
-                val answer=brain.generate(topic,size,previous,{ stopped.get() },active) { current ->
+                val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
                     runOnUiThread { if(progress.isShowing) stage.text=current }
                 }
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) { SocialPostContract.save(socialHistory,it); checkpoint.clear() } }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); progress.dismiss()
-                result.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice("สร้างเนื้อหาไม่สำเร็จ: "+(it.message?.take(180) ?: "กรุณาลองใหม่")) { socialPostSize(topic) } }
+                result.onSuccess { showSocialPost(it) }.onFailure { error ->
+                    val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
+                    AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
+                        .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
+                        .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
+                }
             }
         }.start()
     }
