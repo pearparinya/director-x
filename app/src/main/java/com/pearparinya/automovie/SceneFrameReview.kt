@@ -24,7 +24,7 @@ internal object SceneFrameReview {
     }
     fun current(scene: JSONObject, image: File, masters: List<File>, resolvedFacts: String=""): Boolean {
         val actual=fingerprint(scene,image,masters,resolvedFacts) ?: return false
-        return scene.optString("approved_frame_sha256")==actual
+        return IntelligenceQualityBrain.currentApproval(scene.optString("approved_frame_sha256"),actual)
     }
     fun approve(scene: JSONObject,image: File,masters: List<File>, resolvedFacts: String="") {
         scene.put("approved_frame_sha256",requireNotNull(fingerprint(scene,image,masters,resolvedFacts)) { "ขาดภาพฉากหรือ MASTER" })

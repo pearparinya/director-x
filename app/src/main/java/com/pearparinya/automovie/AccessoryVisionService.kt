@@ -38,9 +38,9 @@ internal class AccessoryVisionService(private val client: OpenAiVisionClient) {
                 schema,
                 references
             )
-            if (ReferenceSnapshot.capture(references) != before)
-                AccessoryVisionReview.Result(AccessoryVisionReview.Decision.REVIEW,"Scene image changed during Vision review")
-            else AccessoryVisionReview.evaluate(characterName,approvedSide,result)
+            IntelligenceQualityBrain.visionResult(ReferenceSnapshot.capture(references) == before) {
+                AccessoryVisionReview.evaluate(characterName,approvedSide,result)
+            }
         } catch(e: Exception) {
             AccessoryVisionReview.Result(AccessoryVisionReview.Decision.REVIEW,
                 "Vision unavailable or invalid result: "+(e.message ?: "unknown error"))

@@ -604,9 +604,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             story.put("cast_size_recommendation",StoryCastPolicy.sizingGuide(output.length()*sceneCount))
             story.put("visible_cast_count",completedMasters.size)
         }
-        val structuralIssues = WholeStoryQualityGate.issues(story, count, sceneCount)
+        val qualityReport = IntelligenceQualityBrain.story(story, count, sceneCount)
+        val structuralIssues = qualityReport.blockers
         require(structuralIssues.isEmpty()) { "บทไม่ผ่านตรวจโครงสร้าง: " + structuralIssues.take(6).joinToString("; ") }
-        story.put("quality_review_warnings", JSONArray(WholeStoryQualityGate.warnings(story)))
+        story.put("quality_review_warnings", JSONArray(qualityReport.warnings))
         // Read-only review: never discard accepted checkpoints or silently change engine mode.
         if (localAuthor == null && !factual) {
             val warnings = story.getJSONArray("quality_review_warnings")
