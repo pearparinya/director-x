@@ -78,9 +78,10 @@ jobs:
             adb logcat -d -s SocialTransportMatrix:I '*:S' | tee social-transport-matrix.txt
             test "$(grep -c ' PASS$' social-transport-matrix.txt)" -eq 60
             adb logcat -d -s SocialProductionE2E:I '*:S' | tee social-production-e2e.txt
-            for scenario in retry fallback cancel quota; do
-              grep -q "scenario=$scenario PASS" social-production-e2e.txt
-            done
+            grep -Fq 'scenario=retry PASS' social-production-e2e.txt
+            grep -Fq 'scenario=fallback PASS' social-production-e2e.txt
+            grep -Fq 'scenario=cancel PASS' social-production-e2e.txt
+            grep -Fq 'scenario=quota PASS' social-production-e2e.txt
             bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.pearparinya.automovie
