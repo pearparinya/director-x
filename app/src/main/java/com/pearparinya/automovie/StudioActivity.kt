@@ -7104,7 +7104,7 @@ $context"""
             text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
             setPadding(0,dp(8),0,dp(8))
         }
-        panel.addView(statusLabel("Hybrid • Kotlin + AI",20f,gold))
+        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • Hybrid",20f,gold))
         panel.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate=true
             indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
@@ -7137,7 +7137,10 @@ $context"""
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); progress.dismiss()
-                result.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice("สร้างเนื้อหาไม่สำเร็จ: "+(it.message?.take(180) ?: "กรุณาลองใหม่")) { socialPostSize(topic) } }
+                result.onSuccess { showSocialPost(it) }.onFailure { error ->
+                    val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
+                    showMenuNotice("ภาพโพสต์และแคปชั่นไม่สำเร็จ: "+reason) { socialPostSize(topic) }
+                }
             }
         }.start()
     }

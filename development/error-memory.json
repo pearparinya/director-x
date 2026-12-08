@@ -46,5 +46,10 @@
     "lesson": "High AI reviewer score is not evidence of natural Thai or actual rendered image alignment. Keep writer/reviewer at two requests on first-pass success, use stricter local and reviewer gates, and show quote with caption and post fingerprint.",
     "evidence": "Owner screenshots 2026-12-08: 99/100 reviewer, 2 HTTP POST, father caption and separate money/sweat quote image; same-post provenance unconfirmed.",
     "status": "V4 implementation and regression pending exact-head CI and real device acceptance."
+  },
+  {
+    "lesson": "Temporary provider failure and deterministic caption length errors need separate recovery. Retry transient HTTP at most once for the whole generation, never quota; repair whole-sentence caption before reviewer, not after. Distinguish social status from story status.",
+    "evidence": "Owner 7.21 screenshots: Gemini temporary error and caption >320; exact HTTP code not shown.",
+    "status": "7.22 implementation and fixtures pending exact-head CI; persistent resume and live provider acceptance not yet verified."
   }
 ]

@@ -76,6 +76,30 @@ class SocialIntelligenceTest {
         assertTrue(SocialEngagementLearning.guidance(emptyList(),"ตลกจากชีวิตจริง").contains("ไม่พอ"))
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
+    @Test fun temporaryRetryBudgetIsGlobalAndNeverRetriesQuota() {
+        val budget=SocialRecoveryBudget()
+        for(status in listOf(400,401,403,404,429)) assertFalse(budget.takeRetry(status,false))
+        assertFalse(budget.takeRetry(503,true))
+        assertTrue(budget.takeRetry(503,false))
+        assertFalse(budget.takeRetry(500,false))
+        assertEquals(1,budget.used)
+        assertEquals(1500L,SocialRecoveryBudget.delayMillis(null))
+        assertEquals(3000L,SocialRecoveryBudget.delayMillis("3"))
+        assertNull(SocialRecoveryBudget.delayMillis("60"))
+        assertNull(SocialRecoveryBudget.delayMillis("invalid"))
+    }
+    @Test fun captionRepairPreservesWholeSentencesAndRejectsUnsafeCut() {
+        val first="พ่อทำงานหนักเพื่อให้ลูกได้เรียนหนังสือ."
+        val long=first+" "+ "ข้อความยาว".repeat(60)
+        assertEquals(first,SocialPostContract.shortenCaption(long))
+        assertNull(SocialPostContract.shortenCaption("ข้อความยาว".repeat(60)))
+        assertEquals(first,SocialPostContract.shortenCaption(first))
+        val candidate=JSONObject().put("caption",long+" #ครอบครัว").put("quote","พระคุณพ่อ")
+        SocialPostContract.repairCaptionBeforeReview(candidate)
+        assertEquals(first,candidate.getString("caption"))
+        assertTrue(candidate.getString("hashtags").contains("#ครอบครัว"))
+        assertEquals("whole-sentence",candidate.getString("captionRepair"))
+    }
     @Test fun routeGuardRejectsRemovedRouteOrProviderCooldown() {
         SocialRouteGuard.requireReady(true,false)
         assertTrue(runCatching { SocialRouteGuard.requireReady(false,false) }.isFailure)

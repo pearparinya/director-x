@@ -292,6 +292,23 @@ internal object SocialPostContract {
         return listOf(body,tags.joinToString(" ")).filter { it.isNotBlank() }.joinToString("\n\n")
     }
     private val repeatedGesture=Regex("ชี้.{0,20}(ขมับ|ศีรษะ|หัว|หน้าผาก)|แตะ.{0,12}(ขมับ|หน้าผาก)|คิดมุ[กข]|คิดดวง")
+    /** Preserve whole leading sentences only; uncertain Thai boundaries are not truncated. */
+    fun shortenCaption(body:String):String? {
+        if(body.length in 5..320) return body
+        if(body.length<5) return null
+        val boundaries=Regex("[.!?。！？](?=\\s|$)|\\n+").findAll(body)
+        val end=boundaries.map { it.range.last+1 }.filter { it in 5..320 }.lastOrNull() ?: return null
+        return body.substring(0,end).trim().takeIf { it.length in 5..320 }
+    }
+    fun repairCaptionBeforeReview(post:JSONObject) {
+        if(post.opt("caption") !is String) return
+        val ready=readyCaption(post)
+        val body=hashtagPattern.replace(ready,"").trim()
+        val repaired=shortenCaption(body) ?: return
+        post.put("caption",repaired)
+        post.put("hashtags",hashtagPattern.findAll(ready).map { it.value }.joinToString(" "))
+        if(repaired!=body) post.put("captionRepair","whole-sentence")
+    }
     fun finalizeCreative(answer: JSONObject, previous: List<JSONObject>) {
         val direction=visualDirections[previous.size % visualDirections.size]
         if(repeatedGesture.containsMatchIn(answer.optString("pose"))) {
@@ -312,7 +329,7 @@ internal object SocialPostContract {
                 post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank() &&
                 (targetBuild<1336 || (post.optString("reviewMode")=="separate-request" && post.optInt("reviewScore") in 90..100 &&
                     post.optString("reviewReason").isNotBlank() && post.optString("writerModel").isNotBlank() &&
-                    post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..5L &&
+                    post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..6L &&
                     post.optLong("processingMs",-1)>=0 && post.optString("writerProvider").isNotBlank() &&
                     post.optString("reviewerProvider").isNotBlank() && (post.optString("writerProvider")!=post.optString("reviewerProvider") || post.optInt("writerSlot")!=post.optInt("reviewerSlot"))))
         }.sortedBy { it.optInt("auditIndex") }
@@ -326,7 +343,7 @@ internal object SocialPostContract {
         // Explicit allowlist: no API keys, account data, MASTER or internal paths.
         unique.forEach { post ->
             val row=JSONObject()
-            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","reviewMode","auditIndex","auditProvider")).forEach { key ->
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","recoveryRetries","captionRepair","reviewMode","auditIndex","auditProvider")).forEach { key ->
                 if(post.has(key)) row.put(key,post.get(key))
             }
             entries.put(row)

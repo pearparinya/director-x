@@ -121,7 +121,8 @@ internal class SocialIntelligence(private val context:Context) {
         var reviewer=route("reviewer",writer)
         var fallbackUsed=false
         val requests=AtomicLong()
-        fun call(route:Route,prompt:String,schema:JSONObject):JSONObject {
+        val recovery=SocialRecoveryBudget()
+        fun singleCall(route:Route,prompt:String,schema:JSONObject):JSONObject {
             requireReady(route,stopped)
             onStage(route.label())
             val secret=key(route)
@@ -147,6 +148,21 @@ internal class SocialIntelligence(private val context:Context) {
                 throw e
             } finally { active.compareAndSet(client,null) }
         }
+        fun call(route:Route,prompt:String,schema:JSONObject):JSONObject {
+            try { return singleCall(route,prompt,schema) }
+            catch(e:StoryHttpFailure) {
+                if(!recovery.takeRetry(e.status,stopped())) throw e
+                onStage("API "+route.label()+" • HTTP "+e.status+" • ลองซ้ำครั้งเดียว")
+                // Respect Retry-After: longer or date-form waits are left to a manual retry.
+                val delay=SocialRecoveryBudget.delayMillis(e.retryAfter) ?: throw e
+                val deadline=android.os.SystemClock.elapsedRealtime()+delay
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    if(stopped()) throw CancellationException()
+                    Thread.sleep(100)
+                }
+                return singleCall(route,prompt,schema)
+            }
+        }
         StoryHttpAttempts.bind(requests)
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
@@ -163,12 +179,16 @@ internal class SocialIntelligence(private val context:Context) {
                 val candidates=response.optJSONArray("candidates")
                     ?: throw IllegalArgumentException("AI ส่งทางเลือกไม่ครบ")
                 require(candidates.length()==3) { "AI ต้องส่ง 3 ทางเลือก" }
+                // Normalize mechanically repairable captions before independent review, never after it.
+                for(i in 0 until candidates.length()) {
+                    candidates.optJSONObject(i)?.let { candidate -> SocialPostContract.repairCaptionBeforeReview(candidate) }
+                }
                 val review=call(reviewer,SocialReviewContract.prompt(topic,candidates,previous),SocialReviewContract.schema())
                 SocialReviewContract.approved(response,review)
             }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
-                .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed)
+                .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed).put("recoveryRetries",recovery.used)
         } finally { StoryHttpAttempts.unbind() }
     }
 }
@@ -230,5 +250,24 @@ internal object SocialRouteGuard {
     fun requireReady(available:Boolean,providerBlocked:Boolean) {
         require(available) { "การตั้งค่า API เปลี่ยนแล้ว กรุณาเลือกใหม่" }
         require(!providerBlocked) { "API อยู่ระหว่างพักตามโควตา" }
+    }
+}
+
+/** One extra temporary HTTP retry across the whole generation, never on quota or auth errors. */
+internal class SocialRecoveryBudget {
+    var used=0
+        private set
+    fun takeRetry(status:Int,cancelled:Boolean):Boolean {
+        if(cancelled || used!=0 || status !in setOf(500,502,503,504)) return false
+        used++
+        return true
+    }
+    companion object {
+        fun delayMillis(retryAfter:String?):Long? {
+            if(retryAfter.isNullOrBlank()) return 1500L
+            val seconds=retryAfter.trim().toLongOrNull() ?: return null
+            if(seconds !in 0L..10L) return null
+            return maxOf(1500L,seconds*1000L)
+        }
     }
 }
