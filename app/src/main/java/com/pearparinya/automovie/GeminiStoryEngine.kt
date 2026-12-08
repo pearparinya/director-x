@@ -456,6 +456,14 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val recoveryOriginal = if (retryMarker.isFile) requireNotNull(GeminiStoryFiles.read(retryMarker).optJSONObject("original_scene") ?: legacyRecoveryScene(folder,i+1,start)) { "ไม่พบข้อมูลซีนเดิมที่ยืนยันได้สำหรับตรวจ Recovery" } else null
                 val recoveryHint=if(retryMarker.isFile) "\nOriginal scene (immutable story fields): "+recoveryOriginal+"\nFresh scene recovery ID: "+GeminiStoryFiles.read(retryMarker).getString("id")+". Repair only the requested invalid scene fields using the story outline and registered cast. Preserve existing characters, dialogue, events, scene numbers and continuity. Never rewrite an accepted scene or guess identities. If identity cannot be confirmed, do not substitute another actor." else ""
                 val creativePlan = IntelligenceCreativePlanner.plan(i+1,start,end,retryMarker.isFile)
+                // Read persistent evidence only for a resumed job with prior scenes.
+                // This is diagnostic corroboration, not permission to resurrect or approve a scene.
+                if (savedBatch != null && start > 1) {
+                    val corroborated = runCatching {
+                        IntelligenceSavedSceneMemory.corroborated(folder,output,scenes,i+1,start)
+                    }.getOrDefault(0)
+                    android.util.Log.i("DirectorMemory","Previously replayed scene records corroborated: $corroborated")
+                }
                 val historyContext = IntelligenceCreativePlanner.context(folder.absolutePath,planned,
                     output,scenes,past,previous,compact,creativePlan)
                 val clockGuide = if (spec.optInt("story_clock_version") >= 1) StoryClock.instruction else ""

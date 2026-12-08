@@ -1,0 +1,45 @@
+package com.pearparinya.automovie
+
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class IntelligenceSavedSceneMemoryTest {
+    private fun batch(file: File, vararg numbers: Int) {
+        file.writeText(JSONObject().put("scenes",JSONArray(numbers.map {
+            JSONObject().put("scene",it).put("action","scene $it")
+        })).toString())
+    }
+    @Test fun onlyEarlierAcceptedBatchesInCurrentJob() {
+        val folder = java.nio.file.Files.createTempDirectory("memory").toFile()
+        try {
+            batch(File(folder,"EP01_01.json"),1,2)
+            batch(File(folder,"EP02_01.json"),1)
+            batch(File(folder,"EP02_02.json.pending.json"),2)
+            batch(File(folder,"EP02_03.json"),3)
+            batch(File(folder,"EP03_01.json"),1)
+            File(folder,"EP01_03.json").writeText("corrupt")
+            assertEquals(listOf(1,2),IntelligenceSavedSceneMemory.read(folder,2,3).map { it.episode })
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun overlapAndWrongNumberAreNotAccepted() {
+        val folder = java.nio.file.Files.createTempDirectory("memory").toFile()
+        try {
+            batch(File(folder,"EP01_01.json"),1,2)
+            batch(File(folder,"EP01_02.json"),2)
+            batch(File(folder,"EP01_03.json"),4)
+            assertTrue(IntelligenceSavedSceneMemory.read(folder,1,5).isEmpty())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun corroborationCannotUseUnreplayedOrChangedRows() {
+        val folder = java.nio.file.Files.createTempDirectory("memory").toFile()
+        try {
+            batch(File(folder,"EP01_01.json"),1,2)
+            val current = JSONArray().put(JSONObject().put("scene",1).put("action","scene 1"))
+                .put(JSONObject().put("scene",2).put("action","corrected"))
+            assertEquals(1,IntelligenceSavedSceneMemory.corroborated(folder,JSONArray(),current,1,3))
+        } finally { folder.deleteRecursively() }
+    }
+}
