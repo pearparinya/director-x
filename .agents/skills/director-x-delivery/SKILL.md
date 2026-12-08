@@ -49,3 +49,7 @@ Read `development/task-queue.json` and `development/error-memory.json` at sessio
 
 ## CONTROL V6.1 portable bootstrap
 Read `development/master-control-v6.1.md` alongside AGENTS.md. Recover actual current phase and acceptance evidence. Preserve phase 00 release scope; implement new intelligence phases separately after current release acceptance. The seven brains and twenty roles are target logical capabilities, not proof of installed modules. Use shared context and Scene Contract, measured quality, and applicable gates; report actual implementation versus documentation.
+
+
+## CONTROL V6.2 fast execution
+Read `development/master-control-v6.2.md` and inherited V6.1. Apply dependency-aware batching, exact-diff preflight, runner-specific shell validation, isolated fixtures and cooldowns, and targeted development tests before full exact-head acceptance. Never claim local execution when unavailable. Preserve all mandatory gates, original signer, user data and explicit offline behavior. Prefer one coherent commit and no redundant polling; existing CI/CD only within verified capabilities.
