@@ -21,6 +21,7 @@ internal object CompactFlowPrompt {
             action,
             "Preserve the people, faces, hair, body proportions, positions, clothes, shoes, props and location from the first frame. Keep objects and hands in contact naturally.",
             ScenePropContinuity.video,
+            IntelligenceVisualContract.VIDEO,
             ReadingPropPolicy.forScene(s.action,s.startState,s.endState),
             "Camera: ${camera.trim()}",
             voices,

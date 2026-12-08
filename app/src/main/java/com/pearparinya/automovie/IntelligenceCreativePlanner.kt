@@ -9,7 +9,7 @@ internal object IntelligenceCreativePlanner {
     data class Plan(val episode: Int, val first: Int, val last: Int, val roles: Set<Role>, val recovery: Boolean) {
         fun direction(): String = if (recovery)
             "Repair only requested fields; retain approved events, dialogue, identities and continuity."
-        else "Plan each shot around one clear dramatic beat, its cause and consequence. Continue the established story rather than repeating dialogue. Keep the first-frame image before the action; make the motion feasible within eight seconds. Follow explicit cast, wardrobe and story locks."
+        else "Plan each shot around one clear dramatic beat, its cause and consequence. Continue the established story rather than repeating dialogue. ${IntelligenceVisualContract.PLANNING} Follow explicit cast, wardrobe and story locks."
     }
     fun plan(episode: Int, first: Int, last: Int, recovery: Boolean): Plan {
         require(episode > 0 && first > 0 && last >= first && last - first < 6)
