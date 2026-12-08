@@ -45,3 +45,7 @@ Read `development/task-queue.json` and `development/error-memory.json` at sessio
 3. Check supported execution alternatives and bounded transient retries; avoid duplicate commits and unnecessary polling. Never claim an unsupported dispatch or unattended execution.
 4. Verify required exact-head gates, official main provenance, monotonic version, original signer, retained data, APK SHA-256 and authorized Drive upload. Keep candidate and official evidence separate.
 5. Persist concise checkpoint with actual SHA, run links, unresolved blocker and next action. Documentation-only changes do not require an APK bump. Follow AGENTS.md CONTROL V3 and all existing gates.
+
+
+## CONTROL V6.1 portable bootstrap
+Read `development/master-control-v6.1.md` alongside AGENTS.md. Recover actual current phase and acceptance evidence. Preserve phase 00 release scope; implement new intelligence phases separately after current release acceptance. The seven brains and twenty roles are target logical capabilities, not proof of installed modules. Use shared context and Scene Contract, measured quality, and applicable gates; report actual implementation versus documentation.
