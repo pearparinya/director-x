@@ -329,7 +329,7 @@ internal object SocialPostContract {
                 post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank() &&
                 (targetBuild<1336 || (post.optString("reviewMode")=="separate-request" && post.optInt("reviewScore") in 90..100 &&
                     post.optString("reviewReason").isNotBlank() && post.optString("writerModel").isNotBlank() &&
-                    post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..6L &&
+                    post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..7L &&
                     post.optLong("processingMs",-1)>=0 && post.optString("writerProvider").isNotBlank() &&
                     post.optString("reviewerProvider").isNotBlank() && (post.optString("writerProvider")!=post.optString("reviewerProvider") || post.optInt("writerSlot")!=post.optInt("reviewerSlot"))))
         }.sortedBy { it.optInt("auditIndex") }
@@ -343,7 +343,7 @@ internal object SocialPostContract {
         // Explicit allowlist: no API keys, account data, MASTER or internal paths.
         unique.forEach { post ->
             val row=JSONObject()
-            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","recoveryRetries","captionRepair","reviewMode","auditIndex","auditProvider")).forEach { key ->
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","recoveryRetries","semanticRepairUsed","writerResumed","captionRepair","reviewMode","auditIndex","auditProvider")).forEach { key ->
                 if(post.has(key)) row.put(key,post.get(key))
             }
             entries.put(row)

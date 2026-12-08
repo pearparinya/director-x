@@ -7142,7 +7142,7 @@ $context"""
                 val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
                     runOnUiThread { if(progress.isShowing) stage.text=current }
                 }
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
+                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) { SocialPostContract.save(socialHistory,it); checkpoint.clear() } }
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
