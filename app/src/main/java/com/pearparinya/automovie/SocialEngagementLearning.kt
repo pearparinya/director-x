@@ -25,10 +25,11 @@ internal object SocialEngagementLearning {
         return Summary(rows.size,rows.sumOf { it.optLong("reach").toDouble() },rows.sumOf { it.optLong("shares").toDouble() },rows.sumOf { it.optLong("likes").toDouble() },optional("views"),optional("revenueBaht"))
     }
     fun guidance(posts:List<JSONObject>,topic:String):String {
-        val measured=posts.filter { it.optString("topic")==topic && it.optJSONObject("engagement")?.optString("source")=="manual" && (it.optJSONObject("engagement")?.optLong("reach") ?: 0)>0 }
-        if(measured.size<3) return "\nยังมีข้อมูลผลตอบรับจริงไม่พอ ห้ามสมมติยอดวิวหรือรายได้"
+        val measured=IntelligenceAdaptiveLearning.measuredPosts(posts,topic)
+        if(measured.size<3) return IntelligenceAdaptiveLearning.insufficient()
         val themes=measured.groupBy { it.optString("creativeTheme") }.filterKeys { it.isNotBlank() }.mapValues { summary(it.value) }
-            .filterValues { it.count>=2 && it.reach>=100 }.entries.sortedByDescending { it.value.shareRate ?: 0.0 }.take(3)
+            .filterValues { IntelligenceAdaptiveLearning.eligibleTheme(it.count,it.reach) }.entries.sortedWith(compareByDescending<Map.Entry<String,Summary>> { it.value.shareRate ?: 0.0 }.thenBy { it.key }).take(3)
+        if(themes.isEmpty()) return IntelligenceAdaptiveLearning.insufficient()
         return "\nข้อมูลกรอกเองจากโพสต์จริง (ไม่ใช่เหตุและผล): "+themes.joinToString { (theme,s) -> theme.take(60)+" "+s.count+" โพสต์ อัตราแชร์ "+String.format(Locale.ROOT,"%.2f%%",(s.shareRate ?: 0.0)*100) }+" ใช้เป็นแรงบันดาลใจเท่านั้น ห้ามคัดลอกข้อความหรืออ้างผลลัพธ์ในอนาคต"
     }
     fun report(posts:List<JSONObject>):String {
