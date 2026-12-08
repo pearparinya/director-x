@@ -25,17 +25,21 @@ internal object IntelligenceMemory {
         require(project.isNotBlank() && limit >= 0 && maxChars >= 0)
         val words = terms(query)
         if (words.isEmpty() || limit == 0 || maxChars == 0) return emptyList()
-        val ranked = entries.withIndex().filter { it.value.project == project && it.value.id.isNotBlank() && it.value.text.isNotBlank() }
+        // Resolve revisions before ranking. A blank latest revision is a deletion,
+        // not permission to resurrect an earlier matching excerpt.
+        val latest = entries.withIndex()
+            .filter { it.value.project == project && it.value.id.isNotBlank() }
+            .associateBy { it.value.id }
+        val ranked = latest.values.filter { it.value.text.isNotBlank() }
             .map { row -> Triple(row.index, row.value, terms(row.value.text).intersect(words).size) }
             .filter { it.third > 0 }
             .sortedWith(compareByDescending<Triple<Int, Entry, Int>> { it.third }.thenByDescending { it.first })
-        val seen = mutableSetOf<String>()
         var remaining = maxChars
         return buildList {
             for ((_, entry, _) in ranked) {
                 if (size >= limit || remaining <= 0) break
                 val cost = entry.text.length + if (isEmpty()) 0 else 1
-                if (cost > remaining || !seen.add(entry.id)) continue
+                if (cost > remaining) continue
                 add(entry)
                 remaining -= cost
             }

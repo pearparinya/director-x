@@ -38,6 +38,26 @@ class IntelligenceMemoryTest {
         assertFalse(full.contains("RETRIEVED EARLIER SCENE EVIDENCE"))
     }
 
+    @Test fun latestRevisionWinsBeforeRanking() {
+        val rows = listOf(
+            IntelligenceMemory.Entry("a","1","red jacket garden"),
+            IntelligenceMemory.Entry("a","1","blue coat"),
+            IntelligenceMemory.Entry("b","1","red jacket garden"))
+        assertTrue(IntelligenceMemory.retrieve("a","red jacket garden",rows).isEmpty())
+        assertEquals(listOf("blue coat"),IntelligenceMemory.retrieve("a","blue",rows).map { it.text })
+    }
+
+    @Test fun blankRevisionDoesNotResurrectDeletedMemory() {
+        val rows = listOf(IntelligenceMemory.Entry("a","1","red jacket"),IntelligenceMemory.Entry("a","1",""))
+        assertTrue(IntelligenceMemory.retrieve("a","red",rows).isEmpty())
+    }
+
+    @Test fun separatorsCountAgainstBudget() {
+        val rows = listOf(IntelligenceMemory.Entry("a","1","red"),IntelligenceMemory.Entry("a","2","red"))
+        assertEquals(1,IntelligenceMemory.retrieve("a","red",rows,maxChars=6).size)
+        assertEquals(2,IntelligenceMemory.retrieve("a","red",rows,maxChars=7).size)
+    }
+
     @Test fun thaiExactWordRetrieval() {
         val row = IntelligenceMemory.Entry("a", "1", "กวิน")
         assertEquals(listOf(row), IntelligenceMemory.retrieve("a", "กวิน", listOf(row)))
