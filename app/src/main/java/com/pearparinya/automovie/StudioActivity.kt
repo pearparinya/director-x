@@ -7239,8 +7239,8 @@ $context"""
         }
     }
     private fun socialAuditResults() {
-        val posts=SocialPostContract.read(File(filesDir,"social_audit_1336")).sortedBy { it.optInt("auditIndex",-1) }
-        val report=SocialPostContract.auditReport(posts,1336)
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1339")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts,1339)
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
@@ -7248,7 +7248,7 @@ $context"""
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
-                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1336.json")
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1339.json")
                     check(export.parentFile!!.mkdirs())
                     export.writeText(report.toString(2),Charsets.UTF_8)
                     val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
@@ -7275,7 +7275,7 @@ $context"""
     private fun runSocialAudit() {
         val brain=SocialIntelligence(this)
         if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
-        val directory=File(filesDir,"social_audit_1336").apply { mkdirs() }
+        val directory=File(filesDir,"social_audit_1339").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
@@ -7285,7 +7285,7 @@ $context"""
         Thread {
             val outcome=runCatching {
                 val saved=SocialPostContract.read(directory)
-                val history=SocialPostContract.acceptedAuditRows(saved,1336).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
+                val history=SocialPostContract.acceptedAuditRows(saved,1339).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
                 // Retain invalid or duplicate originals for review; only accepted rows are resumed.
                 val acceptedIds=history.map { it.getString("id") }.toSet()
@@ -7309,11 +7309,11 @@ $context"""
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
                         .put("auditIndex",index).put("auditProvider",answer.optString("writerProvider"))
-                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1336).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
+                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1339).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
                     SocialPostContract.save(directory,answer)
                     history.add(0,answer)
                 }
-                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1336)
+                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1339)
                 check(report.getBoolean("complete")) { "ผลตรวจรับ Live Audit ยังไม่ครบ" }
                 report.getInt("acceptedCount")
             }

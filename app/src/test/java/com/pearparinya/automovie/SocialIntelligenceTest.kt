@@ -11,6 +11,31 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun v5AuditUsesRecordedHardFloorsNotOldTotal() {
+        val post=JSONObject().put("qualityContract","V5").put("reviewFatal",false)
+            .put("reviewThai",18).put("reviewSense",18).put("reviewAlignment",9).put("reviewScore",75)
+        assertTrue(SocialPostContract.v5ReviewAccepted(post))
+        assertFalse(SocialPostContract.v5ReviewAccepted(JSONObject(post.toString()).put("reviewFatal",true)))
+        assertFalse(SocialPostContract.v5ReviewAccepted(JSONObject(post.toString()).put("reviewThai",17)))
+        assertFalse(SocialPostContract.v5ReviewAccepted(JSONObject(post.toString()).put("qualityContract","V4")))
+    }
+    @Test fun reviewerCheckpointSurvivesReopenAndRejectsChangedRouteOrPayload() {
+        val dir=java.nio.file.Files.createTempDirectory("social-review-v5").toFile()
+        try {
+            val file=java.io.File(dir,"writer.json")
+            val store=SocialWriterCheckpoint(file)
+            store.save("job","writer",candidates())
+            store.saveReview("job","writer","reviewer","eligible snapshot",reviews())
+            val reopened=SocialWriterCheckpoint(file)
+            assertEquals(reviews().toString(),reopened.loadReview("job","writer","reviewer","eligible snapshot")!!.toString())
+            assertNull(reopened.loadReview("job","writer","other","eligible snapshot"))
+            assertNull(reopened.loadReview("job","writer","reviewer","changed snapshot"))
+            val corrupt=JSONObject(file.readText())
+            corrupt.getJSONObject("review").put("unexpected","change")
+            file.writeText(corrupt.toString())
+            assertNull(reopened.loadReview("job","writer","reviewer","eligible snapshot"))
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun softScoreDoesNotOverrideHardGate() {
         val review=reviews()
         val scores=review.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores")

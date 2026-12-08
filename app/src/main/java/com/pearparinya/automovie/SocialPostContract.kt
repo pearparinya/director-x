@@ -350,13 +350,17 @@ internal object SocialPostContract {
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)
     }
+    fun v5ReviewAccepted(post:JSONObject):Boolean =
+        post.optString("qualityContract")=="V5" && post.opt("reviewFatal")==false &&
+        post.optInt("reviewThai") in 18..20 && post.optInt("reviewSense") in 18..20 &&
+        post.optInt("reviewAlignment") in 9..10 && post.optInt("reviewScore") in 45..100
     fun acceptedAuditRows(posts:List<JSONObject>,targetBuild:Int):List<JSONObject> {
         val valid=posts.filter { post ->
             val index=post.optInt("auditIndex",-1)
             index in 0 until 100 && post.optString("topic")==shareCategories[index%shareCategories.size] &&
                 post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated") &&
                 post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank() &&
-                (targetBuild<1336 || (post.optString("reviewMode")=="separate-request" && post.optInt("reviewScore") in 90..100 &&
+                (targetBuild<1336 || (post.optString("reviewMode")=="separate-request" && (if(targetBuild>=1339) v5ReviewAccepted(post) else post.optInt("reviewScore") in 90..100) &&
                     post.optString("reviewReason").isNotBlank() && post.optString("writerModel").isNotBlank() &&
                     post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..7L &&
                     post.optLong("processingMs",-1)>=0 && post.optString("writerProvider").isNotBlank() &&
@@ -372,7 +376,7 @@ internal object SocialPostContract {
         // Explicit allowlist: no API keys, account data, MASTER or internal paths.
         unique.forEach { post ->
             val row=JSONObject()
-            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","recoveryRetries","semanticRepairUsed","writerResumed","captionRepair","reviewMode","auditIndex","auditProvider")).forEach { key ->
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","qualityContract","reviewFatal","reviewThai","reviewSense","reviewAlignment","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","recoveryRetries","semanticRepairUsed","writerResumed","captionRepair","reviewMode","auditIndex","auditProvider")).forEach { key ->
                 if(post.has(key)) row.put(key,post.get(key))
             }
             entries.put(row)

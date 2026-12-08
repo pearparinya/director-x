@@ -61,5 +61,10 @@
     "lesson": "V5 candidate ranking must retain semantic deduplication; choose the highest-scoring representative within a duplicate group instead of counting duplicates as distinct.",
     "evidence": "a6b6cabe / On-demand Android verification 47984994713 / job 147203166058: SocialPostContractTest.conceptualParaphraseAcrossCategoriesAndDistinctAlternatives line 264 failed; 583 tests, 1 failed.",
     "status": "Restore original deduplication invariant and add highest-score representative regression; exact-head CI pending."
+  },
+  {
+    "lesson": "V5 soft ranking and Live Audit must use the same recorded hard floors; preserve legacy audit directory and never reuse legacy totals as V5 evidence. Cache reviewer output only after validating envelope and bind it to exact eligible snapshot and reviewer route.",
+    "evidence": "PR656 HEAD 61437c95 source inspection; exact-head CI 9/9 before changes.",
+    "status": "V5 audit isolation and reviewer response cache implemented; full state machine, stable post identity, transport matrix and device acceptance remain pending."
   }
 ]

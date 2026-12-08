@@ -193,7 +193,7 @@ internal class SocialIntelligence(private val context:Context) {
                 for(i in 0 until candidates.length()) {
                     candidates.optJSONObject(i)?.let { candidate -> SocialPostContract.repairCaptionBeforeReview(candidate) }
                 }
-                checkpoint?.save(prompt,healthKey(writer),response)
+                if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response)
                 val repairRows=SocialCaptionSemanticRepair.pending(candidates)
                 if(SocialPostContract.preReviewCandidates(candidates,previous).length()==0 && repairRows.length()>0 && !semanticRepairUsed) {
                     semanticRepairUsed=true
@@ -203,7 +203,16 @@ internal class SocialIntelligence(private val context:Context) {
                     checkpoint?.save(prompt,healthKey(writer),response)
                 }
                 val approved=SocialHybridV5.reviewEligible(candidates,previous) { eligible ->
-                    call(reviewer,SocialReviewContract.prompt(topic,eligible,previous),SocialReviewContract.schema())
+                    val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
+                    val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
+                    if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
+                    else {
+                        val result=call(reviewer,reviewPrompt,SocialReviewContract.schema())
+                        // Validate the whole reviewer envelope before persisting it.
+                        SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
+                        checkpoint?.saveReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt,result)
+                        result
+                    }
                 }
                 if(approved.getJSONArray("candidates").optJSONObject(0)?.length()==0) checkpoint?.clear()
                 // Keep the checkpoint until the caller durably saves the accepted post.
@@ -252,7 +261,8 @@ internal object SocialReviewContract {
             }
             if(!row.getBoolean("fatal") && scores.getInt("thai")>=18 && scores.getInt("sense")>=18 && scores.getInt("alignment")>=9) {
                 val candidate=candidates.optJSONObject(index) ?: throw IllegalArgumentException("ทางเลือกผิดรูปแบบ")
-                passed.add(JSONObject(candidate.toString()).put("reviewScore",total).put("reviewReason",row.getString("reason")))
+                passed.add(JSONObject(candidate.toString()).put("reviewScore",total).put("reviewReason",row.getString("reason"))
+                    .put("qualityContract","V5").put("reviewFatal",false).put("reviewThai",scores.getInt("thai")).put("reviewSense",scores.getInt("sense")).put("reviewAlignment",scores.getInt("alignment")))
             }
         }
         // Preserve three-item envelope; rejected slots remain invalid, never synthesized.
@@ -303,15 +313,31 @@ internal class SocialWriterCheckpoint(private val file:java.io.File) {
     @Synchronized fun load(prompt:String,route:String):JSONObject? {
         val row=read() ?: return null
         if(row.optString("promptHash")!=digest(prompt) || row.optString("route")!=route) return null
-        return row.optJSONObject("response")?.takeIf { it.optJSONArray("candidates")?.length()==3 }
+        return row.optJSONObject("response")?.takeIf { it.optJSONArray("candidates")?.length()==3 && (row.optInt("engineVersion")==0 || (row.optInt("engineVersion")==5 && digest(it.toString())==row.optString("responseHash"))) }
+    }
+    @Synchronized fun loadReview(prompt:String,writer:String,reviewer:String,reviewPrompt:String):JSONObject? {
+        if(load(prompt,writer)==null) return null
+        val row=read() ?: return null
+        if(row.optString("reviewerRoute")!=reviewer || row.optString("reviewPromptHash")!=digest(reviewPrompt)) return null
+        return row.optJSONObject("review")?.takeIf { digest(it.toString())==row.optString("reviewHash") }
+    }
+    @Synchronized fun saveReview(prompt:String,writer:String,reviewer:String,reviewPrompt:String,review:JSONObject) {
+        check(load(prompt,writer)!=null) { "ไม่พบผลผู้สร้างที่ตรงกับงาน" }
+        val row=read()!!
+        row.put("state","REVIEWER_COMPLETED").put("reviewerRoute",reviewer).put("reviewPromptHash",digest(reviewPrompt))
+            .put("review",review).put("reviewHash",digest(review.toString()))
+        write(row)
     }
     @Synchronized fun save(prompt:String,route:String,response:JSONObject) {
         require(response.optJSONArray("candidates")?.length()==3)
+        write(JSONObject().put("engineVersion",5).put("state","WRITER_COMPLETED").put("promptHash",digest(prompt)).put("route",route).put("response",response).put("responseHash",digest(response.toString())))
+    }
+    private fun write(row:JSONObject) {
         val parent=file.parentFile!!
         check(parent.isDirectory || parent.mkdirs())
         val tmp=java.io.File(parent,file.name+".tmp")
         try {
-            tmp.writeText(JSONObject().put("promptHash",digest(prompt)).put("route",route).put("response",response).toString())
+            java.io.FileOutputStream(tmp).use { out -> out.write(row.toString().toByteArray(Charsets.UTF_8)); out.fd.sync() }
             check(tmp.renameTo(file)) { "บันทึกผลผู้สร้างไม่สำเร็จ" }
         } finally { tmp.delete() }
     }
