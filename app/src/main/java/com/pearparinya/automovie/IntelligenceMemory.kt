@@ -21,6 +21,12 @@ internal object IntelligenceMemory {
         return result
     }
 
+    /** Weight rare matching terms more heavily when exact overlap counts tie.
+     * Compute frequencies from the latest revisions of this project only.
+     * This is lexical retrieval, not semantic embeddings.
+     */
+    private data class Match(val index:Int,val entry:Entry,val overlap:Int,val specificity:Double)
+
     fun retrieve(project: String, query: String, entries: List<Entry>, limit: Int = 6, maxChars: Int = 4000): List<Entry> {
         require(project.isNotBlank() && limit >= 0 && maxChars >= 0)
         val words = terms(query)
@@ -30,13 +36,17 @@ internal object IntelligenceMemory {
         val latest = entries.withIndex()
             .filter { it.value.project == project && it.value.id.isNotBlank() }
             .associateBy { it.value.id }
-        val ranked = latest.values.filter { it.value.text.isNotBlank() }
-            .map { row -> Triple(row.index, row.value, terms(row.value.text).intersect(words).size) }
-            .filter { it.third > 0 }
-            .sortedWith(compareByDescending<Triple<Int, Entry, Int>> { it.third }.thenByDescending { it.first })
+        val candidates = latest.values.filter { it.value.text.isNotBlank() }.map { row ->
+            row to terms(row.value.text).intersect(words)
+        }
+        val frequencies=mutableMapOf<String,Int>()
+        for((_,matches) in candidates) for(word in matches) frequencies[word]=(frequencies[word] ?: 0)+1
+        val ranked=candidates.filter { it.second.isNotEmpty() }.map { (row,matches) ->
+            Match(row.index,row.value,matches.size,matches.sumOf { 1.0 / frequencies.getValue(it) })
+        }.sortedWith(compareByDescending<Match> { it.overlap }.thenByDescending { it.specificity }.thenByDescending { it.index })
         var remaining = maxChars
         return buildList {
-            for ((_, entry, _) in ranked) {
+            for ((_, entry) in ranked) {
                 if (size >= limit || remaining <= 0) break
                 val cost = entry.text.length + if (isEmpty()) 0 else 1
                 if (cost > remaining) continue

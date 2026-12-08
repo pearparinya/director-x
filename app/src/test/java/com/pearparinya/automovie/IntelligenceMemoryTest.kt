@@ -62,4 +62,22 @@ class IntelligenceMemoryTest {
         val row = IntelligenceMemory.Entry("a", "1", "กวิน")
         assertEquals(listOf(row), IntelligenceMemory.retrieve("a", "กวิน", listOf(row)))
     }
+    @Test fun rareEvidenceWinsTiesWithoutCrossProjectInfluence() {
+        val rows=listOf(
+            IntelligenceMemory.Entry("a","rare","heirloom"),
+            IntelligenceMemory.Entry("a","common1","room"),
+            IntelligenceMemory.Entry("a","common2","room"),
+            IntelligenceMemory.Entry("b","other","heirloom"))
+        assertEquals(listOf("rare","common2","common1"),
+            IntelligenceMemory.retrieve("a","heirloom room",rows).map { it.id })
+    }
+    @Test fun supersededRevisionsDoNotInflateFrequency() {
+        val rows=listOf(
+            IntelligenceMemory.Entry("a","rare","heirloom"),
+            IntelligenceMemory.Entry("a","common1","room"),
+            IntelligenceMemory.Entry("a","common2","room"),
+            IntelligenceMemory.Entry("a","deleted","heirloom"),
+            IntelligenceMemory.Entry("a","deleted",""))
+        assertEquals("rare",IntelligenceMemory.retrieve("a","room heirloom",rows,limit=1).single().id)
+    }
 }
