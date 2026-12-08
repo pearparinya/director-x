@@ -41,19 +41,14 @@ internal class SocialIntelligence(private val context:Context,
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
-        val all=routes().filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
-        for(provider in order) {
-            val candidates=all.filter { it.provider==provider }
-            // Do not switch project/provider to bypass a known quota limit.
-            if(candidates.isNotEmpty() && routes().filter { it.provider==provider }.any { blocked(it) }) throw IllegalStateException("API อยู่ระหว่างพักตามโควตา กรุณาลองภายหลัง")
-            if(candidates.isNotEmpty()) {
-                val cursor=prefs.getInt("cursor_"+role,0)
-                val picked=candidates[Math.floorMod(cursor,candidates.size)]
-                prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
-                return picked
-            }
-        }
-        error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
+        val available=routes()
+        val all=available.filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val cursor=prefs.getInt("cursor_"+role,0)
+        val picked=IntelligenceModelRouter.select(order,all,{ it.provider },
+            { provider -> available.any { it.provider==provider && blocked(it) } },cursor)
+            ?: error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
+        prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
+        return picked
     }
     private fun healthKey(route:Route):String {
         val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest((key(route)+"\n"+route.model).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
