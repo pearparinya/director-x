@@ -10847,16 +10847,8 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             }
         }
     }
-    private fun flowSpec(s: JSONObject): FlowSceneSpec {
-        val cast = s.optJSONArray("characters") ?: JSONArray()
-        return FlowSceneSpec((0 until cast.length()).map { i ->
-            val person = cast.getJSONObject(i)
-            FlowPerson(person.optString("name"), person.optString("visual_description"), person.optString("screen_position"), sceneWardrobe(s,person),PerformanceDirection.text(person))
-        }, s.optString("speaker"), s.optString("dialogue"), s.optString("narration"),
-            s.optString("flow_action").ifBlank { s.optString("action") }, s.optString("location"),
-            s.optString("start_state"), s.optString("end_state"),
-            plan?.optInt("duration_seconds",8) ?: 8, plan?.optString("aspect_ratio","9:16") ?: "9:16",SoundDesign.notes(s),ProductionCommandCheck.offscreen(s),ProductionCommandCheck.dialogueTurns(s), storyTime=SceneMoment.resolve(plan,s.optInt("ep"),s).time)
-    }
+    private fun flowSpec(s: JSONObject): FlowSceneSpec =
+        ProductionCommandCheck.spec(s,plan) { person -> sceneWardrobe(s,person) }
     private fun flowMappingCurrent(s: JSONObject): Boolean = image(s).exists() &&
         s.optLong("flow_image_revision",-1L) == image(s).lastModified()
     private fun flowCommand(s: JSONObject): String {

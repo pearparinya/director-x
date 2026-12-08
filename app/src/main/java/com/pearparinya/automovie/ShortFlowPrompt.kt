@@ -198,7 +198,7 @@ internal object ShortFlowPrompt {
         else ""
         val location=typed(s,aliases(s,s.location.trim())).takeIf { it.isNotBlank() && !thai.containsMatchIn(it) }.orEmpty()
         val visual=listOf(IntelligenceVisualContract.shortFlowDirection(),cast,location.takeIf { it.isNotBlank() }?.let { "Environment: $it" }.orEmpty(),action,
-            "Preserve each character's identity, face or species-specific features, hair or fur, body proportions, position, clothing and props from the first frame. Keep the location and lighting consistent throughout",ScenePropContinuity.video,IntelligenceVisualContract.VIDEO,performance,direction,
+            "Preserve each character's identity, face or species-specific features, hair or fur, body proportions, position, clothing and props from the first frame. Keep the location and lighting consistent throughout",ScenePropContinuity.video,IntelligenceVisualContract.VIDEO,CinematicScenePreflight.promptDirection(s.cinematicProps),performance,direction,
             motion(s.action,s.location,s.startState,s.endState,s.sound),"Camera: ${camera.trim()}",multiCharacterLock,megaphoneDirection,speakerSequence,if(speakerSequence.isBlank()) instructions else "")
             .filter { it.isNotBlank() }.joinToString(". ")
         val lines=allSpokenTurns.joinToString("") { (name,text) ->

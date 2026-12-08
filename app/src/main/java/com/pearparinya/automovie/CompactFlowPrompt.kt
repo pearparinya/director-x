@@ -29,6 +29,8 @@ internal object CompactFlowPrompt {
             "Preserve the people, faces, hair, body proportions, positions, clothes, shoes, props and location from the first frame. Keep objects and hands in contact naturally.",
             ScenePropContinuity.video,
             IntelligenceVisualContract.VIDEO,
+            CinematicScenePreflight.promptDirection(s.cinematicProps),
+            if(s.storyTime!=SceneMoment.unknown) "Story time: "+s.storyTime+". Preserve first-frame lighting." else "",
             ReadingPropPolicy.forScene(s.action,s.startState,s.endState),
             "Camera: ${camera.trim()}",
             voices,
