@@ -29,4 +29,21 @@ class IntelligenceWorldModelTest {
         assertEquals("",IntelligenceWorldModel.context(JSONArray(),current,1,5))
         assertTrue(IntelligenceWorldModel.context(JSONArray(),current,1).contains("A.png"))
     }
+    @Test fun chronologyUsesSceneAndEpisodeNumbersNotArrayOrder() {
+        fun episode(n:Int,vararg rows:JSONObject)=JSONObject().put("ep",n).put("scenes",JSONArray(rows.toList()))
+        val past=JSONArray().put(episode(2,scene(5,"กวิน","A.png","latest"),scene(1,"กวิน","A.png","early")))
+            .put(episode(1,scene(9,"กวิน","A.png","older")))
+            .put(episode(4,scene(1,"กวิน","A.png","future")))
+            .put(episode(3,scene(99,"กวิน","A.png","unaccepted current")))
+        assertEquals("latest",IntelligenceWorldModel.latest(past,JSONArray(),3).single().outfit)
+        val current=JSONArray().put(scene(3,"กวิน","A.png","current")).put(scene(1,"กวิน","A.png","start"))
+        assertEquals("current",IntelligenceWorldModel.latest(past,current,3).single().outfit)
+    }
+    @Test fun ambiguousDuplicateScenesAndEpisodesDoNotOverrideEvidence() {
+        val known=JSONObject().put("ep",1).put("scenes",JSONArray().put(scene(1,"กวิน","A.png","known")))
+        val duplicate=JSONObject().put("ep",2).put("scenes",JSONArray().put(scene(1,"กวิน","A.png","ambiguous")))
+        val past=JSONArray().put(known).put(duplicate).put(duplicate)
+        val current=JSONArray().put(scene(2,"กวิน","A.png","conflictA")).put(scene(2,"กวิน","A.png","conflictB"))
+        assertEquals("known",IntelligenceWorldModel.latest(past,current,3).single().outfit)
+    }
 }

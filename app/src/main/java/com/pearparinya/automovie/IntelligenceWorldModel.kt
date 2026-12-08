@@ -8,11 +8,13 @@ internal object IntelligenceWorldModel {
     data class State(val name: String, val master: String, val outfit: String, val location: String,
                      val day: String, val time: String, val episode: Int, val scene: Int, val emotionalArc: String = "")
     fun latest(episodes: JSONArray, current: JSONArray, currentEpisode: Int): List<State> {
+        require(currentEpisode > 0)
         val states = linkedMapOf<Pair<String,String>, State>()
         fun scan(rows: JSONArray, ep: Int) {
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                if (row.optString("time_transition") == "flashback" || row.optBoolean("flashback")) continue
+            val numbered=(0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { it.optInt("scene",i+1) to it } }
+                .filter { it.first>0 }.groupBy { it.first }.filterValues { it.size==1 }.values.map { it.single() }.sortedBy { it.first }
+            for ((number,row) in numbered) {
+                if (row.optString("time_transition").trim().equals("flashback",ignoreCase=true) || row.optBoolean("flashback")) continue
                 val cast = row.optJSONArray("characters") ?: continue
                 for (j in 0 until cast.length()) {
                     val actor = cast.optJSONObject(j) ?: continue
@@ -22,14 +24,13 @@ internal object IntelligenceWorldModel {
                     val key = UnifiedIntelligenceCore.characterKey(name) to master
                     states.remove(key)
                     states[key] = State(name, master, actor.optString("outfit"), row.optString("location"),
-                        row.optString("story_day"), row.optString("story_time"), ep, row.optInt("scene", i+1), actor.optJSONObject("performance")?.optString("emotional_arc").orEmpty())
+                        row.optString("story_day"), row.optString("story_time"), ep, number, actor.optJSONObject("performance")?.optString("emotional_arc").orEmpty())
                 }
             }
         }
-        for (i in 0 until episodes.length()) {
-            val ep = episodes.optJSONObject(i) ?: continue
-            scan(ep.optJSONArray("scenes") ?: JSONArray(), ep.optInt("ep", i+1))
-        }
+        val prior=(0 until episodes.length()).mapNotNull { i -> episodes.optJSONObject(i)?.let { it.optInt("ep",i+1) to it } }
+            .filter { it.first in 1 until currentEpisode }.groupBy { it.first }.filterValues { it.size==1 }.values.map { it.single() }.sortedBy { it.first }
+        for ((number,ep) in prior) scan(ep.optJSONArray("scenes") ?: JSONArray(),number)
         scan(current, currentEpisode)
         return states.values.toList()
     }
