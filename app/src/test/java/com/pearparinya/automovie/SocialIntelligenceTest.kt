@@ -11,6 +11,13 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun stateTransitionRejectsSkippedWriterAndTerminalMutation() {
+        assertFalse(SocialJobTransitions.allowed(SocialJobState.PLANNED,SocialJobState.REVIEWER_RUNNING))
+        assertFalse(SocialJobTransitions.allowed(SocialJobState.WRITER_RUNNING,SocialJobState.KOTLIN_VALIDATED))
+        assertFalse(SocialJobTransitions.allowed(SocialJobState.COMPLETED,SocialJobState.WRITER_RUNNING))
+        assertTrue(SocialJobTransitions.allowed(SocialJobState.PLANNED,SocialJobState.WRITER_COMPLETED))
+        assertTrue(SocialJobTransitions.allowed(SocialJobState.KOTLIN_VALIDATED,SocialJobState.REVIEWER_COMPLETED))
+    }
     @Test fun journalStagesSurviveReopenAndRecordActualCountSeparately() {
         val dir=java.nio.file.Files.createTempDirectory("social-stage").toFile()
         try {
@@ -30,6 +37,29 @@ class SocialIntelligenceTest {
             }
             assertEquals(planned.getString("jobId"),SocialPostJob(file).begin("ครอบครัว",0,"history").getString("jobId"))
         } finally { dir.deleteRecursively() }
+    }
+    @Test fun stateTransitionMatrixAll169Pairs() {
+        val allowed=mapOf(
+            "PLANNED" to setOf("WRITER_RUNNING","WRITER_COMPLETED"),
+            "WRITER_RUNNING" to setOf("WRITER_COMPLETED"),
+            "WRITER_COMPLETED" to setOf("REPAIR_REQUIRED","KOTLIN_VALIDATED","WRITER_RUNNING"),
+            "REPAIR_REQUIRED" to setOf("REPAIR_COMPLETED"),
+            "REPAIR_COMPLETED" to setOf("KOTLIN_VALIDATED","WRITER_RUNNING"),
+            "KOTLIN_VALIDATED" to setOf("REVIEWER_RUNNING","REVIEWER_COMPLETED","WRITER_RUNNING"),
+            "REVIEWER_RUNNING" to setOf("REVIEWER_COMPLETED","WRITER_RUNNING"),
+            "REVIEWER_COMPLETED" to setOf("WRITER_RUNNING"),
+            "RECOVERY_REQUIRED" to emptySet<String>(),
+            "CANCELLED" to emptySet<String>()
+        )
+        var tested=0
+        SocialJobState.values().forEach { from ->
+            SocialJobState.values().forEach { to ->
+                val expected=allowed[from.name]?.let { to.name in it || to.name in setOf("RECOVERY_REQUIRED","CANCELLED") } ?: false
+                assertEquals(from.name+" -> "+to.name,expected,SocialJobTransitions.allowed(from,to))
+                tested++
+            }
+        }
+        assertEquals(169,tested)
     }
     @Test fun finalJobReopensWithStablePostIdAndRejectsDifferentInputs() {
         val dir=java.nio.file.Files.createTempDirectory("social-job").toFile()

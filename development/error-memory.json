@@ -76,5 +76,10 @@
     "lesson": "Record production stage transitions with stable job identity, actual transport counter distinct from client-call budget, and failure HTTP status without raw provider payload. Reopening a journal fixture is not Android force-stop acceptance.",
     "evidence": "3771a3f exact-head CI 9/9",
     "status": "Stage journal integrated and reopen fixture added. State-specific transport failure matrix and Android process-death evidence pending."
+  },
+  {
+    "lesson": "State labels alone do not enforce valid transitions. Gate active-attempt edges, explicitly reopen interrupted attempts, and record KOTLIN_VALIDATED only when eligible candidates exist.",
+    "evidence": "5787a511 exact-head CI 9/9; source inspection showed unrestricted nonterminal transitions.",
+    "status": "169 distinct state-pair assertions added; not equivalent to 100 end-to-end transport scenarios. New CI and Android force-stop pending."
   }
 ]

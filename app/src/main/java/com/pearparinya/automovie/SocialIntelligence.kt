@@ -127,6 +127,7 @@ internal class SocialIntelligence(private val context:Context) {
         var semanticRepairUsed=false
         var resumedWriter=false
         var callBudget=0
+        job?.resumeAttempt()
         fun stage(state:SocialJobState) { job?.transition(state,requests.get(),callBudget); onStage(state.label) }
         fun singleCall(route:Route,prompt:String,schema:JSONObject):JSONObject {
             requireReady(route,stopped)
@@ -207,8 +208,8 @@ internal class SocialIntelligence(private val context:Context) {
                     checkpoint?.save(prompt,healthKey(writer),response)
                     stage(SocialJobState.REPAIR_COMPLETED)
                 }
-                stage(SocialJobState.KOTLIN_VALIDATED)
                 val approved=SocialHybridV5.reviewEligible(candidates,previous) { eligible ->
+                    stage(SocialJobState.KOTLIN_VALIDATED)
                     val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
                     val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
                     if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
@@ -419,10 +420,19 @@ internal class SocialPostJob(private val file:java.io.File) {
             .put("postId",java.util.UUID.randomUUID().toString()).put("topic",topic).put("size",size)
             .put("history",history).put("state","PLANNED").also { write(it) }
     }
+    @Synchronized fun resumeAttempt() {
+        val row=read() ?: error("ไม่พบงาน")
+        val old=SocialJobState.valueOf(row.getString("state"))
+        require(old !in setOf(SocialJobState.FINAL_RESULT_READY,SocialJobState.POST_SAVED,SocialJobState.COMPLETED))
+        if(old!=SocialJobState.PLANNED) {
+            row.put("resumeFrom",old.name).put("state","PLANNED")
+            write(row)
+        }
+    }
     @Synchronized fun transition(state:SocialJobState,httpPosts:Long,clientCalls:Int,httpStatus:Int?=null) {
         val row=read() ?: error("ไม่พบงาน")
         val old=row.optString("state")
-        require(old !in setOf("FINAL_RESULT_READY","POST_SAVED","COMPLETED")) { "งานนี้บันทึกผลสุดท้ายแล้ว" }
+        require(SocialJobTransitions.allowed(SocialJobState.valueOf(old),state)) { "ลำดับสถานะงานไม่ถูกต้อง: $old → "+state.name }
         require(httpPosts>=0 && clientCalls in 0..7)
         row.put("state",state.name).put("httpPostsThisRun",httpPosts).put("clientCallsThisRun",clientCalls)
         if(httpStatus!=null) row.put("httpStatus",httpStatus) else row.remove("httpStatus")
@@ -492,4 +502,23 @@ internal enum class SocialJobState(val label:String) {
     REPAIR_COMPLETED("บันทึกผลแก้ไข"), REVIEWER_RUNNING("กำลังตรวจความหมาย"),
     REVIEWER_COMPLETED("บันทึกผลผู้ตรวจ"), FINAL_RESULT_READY("ผลสุดท้ายพร้อม"),
     POST_SAVED("บันทึกโพสต์แล้ว"), COMPLETED("สำเร็จ"), RECOVERY_REQUIRED("ต้องกู้คืน"), CANCELLED("ยกเลิก")
+}
+
+/** Explicit edges for active attempts; process restart enters PLANNED through resumeAttempt. */
+internal object SocialJobTransitions {
+    fun allowed(from:SocialJobState,to:SocialJobState):Boolean {
+        if(from in setOf(SocialJobState.FINAL_RESULT_READY,SocialJobState.POST_SAVED,SocialJobState.COMPLETED)) return false
+        if(to in setOf(SocialJobState.RECOVERY_REQUIRED,SocialJobState.CANCELLED)) return true
+        return when(from) {
+            SocialJobState.PLANNED -> to in setOf(SocialJobState.WRITER_RUNNING,SocialJobState.WRITER_COMPLETED)
+            SocialJobState.WRITER_RUNNING -> to==SocialJobState.WRITER_COMPLETED
+            SocialJobState.WRITER_COMPLETED -> to in setOf(SocialJobState.REPAIR_REQUIRED,SocialJobState.KOTLIN_VALIDATED,SocialJobState.WRITER_RUNNING)
+            SocialJobState.REPAIR_REQUIRED -> to==SocialJobState.REPAIR_COMPLETED
+            SocialJobState.REPAIR_COMPLETED -> to in setOf(SocialJobState.KOTLIN_VALIDATED,SocialJobState.WRITER_RUNNING)
+            SocialJobState.KOTLIN_VALIDATED -> to in setOf(SocialJobState.REVIEWER_RUNNING,SocialJobState.REVIEWER_COMPLETED,SocialJobState.WRITER_RUNNING)
+            SocialJobState.REVIEWER_RUNNING -> to in setOf(SocialJobState.REVIEWER_COMPLETED,SocialJobState.WRITER_RUNNING)
+            SocialJobState.REVIEWER_COMPLETED -> to==SocialJobState.WRITER_RUNNING
+            else -> false
+        }
+    }
 }
