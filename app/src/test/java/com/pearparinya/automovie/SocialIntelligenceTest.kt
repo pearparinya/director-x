@@ -11,6 +11,26 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun journalStagesSurviveReopenAndRecordActualCountSeparately() {
+        val dir=java.nio.file.Files.createTempDirectory("social-stage").toFile()
+        try {
+            val file=java.io.File(dir,"job.json")
+            val planned=SocialPostJob(file).begin("ครอบครัว",0,"history")
+            val states=listOf(SocialJobState.WRITER_RUNNING,SocialJobState.WRITER_COMPLETED,
+                SocialJobState.REPAIR_REQUIRED,SocialJobState.REPAIR_COMPLETED,SocialJobState.KOTLIN_VALIDATED,
+                SocialJobState.REVIEWER_RUNNING,SocialJobState.REVIEWER_COMPLETED,SocialJobState.RECOVERY_REQUIRED,
+                SocialJobState.CANCELLED)
+            states.forEachIndexed { i,state ->
+                SocialPostJob(file).transition(state,(i/3).toLong(),minOf(i,7),if(state==SocialJobState.RECOVERY_REQUIRED) 503 else null)
+                val row=SocialPostJob(file).read()!!
+                assertEquals(state.name,row.getString("state"))
+                assertEquals(planned.getString("postId"),row.getString("postId"))
+                assertEquals((i/3).toLong(),row.getLong("httpPostsThisRun"))
+                assertEquals(i+1,row.getJSONArray("trace").length())
+            }
+            assertEquals(planned.getString("jobId"),SocialPostJob(file).begin("ครอบครัว",0,"history").getString("jobId"))
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun finalJobReopensWithStablePostIdAndRejectsDifferentInputs() {
         val dir=java.nio.file.Files.createTempDirectory("social-job").toFile()
         try {

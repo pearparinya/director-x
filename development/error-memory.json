@@ -71,5 +71,10 @@
     "lesson": "Persist final selected post with stable job/post UUID before writing history; detect an already-saved matching post after interruption and never create a new UUID for that resume. Use Thai sentence/word boundaries without arbitrary word truncation.",
     "evidence": "PR656 d73d937b exact-head CI 9/9; prior history save generated random UUID on every resume.",
     "status": "Final journal and reopen test added. Full stage transition journal, provider transport matrix, process death instrumentation and exact-head CI pending."
+  },
+  {
+    "lesson": "Record production stage transitions with stable job identity, actual transport counter distinct from client-call budget, and failure HTTP status without raw provider payload. Reopening a journal fixture is not Android force-stop acceptance.",
+    "evidence": "3771a3f exact-head CI 9/9",
+    "status": "Stage journal integrated and reopen fixture added. State-specific transport failure matrix and Android process-death evidence pending."
   }
 ]

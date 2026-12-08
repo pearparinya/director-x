@@ -115,7 +115,7 @@ internal class SocialIntelligence(private val context:Context) {
         edit.apply()
     }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
-                 active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,onStage:(String)->Unit):JSONObject {
+                 active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,job:SocialPostJob?=null,onStage:(String)->Unit):JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
         val savedRoute=checkpoint?.read()?.let { saved -> routes().firstOrNull { healthKey(it)==saved.optString("route") } }
         val permittedSaved=savedRoute?.takeIf { (selection("writer")=="auto" || selection("writer")==it.provider.id) && (modelChoice("writer").isBlank() || modelChoice("writer")==it.model) }
@@ -127,6 +127,7 @@ internal class SocialIntelligence(private val context:Context) {
         var semanticRepairUsed=false
         var resumedWriter=false
         var callBudget=0
+        fun stage(state:SocialJobState) { job?.transition(state,requests.get(),callBudget); onStage(state.label) }
         fun singleCall(route:Route,prompt:String,schema:JSONObject):JSONObject {
             requireReady(route,stopped)
             check(callBudget<7) { "ครบงบคำขอ API รอบนี้ (7)" }
@@ -176,6 +177,7 @@ internal class SocialIntelligence(private val context:Context) {
                 val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
                 val resumed=checkpoint?.load(prompt,healthKey(writer))
                 if(resumed!=null) { resumedWriter=true; onStage("กู้คืนผลผู้สร้าง • ตรวจต่อโดยไม่เรียก Writer ซ้ำ") }
+                if(resumed==null) stage(SocialJobState.WRITER_RUNNING)
                 val response=resumed ?: try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
                     // Only bounded failover for authentication/model availability, never quota.
                     if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("writer"),modelChoice("writer"))) throw e
@@ -194,19 +196,24 @@ internal class SocialIntelligence(private val context:Context) {
                     candidates.optJSONObject(i)?.let { candidate -> SocialPostContract.repairCaptionBeforeReview(candidate) }
                 }
                 if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response)
+                stage(SocialJobState.WRITER_COMPLETED)
                 val repairRows=SocialCaptionSemanticRepair.pending(candidates)
                 if(SocialPostContract.preReviewCandidates(candidates,previous).length()==0 && repairRows.length()>0 && !semanticRepairUsed) {
                     semanticRepairUsed=true
+                    stage(SocialJobState.REPAIR_REQUIRED)
                     onStage("ปรับแคปชั่นด้วย AI • ครั้งเดียว")
                     val repair=call(writer,SocialCaptionSemanticRepair.prompt(repairRows),SocialCaptionSemanticRepair.schema())
                     SocialCaptionSemanticRepair.apply(candidates,repair,repairRows)
                     checkpoint?.save(prompt,healthKey(writer),response)
+                    stage(SocialJobState.REPAIR_COMPLETED)
                 }
+                stage(SocialJobState.KOTLIN_VALIDATED)
                 val approved=SocialHybridV5.reviewEligible(candidates,previous) { eligible ->
                     val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
                     val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
                     if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
                     else {
+                        stage(SocialJobState.REVIEWER_RUNNING)
                         val result=call(reviewer,reviewPrompt,SocialReviewContract.schema())
                         // Validate the whole reviewer envelope before persisting it.
                         SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
@@ -215,12 +222,16 @@ internal class SocialIntelligence(private val context:Context) {
                     }
                 }
                 if(approved.getJSONArray("candidates").optJSONObject(0)?.length()==0) checkpoint?.clear()
+                else stage(SocialJobState.REVIEWER_COMPLETED)
                 // Keep the checkpoint until the caller durably saves the accepted post.
                 approved
             }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
                 .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed).put("recoveryRetries",recovery.used).put("semanticRepairUsed",semanticRepairUsed).put("writerResumed",resumedWriter)
+        } catch(e:Exception) {
+            job?.transition(if(stopped() || e is CancellationException) SocialJobState.CANCELLED else SocialJobState.RECOVERY_REQUIRED,requests.get(),callBudget, (e as? StoryHttpFailure)?.status)
+            throw e
         } finally { StoryHttpAttempts.unbind() }
     }
 }
@@ -408,6 +419,18 @@ internal class SocialPostJob(private val file:java.io.File) {
             .put("postId",java.util.UUID.randomUUID().toString()).put("topic",topic).put("size",size)
             .put("history",history).put("state","PLANNED").also { write(it) }
     }
+    @Synchronized fun transition(state:SocialJobState,httpPosts:Long,clientCalls:Int,httpStatus:Int?=null) {
+        val row=read() ?: error("ไม่พบงาน")
+        val old=row.optString("state")
+        require(old !in setOf("FINAL_RESULT_READY","POST_SAVED","COMPLETED")) { "งานนี้บันทึกผลสุดท้ายแล้ว" }
+        require(httpPosts>=0 && clientCalls in 0..7)
+        row.put("state",state.name).put("httpPostsThisRun",httpPosts).put("clientCallsThisRun",clientCalls)
+        if(httpStatus!=null) row.put("httpStatus",httpStatus) else row.remove("httpStatus")
+        val trace=row.optJSONArray("trace") ?: JSONArray()
+        trace.put(JSONObject().put("state",state.name).put("httpPosts",httpPosts).put("clientCalls",clientCalls))
+        row.put("trace",JSONArray((maxOf(0,trace.length()-64) until trace.length()).map { trace.getJSONObject(it) }))
+        write(row)
+    }
     @Synchronized fun finalResult(answer:JSONObject):JSONObject {
         val row=read() ?: error("ไม่พบงาน")
         val post=JSONObject(answer.toString()).put("id",row.getString("postId"))
@@ -436,6 +459,12 @@ internal class SocialPostJob(private val file:java.io.File) {
         row.put("state","POST_SAVED")
         write(row)
     }
+    @Synchronized fun markCompleted() {
+        val row=read() ?: error("ไม่พบงาน")
+        require(row.optString("state")=="POST_SAVED")
+        row.put("state","COMPLETED")
+        write(row)
+    }
     private fun write(row:JSONObject) {
         val parent=file.parentFile!!
         check(parent.isDirectory || parent.mkdirs())
@@ -455,4 +484,12 @@ internal class SocialPostJob(private val file:java.io.File) {
             SocialPostContract.contentFingerprint(it)
         }).toString()
     }
+}
+
+internal enum class SocialJobState(val label:String) {
+    PLANNED("วางแผน"), WRITER_RUNNING("กำลังสร้างเนื้อหา"), WRITER_COMPLETED("บันทึกผลผู้สร้าง"),
+    KOTLIN_VALIDATED("ตรวจรูปแบบด้วย Kotlin"), REPAIR_REQUIRED("กำลังแก้แคปชั่น"),
+    REPAIR_COMPLETED("บันทึกผลแก้ไข"), REVIEWER_RUNNING("กำลังตรวจความหมาย"),
+    REVIEWER_COMPLETED("บันทึกผลผู้ตรวจ"), FINAL_RESULT_READY("ผลสุดท้ายพร้อม"),
+    POST_SAVED("บันทึกโพสต์แล้ว"), COMPLETED("สำเร็จ"), RECOVERY_REQUIRED("ต้องกู้คืน"), CANCELLED("ยกเลิก")
 }

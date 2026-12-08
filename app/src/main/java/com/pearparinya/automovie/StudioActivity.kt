@@ -7151,7 +7151,7 @@ $context"""
                 val restored=job.recoverFinal(topic,size,history,previous)
                 val post=restored ?: run {
                     job.begin(topic,size,history)
-                    val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
+                    val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
                         runOnUiThread { if(progress.isShowing) stage.text=current }
                     }
                     job.finalResult(answer)
@@ -7160,6 +7160,7 @@ $context"""
                     if(previous.none { it.optString("id")==post.optString("id") }) SocialPostContract.save(socialHistory,post)
                     job.markSaved()
                     checkpoint.clear()
+                    job.markCompleted()
                     job.clear()
                 }
                 post
