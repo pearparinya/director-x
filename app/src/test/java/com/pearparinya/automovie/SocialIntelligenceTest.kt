@@ -185,30 +185,63 @@ class SocialIntelligenceTest {
         val accepted=SocialReviewContract.approved(candidates(),review).getJSONArray("candidates")
         assertTrue((0 until accepted.length()).any { accepted.getJSONObject(it).optString("quote")=="ทางเลือก 0" })
     }
-    @Test fun productionPreReviewPipeline100SyntheticPosts() {
-        val caption="เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้"
-        fun fixture(body:String)=JSONObject().apply {
-            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
-            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
-            put("caption",body).put("hashtags","#ครอบครัว")
-        }
-        repeat(100) { i ->
-            val good=fixture(caption)
-            val bad=fixture("ข้อความยาว".repeat(60))
-            val rows=JSONArray().put(bad).put(good).put(JSONObject())
-            var calls=0
-            val approved=SocialHybridV5.reviewEligible(rows,emptyList()) { eligible ->
-                calls++
-                assertEquals(1,eligible.length())
-                assertTrue(SocialPostContract.validCaption(eligible.getJSONObject(0)))
-                JSONObject().put("reviews",JSONArray().put(JSONObject().put("index",0).put("fatal",false).put("reason","fixture "+i)
-                    .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v)->put(k,v) } })))
+    @Test fun productionPipelineDistinctCaptionAndReviewerScenarios() {
+        val subjects=listOf("ครอบครัว","เพื่อน","การทำงาน","การเงิน","การเรียน","สุขภาพ","ชุมชน","ความรัก","การพักผ่อน","ความอดทน")
+        val quotes=listOf("ความอบอุ่นเริ่มจากการฟังกัน","เพื่อนที่ดีไม่ทิ้งกันในวันที่ลำบาก","งานที่ดีเริ่มจากความรับผิดชอบ","เก็บเงินทีละน้อยก็สร้างความมั่นคงได้","การเรียนรู้ไม่มีวันสิ้นสุด","ดูแลตัวเองให้ได้พักอย่างเพียงพอ","ช่วยกันคนละนิดชุมชนก็เข้มแข็ง","ความรักต้องอาศัยความเข้าใจ","พักบ้างเพื่อให้มีแรงเดินต่อ","ความอดทนช่วยให้ผ่านวันที่ยาก")
+        val captions=listOf("เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้","โทรหาเพื่อนที่ไม่ได้พบกันนานและถามสารทุกข์สุขดิบ","ทำงานที่ได้รับมอบหมายให้เสร็จก่อนรับงานใหม่","จดรายจ่ายทุกวันแล้วแบ่งเงินส่วนหนึ่งไว้สำหรับอนาคต","อ่านหนังสือวันละนิดและลองนำความรู้ไปใช้จริง","นอนให้พอและหาเวลาเดินออกกำลังกาย","แบ่งปันของใช้ที่ยังดีให้เพื่อนบ้านที่ต้องการ","รับฟังอีกฝ่ายก่อนตัดสินใจเรื่องสำคัญร่วมกัน","หาเวลาพักจากหน้าจอแล้วออกไปเดินเล่น","เมื่อเจอเรื่องยากให้ค่อยแก้ทีละปัญหา")
+        val scenarioIds=mutableSetOf<String>()
+        for(i in subjects.indices) for(mode in 0..9) {
+            val name=subjects[i]+"/"+mode
+            assertTrue(scenarioIds.add(name))
+            val row=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+                put("quote",quotes[i]).put("caption",captions[i]).put("hashtags","#ข้อคิด")
             }
-            assertEquals(1,calls)
-            val selected=SocialPostContract.selectEditorialCandidate(approved,emptyList())
-            assertEquals(caption,selected.getString("caption"))
-            assertTrue(SocialPostContract.validCaption(selected))
+            val candidate=JSONObject(row.toString())
+            when(mode) {
+                1 -> candidate.put("caption","")
+                2 -> candidate.put("caption","English only")
+                3 -> candidate.put("caption","ข้อความยาว".repeat(60))
+                4 -> candidate.remove("location")
+            }
+            val previous=if(mode==5) listOf(JSONObject(row.toString())) else emptyList()
+            val envelope=JSONObject().put("candidates",JSONArray().put(candidate).put(JSONObject()).put(JSONObject()))
+            var reviewCalls=0
+            var repairCalls=0
+            val result=runCatching {
+                val approved=SocialHybridAttempt.process(envelope,previous,{false},
+                    onWriter={},repair={ requested ->
+                        repairCalls++
+                        assertEquals(3,mode)
+                        assertEquals(1,requested.length())
+                        JSONObject().put("repairs",JSONArray().put(JSONObject().put("index",0).put("caption",captions[i])))
+                    },onRepaired={},review={ eligible ->
+                        reviewCalls++
+                        assertEquals(1,eligible.length())
+                        val scores=JSONObject().apply { SocialReviewContract.weights.forEach { (k,v)->put(k,v) } }
+                        when(mode) {
+                            7 -> scores.put("thai",17)
+                            8 -> scores.put("sense",17)
+                            9 -> scores.put("alignment",8)
+                        }
+                        JSONObject().put("reviews",JSONArray().put(JSONObject().put("index",0)
+                            .put("fatal",mode==6).put("reason","fixture "+name).put("scores",scores)))
+                    })
+                SocialPostContract.selectEditorialCandidate(approved,previous)
+            }
+            val accepted=mode==0 || mode==3
+            assertEquals(name,accepted,result.isSuccess)
+            assertEquals(name,if(mode in listOf(1,2,4,5)) 0 else 1,reviewCalls)
+            assertEquals(name,if(mode==3) 1 else 0,repairCalls)
+            if(accepted) {
+                val selected=result.getOrThrow()
+                assertEquals(name,captions[i],selected.getString("caption"))
+                assertEquals(name,quotes[i],selected.getString("quote"))
+                assertTrue(name,SocialPostContract.validCaption(selected))
+            }
+            println("SOCIAL_PIPELINE_CASE "+name+" PASS")
         }
+        assertEquals(100,scenarioIds.size)
     }
     @Test fun duplicateAlternativesRetainBestReviewedRepresentative() {
         val candidate=JSONObject().apply {
