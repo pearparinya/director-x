@@ -1,0 +1,54 @@
+package com.pearparinya.automovie
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Latest observed present-time character states, derived from saved scenes, never invented. */
+internal object IntelligenceWorldModel {
+    data class State(val name: String, val master: String, val outfit: String, val location: String,
+                     val day: String, val time: String, val episode: Int, val scene: Int)
+    fun latest(episodes: JSONArray, current: JSONArray, currentEpisode: Int): List<State> {
+        val states = linkedMapOf<Pair<String,String>, State>()
+        fun scan(rows: JSONArray, ep: Int) {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                if (row.optString("time_transition") == "flashback" || row.optBoolean("flashback")) continue
+                val cast = row.optJSONArray("characters") ?: continue
+                for (j in 0 until cast.length()) {
+                    val actor = cast.optJSONObject(j) ?: continue
+                    val name = actor.optString("name").trim()
+                    val master = actor.optString("master").trim()
+                    if (name.isBlank() || master.isBlank()) continue
+                    val key = UnifiedIntelligenceCore.characterKey(name) to master
+                    states.remove(key)
+                    states[key] = State(name, master, actor.optString("outfit"), row.optString("location"),
+                        row.optString("story_day"), row.optString("story_time"), ep, row.optInt("scene", i+1))
+                }
+            }
+        }
+        for (i in 0 until episodes.length()) {
+            val ep = episodes.optJSONObject(i) ?: continue
+            scan(ep.optJSONArray("scenes") ?: JSONArray(), ep.optInt("ep", i+1))
+        }
+        scan(current, currentEpisode)
+        return states.values.toList()
+    }
+    fun context(episodes: JSONArray, current: JSONArray, currentEpisode: Int, maxChars: Int = 1800): String {
+        require(maxChars >= 0)
+        val states = latest(episodes, current, currentEpisode)
+        val ambiguous = states.groupBy { UnifiedIntelligenceCore.characterKey(it.name) }.filterValues { it.size > 1 }.keys
+        val lines = mutableListOf<String>()
+        var remaining = maxChars
+        for (state in states.asReversed()) {
+            if (UnifiedIntelligenceCore.characterKey(state.name) in ambiguous) continue
+            val line = JSONObject().put("name",state.name).put("master",state.master).put("outfit",state.outfit)
+                .put("location",state.location).put("day",state.day).put("time",state.time)
+                .put("ep",state.episode).put("scene",state.scene).toString()
+            val cost = line.length + if (lines.isEmpty()) 0 else 1
+            if (cost > remaining) continue
+            lines.add(line)
+            remaining -= cost
+        }
+        return lines.joinToString("\n")
+    }
+}
