@@ -64,6 +64,7 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.pearparinya.automovie
             python3 scripts/check_story_process_reopen.py
+            python3 scripts/check_social_process_reopen.py | tee social-process-reopen.txt
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -73,6 +74,7 @@ jobs:
             app/build/outputs/androidTest-results/connected/**
             director-prompt-metrics.txt
             social-transport-matrix.txt
+            social-process-reopen.txt
           if-no-files-found: error
       - name: Publish test report summary
         if: always()
