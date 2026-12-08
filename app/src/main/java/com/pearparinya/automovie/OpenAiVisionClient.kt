@@ -17,19 +17,18 @@ internal class OpenAiVisionClient(private val key: String, private val model: St
         require(Regex("[A-Za-z0-9_.:/-]{1,120}").matches(model)) { "ชื่อโมเดล Vision ไม่ถูกต้อง" }
         if(provider==CompatibleService.OPENROUTER) require(IntelligenceMultimodal.freeVisionModel(model)) { "Vision ต้องใช้โมเดล OpenRouter ฟรีเท่านั้น" }
         IntelligenceMultimodal.validateInputs(images)
-        val hashes=ReferenceSnapshot.capture(images)
+        val hashes=IntelligenceMultimodal.capture(images)
         val content=JSONArray().put(JSONObject().put("type","text").put("text",
             prompt+"\nReturn a single valid JSON object following this schema exactly, with no Markdown: "+schema))
         var total=0L
         for((id,file) in images) {
             require(file.isFile && file.length() in 1..IntelligenceMultimodal.MAX_IMAGE_BYTES) { "MASTER หายหรือใหญ่กว่า 5 MB: $id" }
-            total+=file.length()
-            require(total<=IntelligenceMultimodal.MAX_TOTAL_BYTES) { "ภาพ MASTER รวมเกิน 15 MB" }
+            val bytes=IntelligenceMultimodal.readBounded(file,minOf(IntelligenceMultimodal.MAX_TOTAL_BYTES-total,IntelligenceMultimodal.MAX_IMAGE_BYTES))
+            total+=bytes.size
             val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-            BitmapFactory.decodeFile(file.path,bounds)
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
             val mime=bounds.outMimeType
             require(bounds.outWidth>0 && bounds.outHeight>0 && mime in listOf("image/jpeg","image/png","image/webp")) { "ภาพ MASTER อ่านไม่ได้หรือชนิดไม่รองรับ: $id" }
-            val bytes=file.readBytes()
             require(MasterLibrary.digest(bytes)==hashes[id]) { "MASTER เปลี่ยนระหว่างเตรียมส่ง: $id" }
             content.put(JSONObject().put("type","text").put("text","MASTER ID: $id. The next image belongs only to this character."))
             val data="data:$mime;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP)

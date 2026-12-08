@@ -32,13 +32,13 @@ internal class AccessoryVisionService(private val client: OpenAiVisionClient) {
         return try {
             val references = listOf(characterName to sceneImage)
             IntelligenceMultimodal.validateInputs(references)
-            val before = ReferenceSnapshot.capture(references)
+            val before = IntelligenceMultimodal.capture(references)
             val result=client.generate(
                 AccessoryVisionReview.prompt(characterName,approvedSide),
                 schema,
                 references
             )
-            IntelligenceQualityBrain.visionResult(ReferenceSnapshot.capture(references) == before) {
+            IntelligenceQualityBrain.visionResult(IntelligenceMultimodal.capture(references) == before) {
                 AccessoryVisionReview.evaluate(characterName,approvedSide,result)
             }
         } catch(e: Exception) {

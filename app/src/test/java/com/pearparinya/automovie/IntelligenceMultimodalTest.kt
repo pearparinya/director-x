@@ -27,4 +27,15 @@ class IntelligenceMultimodalTest {
         assertFalse(IntelligenceMultimodal.freeVisionModel(":free"))
         assertFalse(IntelligenceMultimodal.freeVisionModel("vendor/model"))
     }
+    @Test fun boundedCaptureMatchesActualBytesAndRejectsOversize() {
+        val file=java.io.File.createTempFile("vision","bin")
+        try {
+            file.writeBytes(byteArrayOf(1,2,3))
+            assertArrayEquals(byteArrayOf(1,2,3),IntelligenceMultimodal.readBounded(file,3))
+            val original=IntelligenceMultimodal.capture(listOf("a" to file))
+            assertTrue(runCatching { IntelligenceMultimodal.readBounded(file,2) }.isFailure)
+            file.writeBytes(byteArrayOf(3,2,1))
+            assertNotEquals(original,IntelligenceMultimodal.capture(listOf("a" to file)))
+        } finally { file.delete() }
+    }
 }

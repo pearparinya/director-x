@@ -18,6 +18,32 @@ internal object IntelligenceMultimodal {
             require(total <= MAX_TOTAL_BYTES) { "ภาพรวมเกิน 15 MB" }
         }
     }
+    /** Bound actual bytes even if the file grows after the initial size check. */
+    fun readBounded(file: File, maxBytes: Long = MAX_IMAGE_BYTES): ByteArray {
+        require(maxBytes in 1..MAX_IMAGE_BYTES && file.isFile && file.length() in 1..maxBytes)
+        return file.inputStream().use { input ->
+            val out=java.io.ByteArrayOutputStream()
+            val buffer=ByteArray(8192)
+            while(true) {
+                val n=input.read(buffer)
+                if(n<0) break
+                require(out.size().toLong()+n<=maxBytes) { "ภาพเกินขนาดที่กำหนด" }
+                out.write(buffer,0,n)
+            }
+            require(out.size()>0) { "ไฟล์ภาพว่าง" }
+            out.toByteArray()
+        }
+    }
+    fun capture(images: List<Pair<String,File>>): Map<String,String> {
+        validateInputs(images)
+        var remaining=MAX_TOTAL_BYTES
+        return images.associate { (id,file) ->
+            val bytes=readBounded(file,minOf(remaining,MAX_IMAGE_BYTES))
+            remaining-=bytes.size
+            id to java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        }
+    }
     fun freeVisionModel(model: String): Boolean =
         model == "openrouter/free" || (model.endsWith(":free") && model.length > 5)
 }
