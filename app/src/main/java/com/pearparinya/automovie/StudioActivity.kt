@@ -7090,17 +7090,29 @@ $context"""
     }
     private fun generateSocialPost(topic: String,size: Int) {
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
-        if(checkpoint.read()!=null) {
+        val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val pending=runCatching { job.read()!=null }.getOrDefault(true)
+        if(checkpoint.read()!=null || pending) {
             AlertDialog.Builder(this).setTitle("พบผลผู้สร้างที่ยังตรวจไม่เสร็จ")
                 .setMessage("ทำต่อจะใช้ผลเดิมเฉพาะเมื่อหัวข้อ ขนาด ประวัติ และ API ตรงกัน หากไม่ตรงจะสร้างใหม่")
                 .setPositiveButton("ทำต่อ") { _,_ -> runSocialPostGeneration(topic,size,checkpoint) }
-                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
         } else runSocialPostGeneration(topic,size,checkpoint)
     }
     private fun runSocialPostGeneration(topic:String,size:Int,checkpoint:SocialWriterCheckpoint) {
         val brain=SocialIntelligence(this)
-        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
+        val recoverableFinal=runCatching {
+            val previous=SocialPostContract.read(socialHistory)
+            SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+                .recoverFinal(topic,size,SocialPostJob.historyKey(previous),previous)!=null
+        }.getOrDefault(false)
+        if(!recoverableFinal && brain.routes().isEmpty()) {
+            AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
+                .setPositiveButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
+                .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
+            return
+        }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7139,10 +7151,24 @@ $context"""
         Thread {
             val result=runCatching {
                 val previous=SocialPostContract.read(socialHistory)
-                val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint) { current ->
-                    runOnUiThread { if(progress.isShowing) stage.text=current }
+                val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+                val history=SocialPostJob.historyKey(previous)
+                val restored=job.recoverFinal(topic,size,history,previous)
+                val post=restored ?: run {
+                    job.begin(topic,size,history)
+                    val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
+                        runOnUiThread { if(progress.isShowing) stage.text=current }
+                    }
+                    job.finalResult(answer)
                 }
-                answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) { SocialPostContract.save(socialHistory,it); checkpoint.clear() } }
+                if(!stopped.get()) {
+                    SocialPostContract.save(socialHistory,post)
+                    job.markSaved()
+                    checkpoint.clear()
+                    job.markCompleted()
+                    job.clear()
+                }
+                post
             }
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
@@ -7151,10 +7177,16 @@ $context"""
                     val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
                     AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
                         .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
+                        .setNeutralButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
                         .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
                 }
             }
         }.start()
+    }
+    private fun runSocialOfflineRecovery(topic:String,size:Int) {
+        runCatching {
+            SocialPostContract.saveOfflineRecovery(socialHistory,topic,size)
+        }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
     }
     private fun showSocialPost(source: JSONObject) {
         val post=JSONObject(source.toString())
@@ -7225,8 +7257,8 @@ $context"""
         }
     }
     private fun socialAuditResults() {
-        val posts=SocialPostContract.read(File(filesDir,"social_audit_1336")).sortedBy { it.optInt("auditIndex",-1) }
-        val report=SocialPostContract.auditReport(posts,1336)
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1339")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts,1339)
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
@@ -7234,7 +7266,7 @@ $context"""
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
-                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1336.json")
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1339.json")
                     check(export.parentFile!!.mkdirs())
                     export.writeText(report.toString(2),Charsets.UTF_8)
                     val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
@@ -7261,7 +7293,7 @@ $context"""
     private fun runSocialAudit() {
         val brain=SocialIntelligence(this)
         if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
-        val directory=File(filesDir,"social_audit_1336").apply { mkdirs() }
+        val directory=File(filesDir,"social_audit_1339").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
@@ -7271,7 +7303,7 @@ $context"""
         Thread {
             val outcome=runCatching {
                 val saved=SocialPostContract.read(directory)
-                val history=SocialPostContract.acceptedAuditRows(saved,1336).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
+                val history=SocialPostContract.acceptedAuditRows(saved,1339).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
                 // Retain invalid or duplicate originals for review; only accepted rows are resumed.
                 val acceptedIds=history.map { it.getString("id") }.toSet()
@@ -7295,11 +7327,11 @@ $context"""
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
                         .put("auditIndex",index).put("auditProvider",answer.optString("writerProvider"))
-                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1336).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
+                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1339).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
                     SocialPostContract.save(directory,answer)
                     history.add(0,answer)
                 }
-                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1336)
+                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1339)
                 check(report.getBoolean("complete")) { "ผลตรวจรับ Live Audit ยังไม่ครบ" }
                 report.getInt("acceptedCount")
             }

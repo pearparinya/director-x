@@ -43,6 +43,23 @@ jobs:
           gradle-version: '8.9'
       - name: Run unit tests
         run: bash scripts/gradle_retry_429.sh --no-daemon --stacktrace testDebugUnitTest
+      - name: Verify distinct social pipeline regression evidence
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path('app/build/test-results/testDebugUnitTest').glob('TEST-*SocialIntelligenceTest.xml'))
+          assert len(reports) == 1, reports
+          root = ET.parse(reports[0]).getroot()
+          assert int(root.get('failures', '0')) == 0
+          assert int(root.get('errors', '0')) == 0
+          cases = [c for c in root.findall('testcase') if c.get('name', '').startswith('productionPipelineDistinctCaptionAndReviewerScenarios')]
+          assert len(cases) == 1 and cases[0].find('skipped') is None, cases
+          stdout = '\n'.join(e.text or '' for e in root.iter('system-out'))
+          rows = re.findall(r'^SOCIAL_PIPELINE_CASE (.+) PASS$', stdout, re.M)
+          assert len(rows) == len(set(rows)) == 100, rows
+          pathlib.Path('social-pipeline-regression.txt').write_text('\n'.join(rows)+'\n', encoding='utf-8')
+          print('Distinct social pipeline cases: 100/100 PASS')
+          PY
       - name: Enable KVM access
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -55,13 +72,21 @@ jobs:
           arch: x86_64
           script: |
             adb logcat -c
-            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests'
+            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryJobStatusTest,com.pearparinya.automovie.GeminiStoryTest#compareLegacyAndCombinedPromptAndLogicalRequests,com.pearparinya.automovie.StoryClientFactoryTest'
             adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
             grep -F 'mock baseline calls=' director-prompt-metrics.txt
+            adb logcat -d -s SocialTransportMatrix:I '*:S' | tee social-transport-matrix.txt
+            test "$(grep -c ' PASS$' social-transport-matrix.txt)" -eq 60
+            adb logcat -d -s SocialProductionE2E:I '*:S' | tee social-production-e2e.txt
+            grep -Fq 'scenario=retry PASS' social-production-e2e.txt
+            grep -Fq 'scenario=fallback PASS' social-production-e2e.txt
+            grep -Fq 'scenario=cancel PASS' social-production-e2e.txt
+            grep -Fq 'scenario=quota PASS' social-production-e2e.txt
             bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm path com.pearparinya.automovie
             python3 scripts/check_story_process_reopen.py
+            python3 scripts/check_social_process_reopen.py | tee social-process-reopen.txt
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,6 +95,9 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected/**
             director-prompt-metrics.txt
+            social-transport-matrix.txt
+            social-production-e2e.txt
+            social-process-reopen.txt
           if-no-files-found: error
       - name: Publish test report summary
         if: always()
@@ -90,6 +118,7 @@ jobs:
           path: |
             app/build/test-results/testDebugUnitTest/**
             app/build/reports/tests/testDebugUnitTest/**
+            social-pipeline-regression.txt
           if-no-files-found: ignore
           retention-days: 7
       - name: Compile debug APK when requested

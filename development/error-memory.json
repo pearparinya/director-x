@@ -51,5 +51,45 @@
     "lesson": "Temporary provider failure and deterministic caption length errors need separate recovery. Retry transient HTTP at most once for the whole generation, never quota; repair whole-sentence caption before reviewer, not after. Distinguish social status from story status.",
     "evidence": "Owner 7.21 screenshots: Gemini temporary error and caption >320; exact HTTP code not shown.",
     "status": "7.22 implementation and fixtures pending exact-head CI; persistent resume and live provider acceptance not yet verified."
+  },
+  {
+    "lesson": "7.22 real-device caption length failure after green CI: do not send invalid candidates to reviewer, do not repair when a valid alternative exists, separate hard semantic floors from soft rank, add production-seam fixture matrix, and offer explicit offline recovery.",
+    "evidence": "Owner screenshot 2026-12-08 11:09 ICT. Runtime payload unavailable; source permits overlength candidates to reach reviewer.",
+    "status": "7.23 V5 changes and 100 synthetic preflight/review/selection iterations added; exact-head CI, full device and live provider acceptance pending."
+  },
+  {
+    "lesson": "V5 candidate ranking must retain semantic deduplication; choose the highest-scoring representative within a duplicate group instead of counting duplicates as distinct.",
+    "evidence": "a6b6cabe / On-demand Android verification 47984994713 / job 147203166058: SocialPostContractTest.conceptualParaphraseAcrossCategoriesAndDistinctAlternatives line 264 failed; 583 tests, 1 failed.",
+    "status": "Restore original deduplication invariant and add highest-score representative regression; exact-head CI pending."
+  },
+  {
+    "lesson": "V5 soft ranking and Live Audit must use the same recorded hard floors; preserve legacy audit directory and never reuse legacy totals as V5 evidence. Cache reviewer output only after validating envelope and bind it to exact eligible snapshot and reviewer route.",
+    "evidence": "PR656 HEAD 61437c95 source inspection; exact-head CI 9/9 before changes.",
+    "status": "V5 audit isolation and reviewer response cache implemented; full state machine, stable post identity, transport matrix and device acceptance remain pending."
+  },
+  {
+    "lesson": "Persist final selected post with stable job/post UUID before writing history; detect an already-saved matching post after interruption and never create a new UUID for that resume. Use Thai sentence/word boundaries without arbitrary word truncation.",
+    "evidence": "PR656 d73d937b exact-head CI 9/9; prior history save generated random UUID on every resume.",
+    "status": "Final journal and reopen test added. Full stage transition journal, provider transport matrix, process death instrumentation and exact-head CI pending."
+  },
+  {
+    "lesson": "Record production stage transitions with stable job identity, actual transport counter distinct from client-call budget, and failure HTTP status without raw provider payload. Reopening a journal fixture is not Android force-stop acceptance.",
+    "evidence": "3771a3f exact-head CI 9/9",
+    "status": "Stage journal integrated and reopen fixture added. State-specific transport failure matrix and Android process-death evidence pending."
+  },
+  {
+    "lesson": "State labels alone do not enforce valid transitions. Gate active-attempt edges, explicitly reopen interrupted attempts, and record KOTLIN_VALIDATED only when eligible candidates exist.",
+    "evidence": "5787a511 exact-head CI 9/9; source inspection showed unrestricted nonterminal transitions.",
+    "status": "169 distinct state-pair assertions added; not equivalent to 100 end-to-end transport scenarios. New CI and Android force-stop pending."
+  },
+  {
+    "lesson": "Test actual production attempt logic with injected repair/review callbacks rather than a parallel mock pipeline. Distinguish scripted JSON responses from real HTTP transport and Android force-stop.",
+    "evidence": "72dd88c CI 9/9, Android verification run 47999162521 unit and instrumentation success.",
+    "status": "Shared SocialHybridAttempt extracted and scripted repair/malformed/cancellation tests added. Full HTTP transport and 100 distinct E2E scenarios remain pending."
+  },
+  {
+    "lesson": "Use existing debug-only Groq connection injection with real loopback HTTP server; compare server-observed POSTs against StoryHttpAttempts and verify exact HTTP status. Do not confuse provider-client tests with full social pipeline or signed-device acceptance.",
+    "evidence": "01a798b CI 9/9. Existing StoryClientFactory debugGroqConnection and story process reopen fixture.",
+    "status": "11 HTTP status cases added to Android StoryClientFactoryTest; execution and coverage of other providers, timeout, social process death and 100 E2E pending."
   }
 ]
