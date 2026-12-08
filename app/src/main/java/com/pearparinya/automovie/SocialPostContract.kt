@@ -396,15 +396,28 @@ internal object SocialPostContract {
             .put("complete",unique.size==100 && posts.size==unique.size)
             .put("editorialReview","pending").put("categoryCounts",counts).put("posts",entries)
     }
-    fun save(directory: File, post: JSONObject) {
+    @Synchronized fun save(directory: File, post: JSONObject) {
         validate(post,emptyList())
         dimensions(post.getInt("size"))
         require(post.getString("topic").isNotBlank())
         val id=UUID.fromString(post.getString("id")).toString()
         check(directory.isDirectory || directory.mkdirs())
         val target=File(directory,id+".json")
-        val tmp=File(directory,id+".tmp")
-        try { tmp.writeText(post.toString()); check(tmp.renameTo(target)) } finally { tmp.delete() }
+        // Existing post content is immutable for a generation job. Metadata-only updates
+        // (such as engagement feedback) may still use the regular save path.
+        if(target.exists()) {
+            val existing=JSONObject(target.readText())
+            check(contentFingerprint(existing)==contentFingerprint(post)) { "รหัสโพสต์เดิมมีข้อมูลต่างกัน" }
+            if(existing.toString()==post.toString()) return
+        }
+        val tmp=File.createTempFile(id+"-", ".tmp",directory)
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(post.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            check(tmp.renameTo(target)) { "บันทึกโพสต์ไม่สำเร็จ" }
+        } finally { tmp.delete() }
     }
     fun read(directory: File): List<JSONObject> = directory.listFiles()?.filter { it.extension=="json" }
         ?.sortedByDescending { it.lastModified() }.orEmpty().mapNotNull {

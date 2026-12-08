@@ -7102,7 +7102,12 @@ $context"""
     }
     private fun runSocialPostGeneration(topic:String,size:Int,checkpoint:SocialWriterCheckpoint) {
         val brain=SocialIntelligence(this)
-        if(brain.routes().isEmpty()) {
+        val recoverableFinal=runCatching {
+            val previous=SocialPostContract.read(socialHistory)
+            SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+                .recoverFinal(topic,size,SocialPostJob.historyKey(previous),previous)!=null
+        }.getOrDefault(false)
+        if(!recoverableFinal && brain.routes().isEmpty()) {
             AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
                 .setPositiveButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
@@ -7157,7 +7162,7 @@ $context"""
                     job.finalResult(answer)
                 }
                 if(!stopped.get()) {
-                    if(previous.none { it.optString("id")==post.optString("id") }) SocialPostContract.save(socialHistory,post)
+                    SocialPostContract.save(socialHistory,post)
                     job.markSaved()
                     checkpoint.clear()
                     job.markCompleted()
