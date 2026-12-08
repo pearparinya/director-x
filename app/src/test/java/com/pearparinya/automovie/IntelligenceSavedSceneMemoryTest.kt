@@ -60,4 +60,27 @@ class IntelligenceSavedSceneMemoryTest {
             assertEquals(1,IntelligenceSavedSceneMemory.corroborated(folder,JSONArray(),current,1,3))
         } finally { folder.deleteRecursively() }
     }
+    @Test fun verifiesIdentityWardrobeTimeAndOrderedDialogue() {
+        val folder=java.nio.file.Files.createTempDirectory("memory").toFile()
+        try {
+            val saved=JSONObject().put("scene",1).put("action","standing").put("story_time","morning")
+                .put("characters",JSONArray().put(JSONObject().put("name","กวิน").put("master","A.png").put("outfit","blue")))
+                .put("dialogue_turns",JSONArray().put(JSONObject().put("speaker","กวิน").put("text","hello")))
+            File(folder,"EP01_01.json").writeText(JSONObject().put("scenes",JSONArray().put(saved)).toString())
+            fun count(row:JSONObject)=IntelligenceSavedSceneMemory.corroborated(folder,JSONArray(),JSONArray().put(row),1,2)
+            fun copy()=JSONObject(saved.toString())
+            assertEquals(1,count(copy().put("derived_metadata",true)))
+            assertEquals(0,count(copy().put("story_time","night")))
+            val wrongMaster=copy()
+            wrongMaster.getJSONArray("characters").getJSONObject(0).put("master","B.png")
+            assertEquals(0,count(wrongMaster))
+            val wrongOutfit=copy()
+            wrongOutfit.getJSONArray("characters").getJSONObject(0).put("outfit","red")
+            assertEquals(0,count(wrongOutfit))
+            val wrongDialogue=copy()
+            wrongDialogue.getJSONArray("dialogue_turns").getJSONObject(0).put("text","changed")
+            assertEquals(0,count(wrongDialogue))
+            assertEquals(0,IntelligenceSavedSceneMemory.corroborated(folder,JSONArray(),JSONArray().put(saved).put(saved),1,2))
+        } finally { folder.deleteRecursively() }
+    }
 }

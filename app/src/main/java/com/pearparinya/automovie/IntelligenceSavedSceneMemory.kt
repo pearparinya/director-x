@@ -54,29 +54,60 @@ internal object IntelligenceSavedSceneMemory {
         return batches.filter { batch -> (0 until batch.scenes.length()).none { (batch.episode to (batch.start+it)) in conflicts } }
     }
 
+    private fun equivalent(a: Any?, b: Any?): Boolean = when {
+        a is JSONObject && b is JSONObject -> a.keys().asSequence().toSet()==b.keys().asSequence().toSet() &&
+            a.keys().asSequence().all { equivalent(a.opt(it),b.opt(it)) }
+        a is JSONArray && b is JSONArray -> a.length()==b.length() &&
+            (0 until a.length()).all { equivalent(a.opt(it),b.opt(it)) }
+        a==null || b==null -> a==null && b==null
+        else -> a==b
+    }
+    private fun sourceMatches(saved: JSONObject, live: JSONObject): Boolean {
+        val scalar=listOf("action","start_state","end_state","speaker","dialogue","narration","location",
+            "story_day","story_time","continuity_group","time_transition","activity","wardrobe_event","flow_action")
+        if(!scalar.all { saved.optString(it)==live.optString(it) }) return false
+        val structured=listOf("dialogue_turns","mentioned_characters","offscreen_characters","props","cinematic_props","weapon_events","flashback")
+        if(!structured.all { equivalent(saved.opt(it),live.opt(it)) }) return false
+        fun cast(row:JSONObject):JSONArray? = row.optJSONArray("characters")?.let { people ->
+            JSONArray((0 until people.length()).map { i ->
+                val actor=people.getJSONObject(i)
+                JSONObject().apply {
+                    for(key in listOf("name","master","outfit","screen_position","visual_description","character_age","character_type","character_gender","performance"))
+                        if(actor.has(key)) put(key,actor.opt(key))
+                }
+            })
+        }
+        return equivalent(cast(saved),cast(live))
+    }
+
     /** Only use persisted rows that agree exactly with the replayed current job.
      * No stale on-disk data can override the engine's validated in-memory state.
      */
     fun corroborated(folder: File, episodes: JSONArray, current: JSONArray, episode: Int, beforeScene: Int): Int {
         val known = mutableMapOf<Pair<Int,Int>,JSONObject>()
+        val ambiguous = mutableSetOf<Pair<Int,Int>>()
         fun add(ep: Int, rows: JSONArray) {
             for(i in 0 until rows.length()) {
                 val scene = rows.optJSONObject(i) ?: continue
-                known[ep to scene.optInt("scene",-1)] = scene
+                val key=ep to scene.optInt("scene",-1)
+                if(key.second<=0) continue
+                if(known.putIfAbsent(key,scene)!=null) ambiguous.add(key)
             }
         }
         for(i in 0 until episodes.length()) {
             val ep = episodes.optJSONObject(i) ?: continue
-            add(ep.optInt("ep",i+1),ep.optJSONArray("scenes") ?: JSONArray())
+            val number=ep.optInt("ep",i+1)
+            if(number in 1 until episode) add(number,ep.optJSONArray("scenes") ?: JSONArray())
         }
         add(episode,current)
         return read(folder,episode,beforeScene).sumOf { batch ->
             (0 until batch.scenes.length()).count { i ->
                 val saved = batch.scenes.getJSONObject(i)
                 // Compare explicit source fields only: generated output may contain derived metadata.
-                val live = known[batch.episode to saved.optInt("scene")] ?: return@count false
-                val keys = listOf("action","start_state","end_state","dialogue","narration","location")
-                keys.all { saved.optString(it) == live.optString(it) }
+                val key=batch.episode to saved.optInt("scene")
+                if(key in ambiguous) return@count false
+                val live=known[key] ?: return@count false
+                sourceMatches(saved,live)
             }
         }
     }
