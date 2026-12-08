@@ -18,7 +18,13 @@ internal object SceneFrameReview {
         return runCatching {
             val facts=JSONObject(); fields.forEach { facts.put(it,scene.opt(it) ?: JSONObject.NULL) }
             if(scene.optJSONArray("dialogue_turns")?.length()?.let { it>0 }==true) facts.put("dialogue_turns",scene.optJSONArray("dialogue_turns"))
-            val input=canonical(facts)+"|"+resolvedFacts+"|"+EpisodeMedia.digest(image)+"|"+masters.joinToString("|") { EpisodeMedia.digest(it) }
+            // Encode component boundaries and reference count explicitly.
+            val input=canonical(JSONObject()
+                .put("schema",2)
+                .put("scene",facts)
+                .put("resolved_facts",resolvedFacts)
+                .put("frame_sha256",EpisodeMedia.digest(image))
+                .put("master_sha256",JSONArray().apply { masters.forEach { put(EpisodeMedia.digest(it)) } }))
             MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         }.getOrNull()
     }
