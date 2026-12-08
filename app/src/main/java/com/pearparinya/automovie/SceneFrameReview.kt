@@ -13,11 +13,28 @@ internal object SceneFrameReview {
         is JSONArray -> (0 until value.length()).joinToString(prefix="[",postfix="]") { canonical(value.opt(it)) }
         else -> JSONArray().put(value).toString()
     }
+    /** Keep the historical Studio approval representation; the structured scene
+     * fingerprint independently binds character metadata and exact raw speech.
+     */
+    fun studioFacts(scene: JSONObject, spec: FlowSceneSpec): String =
+        spec.copy(cast=spec.cast.map { it.copy(englishName="") },
+            speaker=scene.optString("speaker"),dialogue=scene.optString("dialogue"),
+            narration=scene.optString("narration")).toString()
+
     fun fingerprint(scene: JSONObject, image: File, masters: List<File>, resolvedFacts: String=""): String? {
         if(!image.isFile || image.length()==0L || masters.isEmpty() || masters.any { !it.isFile || it.length()==0L }) return null
         return runCatching {
             val facts=JSONObject(); fields.forEach { facts.put(it,scene.opt(it) ?: JSONObject.NULL) }
             if(scene.optJSONArray("dialogue_turns")?.length()?.let { it>0 }==true) facts.put("dialogue_turns",scene.optJSONArray("dialogue_turns"))
+            // Empty inventories are equivalent to legacy scenes with no inventory.
+            // A nonempty inventory requires explicit approval, never a legacy fallback.
+            if(scene.has("cinematic_props") && !scene.isNull("cinematic_props")) {
+                val inventory=scene.getJSONArray("cinematic_props")
+                if(inventory.length()>0) {
+                    CinematicPropCodec.decode(inventory.toString())
+                    facts.put("cinematic_props",inventory)
+                }
+            }
             val input=canonical(facts)+"|"+resolvedFacts+"|"+EpisodeMedia.digest(image)+"|"+masters.joinToString("|") { EpisodeMedia.digest(it) }
             MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         }.getOrNull()

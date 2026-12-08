@@ -10861,7 +10861,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         return bounds.outHeight>0 && kotlin.math.abs(bounds.outWidth.toDouble()/bounds.outHeight-9.0/16)<0.04
     }
     private fun frameReviewFacts(scene: JSONObject): String {
-        val base=flowSpec(scene).toString()
+        val base=SceneFrameReview.studioFacts(scene,flowSpec(scene))
         val selected=FlowReferencePrompt.people(scene).mapNotNull { person ->
             val id=referenceId(person.optString("master"))
             val master=runCatching { masterFor(person) }.getOrNull() ?: return@mapNotNull null

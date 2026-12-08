@@ -44,4 +44,34 @@ class SceneFrameReviewTest {
             assertTrue(runCatching { SceneFrameReview.approve(scene,frame,listOf(master)) }.isFailure)
         } finally { root.deleteRecursively() }
     }
+    @Test fun explicitInventoryRequiresApprovalAndBindsCountAndSide() {
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val frame=File(root,"frame").apply { writeText("frame") }
+            val master=File(root,"master").apply { writeText("master") }
+            val scene=JSONObject().put("scene",1)
+            SceneFrameReview.approve(scene,frame,listOf(master))
+            scene.put("cinematic_props",JSONArray())
+            assertTrue(SceneFrameReview.current(scene,frame,listOf(master)))
+            fun inventory(side:String,count:Int)=JSONArray(CinematicPropCodec.encode(listOf(
+                CinematicProp("cup",true,true,side,side,count,count))))
+            scene.put("cinematic_props",inventory("left",1))
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(master)))
+            SceneFrameReview.approve(scene,frame,listOf(master))
+            assertTrue(SceneFrameReview.current(JSONObject(scene.toString()),frame,listOf(master)))
+            scene.put("cinematic_props",inventory("right",1))
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(master)))
+            scene.put("cinematic_props",inventory("left",2))
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(master)))
+            scene.remove("cinematic_props")
+            assertFalse(SceneFrameReview.current(scene,frame,listOf(master)))
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun sharedMapperPreservesLegacyStudioApprovalFacts() {
+        val scene=JSONObject().put("speaker"," none ").put("dialogue","").put("narration","ไม่มี")
+        val person=FlowPerson("กวิน","adult man","left","blue shirt")
+        val legacy=FlowSceneSpec(listOf(person)," none ","","ไม่มี","stand","room","stand","stand",8,"9:16")
+        val shared=legacy.copy(cast=listOf(person.copy(englishName="Gawin",characterGender="man")),speaker="",narration="")
+        assertEquals(legacy.toString(),SceneFrameReview.studioFacts(scene,shared))
+    }
 }
