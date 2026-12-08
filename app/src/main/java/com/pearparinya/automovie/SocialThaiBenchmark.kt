@@ -9,6 +9,7 @@ internal object SocialThaiBenchmark {
         " แต่ละข้อไม่เกิน 120 ตัวอักษร ไม่ชวนกดไลก์หรือแชร์ ไม่กล่าวอ้างเหตุการณ์จริง ใช้มุกหรือความรู้สึกที่มีเหตุผล ส่ง JSON samples เป็น array ของข้อความ 3 ข้อเท่านั้น"
     fun schema()=JSONObject().put("type","object").put("properties",JSONObject().put("samples",
         JSONObject().put("type","array").put("items",JSONObject().put("type","string")))).put("required",JSONArray(listOf("samples")))
+    fun suiteId()=IntelligenceBenchmark.suiteId(prompt,schema())
     fun validate(result:JSONObject):JSONArray {
         val values=result.getJSONArray("samples")
         require(values.length()==topics.size)

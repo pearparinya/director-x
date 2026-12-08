@@ -98,9 +98,9 @@ internal class SocialIntelligence(private val context:Context,
             val result=client.generate(SocialThaiBenchmark.prompt,SocialThaiBenchmark.schema())
             if(stopped()) throw CancellationException()
             val samples=SocialThaiBenchmark.validate(result)
-            return JSONObject().put("provider",route.provider.id).put("slot",route.slot).put("model",route.model)
+            return IntelligenceBenchmark.record(JSONObject().put("provider",route.provider.id).put("slot",route.slot).put("model",route.model)
                 .put("elapsedMs",android.os.SystemClock.elapsedRealtime()-started).put("samples",samples)
-                .put("recordedAt",System.currentTimeMillis()).put("humanReview","pending")
+                .put("recordedAt",System.currentTimeMillis()),SocialThaiBenchmark.suiteId(),samples)
         } catch(e:StoryHttpFailure) {
             if(e.status==429) pause(route)
             throw e
