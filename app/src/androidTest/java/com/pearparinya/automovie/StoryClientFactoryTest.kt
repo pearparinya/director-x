@@ -257,8 +257,8 @@ class StoryClientFactoryTest {
             } catch(e:Throwable) { failure.set(e) }
         }
         try {
-            settings[0].save("ci-fixture-groq-key-000000",StoryProvider.GROQ.defaultModel)
-            settings[1].save("ci-fixture-gemini-key-000000",StoryProvider.GEMINI.defaultModel)
+            settings[0].save("ci-fixture-groq-key-"+java.util.UUID.randomUUID(),StoryProvider.GROQ.defaultModel)
+            settings[1].save("ci-fixture-gemini-key-"+java.util.UUID.randomUUID(),StoryProvider.GEMINI.defaultModel)
             check(prefs.edit().clear().commit())
             StoryProvider.setAllowed(context,setOf("gemini","groq"))
             val factory:(SocialIntelligence.Route,String,()->Boolean)->StoryTextClient={ route,key,stopped ->
@@ -283,8 +283,8 @@ class StoryClientFactoryTest {
             } }
             if(mode!="retry") {
                 thread.join(10000)
-                assertFalse(thread.isAlive)
-                assertNull(failure.get())
+                assertFalse("Fixture server still running: $mode; pipeline=${failed.exceptionOrNull()}; calls=$calls",thread.isAlive)
+                assertNull("Fixture server failure: $mode; pipeline=${failed.exceptionOrNull()}",failure.get())
                 assertNull(active.get())
                 val row=first.read()!!
                 assertEquals(expectedCalls.toLong(),row.getLong("httpPostsLifetime"))
@@ -324,7 +324,9 @@ class StoryClientFactoryTest {
                 android.util.Log.i("SocialProductionE2E","scenario="+mode+" PASS")
                 return
             }
-            assertEquals(503,(failed.exceptionOrNull() as StoryHttpFailure).status)
+            val retryFailure=failed.exceptionOrNull()
+            assertTrue("Expected HTTP 503, got $retryFailure",retryFailure is StoryHttpFailure)
+            assertEquals(503,(retryFailure as StoryHttpFailure).status)
             val reopened=SocialPostJob(file)
             val budget=reopened.read()!!
             assertEquals("RECOVERY_REQUIRED",budget.getString("state"))
