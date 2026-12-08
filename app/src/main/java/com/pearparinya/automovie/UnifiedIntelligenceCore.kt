@@ -9,6 +9,9 @@ internal object UnifiedIntelligenceCore {
 
     fun characterKey(name: String): String = StoryIdentity.keyFor(name.trim()) ?: name.trim()
 
+    fun retrieveContext(project: String, query: String, entries: List<IntelligenceMemory.Entry>, limit: Int = 6, maxChars: Int = 4000) =
+        IntelligenceMemory.retrieve(project, query, entries, limit, maxChars)
+
     fun imageDirection(): String = STILL_FRAME
 
     fun flowDirection(): String =

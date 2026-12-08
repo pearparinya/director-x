@@ -13,6 +13,10 @@ internal object StoryContinuityLedger {
         else header + ledger + "\nActual previous episode events/dialogue (do not repeat):\n" + past +
             "\nCurrent episode prior scenes (continue state/outfits):\n" + previous
     }
+    /** Retrieve excerpts within the caller's explicit project; does not replace the full ledger. */
+    fun relevantContext(project: String, query: String, entries: List<IntelligenceMemory.Entry>, limit: Int = 6, maxChars: Int = 4000): String =
+        UnifiedIntelligenceCore.retrieveContext(project, query, entries, limit, maxChars).joinToString("\n") { it.text }
+
     /** Only actual on-screen appearances in earlier episodes of the current job count. */
     fun returningCast(episodes: JSONArray, support: JSONArray, catalog: JSONArray,
                       synopsis: String, category: String): JSONArray {
