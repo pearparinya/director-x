@@ -11,6 +11,38 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun productionAttemptUsesScriptedRepairAndReview() {
+        val candidate=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption","ข้อความยาว".repeat(60))
+            put("hashtags","#ครอบครัว")
+        }
+        val response=JSONObject().put("candidates",JSONArray().put(candidate).put(JSONObject()).put(JSONObject()))
+        val trace=mutableListOf<String>()
+        val approved=SocialHybridAttempt.process(response,emptyList(),{false},
+            onWriter={trace.add("writer")},repair={ rows ->
+                trace.add("repair")
+                assertEquals(1,rows.length())
+                JSONObject().put("repairs",JSONArray().put(JSONObject().put("index",0)
+                    .put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้")))
+            },onRepaired={trace.add("repaired")},review={ eligible ->
+                trace.add("review")
+                assertEquals(1,eligible.length())
+                assertTrue(SocialPostContract.validCaption(eligible.getJSONObject(0)))
+                JSONObject().put("reviews",JSONArray().put(reviews().getJSONArray("reviews").getJSONObject(0)))
+            })
+        assertEquals(listOf("writer","repair","repaired","review"),trace)
+        assertEquals("semantic-ai",approved.getJSONArray("candidates").getJSONObject(0).getString("captionRepair"))
+    }
+    @Test fun productionAttemptRejectsMalformedEnvelopeAndCancellationBeforeReview() {
+        for(response in listOf(JSONObject(),JSONObject().put("candidates",JSONArray()),JSONObject().put("candidates",JSONArray().put(JSONObject())))) {
+            assertTrue(runCatching { SocialHybridAttempt.process(response,emptyList(),{false},
+                {error("unexpected writer checkpoint")},null,{error("unexpected repair")},{error("unexpected reviewer")}) }.isFailure)
+        }
+        assertTrue(runCatching { SocialHybridAttempt.process(candidates(),emptyList(),{true},
+            {error("unexpected writer checkpoint")},null,{error("unexpected repair")},{error("unexpected reviewer")}) }.exceptionOrNull() is java.util.concurrent.CancellationException)
+    }
     @Test fun stateTransitionRejectsSkippedWriterAndTerminalMutation() {
         assertFalse(SocialJobTransitions.allowed(SocialJobState.PLANNED,SocialJobState.REVIEWER_RUNNING))
         assertFalse(SocialJobTransitions.allowed(SocialJobState.WRITER_RUNNING,SocialJobState.KOTLIN_VALIDATED))

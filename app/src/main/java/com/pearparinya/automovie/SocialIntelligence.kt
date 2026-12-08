@@ -188,40 +188,27 @@ internal class SocialIntelligence(private val context:Context) {
                     onStage("เปลี่ยนผู้สร้าง: "+writer.label())
                     call(writer,prompt,SocialPostContract.editorialSchema())
                 }
-                val candidates=response.optJSONArray("candidates")
-                    ?: throw IllegalArgumentException("AI ส่งทางเลือกไม่ครบ")
-                require(candidates.length()==3) { "AI ต้องส่ง 3 ทางเลือก" }
-                if(stopped()) throw CancellationException()
-                // Normalize mechanically repairable captions before independent review, never after it.
-                for(i in 0 until candidates.length()) {
-                    candidates.optJSONObject(i)?.let { candidate -> SocialPostContract.repairCaptionBeforeReview(candidate) }
-                }
-                if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response)
-                stage(SocialJobState.WRITER_COMPLETED)
-                val repairRows=SocialCaptionSemanticRepair.pending(candidates)
-                if(SocialPostContract.preReviewCandidates(candidates,previous).length()==0 && repairRows.length()>0 && !semanticRepairUsed) {
-                    semanticRepairUsed=true
-                    stage(SocialJobState.REPAIR_REQUIRED)
-                    onStage("ปรับแคปชั่นด้วย AI • ครั้งเดียว")
-                    val repair=call(writer,SocialCaptionSemanticRepair.prompt(repairRows),SocialCaptionSemanticRepair.schema())
-                    SocialCaptionSemanticRepair.apply(candidates,repair,repairRows)
-                    checkpoint?.save(prompt,healthKey(writer),response)
-                    stage(SocialJobState.REPAIR_COMPLETED)
-                }
-                val approved=SocialHybridV5.reviewEligible(candidates,previous) { eligible ->
-                    stage(SocialJobState.KOTLIN_VALIDATED)
-                    val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
-                    val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
-                    if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
-                    else {
-                        stage(SocialJobState.REVIEWER_RUNNING)
-                        val result=call(reviewer,reviewPrompt,SocialReviewContract.schema())
-                        // Validate the whole reviewer envelope before persisting it.
-                        SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
-                        checkpoint?.saveReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt,result)
-                        result
-                    }
-                }
+                val approved=SocialHybridAttempt.process(response,previous,stopped,
+                    onWriter={ if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.WRITER_COMPLETED) },
+                    repair=if(semanticRepairUsed) null else { rows ->
+                        semanticRepairUsed=true
+                        stage(SocialJobState.REPAIR_REQUIRED)
+                        call(writer,SocialCaptionSemanticRepair.prompt(rows),SocialCaptionSemanticRepair.schema())
+                    },
+                    onRepaired={ checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.REPAIR_COMPLETED) },
+                    review={ eligible ->
+                        stage(SocialJobState.KOTLIN_VALIDATED)
+                        val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
+                        val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
+                        if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
+                        else {
+                            stage(SocialJobState.REVIEWER_RUNNING)
+                            val result=call(reviewer,reviewPrompt,SocialReviewContract.schema())
+                            SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
+                            checkpoint?.saveReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt,result)
+                            result
+                        }
+                    })
                 if(approved.getJSONArray("candidates").optJSONObject(0)?.length()==0) checkpoint?.clear()
                 else stage(SocialJobState.REVIEWER_COMPLETED)
                 // Keep the checkpoint until the caller durably saves the accepted post.
@@ -520,5 +507,30 @@ internal object SocialJobTransitions {
             SocialJobState.REVIEWER_COMPLETED -> to==SocialJobState.WRITER_RUNNING
             else -> false
         }
+    }
+}
+
+/** Same deterministic attempt used by production and scripted response tests. Network routing remains outside. */
+internal object SocialHybridAttempt {
+    fun process(response:JSONObject,previous:List<JSONObject>,stopped:()->Boolean,
+                onWriter:()->Unit,repair:((JSONArray)->JSONObject)?,onRepaired:()->Unit,
+                review:(JSONArray)->JSONObject):JSONObject {
+        fun active() { if(stopped()) throw CancellationException() }
+        active()
+        val candidates=response.optJSONArray("candidates") ?: throw IllegalArgumentException("AI ส่งทางเลือกไม่ครบ")
+        require(candidates.length()==3) { "AI ต้องส่ง 3 ทางเลือก" }
+        for(i in 0 until candidates.length()) candidates.optJSONObject(i)?.let { SocialPostContract.repairCaptionBeforeReview(it) }
+        onWriter()
+        val rows=SocialCaptionSemanticRepair.pending(candidates)
+        if(SocialPostContract.preReviewCandidates(candidates,previous).length()==0 && rows.length()>0 && repair!=null) {
+            active()
+            SocialCaptionSemanticRepair.apply(candidates,repair(rows),rows)
+            active()
+            onRepaired()
+        }
+        active()
+        val result=SocialHybridV5.reviewEligible(candidates,previous,review)
+        active()
+        return result
     }
 }

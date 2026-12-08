@@ -81,5 +81,10 @@
     "lesson": "State labels alone do not enforce valid transitions. Gate active-attempt edges, explicitly reopen interrupted attempts, and record KOTLIN_VALIDATED only when eligible candidates exist.",
     "evidence": "5787a511 exact-head CI 9/9; source inspection showed unrestricted nonterminal transitions.",
     "status": "169 distinct state-pair assertions added; not equivalent to 100 end-to-end transport scenarios. New CI and Android force-stop pending."
+  },
+  {
+    "lesson": "Test actual production attempt logic with injected repair/review callbacks rather than a parallel mock pipeline. Distinguish scripted JSON responses from real HTTP transport and Android force-stop.",
+    "evidence": "72dd88c CI 9/9, Android verification run 47999162521 unit and instrumentation success.",
+    "status": "Shared SocialHybridAttempt extracted and scripted repair/malformed/cancellation tests added. Full HTTP transport and 100 distinct E2E scenarios remain pending."
   }
 ]
