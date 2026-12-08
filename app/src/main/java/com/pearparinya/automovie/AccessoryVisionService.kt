@@ -16,7 +16,7 @@ internal class AccessoryVisionService(private val client: OpenAiVisionClient) {
             val saved=ExtraApiSettings(context,ExtraApiProvider.OPENROUTER)
             require(saved.hasKey()) { "กรุณาตั้งค่า OpenRouter API ฟรีก่อนใช้ Vision" }
             val model=saved.model()
-            require(model=="openrouter/free" || model.endsWith(":free")) { "เลือกโมเดล OpenRouter ฟรี" }
+            require(IntelligenceMultimodal.freeVisionModel(model)) { "เลือกโมเดล OpenRouter ฟรี" }
             return AccessoryVisionService(OpenAiVisionClient(saved.key(),model,CompatibleService.OPENROUTER))
         }
     }
@@ -30,12 +30,17 @@ internal class AccessoryVisionService(private val client: OpenAiVisionClient) {
             .put("mirrored_or_ambiguous",true)
             .put("reason","brief visual evidence")
         return try {
+            val references = listOf(characterName to sceneImage)
+            IntelligenceMultimodal.validateInputs(references)
+            val before = ReferenceSnapshot.capture(references)
             val result=client.generate(
                 AccessoryVisionReview.prompt(characterName,approvedSide),
                 schema,
-                listOf(characterName to sceneImage)
+                references
             )
-            AccessoryVisionReview.evaluate(characterName,approvedSide,result)
+            if (ReferenceSnapshot.capture(references) != before)
+                AccessoryVisionReview.Result(AccessoryVisionReview.Decision.REVIEW,"Scene image changed during Vision review")
+            else AccessoryVisionReview.evaluate(characterName,approvedSide,result)
         } catch(e: Exception) {
             AccessoryVisionReview.Result(AccessoryVisionReview.Decision.REVIEW,
                 "Vision unavailable or invalid result: "+(e.message ?: "unknown error"))

@@ -13,6 +13,10 @@ internal object IntelligenceModelRouter {
                 .thenBy { if(it.second.previousWriter) 0 else 1 }
         ).map { it.first }
 
+    fun imageEligible(freeConfirmed: Boolean, supportsReference: Boolean,
+                      requiresReference: Boolean, remaining: Int?): Boolean =
+        freeConfirmed && (!requiresReference || supportsReference) && remaining != null && remaining > 0
+
     /** A blocked preferred provider remains blocked; do not route around a known quota restriction. */
     fun <T,P> select(order: List<P>, candidates: List<T>, provider: (T) -> P,
                      blocked: (P) -> Boolean, cursor: Int): T? {

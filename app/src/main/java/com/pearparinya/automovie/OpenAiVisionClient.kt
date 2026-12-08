@@ -15,16 +15,16 @@ internal class OpenAiVisionClient(private val key: String, private val model: St
     fun buildRequest(prompt: String, schema: JSONObject, images: List<Pair<String,File>>): JSONObject {
         require(key.isNotBlank()) { "ตั้งค่า OpenAI API Key ก่อน" }
         require(Regex("[A-Za-z0-9_.:/-]{1,120}").matches(model)) { "ชื่อโมเดล Vision ไม่ถูกต้อง" }
-        if(provider==CompatibleService.OPENROUTER) require(model=="openrouter/free" || model.endsWith(":free")) { "Vision ต้องใช้โมเดล OpenRouter ฟรีเท่านั้น" }
-        require(images.isNotEmpty() && images.size<=8) { "ต้องมี MASTER จริง 1–8 ภาพ" }
+        if(provider==CompatibleService.OPENROUTER) require(IntelligenceMultimodal.freeVisionModel(model)) { "Vision ต้องใช้โมเดล OpenRouter ฟรีเท่านั้น" }
+        IntelligenceMultimodal.validateInputs(images)
         val hashes=ReferenceSnapshot.capture(images)
         val content=JSONArray().put(JSONObject().put("type","text").put("text",
             prompt+"\nReturn a single valid JSON object following this schema exactly, with no Markdown: "+schema))
         var total=0L
         for((id,file) in images) {
-            require(file.isFile && file.length() in 1..5_000_000L) { "MASTER หายหรือใหญ่กว่า 5 MB: $id" }
+            require(file.isFile && file.length() in 1..IntelligenceMultimodal.MAX_IMAGE_BYTES) { "MASTER หายหรือใหญ่กว่า 5 MB: $id" }
             total+=file.length()
-            require(total<=15_000_000L) { "ภาพ MASTER รวมเกิน 15 MB" }
+            require(total<=IntelligenceMultimodal.MAX_TOTAL_BYTES) { "ภาพ MASTER รวมเกิน 15 MB" }
             val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
             BitmapFactory.decodeFile(file.path,bounds)
             val mime=bounds.outMimeType

@@ -28,9 +28,8 @@ internal object ImageProviderRotation {
         previousProviderId: String? = null
     ): Decision {
         val eligible = providers.filter {
-            it.id.isNotBlank() && it.freeTierConfirmed &&
-                (!requiresReferenceImage || it.supportsReferenceImage) &&
-                it.remainingFreeRequests != null && it.remainingFreeRequests > 0
+            it.id.isNotBlank() && IntelligenceModelRouter.imageEligible(it.freeTierConfirmed,
+                it.supportsReferenceImage, requiresReferenceImage, it.remainingFreeRequests)
         }.distinctBy { it.id }
         val ready = eligible.filter { it.retryAfterEpochMs <= nowEpochMs }
         if (ready.isNotEmpty()) {
