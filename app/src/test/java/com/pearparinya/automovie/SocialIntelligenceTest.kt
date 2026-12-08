@@ -56,6 +56,12 @@ class SocialIntelligenceTest {
         assertTrue(SocialEngagementLearning.guidance(emptyList(),"ตลกจากชีวิตจริง").contains("ไม่พอ"))
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
+    @Test fun routeGuardRejectsRemovedRouteOrProviderCooldown() {
+        SocialRouteGuard.requireReady(true,false)
+        assertTrue(runCatching { SocialRouteGuard.requireReady(false,false) }.isFailure)
+        assertTrue(runCatching { SocialRouteGuard.requireReady(true,true) }.isFailure)
+        assertTrue(runCatching { SocialRouteGuard.requireReady(false,true) }.isFailure)
+    }
     @Test fun fallbackOnlyForAuthorizedAutomaticNonQuotaFailure() {
         for(status in listOf(401,403,404)) assertTrue(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
         for(status in listOf(400,429,500,503)) assertFalse(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
