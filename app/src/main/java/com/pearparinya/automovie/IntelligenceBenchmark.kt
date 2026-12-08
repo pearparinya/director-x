@@ -16,6 +16,24 @@ internal object IntelligenceBenchmark {
             .put("structuralValidation","passed").put("humanReview","pending")
     }
 
+    /** The source is explicitly user-supplied; it is not a verified API response. */
+    fun importReference(raw: String, recordedAt: Long): JSONObject {
+        require(raw.length in 1..8192)
+        val samples=SocialThaiBenchmark.validate(JSONObject(raw))
+        return record(JSONObject().put("provider","ChatGPT (ผู้ใช้ระบุ)")
+            .put("model","ไม่ยืนยันรุ่น").put("provenance","user_supplied_reference")
+            .put("recordedAt",recordedAt).put("samples",samples),SocialThaiBenchmark.suiteId(),samples)
+    }
+
+    fun comparison(a: JSONObject,b: JSONObject): String {
+        if(!comparable(a,b)) return "ชุดทดสอบไม่ตรงกัน"
+        val left=a.optInt("humanScore",-1)
+        val right=b.optInt("humanScore",-1)
+        if(a.optString("humanReview")!="manual" || b.optString("humanReview")!="manual" ||
+            left !in 0..100 || right !in 0..100) return "ชุดทดสอบตรงกัน • รอคะแนนผู้ใช้ทั้งสองผล"
+        return "คะแนนผู้ใช้: $left เทียบกับ $right /100 • ผลต่าง ${left-right} คะแนน (ไม่ใช่การรับรองความเทียบเท่า)"
+    }
+
     fun comparable(a: JSONObject,b: JSONObject): Boolean {
         val suite=a.optString("suiteId")
         return suite.isNotBlank() && suite==b.optString("suiteId") &&
