@@ -335,6 +335,13 @@ internal object SocialPostContract {
             }.isSuccess) put(candidate)
         }
     }
+    fun saveOfflineRecovery(history:java.io.File,topic:String,size:Int):JSONObject {
+        dimensions(size)
+        val post=offlineRecovery(topic,read(history)).put("topic",topic).put("size",size)
+            .put("id",java.util.UUID.randomUUID().toString())
+        save(history,post)
+        return post
+    }
     fun offlineRecovery(topic:String,previous:List<JSONObject>):JSONObject {
         val group=seedGroups.getOrNull(shareCategories.indexOf(topic))
         val legacy=group?.let { categories[it] } ?: topic

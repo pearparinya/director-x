@@ -169,7 +169,11 @@ class StoryClientFactoryTest {
         }
     }
 
-    @Test fun socialHybridProductionHttpRecoveryAndDurableSave() {
+    @Test fun socialHybridProductionHttpRecoveryAndDurableSave() = socialProductionScenario("retry")
+    @Test fun socialHybridProductionFallback() = socialProductionScenario("fallback")
+    @Test fun socialHybridProductionCancellation() = socialProductionScenario("cancel")
+    @Test fun socialHybridProductionQuotaAndOfflineRecovery() = socialProductionScenario("quota")
+    private fun socialProductionScenario(mode:String) {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         org.junit.Assume.assumeTrue((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
         val prefs=context.getSharedPreferences("social_intelligence_1336",android.content.Context.MODE_PRIVATE)
@@ -207,10 +211,11 @@ class StoryClientFactoryTest {
         val review=JSONObject().put("reviews",org.json.JSONArray().put(JSONObject().put("index",0)
             .put("fatal",false).put("reason","ทดสอบความสอดคล้องของครอบครัว")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v)->put(k,v) } })))
+        val expectedCalls=when(mode) { "retry" -> 4; "fallback" -> 3; else -> 1 }
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val thread=Thread {
             try {
-                // Writer succeeds; reviewer fails twice (one bounded retry); resumed reviewer succeeds.
-                for(i in 0..3) server.accept().use { socket ->
+                for(i in 0 until expectedCalls) server.accept().use { socket ->
                     socket.soTimeout=10000
                     val input=socket.getInputStream()
                     val header=java.io.ByteArrayOutputStream()
@@ -223,17 +228,25 @@ class StoryClientFactoryTest {
                     val body=ByteArray(length)
                     java.io.DataInputStream(input).readFully(body)
                     val request=JSONObject(String(body,Charsets.UTF_8))
-                    val prompt=if(i==0) request.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
+                    val gemini=i==0 || (mode=="fallback" && i==2)
+                    val isWriter=i==0 || (mode=="fallback" && i==1)
+                    val prompt=if(gemini) request.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
                         else request.getJSONArray("messages").getJSONObject(0).getString("content")
-                    check(prompt.contains(if(i==0) "Kotlin วางแผนก่อนเรียก AI" else "บรรณาธิการไทยอิสระ"))
-                    calls.add(if(i==0) "writer" else "reviewer")
-                    val status=if(i==1 || i==2) 503 else 200
+                    check(prompt.contains(if(isWriter) "Kotlin วางแผนก่อนเรียก AI" else "บรรณาธิการไทยอิสระ"))
+                    calls.add(if(isWriter) "writer" else "reviewer")
+                    val status=when {
+                        mode=="fallback" && i==0 -> 401
+                        mode=="quota" -> 429
+                        mode=="retry" && i in 1..2 -> 503
+                        else -> 200
+                    }
+                    val response=if(isWriter) writer else review
                     val payload=when {
                         status!=200 -> "{}"
-                        i==0 -> JSONObject().put("candidates",org.json.JSONArray().put(JSONObject().put("finishReason","STOP")
-                            .put("content",JSONObject().put("parts",org.json.JSONArray().put(JSONObject().put("text",writer.toString())))))).toString()
+                        gemini -> JSONObject().put("candidates",org.json.JSONArray().put(JSONObject().put("finishReason","STOP")
+                            .put("content",JSONObject().put("parts",org.json.JSONArray().put(JSONObject().put("text",response.toString())))))).toString()
                         else -> JSONObject().put("choices",org.json.JSONArray().put(JSONObject().put("finish_reason","stop")
-                            .put("message",JSONObject().put("content",review.toString())))).toString()
+                            .put("message",JSONObject().put("content",response.toString())))).toString()
                     }
                     val bytes=payload.toByteArray(Charsets.UTF_8)
                     socket.getOutputStream().apply {
@@ -264,8 +277,53 @@ class StoryClientFactoryTest {
             val first=SocialPostJob(file)
             val identity=first.begin(topic,0,SocialPostJob.historyKey(emptyList()))
             thread.start()
-            val failed=runCatching { SocialIntelligence(context,factory).generate(topic,0,emptyList(),{false},active,
-                SocialWriterCheckpoint(checkpointFile),first) {} }
+            val failed=runCatching { SocialIntelligence(context,factory).generate(topic,0,emptyList(),{stopped.get()},active,
+                SocialWriterCheckpoint(checkpointFile),first) { stage ->
+                if(mode=="cancel" && stage==SocialJobState.WRITER_COMPLETED.label) stopped.set(true)
+            } }
+            if(mode!="retry") {
+                thread.join(10000)
+                assertFalse(thread.isAlive)
+                assertNull(failure.get())
+                assertNull(active.get())
+                val row=first.read()!!
+                assertEquals(expectedCalls.toLong(),row.getLong("httpPostsLifetime"))
+                assertEquals(expectedCalls,row.getInt("clientCallsLifetime"))
+                assertEquals(0,row.getInt("retryUsed"))
+                when(mode) {
+                    "fallback" -> {
+                        val result=failed.getOrThrow()
+                        assertTrue(result.getBoolean("fallbackUsed"))
+                        assertEquals("groq",result.getString("writerProvider"))
+                        assertEquals("gemini",result.getString("reviewerProvider"))
+                        assertEquals(listOf("writer","writer","reviewer"),calls.toList())
+                        val post=first.finalResult(result)
+                        SocialPostContract.save(history,post)
+                        first.markSaved(); first.markCompleted()
+                        assertEquals(1,SocialPostContract.read(history).size)
+                    }
+                    "cancel" -> {
+                        assertTrue(failed.exceptionOrNull() is java.util.concurrent.CancellationException)
+                        assertEquals("CANCELLED",row.getString("state"))
+                        assertNotNull(SocialWriterCheckpoint(checkpointFile).read())
+                        assertTrue(SocialPostContract.read(history).isEmpty())
+                    }
+                    "quota" -> {
+                        assertEquals(429,(failed.exceptionOrNull() as StoryHttpFailure).status)
+                        assertEquals("RECOVERY_REQUIRED",row.getString("state"))
+                        assertFalse(row.getBoolean("fallbackUsed"))
+                        val before=StoryHttpAttempts.total()
+                        val offline=SocialPostContract.saveOfflineRecovery(history,SocialPostContract.shareCategories[5],0)
+                        assertEquals("Kotlin",offline.getString("engine"))
+                        assertEquals(0L,offline.getLong("httpAttempts"))
+                        assertEquals(before,StoryHttpAttempts.total())
+                        assertEquals(1,SocialPostContract.read(history).size)
+                        assertEquals(row.toString(),first.read()!!.toString())
+                    }
+                }
+                android.util.Log.i("SocialProductionE2E","scenario="+mode+" PASS")
+                return
+            }
             assertEquals(503,(failed.exceptionOrNull() as StoryHttpFailure).status)
             val reopened=SocialPostJob(file)
             val budget=reopened.read()!!
@@ -297,7 +355,7 @@ class StoryClientFactoryTest {
             reopened.markCompleted()
             assertEquals("COMPLETED",reopened.read()!!.getString("state"))
             assertNull(active.get())
-            android.util.Log.i("SocialProductionE2E","writer=1 reviewer=3 lifetime=4 resumed=1 history=1 PASS")
+            android.util.Log.i("SocialProductionE2E","scenario=retry PASS")
         } finally {
             server.close()
             if(thread.isAlive) thread.join(1000)

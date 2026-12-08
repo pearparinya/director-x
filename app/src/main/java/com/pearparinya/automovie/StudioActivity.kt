@@ -7185,10 +7185,7 @@ $context"""
     }
     private fun runSocialOfflineRecovery(topic:String,size:Int) {
         runCatching {
-            val post=SocialPostContract.offlineRecovery(topic,SocialPostContract.read(socialHistory))
-                .put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
-            SocialPostContract.save(socialHistory,post)
-            post
+            SocialPostContract.saveOfflineRecovery(socialHistory,topic,size)
         }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
     }
     private fun showSocialPost(source: JSONObject) {
