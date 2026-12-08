@@ -5411,7 +5411,8 @@ $context"""
     }
     private fun productionCheckMenu(story: JSONObject) {
         val problems=ProductionCommandCheck.issues(story)
-        val text=if(problems.isEmpty()) "ผ่านการตรวจโครงสร้าง ตัวละคร ผู้พูด ตำแหน่ง ชุดรายวัน และข้อขัดแย้งเสียงที่ระบบตรวจได้ • ยังต้องตรวจภาพและวิดีโอจริง" else problems.joinToString("\n\n")
+        val report=IntelligenceQualityBrain.assess(problems,WholeStoryQualityGate.warnings(story))
+        val text=IntelligenceQualityBrain.menuSummary(report)
         AlertDialog.Builder(this).setTitle("ตรวจคำสั่ง • ${problems.size} จุด").setMessage(text)
             .setPositiveButton("แก้ซีนที่เลือก") { _,_ ->
                 val scenes=rows(story)

@@ -21,6 +21,18 @@ internal object IntelligenceQualityBrain {
     }
     fun story(story: JSONObject, episodes: Int, scenes: Int): Report =
         assess(WholeStoryQualityGate.issues(story,episodes,scenes),WholeStoryQualityGate.warnings(story))
+    fun menuSummary(report: Report): String = buildString {
+        append(when(report.status) {
+            Status.BLOCKED -> "พบข้อผิดพลาดที่ต้องแก้ไข"
+            Status.NEEDS_REVIEW -> "ต้องตรวจเพิ่มเติม"
+            Status.STRUCTURE_VALID -> "ผ่านการตรวจโครงสร้าง"
+            Status.HUMAN_APPROVED -> "มีหลักฐานการอนุมัติจากผู้ใช้"
+        })
+        append("\nข้อผิดพลาด: ${report.blockers.size} • คำเตือน: ${report.warnings.size}")
+        if(report.blockers.isNotEmpty()) append("\n\n"+report.blockers.joinToString("\n"))
+        if(report.warnings.isNotEmpty()) append("\n\nคำเตือน:\n"+report.warnings.joinToString("\n"))
+        append("\n\nผลตรวจโครงสร้างไม่ใช่การรับรองภาพหรือวิดีโอจริง")
+    }
     fun currentApproval(expected: String, actual: String?): Boolean =
         actual != null && expected.isNotBlank() && expected == actual
     fun visionResult(imageUnchanged: Boolean, observation: () -> AccessoryVisionReview.Result): AccessoryVisionReview.Result =
