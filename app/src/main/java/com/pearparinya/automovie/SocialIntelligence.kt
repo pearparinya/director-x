@@ -115,9 +115,11 @@ internal class SocialIntelligence(private val context:Context) {
         edit.apply()
     }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
-                 active:AtomicReference<StoryTextClient?>,onStage:(String)->Unit):JSONObject {
+                 active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,onStage:(String)->Unit):JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
-        var writer=route("writer")
+        val savedRoute=checkpoint?.read()?.let { saved -> routes().firstOrNull { healthKey(it)==saved.optString("route") } }
+        val permittedSaved=savedRoute?.takeIf { (selection("writer")=="auto" || selection("writer")==it.provider.id) && (modelChoice("writer").isBlank() || modelChoice("writer")==it.model) }
+        var writer=permittedSaved ?: route("writer")
         var reviewer=route("reviewer",writer)
         var fallbackUsed=false
         val requests=AtomicLong()
@@ -167,7 +169,9 @@ internal class SocialIntelligence(private val context:Context) {
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
                 val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
-                val response=try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
+                val resumed=checkpoint?.load(prompt,healthKey(writer))
+                if(resumed!=null) onStage("กู้คืนผลผู้สร้าง • ตรวจต่อโดยไม่เรียก Writer ซ้ำ")
+                val response=resumed ?: try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
                     // Only bounded failover for authentication/model availability, never quota.
                     if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("writer"),modelChoice("writer"))) throw e
                     val replacement=route("writer",excludedProviders=setOf(writer.provider))
@@ -179,12 +183,16 @@ internal class SocialIntelligence(private val context:Context) {
                 val candidates=response.optJSONArray("candidates")
                     ?: throw IllegalArgumentException("AI ส่งทางเลือกไม่ครบ")
                 require(candidates.length()==3) { "AI ต้องส่ง 3 ทางเลือก" }
+                if(stopped()) throw CancellationException()
                 // Normalize mechanically repairable captions before independent review, never after it.
                 for(i in 0 until candidates.length()) {
                     candidates.optJSONObject(i)?.let { candidate -> SocialPostContract.repairCaptionBeforeReview(candidate) }
                 }
+                checkpoint?.save(prompt,healthKey(writer),response)
                 val review=call(reviewer,SocialReviewContract.prompt(topic,candidates,previous),SocialReviewContract.schema())
-                SocialReviewContract.approved(response,review)
+                val approved=SocialReviewContract.approved(response,review)
+                checkpoint?.clear()
+                approved
             }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
@@ -270,4 +278,27 @@ internal class SocialRecoveryBudget {
             return maxOf(1500L,seconds*1000L)
         }
     }
+}
+
+/** App-private writer checkpoint, scoped to explicit resume, exact prompt and route fingerprint. */
+internal class SocialWriterCheckpoint(private val file:java.io.File) {
+    private fun digest(value:String)=java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    @Synchronized fun read():JSONObject? = runCatching { JSONObject(file.readText()) }.getOrNull()
+    @Synchronized fun load(prompt:String,route:String):JSONObject? {
+        val row=read() ?: return null
+        if(row.optString("promptHash")!=digest(prompt) || row.optString("route")!=route) return null
+        return row.optJSONObject("response")?.takeIf { it.optJSONArray("candidates")?.length()==3 }
+    }
+    @Synchronized fun save(prompt:String,route:String,response:JSONObject) {
+        require(response.optJSONArray("candidates")?.length()==3)
+        val parent=file.parentFile!!
+        check(parent.isDirectory || parent.mkdirs())
+        val tmp=java.io.File(parent,file.name+".tmp")
+        try {
+            tmp.writeText(JSONObject().put("promptHash",digest(prompt)).put("route",route).put("response",response).toString())
+            check(tmp.renameTo(file)) { "บันทึกผลผู้สร้างไม่สำเร็จ" }
+        } finally { tmp.delete() }
+    }
+    @Synchronized fun clear() { if(file.exists()) check(file.delete()) }
 }

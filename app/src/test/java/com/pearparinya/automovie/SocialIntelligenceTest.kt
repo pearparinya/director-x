@@ -76,6 +76,20 @@ class SocialIntelligenceTest {
         assertTrue(SocialEngagementLearning.guidance(emptyList(),"ตลกจากชีวิตจริง").contains("ไม่พอ"))
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
+    @Test fun writerCheckpointSurvivesReopenAndRejectsChangedInputs() {
+        val dir=java.nio.file.Files.createTempDirectory("social-writer").toFile()
+        try {
+            val file=java.io.File(dir,"writer.json")
+            val response=candidates()
+            SocialWriterCheckpoint(file).save("topic-size-history","writer-route",response)
+            val reopened=SocialWriterCheckpoint(file)
+            assertEquals(response.toString(),reopened.load("topic-size-history","writer-route")!!.toString())
+            assertNull(reopened.load("different-topic","writer-route"))
+            assertNull(reopened.load("topic-size-history","different-route"))
+            reopened.clear()
+            assertNull(SocialWriterCheckpoint(file).read())
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun temporaryRetryBudgetIsGlobalAndNeverRetriesQuota() {
         val budget=SocialRecoveryBudget()
         for(status in listOf(400,401,403,404,429)) assertFalse(budget.takeRetry(status,false))
