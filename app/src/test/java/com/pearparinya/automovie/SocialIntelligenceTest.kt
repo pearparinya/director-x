@@ -360,6 +360,38 @@ class SocialIntelligenceTest {
             assertNull(SocialWriterCheckpoint(file).read())
         } finally { dir.deleteRecursively() }
     }
+    @Test fun lifetimeApiBudgetSurvivesReopenAndRejectsReset() {
+        val dir=java.nio.file.Files.createTempDirectory("social-lifetime-budget").toFile()
+        try {
+            val file=java.io.File(dir,"job.json")
+            val first=SocialPostJob(file)
+            val planned=first.begin("ครอบครัว",0,"history")
+            first.transition(SocialJobState.WRITER_RUNNING,0,0)
+            first.recordBudget(1,0,0,false,false)
+            first.recordBudget(1,1,0,false,false)
+            first.transition(SocialJobState.WRITER_COMPLETED,1,1)
+            val second=SocialPostJob(file)
+            second.resumeAttempt()
+            assertEquals(1,second.read()!!.getInt("clientCallsLifetime"))
+            assertEquals(1L,second.read()!!.getLong("httpPostsLifetime"))
+            second.recordBudget(2,2,1,true,true)
+            val third=SocialPostJob(file)
+            val saved=third.read()!!
+            assertEquals(planned.getString("jobId"),saved.getString("jobId"))
+            assertEquals(planned.getString("postId"),saved.getString("postId"))
+            assertFalse(SocialRecoveryBudget(saved.getInt("retryUsed")).takeRetry(503,false))
+            assertTrue(runCatching { third.recordBudget(1,1,1,true,true) }.isFailure)
+            assertTrue(runCatching { third.recordBudget(2,1,1,true,true) }.isFailure)
+            assertTrue(runCatching { third.recordBudget(2,2,0,true,true) }.isFailure)
+            assertTrue(runCatching { third.recordBudget(2,2,1,false,true) }.isFailure)
+            assertTrue(runCatching { third.recordBudget(2,2,1,true,false) }.isFailure)
+            assertTrue(runCatching { third.recordBudget(2,3,1,true,true) }.isFailure)
+            third.recordBudget(7,6,1,true,true)
+            assertTrue(runCatching { SocialPostJob(file).recordBudget(8,7,1,true,true) }.isFailure)
+            assertEquals(7,SocialPostJob(file).read()!!.getInt("clientCallsLifetime"))
+            assertEquals(6L,SocialPostJob(file).read()!!.getLong("httpPostsLifetime"))
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun temporaryRetryBudgetIsGlobalAndNeverRetriesQuota() {
         val budget=SocialRecoveryBudget()
         for(status in listOf(400,401,403,404,429)) assertFalse(budget.takeRetry(status,false))
