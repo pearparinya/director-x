@@ -8,7 +8,7 @@ internal object CompactFlowPrompt {
         val action=s.action.trim().ifBlank { "The scene remains still." }
         val dialogue=ThaiSpeechPacing.format(line(s.dialogue))
         val narration=ThaiSpeechPacing.format(line(s.narration))
-        val offscreen=s.offscreen.any { it.trim()==s.speaker.trim() }
+        val offscreen=s.offscreen.any { UnifiedIntelligenceCore.characterKey(it)==UnifiedIntelligenceCore.characterKey(s.speaker) }
         val voices=when {
             silent -> "No speech, narration, music or sound effects. Keep visible mouths closed."
             narration.isNotEmpty() -> "Visible characters remain silent with mouths closed. An adult male narrator speaks off-screen in Thai: \"$narration\""
@@ -17,7 +17,7 @@ internal object CompactFlowPrompt {
             else -> "Visible characters remain silent with mouths closed. No speech or narration."
         }
         return listOf(
-            "Use the attached image as the first frame. One continuous 8-second vertical 9:16 shot.",
+            UnifiedIntelligenceCore.flowDirection(),
             action,
             "Preserve the people, faces, hair, body proportions, positions, clothes, shoes, props and location from the first frame. Keep objects and hands in contact naturally.",
             ScenePropContinuity.video,
