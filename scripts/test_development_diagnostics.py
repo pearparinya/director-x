@@ -7,6 +7,11 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(diagnose("Activity never becomes requested state")[0]["category"], "activity_lifecycle")
         self.assertEqual(diagnose("AssertionError")[0]["category"], "assertion_failure")
 
+    def test_required_gate_contract(self):
+        self.assertEqual(len(GATES), 9)
+        self.assertIn("Smart Workflow Functional Acceptance", GATES)
+        self.assertIn("DIRECTOR X Development Control Center", GATES)
+
     def test_exact_head_and_latest_failure(self):
         head = "a" * 40
         runs = [dict(name=n, head_sha=head, status="completed", conclusion="success", run_number=1) for n in GATES]

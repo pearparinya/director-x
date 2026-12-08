@@ -9,6 +9,7 @@ GATES = {
     "Pia category contract", "DIRECTOR X Automatic Signed Candidate",
     "Studio validation", "On-demand Android verification",
     "Episode video export validation",
+    "Smart Workflow Functional Acceptance", "DIRECTOR X Development Control Center",
 }
 
 def diagnose(log):
