@@ -121,18 +121,23 @@ internal class SocialIntelligence(private val context:Context) {
         val permittedSaved=savedRoute?.takeIf { (selection("writer")=="auto" || selection("writer")==it.provider.id) && (modelChoice("writer").isBlank() || modelChoice("writer")==it.model) }
         var writer=permittedSaved ?: route("writer")
         var reviewer=route("reviewer",writer)
-        var fallbackUsed=false
-        val requests=AtomicLong()
-        val recovery=SocialRecoveryBudget()
-        var semanticRepairUsed=false
-        var resumedWriter=false
-        var callBudget=0
         job?.resumeAttempt()
-        fun stage(state:SocialJobState) { job?.transition(state,requests.get(),callBudget); onStage(state.label) }
+        val budget=job?.read()
+        var fallbackUsed=budget?.optBoolean("fallbackUsed") ?: false
+        val requests=AtomicLong(budget?.optLong("httpPostsLifetime") ?: 0L)
+        val recovery=SocialRecoveryBudget(budget?.optInt("retryUsed") ?: 0)
+        var semanticRepairUsed=budget?.optBoolean("repairUsed") ?: false
+        var resumedWriter=false
+        var callBudget=budget?.optInt("clientCallsLifetime") ?: 0
+        val initialPosts=requests.get()
+        val initialCalls=callBudget
+        fun persistBudget() { job?.recordBudget(callBudget,requests.get(),recovery.used,fallbackUsed,semanticRepairUsed) }
+        fun stage(state:SocialJobState) { job?.transition(state,requests.get()-initialPosts,callBudget-initialCalls); onStage(state.label) }
         fun singleCall(route:Route,prompt:String,schema:JSONObject):JSONObject {
             requireReady(route,stopped)
-            check(callBudget<7) { "ครบงบคำขอ API รอบนี้ (7)" }
+            check(callBudget<7) { "ครบงบคำขอ API ของงาน (7)" }
             callBudget++
+            persistBudget()
             onStage(route.label())
             val secret=key(route)
             // Gemini direct client pins the exact slot; no hidden pool rotation.
@@ -161,6 +166,7 @@ internal class SocialIntelligence(private val context:Context) {
             try { return singleCall(route,prompt,schema) }
             catch(e:StoryHttpFailure) {
                 if(!recovery.takeRetry(e.status,stopped())) throw e
+                persistBudget()
                 onStage("API "+route.label()+" • HTTP "+e.status+" • ลองซ้ำครั้งเดียว")
                 // Respect Retry-After: longer or date-form waits are left to a manual retry.
                 val delay=SocialRecoveryBudget.delayMillis(e.retryAfter) ?: throw e
@@ -172,7 +178,7 @@ internal class SocialIntelligence(private val context:Context) {
                 return singleCall(route,prompt,schema)
             }
         }
-        StoryHttpAttempts.bind(requests)
+        StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
                 val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
@@ -185,6 +191,7 @@ internal class SocialIntelligence(private val context:Context) {
                     val replacement=route("writer",excludedProviders=setOf(writer.provider))
                     val nextReviewer=route("reviewer",replacement)
                     writer=replacement; reviewer=nextReviewer; fallbackUsed=true
+                    persistBudget()
                     onStage("เปลี่ยนผู้สร้าง: "+writer.label())
                     call(writer,prompt,SocialPostContract.editorialSchema())
                 }
@@ -192,6 +199,7 @@ internal class SocialIntelligence(private val context:Context) {
                     onWriter={ if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.WRITER_COMPLETED) },
                     repair=if(semanticRepairUsed) null else { rows ->
                         semanticRepairUsed=true
+                        persistBudget()
                         stage(SocialJobState.REPAIR_REQUIRED)
                         call(writer,SocialCaptionSemanticRepair.prompt(rows),SocialCaptionSemanticRepair.schema())
                     },
@@ -216,9 +224,9 @@ internal class SocialIntelligence(private val context:Context) {
             }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
-                .put("httpAttempts",requests.get()).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed).put("recoveryRetries",recovery.used).put("semanticRepairUsed",semanticRepairUsed).put("writerResumed",resumedWriter)
+                .put("httpAttempts",requests.get()).put("httpAttemptsThisRun",requests.get()-initialPosts).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed).put("recoveryRetries",recovery.used).put("semanticRepairUsed",semanticRepairUsed).put("writerResumed",resumedWriter)
         } catch(e:Exception) {
-            job?.transition(if(stopped() || e is CancellationException) SocialJobState.CANCELLED else SocialJobState.RECOVERY_REQUIRED,requests.get(),callBudget, (e as? StoryHttpFailure)?.status)
+            job?.transition(if(stopped() || e is CancellationException) SocialJobState.CANCELLED else SocialJobState.RECOVERY_REQUIRED,requests.get()-initialPosts,callBudget-initialCalls, (e as? StoryHttpFailure)?.status)
             throw e
         } finally { StoryHttpAttempts.unbind() }
     }
@@ -286,8 +294,9 @@ internal object SocialRouteGuard {
 }
 
 /** One extra temporary HTTP retry across the whole generation, never on quota or auth errors. */
-internal class SocialRecoveryBudget {
-    var used=0
+internal class SocialRecoveryBudget(initialUsed:Int=0) {
+    init { require(initialUsed in 0..1) }
+    var used=initialUsed
         private set
     fun takeRetry(status:Int,cancelled:Boolean):Boolean {
         if(cancelled || used!=0 || status !in setOf(500,502,503,504)) return false
@@ -415,6 +424,18 @@ internal class SocialPostJob(private val file:java.io.File) {
             row.put("resumeFrom",old.name).put("state","PLANNED")
             write(row)
         }
+    }
+    /** Reserve calls before network I/O; record POST attempts before bytes leave the client. */
+    @Synchronized fun recordBudget(calls:Int,posts:Long,retries:Int,fallback:Boolean,repair:Boolean) {
+        val row=read() ?: error("ไม่พบงาน")
+        require(calls in row.optInt("clientCallsLifetime")..7)
+        require(posts in row.optLong("httpPostsLifetime")..calls.toLong())
+        require(retries in row.optInt("retryUsed")..1)
+        require(!row.optBoolean("fallbackUsed") || fallback)
+        require(!row.optBoolean("repairUsed") || repair)
+        row.put("clientCallsLifetime",calls).put("httpPostsLifetime",posts)
+            .put("retryUsed",retries).put("fallbackUsed",fallback).put("repairUsed",repair)
+        write(row)
     }
     @Synchronized fun transition(state:SocialJobState,httpPosts:Long,clientCalls:Int,httpStatus:Int?=null) {
         val row=read() ?: error("ไม่พบงาน")
