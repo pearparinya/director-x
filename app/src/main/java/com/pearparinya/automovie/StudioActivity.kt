@@ -7141,7 +7141,9 @@ $context"""
             }
         }.start()
     }
-    private fun showSocialPost(post: JSONObject) {
+    private fun showSocialPost(source: JSONObject) {
+        val post=JSONObject(source.toString())
+        val fingerprint=SocialPostContract.contentFingerprint(post)
         val topic=post.optString("topic")
         val size=post.optInt("size")
         val dimensions=SocialPostContract.dimensions(size)
@@ -7174,7 +7176,9 @@ $context"""
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         label("ภาพโพสต์และแคปชั่น",true)
-        label(dimensions)
+        label(dimensions+" • โพสต์ "+fingerprint.take(12))
+        label("ข้อความบนภาพ",true)
+        label(post.optString("quote"))
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
             dialog.dismiss()
             chooseSocialImageApp(post,prompt)
@@ -7186,7 +7190,7 @@ $context"""
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
-            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนผู้ตรวจ: "+post.optInt("reviewScore")+"/100 (ไม่ใช่ยอดแชร์จริง)\n"+post.optString("reviewReason")
+            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนประเมินข้อความโดย AI: "+post.optInt("reviewScore")+"/100 (ยังไม่ได้ตรวจภาพจริงหรือยอดแชร์)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
@@ -7323,6 +7327,7 @@ $context"""
         }
     }
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
+        val fingerprint=SocialPostContract.contentFingerprint(post)
         val selected=runCatching {
             val key=prefs.getString(piaChannelMasterKey,"original").orEmpty()
             val master=piaMasterChoices().firstOrNull { it.first==key && it.second.isFile }?.second
@@ -7335,6 +7340,7 @@ $context"""
         val providers=imageProviderOptions(prefs.getString("image_provider","ChatGPT") ?: "ChatGPT")
         choiceMenu("ส่งสร้างภาพ • MASTER "+piaMasterLabel(selected.first),providers,onCancel={ showSocialPost(post) }) { index ->
             runCatching {
+                require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
                 require(prefs.getString(piaChannelMasterKey,"original")==selected.first) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
                 val master=selected.second
                 val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }

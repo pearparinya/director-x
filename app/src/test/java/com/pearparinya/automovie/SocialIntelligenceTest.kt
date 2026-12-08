@@ -29,14 +29,34 @@ class SocialIntelligenceTest {
         duplicate.getJSONArray("reviews").getJSONObject(1).put("index",0)
         assertTrue(runCatching { SocialReviewContract.approved(candidates(),duplicate) }.isFailure)
         val bad=reviews()
-        bad.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores").put("thai",16)
+        bad.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores").put("thai",21)
         assertTrue(runCatching { SocialReviewContract.approved(candidates(),bad) }.isFailure)
     }
     @Test fun lowThaiOrSenseCannotPass() {
         val review=reviews()
-        review.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores").put("thai",11)
+        review.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores").put("thai",17)
         val result=SocialReviewContract.approved(candidates(),review).getJSONArray("candidates")
         assertEquals("ทางเลือก 1",result.getJSONObject(0).getString("quote"))
+    }
+    @Test fun editorialV4RejectsWeakAlignmentEvenWithHighTotal() {
+        val review=reviews()
+        review.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores").put("alignment",8)
+        val result=SocialReviewContract.approved(candidates(),review).getJSONArray("candidates")
+        assertEquals("ทางเลือก 1",result.getJSONObject(0).getString("quote"))
+        assertEquals(100,SocialReviewContract.weights.values.sum())
+    }
+    @Test fun ownerMoneySweatComparisonRejected() {
+        val post=JSONObject().put("quote","เงินที่ได้มาง่าย มักจะหายไปเร็วกว่าเหงื่อที่หยด")
+            .put("caption","เห็นคุณค่าของเงินที่หามา")
+        assertTrue(SocialPostContract.editorialIssues(post).contains("การเปรียบเทียบไม่สมเหตุสมผล"))
+    }
+    @Test fun postFingerprintBindsImageAndCaptionButNotEngagement() {
+        val post=JSONObject().put("id","fixture").put("quote","ข้อความ").put("caption","แคปชั่น").put("size",0)
+        val original=SocialPostContract.contentFingerprint(post)
+        assertEquals(original,SocialPostContract.contentFingerprint(JSONObject(post.toString()).put("engagement",JSONObject())))
+        assertNotEquals(original,SocialPostContract.contentFingerprint(JSONObject(post.toString()).put("caption","เปลี่ยน")))
+        assertNotEquals(original,SocialPostContract.contentFingerprint(JSONObject(post.toString()).put("quote","เปลี่ยน")))
+        assertNotEquals(original,SocialPostContract.contentFingerprint(JSONObject(post.toString()).put("id","other")))
     }
     @Test fun roofMosquitoNetRejected() {
         val p=JSONObject().put("quote","นั่งกินข้าวที่มุ้งหลังคา").put("caption","อาหารเย็นที่บ้าน")
