@@ -181,7 +181,8 @@ internal class SocialIntelligence(private val context:Context,
         StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val prompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val basePrompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val prompt=IntelligenceAgentRoles.socialPrompt(basePrompt,false) { checkpoint?.load(it,healthKey(writer))!=null }
                 val resumed=checkpoint?.load(prompt,healthKey(writer))
                 if(resumed!=null) { resumedWriter=true; onStage("กู้คืนผลผู้สร้าง • ตรวจต่อโดยไม่เรียก Writer ซ้ำ") }
                 if(resumed==null) stage(SocialJobState.WRITER_RUNNING)
@@ -206,7 +207,8 @@ internal class SocialIntelligence(private val context:Context,
                     onRepaired={ checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.REPAIR_COMPLETED) },
                     review={ eligible ->
                         stage(SocialJobState.KOTLIN_VALIDATED)
-                        val reviewPrompt=SocialReviewContract.prompt(topic,eligible,previous)
+                        val baseReview=SocialReviewContract.prompt(topic,eligible,previous)
+                        val reviewPrompt=IntelligenceAgentRoles.socialPrompt(baseReview,true) { checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),it)!=null }
                         val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
                         if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
                         else {

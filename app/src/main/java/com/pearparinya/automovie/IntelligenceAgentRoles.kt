@@ -31,5 +31,13 @@ internal object IntelligenceAgentRoles {
         Role.DIALOGUE,Role.CHARACTER,Role.COSTUME,Role.CINEMATOGRAPHY,
         Role.IMAGE_PROMPT,Role.FLOW_PROMPT,Role.CONTINUITY,Role.QUALITY_REVIEWER)
 
+    fun social(review: Boolean): List<Role> = if(review)
+        listOf(Role.QUALITY_REVIEWER,Role.SOCIAL_CONTENT,Role.PRODUCT_CONTENT)
+    else listOf(Role.MASTER_DIRECTOR,Role.SOCIAL_CONTENT,Role.PRODUCT_CONTENT,Role.LEARNING)
+
+    /** Prefer a matching legacy checkpoint rather than invalidate accepted work after an upgrade. */
+    fun socialPrompt(base: String, review: Boolean, hasLegacy: (String)->Boolean): String =
+        if(hasLegacy(base)) base else base+"\n"+guidance(social(review))
+
     fun guidance(roles: List<Role>): String = roles.distinct().joinToString(" ") { it.direction }
 }
