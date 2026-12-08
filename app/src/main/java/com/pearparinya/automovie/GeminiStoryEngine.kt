@@ -455,8 +455,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val retryMarker=File(folder,"regenerate_EP%02d_%02d.json".format(i+1,start))
                 val recoveryOriginal = if (retryMarker.isFile) requireNotNull(GeminiStoryFiles.read(retryMarker).optJSONObject("original_scene") ?: legacyRecoveryScene(folder,i+1,start)) { "ไม่พบข้อมูลซีนเดิมที่ยืนยันได้สำหรับตรวจ Recovery" } else null
                 val recoveryHint=if(retryMarker.isFile) "\nOriginal scene (immutable story fields): "+recoveryOriginal+"\nFresh scene recovery ID: "+GeminiStoryFiles.read(retryMarker).getString("id")+". Repair only the requested invalid scene fields using the story outline and registered cast. Preserve existing characters, dialogue, events, scene numbers and continuity. Never rewrite an accepted scene or guess identities. If identity cannot be confirmed, do not substitute another actor." else ""
-                val historyLedger=StoryContinuityLedger.summarize(output,scenes)
-                val historyContext=StoryContinuityLedger.promptContext(historyLedger,past,previous,compact)
+                val historyContext=StoryContinuityLedger.generationContext(folder.absolutePath,
+                    planned.optString("synopsis")+" "+planned.optString("ending"),output,scenes,past,previous,compact)
                 val clockGuide = if (spec.optInt("story_clock_version") >= 1) StoryClock.instruction else ""
                 val powerEnabled = GenreCharacterNames.enabled(category,spec.optString("category_id"))
                 val weaponGuide = if (powerEnabled) "\nWEAPON EVENTS: Return weapon_events array in every scene (empty when unused). Each event has profile_id, owner_id, weapon, event (ACTIVATE, USE, DISMISS, KEEP). Use only registered human profile IDs and exact weapon names below. Never assign STAND ownership here. ACTIVATE before USE; preserve state across scenes and episodes. Registry: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } else ""

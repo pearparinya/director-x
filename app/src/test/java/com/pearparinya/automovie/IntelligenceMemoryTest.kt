@@ -2,6 +2,8 @@ package com.pearparinya.automovie
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 
 class IntelligenceMemoryTest {
     @Test fun scopeAndRanking() {
@@ -21,6 +23,19 @@ class IntelligenceMemoryTest {
         assertTrue(result.sumOf { it.text.length } <= 15)
         assertEquals(result.size, result.map { it.id }.distinct().size)
         assertTrue(IntelligenceMemory.retrieve("a", "red", rows, limit = 0).isEmpty())
+    }
+
+    @Test fun productionContextRecoversOmittedEvidenceWithoutReplacingRecentState() {
+        val earlier = JSONObject().put("scene",1).put("action","red jacket garden")
+        val later = JSONObject().put("scene",2).put("action","blue shoes "+ "x".repeat(100))
+        val episodes = JSONArray().put(JSONObject().put("ep",1).put("scenes",JSONArray().put(earlier)))
+        val current = JSONArray().put(later)
+        val context = StoryContinuityLedger.generationContext("project-a","red jacket",episodes,current,"past","recent state",true,80)
+        assertTrue(context.contains("red jacket garden"))
+        assertTrue(context.contains("recent state"))
+        assertTrue(context.contains("RETRIEVED EARLIER SCENE EVIDENCE"))
+        val full = StoryContinuityLedger.generationContext("project-a","red jacket",episodes,current,"past","recent state",true)
+        assertFalse(full.contains("RETRIEVED EARLIER SCENE EVIDENCE"))
     }
 
     @Test fun thaiExactWordRetrieval() {

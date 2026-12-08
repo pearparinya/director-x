@@ -34,9 +34,10 @@ internal object IntelligenceMemory {
         return buildList {
             for ((_, entry, _) in ranked) {
                 if (size >= limit || remaining <= 0) break
-                if (entry.text.length > remaining || !seen.add(entry.id)) continue
+                val cost = entry.text.length + if (isEmpty()) 0 else 1
+                if (cost > remaining || !seen.add(entry.id)) continue
                 add(entry)
-                remaining -= entry.text.length
+                remaining -= cost
             }
         }
     }
