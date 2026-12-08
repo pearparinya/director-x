@@ -76,58 +76,7 @@ jobs:
             adb logcat -d -s DirectorPromptMetrics:I '*:S' | tee director-prompt-metrics.txt
             grep -F 'mock baseline calls=' director-prompt-metrics.txt
             adb logcat -d -s SocialTransportMatrix:I '*:S' | tee social-transport-matrix.txt
-            test "$(grep -c ' PASS
-            bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm path com.pearparinya.automovie
-            python3 scripts/check_story_process_reopen.py
-            python3 scripts/check_social_process_reopen.py | tee social-process-reopen.txt
-      - name: Upload instrumentation reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: director-x-recovery-instrumentation
-          path: |
-            app/build/outputs/androidTest-results/connected/**
-            director-prompt-metrics.txt
-            social-transport-matrix.txt
-            social-production-e2e.txt
-            social-process-reopen.txt
-          if-no-files-found: error
-      - name: Publish test report summary
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "## Director X Android verification"
-            echo ""
-            echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Branch/ref: \`${GITHUB_REF_NAME}\`"
-            echo "- Unit test report: see uploaded artifact (when generated)."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload unit test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: director-x-unit-test-reports
-          path: |
-            app/build/test-results/testDebugUnitTest/**
-            app/build/reports/tests/testDebugUnitTest/**
-            social-pipeline-regression.txt
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Compile debug APK when requested
-        if: ${{ inputs.build_debug_apk }}
-        run: bash scripts/gradle_retry_429.sh --no-daemon --stacktrace assembleDebug
-      - name: Upload debug APK
-        if: ${{ inputs.build_debug_apk }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: director-x-debug-verification
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
- social-transport-matrix.txt)" -eq 60
+            test "$(grep -c ' PASS$' social-transport-matrix.txt)" -eq 60
             adb logcat -d -s SocialProductionE2E:I '*:S' | tee social-production-e2e.txt
             for scenario in retry fallback cancel quota; do
               grep -q "scenario=$scenario PASS" social-production-e2e.txt
@@ -146,6 +95,7 @@ jobs:
             app/build/outputs/androidTest-results/connected/**
             director-prompt-metrics.txt
             social-transport-matrix.txt
+            social-production-e2e.txt
             social-process-reopen.txt
           if-no-files-found: error
       - name: Publish test report summary
