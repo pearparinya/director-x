@@ -41,5 +41,10 @@
     "evidence": "fe9660e / Studio validation 47874478999 / instrumentation 146822362359: three FlowProductionPackTest assertions failed.",
     "fix": "2c1b3a42, 6829a353",
     "status": "Implementation committed; root-cause hypotheses and regression outcomes pending exact-head CI. Retain existing assertions."
+  },
+  {
+    "lesson": "High AI reviewer score is not evidence of natural Thai or actual rendered image alignment. Keep writer/reviewer at two requests on first-pass success, use stricter local and reviewer gates, and show quote with caption and post fingerprint.",
+    "evidence": "Owner screenshots 2026-12-08: 99/100 reviewer, 2 HTTP POST, father caption and separate money/sweat quote image; same-post provenance unconfirmed.",
+    "status": "V4 implementation and regression pending exact-head CI and real device acceptance."
   }
 ]

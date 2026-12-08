@@ -41,7 +41,7 @@ internal object SocialPostContract {
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
             เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
-            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค ไม่เกิน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
+            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค ไม่เกิน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
             ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
             ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
@@ -173,6 +173,7 @@ internal object SocialPostContract {
         val combined="$quote $caption"
         return buildList {
             if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
+            if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
             if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
             if(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) &&
                 (combined.contains("ผัก") || combined.contains("สัญญาณหัวเราะ"))) add("แนวคิดเปรียบเทียบไม่สัมพันธ์กัน")
@@ -259,6 +260,16 @@ internal object SocialPostContract {
             } catch(e:IllegalArgumentException) { failure=e }
         }
         throw failure ?: IllegalArgumentException("เนื้อหาไม่ผ่านเกณฑ์")
+    }
+    // Stable local fingerprint binds the visible caption and image instructions to one post.
+    fun contentFingerprint(post:JSONObject):String {
+        val payload=org.json.JSONArray(listOf("id","topic","size")+fields).let { keys ->
+            org.json.JSONArray().apply {
+                for(i in 0 until keys.length()) put(post.optString(keys.getString(i)))
+            }
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
     fun readyCaption(post: JSONObject): String {
         val raw=post.optString("caption")
