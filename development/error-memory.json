@@ -86,5 +86,10 @@
     "lesson": "Test actual production attempt logic with injected repair/review callbacks rather than a parallel mock pipeline. Distinguish scripted JSON responses from real HTTP transport and Android force-stop.",
     "evidence": "72dd88c CI 9/9, Android verification run 47999162521 unit and instrumentation success.",
     "status": "Shared SocialHybridAttempt extracted and scripted repair/malformed/cancellation tests added. Full HTTP transport and 100 distinct E2E scenarios remain pending."
+  },
+  {
+    "lesson": "Use existing debug-only Groq connection injection with real loopback HTTP server; compare server-observed POSTs against StoryHttpAttempts and verify exact HTTP status. Do not confuse provider-client tests with full social pipeline or signed-device acceptance.",
+    "evidence": "01a798b CI 9/9. Existing StoryClientFactory debugGroqConnection and story process reopen fixture.",
+    "status": "11 HTTP status cases added to Android StoryClientFactoryTest; execution and coverage of other providers, timeout, social process death and 100 E2E pending."
   }
 ]
