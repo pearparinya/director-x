@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Latest observed present-time character states, derived from saved scenes, never invented. */
 internal object IntelligenceWorldModel {
     data class State(val name: String, val master: String, val outfit: String, val location: String,
-                     val day: String, val time: String, val episode: Int, val scene: Int)
+                     val day: String, val time: String, val episode: Int, val scene: Int, val emotionalArc: String = "")
     fun latest(episodes: JSONArray, current: JSONArray, currentEpisode: Int): List<State> {
         val states = linkedMapOf<Pair<String,String>, State>()
         fun scan(rows: JSONArray, ep: Int) {
@@ -22,7 +22,7 @@ internal object IntelligenceWorldModel {
                     val key = UnifiedIntelligenceCore.characterKey(name) to master
                     states.remove(key)
                     states[key] = State(name, master, actor.optString("outfit"), row.optString("location"),
-                        row.optString("story_day"), row.optString("story_time"), ep, row.optInt("scene", i+1))
+                        row.optString("story_day"), row.optString("story_time"), ep, row.optInt("scene", i+1), actor.optJSONObject("performance")?.optString("emotional_arc").orEmpty())
                 }
             }
         }
@@ -43,7 +43,7 @@ internal object IntelligenceWorldModel {
             if (UnifiedIntelligenceCore.characterKey(state.name) in ambiguous) continue
             val line = JSONObject().put("name",state.name).put("master",state.master).put("outfit",state.outfit)
                 .put("location",state.location).put("day",state.day).put("time",state.time)
-                .put("ep",state.episode).put("scene",state.scene).toString()
+                .put("ep",state.episode).put("scene",state.scene).put("emotional_arc",state.emotionalArc).toString()
             val cost = line.length + if (lines.isEmpty()) 0 else 1
             if (cost > remaining) continue
             lines.add(line)
