@@ -7100,7 +7100,12 @@ $context"""
     }
     private fun runSocialPostGeneration(topic:String,size:Int,checkpoint:SocialWriterCheckpoint) {
         val brain=SocialIntelligence(this)
-        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
+        if(brain.routes().isEmpty()) {
+            AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
+                .setPositiveButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
+                .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
+            return
+        }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7151,10 +7156,19 @@ $context"""
                     val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
                     AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
                         .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
+                        .setNeutralButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
                         .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
                 }
             }
         }.start()
+    }
+    private fun runSocialOfflineRecovery(topic:String,size:Int) {
+        runCatching {
+            val post=SocialPostContract.offlineRecovery(topic,SocialPostContract.read(socialHistory))
+                .put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
+            SocialPostContract.save(socialHistory,post)
+            post
+        }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
     }
     private fun showSocialPost(source: JSONObject) {
         val post=JSONObject(source.toString())

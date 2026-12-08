@@ -51,5 +51,10 @@
     "lesson": "Temporary provider failure and deterministic caption length errors need separate recovery. Retry transient HTTP at most once for the whole generation, never quota; repair whole-sentence caption before reviewer, not after. Distinguish social status from story status.",
     "evidence": "Owner 7.21 screenshots: Gemini temporary error and caption >320; exact HTTP code not shown.",
     "status": "7.22 implementation and fixtures pending exact-head CI; persistent resume and live provider acceptance not yet verified."
+  },
+  {
+    "lesson": "7.22 real-device caption length failure after green CI: do not send invalid candidates to reviewer, do not repair when a valid alternative exists, separate hard semantic floors from soft rank, add production-seam fixture matrix, and offer explicit offline recovery.",
+    "evidence": "Owner screenshot 2026-12-08 11:09 ICT. Runtime payload unavailable; source permits overlength candidates to reach reviewer.",
+    "status": "7.23 V5 changes and 100 synthetic preflight/review/selection iterations added; exact-head CI, full device and live provider acceptance pending."
   }
 ]

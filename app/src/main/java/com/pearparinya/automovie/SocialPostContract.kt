@@ -41,7 +41,7 @@ internal object SocialPostContract {
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
             เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
-            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค ไม่เกิน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
+            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
             ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
             ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
@@ -218,7 +218,7 @@ internal object SocialPostContract {
                 require(seed==null || compact(seed.optString("quote"))!=compact(candidate.optString("quote"))) { "คำคมต้นแบบซ้ำ" }
                 val issues=editorialIssues(candidate)
                 require(issues.isEmpty()) { issues.joinToString(" / ") }
-                if(accepted.none { old -> isNearDuplicate(candidate,listOf(old)) || repeatsMeaning(candidate,listOf(old)) }) accepted.add(candidate)
+                accepted.add(candidate)
             } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
         }
         require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
@@ -309,6 +309,33 @@ internal object SocialPostContract {
         post.put("hashtags",hashtagPattern.findAll(ready).map { it.value }.joinToString(" "))
         if(repaired!=body) post.put("captionRepair","whole-sentence")
     }
+    fun captionBody(post:JSONObject):String = hashtagPattern.replace(post.optString("caption"),"").trim().replace(Regex("[ \\t]+")," ")
+    fun validCaption(post:JSONObject):Boolean = post.opt("caption") is String && captionBody(post).let { it.length in 5..320 && it.any { ch -> ch in '\u0E01'..'\u0E5B' } }
+    fun preReviewCandidates(candidates:org.json.JSONArray,previous:List<JSONObject>):org.json.JSONArray = org.json.JSONArray().apply {
+        for(i in 0 until candidates.length()) {
+            val raw=candidates.optJSONObject(i) ?: continue
+            val candidate=JSONObject(raw.toString())
+            if(!validCaption(candidate)) continue
+            if(runCatching {
+                finalizeCreative(candidate,previous)
+                require(!isNearDuplicate(candidate,previous) && !repeatsMeaning(candidate,previous))
+                require(editorialIssues(candidate).isEmpty())
+            }.isSuccess) put(candidate)
+        }
+    }
+    fun offlineRecovery(topic:String,previous:List<JSONObject>):JSONObject {
+        val group=seedGroups.getOrNull(shareCategories.indexOf(topic))
+        val legacy=group?.let { categories[it] } ?: topic
+        require(LocalSocialCaption.supports(legacy)) { "หัวข้อเฉพาะนี้ไม่มีคลัง Offline ตรงหมวด" }
+        val skipped=previous.toMutableList()
+        repeat(100) {
+            val row=LocalSocialCaption.generate(legacy,skipped)
+            if(runCatching { finalizeCreative(row,previous); require(validCaption(row)); require(editorialIssues(row).isEmpty()); require(!isNearDuplicate(row,previous) && !repeatsMeaning(row,previous)) }.isSuccess)
+                return row.put("engine","Kotlin").put("httpAttempts",0).put("offlineRecovery",true).put("qualityValidated",true)
+            skipped.add(row)
+        }
+        error("ไม่พบคำคม Offline ที่ผ่านเกณฑ์ในหมวดนี้")
+    }
     fun finalizeCreative(answer: JSONObject, previous: List<JSONObject>) {
         val direction=visualDirections[previous.size % visualDirections.size]
         if(repeatedGesture.containsMatchIn(answer.optString("pose"))) {
@@ -316,7 +343,7 @@ internal object SocialPostContract {
         }
         val caption=readyCaption(answer)
         val body=hashtagPattern.replace(caption,"").trim()
-        require(body.length in 5..320) { "แคปชั่นต้องกระชับ ไม่เกิน 320 ตัวอักษร" }
+        require(validCaption(answer)) { "แคปชั่นต้องเป็นภาษาไทย 5–320 ตัวอักษร" }
         answer.put("caption",body)
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)

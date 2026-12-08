@@ -11,6 +11,49 @@ class SocialIntelligenceTest {
         JSONObject().put("index",i).put("fatal",false).put("reason","เหตุผลเฉพาะทางเลือก $i")
             .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v) -> put(k,v) } })
     }))
+    @Test fun softScoreDoesNotOverrideHardGate() {
+        val review=reviews()
+        val scores=review.getJSONArray("reviews").getJSONObject(0).getJSONObject("scores")
+        scores.put("emotion",0).put("original",0)
+        val accepted=SocialReviewContract.approved(candidates(),review).getJSONArray("candidates")
+        assertTrue((0 until accepted.length()).any { accepted.getJSONObject(it).optString("quote")=="ทางเลือก 0" })
+    }
+    @Test fun productionPreReviewPipeline100SyntheticPosts() {
+        val caption="เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้"
+        fun fixture(body:String)=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption",body).put("hashtags","#ครอบครัว")
+        }
+        repeat(100) { i ->
+            val good=fixture(caption)
+            val bad=fixture("ข้อความยาว".repeat(60))
+            val rows=JSONArray().put(bad).put(good).put(JSONObject())
+            var calls=0
+            val approved=SocialHybridV5.reviewEligible(rows,emptyList()) { eligible ->
+                calls++
+                assertEquals(1,eligible.length())
+                assertTrue(SocialPostContract.validCaption(eligible.getJSONObject(0)))
+                JSONObject().put("reviews",JSONArray().put(JSONObject().put("index",0).put("fatal",false).put("reason","fixture "+i)
+                    .put("scores",JSONObject().apply { SocialReviewContract.weights.forEach { (k,v)->put(k,v) } })))
+            }
+            assertEquals(1,calls)
+            val selected=SocialPostContract.selectEditorialCandidate(approved,emptyList())
+            assertEquals(caption,selected.getString("caption"))
+            assertTrue(SocialPostContract.validCaption(selected))
+        }
+    }
+    @Test fun invalidCandidatesNeverCallReviewer() {
+        val invalid=JSONArray().put(JSONObject().put("caption","ข้อความยาว".repeat(60)))
+        val out=SocialHybridV5.reviewEligible(invalid,emptyList()) { error("invalid candidate reached reviewer") }
+        assertEquals(0,out.getJSONArray("candidates").getJSONObject(0).length())
+    }
+    @Test fun captionBoundariesAreConsistent() {
+        for(n in listOf(180,320,321,500)) {
+            val row=JSONObject().put("caption","ก".repeat(n))
+            assertEquals(n<=320,SocialPostContract.validCaption(row))
+        }
+    }
     @Test fun rejectsFatalEvenAtFullScore() {
         val review=reviews()
         review.getJSONArray("reviews").getJSONObject(0).put("fatal",true)
