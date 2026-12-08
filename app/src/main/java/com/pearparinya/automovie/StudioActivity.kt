@@ -291,6 +291,10 @@ class StudioActivity : AppCompatActivity() {
                 true
             }
         }
+        // ComponentDialog also receives dispatcher-based Back on modern Android.
+        dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
+        })
     }
 
     private fun bindDialogNavigation(dialog: AlertDialog, back: () -> Unit) {
@@ -305,9 +309,6 @@ class StudioActivity : AppCompatActivity() {
                 }
             }
         }
-        dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
-        })
     }
 
     private fun AlertDialog.Builder.showNavigationDirector(back: (() -> Unit)? = takeMenuBack()): AlertDialog {
@@ -534,14 +535,24 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
-            text="● Hybrid • Kotlin + AI • กำลังใช้งาน"; textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+            text=SocialIntelligence(this@StudioActivity).status(); textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
         })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
         })
+        var backRestored = false
+        fun restoreParentMenu() {
+            if (backRestored) return
+            backRestored = true
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!isFinishing && !isDestroyed) {
+                    if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+                }
+            }
+        }
         fun goBack() {
             dialog.dismiss()
-            if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+            restoreParentMenu()
         }
         panel.addView(TextView(this).apply {
             text = if (parentMenu != null && onCancel == null) "◀ ย้อนกลับ" else cancel
@@ -558,13 +569,17 @@ class StudioActivity : AppCompatActivity() {
                 setOnClickListener { dialog.dismiss(); render() }
             })
         }
-        dialog.setOnCancelListener {
-            if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
-        }
+        dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog)
+        // Avoid initial child focus moving the viewport after restoring its saved offset.
+        if (restoredScroll > 0) {
+            scroll.isFocusableInTouchMode = true
+            scroll.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        }
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(resources.displayMetrics.widthPixels - dp(24),-2)
+        if (restoredScroll > 0) scroll.requestFocus()
         panel.post {
             val maximum = (resources.displayMetrics.heightPixels * 0.85f).toInt()
             val available = maximum - (panel.height - scroll.height)
@@ -6964,10 +6979,11 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.shareCategories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์")) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI")) { index ->
             when(index) {
                 17 -> socialPostHistory()
                 18 -> socialPostStats()
+                19 -> socialBrainMenu()
                 15 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -6984,6 +7000,87 @@ $context"""
             }
         }
     }
+    private fun socialBrainMenu() {
+        val brain=SocialIntelligence(this)
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark"),onCancel={ socialPostMenu() }) { index ->
+            when(index) {
+                0,1 -> {
+                    val role=if(index==0) "writer" else "reviewer"
+                    val providers=StoryProvider.activeProviders
+                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label },onCancel={ socialBrainMenu() }) { choice ->
+                        brain.choose(role,if(choice==0) "auto" else providers[choice-1].id)
+                        socialBrainMenu()
+                    }
+                }
+                2 -> showMenuNotice(brain.status()+"\n"+brain.routes().joinToString("\n") { it.label()+" • "+brain.health(it) }) { socialBrainMenu() }
+                3 -> { brain.choose("writer","auto"); brain.choose("reviewer","auto"); socialBrainMenu() }
+                4,5 -> {
+                    val role=if(index==4) "writer" else "reviewer"
+                    val models=brain.routes().filter { brain.selection(role)=="auto" || it.provider.id==brain.selection(role) }.map { it.model }.distinct()
+                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models,onCancel={ socialBrainMenu() }) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
+                }
+                6 -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
+                7,8 -> socialBrainTest(index==8)
+                else -> socialBenchmarkResults()
+            }
+        }
+    }
+    private val socialBenchmarkDir get()=File(filesDir,"social_benchmark_1336").apply { mkdirs() }
+    private fun socialBrainTest(benchmark:Boolean) {
+        val brain=SocialIntelligence(this)
+        val routes=brain.routes()
+        if(routes.isEmpty()) return showMenuNotice("ยังไม่มี API ที่ตั้งค่าและอนุญาต") { socialBrainMenu() }
+        choiceMenu(if(benchmark) "Thai AI Benchmark" else "ทดสอบ API ราย Project",routes.map { it.label()+" • "+brain.health(it) },onCancel={ socialBrainMenu() }) { index ->
+            val route=routes[index]
+            AlertDialog.Builder(this).setTitle(route.label())
+                .setMessage("เรียก API จริงสูงสุด 1 คำขอ อาจมีค่าใช้จ่าย ไม่เผยแพร่โพสต์")
+                .setPositiveButton("ทดสอบ") { _,_ -> runSocialBrainTest(brain,route,benchmark) }
+                .setNegativeButton("ย้อนกลับ") { _,_ -> socialBrainMenu() }.showNavigationDirector { socialBrainMenu() }
+        }
+    }
+    private fun runSocialBrainTest(brain:SocialIntelligence,route:SocialIntelligence.Route,benchmark:Boolean) {
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val message=TextView(this).apply { text=route.label(); textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val dialog=AlertDialog.Builder(this).setTitle("กำลังทดสอบ API").setView(message)
+            .setNegativeButton("ยกเลิก",null).showNavigationDirector { socialBrainMenu() }
+        dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
+        Thread {
+            val result=runCatching {
+                if(benchmark) {
+                    val row=brain.benchmark(route,{ stopped.get() },active)
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    GeminiStoryFiles.write(File(socialBenchmarkDir,UUID.randomUUID().toString()+".json"),row)
+                    "บันทึกผลจริงแล้ว • รอประเมินโดยผู้ใช้"
+                } else brain.probe(route,{ stopped.get() },active)
+            }
+            runOnUiThread {
+                if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                showMenuNotice(result.getOrElse { "ทดสอบไม่สำเร็จ • ตรวจการตั้งค่าและโควตา" }) { if(benchmark) socialBenchmarkResults() else socialBrainMenu() }
+            }
+        }.start()
+    }
+    private fun socialBenchmarkResults() {
+        val rows=socialBenchmarkDir.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty()
+            .mapNotNull { file -> runCatching { file to GeminiStoryFiles.read(file) }.getOrNull() }
+        if(rows.isEmpty()) return showMenuNotice("ยังไม่มีผลทดสอบจริง") { socialBrainMenu() }
+        choiceMenu("ผล Thai AI Benchmark",rows.map { (_,row) -> row.optString("provider")+" • "+row.optString("model")+" • Project "+row.optInt("slot")+" • "+(if(row.has("humanScore")) row.optInt("humanScore").toString()+"/100" else "รอประเมิน") },onCancel={ socialBrainMenu() }) { index ->
+            val (file,row)=rows[index]
+            val samples=row.getJSONArray("samples")
+            val detail=SocialThaiBenchmark.topics.mapIndexed { i,topic -> topic+"\n"+samples.getString(i) }.joinToString("\n\n")
+            val input=EditText(this).apply { hint="คะแนนภาษาไทยและความคิดสร้างสรรค์ 0–100"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; if(row.has("humanScore")) setText(row.optInt("humanScore").toString()) }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\nเวลา "+row.optLong("elapsedMs")+" ms"; textSize=16f }); addView(input) }
+            val dialog=AlertDialog.Builder(this).setTitle("ประเมินผลด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
+                .setPositiveButton("บันทึกคะแนน",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialBenchmarkResults() }.showNavigationDirector { socialBenchmarkResults() }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val score=input.text.toString().toIntOrNull()
+                if(score==null || score !in 0..100) { input.error="กรอกคะแนน 0–100"; return@setOnClickListener }
+                runCatching { GeminiStoryFiles.write(file,row.put("humanScore",score).put("humanReview","manual")) }
+                    .onSuccess { dialog.dismiss(); socialBenchmarkResults() }.onFailure { input.error="บันทึกไม่สำเร็จ" }
+            }
+        }
+    }
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
@@ -6992,8 +7089,8 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
-        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
-            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
+        val brain=SocialIntelligence(this)
+        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา") { socialPostSize(topic) }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7014,7 +7111,7 @@ $context"""
         },LinearLayout.LayoutParams(dp(48),dp(48)))
         val stage=statusLabel("Kotlin กำลังวางแผน",16f,Color.WHITE)
         panel.addView(stage)
-        val elapsed=statusLabel(provider.label+" • 0 วินาที",14f,Color.WHITE)
+        val elapsed=statusLabel("0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
         val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
         panel.addView(Button(this).apply {
@@ -7025,20 +7122,15 @@ $context"""
         progress.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         val timer=object: Runnable { override fun run() {
             if(!progress.isShowing) return
-            elapsed.text=provider.label+" • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที"
+            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,1000)
         } }
         storyUiHandler.post(timer)
         Thread {
             val result=runCatching {
-                val schema=SocialPostContract.editorialSchema()
                 val previous=SocialPostContract.read(socialHistory)
-                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                active.set(client)
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
-                val answer=SocialPostContract.generateHybrid(topic,size,previous,{ stopped.get() }) { brief ->
-                    runOnUiThread { if(progress.isShowing) stage.text="AI กำลังสร้าง 3 ทางเลือก" }
-                    client.generate(brief,schema).also { runOnUiThread { if(progress.isShowing) stage.text="Kotlin กำลังคัดเลือกและตรวจคุณภาพ" } }
+                val answer=brain.generate(topic,size,previous,{ stopped.get() },active) { current ->
+                    runOnUiThread { if(progress.isShowing) stage.text=current }
                 }
                 answer.put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString()).also { if(!stopped.get()) SocialPostContract.save(socialHistory,it) }
             }
@@ -7094,6 +7186,7 @@ $context"""
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนผู้ตรวจ: "+post.optInt("reviewScore")+"/100 (ไม่ใช่ยอดแชร์จริง)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
@@ -7113,8 +7206,8 @@ $context"""
         }
     }
     private fun socialAuditResults() {
-        val posts=SocialPostContract.read(File(filesDir,"social_audit_1335")).sortedBy { it.optInt("auditIndex",-1) }
-        val report=SocialPostContract.auditReport(posts,1335)
+        val posts=SocialPostContract.read(File(filesDir,"social_audit_1336")).sortedBy { it.optInt("auditIndex",-1) }
+        val report=SocialPostContract.auditReport(posts,1336)
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
@@ -7122,7 +7215,7 @@ $context"""
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
-                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1335.json")
+                    val export=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/DIRECTOR-X-Live-Audit-1336.json")
                     check(export.parentFile!!.mkdirs())
                     export.writeText(report.toString(2),Charsets.UTF_8)
                     val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
@@ -7142,14 +7235,14 @@ $context"""
     }
     private fun confirmSocialAudit() {
         AlertDialog.Builder(this).setTitle("ทดสอบ Hybrid 100 โพสต์")
-            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 200 ครั้งและมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
+            .setMessage("ใช้ผู้ให้บริการ AI ที่ตั้งค่าไว้จริง อาจเรียกสร้างเนื้อหาสูงสุด 500 ครั้งต่อการทดสอบหนึ่งรอบ (รวม Fallback)และมีค่าใช้จ่าย เก็บผลแยกจากประวัติโพสต์ ไม่เผยแพร่โพสต์ สามารถยกเลิกหรือทำต่อได้")
             .setPositiveButton("เริ่ม / ทำต่อ") { _,_ -> runSocialAudit() }
             .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostStats() }.showNavigationDirector { socialPostStats() }
     }
     private fun runSocialAudit() {
-        val provider=StoryProvider.eligible(this).firstOrNull { it.hasKey(this) }
-            ?: return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
-        val directory=File(filesDir,"social_audit_1335").apply { mkdirs() }
+        val brain=SocialIntelligence(this)
+        if(brain.routes().isEmpty()) return showMenuNotice("ยังไม่ได้ตั้งค่า API สำหรับทดสอบ") { socialPostStats() }
+        val directory=File(filesDir,"social_audit_1336").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
@@ -7158,24 +7251,38 @@ $context"""
         dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         Thread {
             val outcome=runCatching {
-                val history=SocialPostContract.read(directory).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
-                val schema=SocialPostContract.editorialSchema()
-                val client=StoryClientFactory.create(provider,provider.key(this),provider.model(this),{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
-                active.set(client)
+                val saved=SocialPostContract.read(directory)
+                val history=SocialPostContract.acceptedAuditRows(saved,1336).sortedByDescending { it.optInt("auditIndex") }.toMutableList()
                 val done=history.map { it.optInt("auditIndex",-1) }.toSet()
+                // Retain invalid or duplicate originals for review; only accepted rows are resumed.
+                val acceptedIds=history.map { it.getString("id") }.toSet()
+                val rejected=saved.filter { it.getString("id") !in acceptedIds }
+                if(rejected.isNotEmpty()) {
+                    val archive=File(directory,"rejected").apply { check(isDirectory || mkdirs()) }
+                    rejected.forEach { row ->
+                        val source=File(directory,row.getString("id")+".json")
+                        if(source.exists()) {
+                            val target=File(archive,source.name)
+                            check(!target.exists() && source.renameTo(target)) { "เก็บผลตรวจเดิมไม่สำเร็จ" }
+                        }
+                    }
+                }
                 for(index in 0 until 100) {
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     if(index in done) continue
-                    val topic=SocialPostContract.shareCategories[index%15]
+                    val topic=SocialPostContract.shareCategories[index%SocialPostContract.shareCategories.size]
                     runOnUiThread { if(dialog.isShowing) message.text="ผ่าน "+history.size+"/100 • "+topic }
-                    val answer=SocialPostContract.generateHybrid(topic,index%2,history,{ stopped.get() }) { brief -> client.generate(brief,schema) }
+                    val answer=brain.generate(topic,index%2,history,{ stopped.get() },active) { current -> runOnUiThread { if(dialog.isShowing) message.text=current } }
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     answer.put("topic",topic).put("size",index%2).put("id",UUID.randomUUID().toString())
-                        .put("auditIndex",index).put("auditProvider",provider.label)
+                        .put("auditIndex",index).put("auditProvider",answer.optString("writerProvider"))
+                    check(SocialPostContract.acceptedAuditRows(listOf(answer),1336).size==1) { "หลักฐาน Live Audit ไม่ครบ" }
                     SocialPostContract.save(directory,answer)
                     history.add(0,answer)
                 }
-                history.size
+                val report=SocialPostContract.auditReport(SocialPostContract.read(directory),1336)
+                check(report.getBoolean("complete")) { "ผลตรวจรับ Live Audit ยังไม่ครบ" }
+                report.getInt("acceptedCount")
             }
             runOnUiThread {
                 if(stopped.get() || !dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
@@ -7188,13 +7295,13 @@ $context"""
     private fun editSocialEngagement(post:JSONObject) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
         val previous=post.optJSONObject("engagement")
-        val keys=listOf("reach","likes","shares","comments")
-        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น").mapIndexed { index, label ->
+        val keys=listOf("reach","likes","shares","comments","views","followers","revenueBaht","publishedAt")
+        val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น","ยอดวิว (ไม่บังคับ)","ผู้ติดตามใหม่ (ไม่บังคับ)","รายได้บาท (ไม่บังคับ)","วันเวลาเผยแพร่ (ไม่บังคับ)").mapIndexed { index, label ->
             panel.addView(TextView(this).apply { text=label; textSize=14f })
             EditText(this).apply {
-                inputType=android.text.InputType.TYPE_CLASS_NUMBER
+                inputType=when(index) { 6 -> android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; 7 -> android.text.InputType.TYPE_CLASS_TEXT; else -> android.text.InputType.TYPE_CLASS_NUMBER }
                 hint=label
-                if(previous?.has(keys[index])==true) setText(previous.optLong(keys[index]).toString())
+                if(previous?.has(keys[index])==true) setText(previous.optString(keys[index]))
                 panel.addView(this)
             }
         }
@@ -7204,8 +7311,11 @@ $context"""
             .showNavigationDirector { socialPostStats() }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             runCatching {
-                val values=fields.map { it.text.toString().toLongOrNull() ?: error("กรุณากรอกทุกช่องเป็นตัวเลข") }
+                val values=fields.take(4).map { it.text.toString().toLongOrNull() ?: error("กรุณากรอก 4 ช่องแรกเป็นตัวเลข") }
                 val updated=SocialPostContract.recordEngagement(JSONObject(post.toString()),values[0],values[1],values[2],values[3])
+                fun optionalLong(i:Int):Long?=fields[i].text.toString().trim().takeIf { it.isNotEmpty() }?.let { it.toLongOrNull() ?: error("ตัวเลขไม่ถูกต้อง") }
+                val revenue=fields[6].text.toString().trim().takeIf { it.isNotEmpty() }?.let { it.toDoubleOrNull() ?: error("รายได้ไม่ถูกต้อง") }
+                SocialEngagementLearning.extend(updated,optionalLong(4),optionalLong(5),revenue,fields[7].text.toString())
                 SocialPostContract.save(socialHistory,updated)
             }.onSuccess { dialog.dismiss(); socialPostStats() }.onFailure {
                 fields.first().error=it.message ?: "บันทึกไม่สำเร็จ"
@@ -10307,17 +10417,19 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             .setPositiveButton("ยืนยันและบันทึก",null)
             .setNegativeButton(if(back==null) "ใช้บทเดิม" else "◀ ย้อนกลับ",null)
             .create()
-        val backCallback=object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { dialog.cancel() }
+        dialog.setOnCancelListener {
+            // Explicit cancel and system Back share the same idempotent restoration.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!isFinishing && !isDestroyed) restoreParent()
+            }
         }
         dialog.setOnDismissListener {
-            backCallback.remove()
-            // Restore only after the old dialog has been dismissed, so its window cannot steal focus.
-            android.os.Handler(android.os.Looper.getMainLooper()).post { restoreParent() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!isFinishing && !isDestroyed) restoreParent()
+            }
         }
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         dialog.show()
-        dialog.onBackPressedDispatcher.addCallback(backCallback)
         installDialogBackKey(dialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

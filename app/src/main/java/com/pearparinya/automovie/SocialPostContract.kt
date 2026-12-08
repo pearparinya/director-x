@@ -165,7 +165,7 @@ internal object SocialPostContract {
         return available[(previous.size+attempt)%available.size]
     }
     // Local checks reject known bad phrasing; they are not a semantic model or a popularity forecast.
-    private val awkwardThai=Regex("มองดูนาฬิกาเองบ้าง|บทเรียนของชีวิตที่แท้จริง|ชีวิตคือบทเรียนของชีวิต|ความสุขคือพลังแห่งความสุข|หัวเราะจนฟ้าเต็ม|ชีวิตต้องมีมุ[กข]เป็นส่วนผสม")
+    private val awkwardThai=Regex("มุ้งหลังคา|มองดูนาฬิกาเองบ้าง|บทเรียนของชีวิตที่แท้จริง|ชีวิตคือบทเรียนของชีวิต|ความสุขคือพลังแห่งความสุข|หัวเราะจนฟ้าเต็ม|ชีวิตต้องมีมุ[กข]เป็นส่วนผสม")
     private val engagementBait=Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ")
     fun editorialIssues(post:JSONObject):List<String> {
         val quote=post.optString("quote").trim()
@@ -221,7 +221,7 @@ internal object SocialPostContract {
             } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
         }
         require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
-        return accepted.maxByOrNull { editorialScore(it) }!!.put("editorialCandidates",3)
+        return accepted.maxWithOrNull(compareBy<JSONObject> { it.optInt("reviewScore",0) }.thenBy { editorialScore(it) })!!.put("editorialCandidates",3)
             .put("editorialAccepted",accepted.size).put("editorialRevision",2)
     }
     fun generateHybrid(topic:String,size:Int,previous:List<JSONObject>,cancelled:()->Boolean,
@@ -293,21 +293,29 @@ internal object SocialPostContract {
         answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
         validateCreative(answer,previous)
     }
-    fun auditReport(posts:List<JSONObject>,targetBuild:Int=1334):JSONObject {
+    fun acceptedAuditRows(posts:List<JSONObject>,targetBuild:Int):List<JSONObject> {
         val valid=posts.filter { post ->
             val index=post.optInt("auditIndex",-1)
             index in 0 until 100 && post.optString("topic")==shareCategories[index%shareCategories.size] &&
                 post.optString("engine")=="Hybrid" && post.optBoolean("qualityValidated") &&
-                post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank()
+                post.optInt("creativeCalls") in 1..2 && post.optString("auditProvider").isNotBlank() &&
+                (targetBuild<1336 || (post.optString("reviewMode")=="separate-request" && post.optInt("reviewScore") in 90..100 &&
+                    post.optString("reviewReason").isNotBlank() && post.optString("writerModel").isNotBlank() &&
+                    post.optString("reviewerModel").isNotBlank() && post.optLong("httpAttempts") in 2L..5L &&
+                    post.optLong("processingMs",-1)>=0 && post.optString("writerProvider").isNotBlank() &&
+                    post.optString("reviewerProvider").isNotBlank() && (post.optString("writerProvider")!=post.optString("reviewerProvider") || post.optInt("writerSlot")!=post.optInt("reviewerSlot"))))
         }.sortedBy { it.optInt("auditIndex") }
-        val unique=valid.distinctBy { it.optInt("auditIndex") }
+        return valid.distinctBy { it.optInt("auditIndex") }
+    }
+    fun auditReport(posts:List<JSONObject>,targetBuild:Int=1334):JSONObject {
+        val unique=acceptedAuditRows(posts,targetBuild)
         val counts=JSONObject()
         shareCategories.forEach { topic -> counts.put(topic,unique.count { it.optString("topic")==topic }) }
         val entries=org.json.JSONArray()
         // Explicit allowlist: no API keys, account data, MASTER or internal paths.
         unique.forEach { post ->
             val row=JSONObject()
-            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","auditIndex","auditProvider")).forEach { key ->
+            (fields+listOf("topic","size","engine","qualityValidated","creativeCalls","creativeTheme","editorialScore","editorialCandidates","editorialAccepted","editorialRevision","reviewScore","reviewReason","writerProvider","writerModel","writerSlot","reviewerProvider","reviewerModel","reviewerSlot","httpAttempts","processingMs","fallbackUsed","reviewMode","auditIndex","auditProvider")).forEach { key ->
                 if(post.has(key)) row.put(key,post.get(key))
             }
             entries.put(row)

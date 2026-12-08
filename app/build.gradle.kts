@@ -12,8 +12,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1335
-        versionName = "7.19"
+        versionCode = 1336
+        versionName = "7.20"
     }
 
     sourceSets {
