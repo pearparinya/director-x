@@ -416,16 +416,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             val planned=eps.getJSONObject(i); val scenes=JSONArray()
             val returning = StoryContinuityLedger.returningCast(output, support,
                 spec.optJSONArray("master_catalog") ?: JSONArray(), planned.optString("synopsis"), category)
-            val priorRelations = linkedMapOf<Triple<String,String,String>,JSONObject>()
-            for (e in 0 until output.length()) {
-                val relations = output.getJSONObject(e).optJSONArray("character_relationships") ?: continue
-                for (r in 0 until relations.length()) {
-                    val fact = relations.getJSONObject(r)
-                    val key = Triple(fact.getString("subject_id"),fact.getString("relation"),fact.getString("object_id"))
-                    priorRelations[key] = JSONObject(fact.toString()).put("ep",output.getJSONObject(e).optInt("ep",e+1))
-                }
-            }
-            val relationshipContext = if (priorRelations.isEmpty()) "" else "\nEarlier episode relationship evidence: ${JSONArray(priorRelations.values.toList().takeLast(32))}"
+            val relationshipEvidence = IntelligenceRelationshipGraph.context(output,i+1,4000)
+            val relationshipContext = if (relationshipEvidence.isBlank()) "" else "\nEarlier episode relationship evidence (observations only; do not infer missing or current relationships):\n"+relationshipEvidence
             val returningContext = if (returning.length()==0) "" else
                 "\nVerified prior appearances. Reuse the exact identity when the script calls for this character. Prior appearance alone does not require a new appearance: $returning"
             var start=1
