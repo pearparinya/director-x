@@ -136,4 +136,21 @@ class ProductionPipelinePlannerTest {
         assertEquals(ProductionPipelinePlanner.Stage.DONE, p.next(true, listOf(videosReady.copy(finalOutputVerified = true))).stage)
     }
 
+    @Test fun resumedHybridSelectsExactPendingSceneAcrossEpisodes() {
+        val first = ProductionPipelinePlanner.Episode(1, listOf(1, 2), true, setOf(1, 2), setOf(1, 2), true)
+        val second = ProductionPipelinePlanner.Episode(2, listOf(1, 2, 3), true, setOf(1, 3), setOf(1))
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.IMAGE, 2, 2),
+            p.next(true, listOf(first, second)))
+        val imported = second.copy(imageIdsVerified = setOf(1, 2, 3))
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.VIDEO, 2, 2),
+            p.next(true, listOf(first, imported)))
+        val clips = imported.copy(videoIdsVerified = setOf(1, 2, 3))
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.FINAL_OUTPUT, 2),
+            p.next(true, listOf(first, clips)))
+        assertEquals(ProductionPipelinePlanner.Stage.DONE,
+            p.next(true, listOf(first, clips.copy(finalOutputVerified = true))).stage)
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.IMAGE, 2, 2),
+            p.next(true, listOf(first, clips.copy(imageIdsVerified = setOf(1, 3), finalOutputVerified = true))))
+    }
+
 }
