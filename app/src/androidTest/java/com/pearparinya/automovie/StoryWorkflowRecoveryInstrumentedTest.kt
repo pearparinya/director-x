@@ -1897,4 +1897,62 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun unifiedFlowValidationRejectsStaleAndCrossSceneRecords() {
+        androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val validate = activity.javaClass.getDeclaredMethod("validFlowPrompt", org.json.JSONObject::class.java, String::class.java, String::class.java).apply { isAccessible = true }
+                fun valid(record: org.json.JSONObject?): Boolean =
+                    validate.invoke(activity, record, "source-a", "EP01_SC001") as Boolean
+                val good = org.json.JSONObject().put("source_sha256", "source-a")
+                    .put("enhancement", "Preserve framing and use gentle camera motion.")
+                    .put("api_provider", "fixture").put("updated_at_ms", 1L).put("scene_id", "EP01_SC001")
+                fun copy() = org.json.JSONObject(good.toString())
+                assertTrue(valid(good))
+                assertFalse(valid(null))
+                assertFalse(valid(copy().put("source_sha256", "source-b")))
+                assertFalse(valid(copy().put("scene_id", "EP01_SC002")))
+                assertFalse(valid(copy().put("api_provider", "")))
+                assertFalse(valid(copy().put("updated_at_ms", 0L)))
+                assertFalse(valid(copy().put("enhancement", " ".repeat(40))))
+                val legacy = copy().apply { remove("scene_id") }
+                assertTrue("Preserve compatible legacy prompt", valid(legacy))
+            }
+        }
+    }
+
+    @Test fun productionPromptConcurrentReadersAndWritersSeeCompleteRecords() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "prompt-concurrency-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val file = java.io.File(folder, "prompt.json")
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                lateinit var activity: StudioActivity
+                scenario.onActivity { activity = it }
+                val write = activity.javaClass.getDeclaredMethod("writeProductionPrompt", java.io.File::class.java, org.json.JSONObject::class.java).apply { isAccessible = true }
+                val read = activity.javaClass.getDeclaredMethod("readProductionPrompt", java.io.File::class.java).apply { isAccessible = true }
+                fun record(n: Int) = org.json.JSONObject().put("n", n).put("payload", n.toString().repeat(1000))
+                write.invoke(activity, file, record(0))
+                val start = java.util.concurrent.CountDownLatch(1)
+                val tasks = (1..3).map { worker ->
+                    pool.submit {
+                        check(start.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        repeat(15) { i ->
+                            if (worker < 3) write.invoke(activity, file, record(worker * 100 + i))
+                            else {
+                                val saved = read.invoke(activity, file) as org.json.JSONObject
+                                assertEquals(saved.getInt("n").toString().repeat(1000), saved.getString("payload"))
+                            }
+                        }
+                    }
+                }
+                start.countDown()
+                tasks.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+        } finally {
+            pool.shutdownNow()
+            folder.deleteRecursively()
+        }
+    }
+
 }
