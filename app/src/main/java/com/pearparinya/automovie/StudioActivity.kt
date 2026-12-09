@@ -5553,8 +5553,17 @@ $context"""
             .setNegativeButton("ย่อหน้าต่าง",null).showDirector()
         val refresh = object : Runnable {
             override fun run() {
-                if (!dialog.isShowing) return
-                if (job.projectId != project.name || isDestroyed || isFinishing) { dialog.dismiss(); return }
+                // A posted refresh can outlive the Activity or its dialog window.
+                // Do not dismiss a window already removed by Activity teardown.
+                if (isDestroyed || isFinishing || !dialog.isShowing || !panel.isAttachedToWindow) {
+                    panel.removeCallbacks(this)
+                    return
+                }
+                if (job.projectId != project.name) {
+                    panel.removeCallbacks(this)
+                    dialog.dismiss()
+                    return
+                }
                 val finished = job.ended >= 0
                 heading.text = if (!finished) "กำลังทำงาน" else if (job.done == job.total) "พร้อมใช้งานทั้งหมด" else if (job.done == 0) "ประมวลผลไม่สำเร็จ" else "พร้อมใช้งานบางส่วน"
                 bar.progress = job.done
