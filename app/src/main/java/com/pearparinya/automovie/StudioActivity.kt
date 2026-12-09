@@ -5472,9 +5472,9 @@ $context"""
         return entries
     }
 
-    private fun verifiedImagePromptCount(entries: List<Pair<Int,SimpleProductionCommands.Task>>): Int =
+    private fun verifiedImagePromptCount(entries: List<Pair<Int,SimpleProductionCommands.Task>>, folder: File = project): Int =
         entries.count { (ep,task) ->
-            val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+            val file=File(folder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
             val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
             record?.optString("source_sha256")==promptHash(task.command) &&
                 (record?.optString("enhancement")?.length ?: 0) in 25..700
@@ -5638,7 +5638,8 @@ $context"""
         val batchFolder=project
         val projectId=batchFolder.name
         val snapshot=story.toString()
-        fun current(): Boolean = !isFinishing && !isDestroyed && project == batchFolder && plan === story && story.toString() == snapshot
+        val context = ProductionBatchContext(batchFolder, story, snapshot)
+        fun current(): Boolean = context.isCurrent(project, plan, story.toString(), !isFinishing && !isDestroyed)
         imageBatchProject=projectId; imageFailures=0
         aiPromptRunning=true; aiPromptDone=verifiedImagePromptCount(entries); aiPromptTotal=entries.size
         aiPromptStart=android.os.SystemClock.elapsedRealtime()
@@ -5717,10 +5718,10 @@ $context"""
                 if(failures > imageFailures) failedItems.add(task.id)
                 imageFailures=failures
                 aiApiAttempts++
-                aiPromptDone=verifiedImagePromptCount(entries)
+                aiPromptDone=verifiedImagePromptCount(entries, batchFolder)
                 job.done=aiPromptDone
             }
-            val verified=runCatching { verifiedImagePromptCount(entries) }.getOrDefault(0)
+            val verified=runCatching { verifiedImagePromptCount(entries, batchFolder) }.getOrDefault(0)
             val complete=failures==0 && verified==entries.size &&
                 current()
             aiPromptApi=if(complete) "สำเร็จ • ตรวจผ่าน" else "ยังไม่ครบ • ผ่าน $verified/"+entries.size
@@ -7630,7 +7631,8 @@ $context"""
         val projectId=batchFolder.name
         val batchStory=plan
         val snapshot=batchStory?.toString()
-        fun current(): Boolean = !isFinishing && !isDestroyed && project == batchFolder && plan === batchStory && batchStory?.toString() == snapshot
+        val context = ProductionBatchContext(batchFolder, batchStory, snapshot)
+        fun current(): Boolean = context.isCurrent(project, plan, batchStory?.toString(), !isFinishing && !isDestroyed)
         val originals=scenes.map { scene ->
             runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
         }
