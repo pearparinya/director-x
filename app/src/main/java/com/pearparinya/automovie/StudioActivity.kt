@@ -966,7 +966,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val age=EditText(this).apply { hint="อายุสมมติ 0–1,000 ปี"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; panel.addView(this) }
             val face=EditText(this).apply { hint="ลักษณะใบหน้าและทรงผมใหม่ (ไทยหรืออังกฤษ)"; panel.addView(this) }
             val styling=EditText(this).apply { hint="สีผิวและเสื้อผ้า (ไทยหรืออังกฤษ)"; panel.addView(this) }
-            panel.addView(TextView(this).apply { text="1. ส่งคำสั่งพร้อมแม่แบบไปสร้างใน ChatGPT หรือ Gemini\n2. ตรวจภาพจริง แล้วกลับมาเลือก นำเข้าภาพเพื่อบันทึก" })
+            panel.addView(TextView(this).apply { text="1. ส่งคำสั่งพร้อมแม่แบบไปสร้างใน ChatGPT\n2. ตรวจภาพจริง แล้วกลับมาเลือก นำเข้าภาพเพื่อบันทึก" })
             val dialog=AlertDialog.Builder(this).setTitle("สร้างตัวละครจากแม่แบบ ${index+1}").setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("ส่งคำสั่งสร้างภาพ",null).setNeutralButton("นำเข้าภาพที่ตรวจแล้ว",null).setNegativeButton("ปิด",null).showNavigationDirector()
             fun profile(): JSONObject? {
@@ -3537,21 +3537,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             return
         }
         val orderedCommand=if(bodyOnly || lockedMasterDigests != null) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
-        val preferred=prefs.getString("image_provider","ChatGPT") ?: "ChatGPT"
-        val providers=imageProviderOptions(preferred)
-        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + if (lockedMasterDigests == null) listOf("คัดลอกคำสั่ง • แนบ MASTER เอง") else emptyList()
-        choiceMenu("สร้างภาพด้วยแอปไหน",choices) { selected ->
-            if(selected==providers.size) {
-                copyCommand(orderedCommand)
-                notice("คัดลอกแล้ว • แนบภาพตัวละครตามลำดับในคำสั่งก่อนสร้าง")
-            } else {
-                val provider=providers[selected]
-                prefs.edit().putString("image_provider",provider).apply()
-                shareText(orderedCommand,includeMasters=false,referenceImages=references,destinationLabel=provider,imagePackage=true,referenceLabels=referenceLabels,twoCovers=twoCovers,bodyOnly=bodyOnly,wardrobeBatch=wardrobeBatch,referenceDigests=referenceDigests)
-            }
-        }
+        prefs.edit().putString("image_provider","ChatGPT").apply()
+        shareText(orderedCommand,includeMasters=false,referenceImages=references,destinationLabel="ChatGPT",imagePackage=true,referenceLabels=referenceLabels,twoCovers=twoCovers,bodyOnly=bodyOnly,wardrobeBatch=wardrobeBatch,referenceDigests=referenceDigests)
     }
     private fun shareText(inputText: String, lockCreation: Boolean = false, useNewMasters: Boolean = plan?.optString("character_mode") == "new", includeMasters: Boolean = true, selectedMasterKeys: List<String>? = null, referenceImages: List<Pair<String, File>> = emptyList(), destinationLabel: String = "ChatGPT", imagePackage: Boolean = false, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, referenceDigests: Map<String,String> = emptyMap()) {
+        if (imagePackage && destinationLabel != "ChatGPT") { notice("การสร้างภาพรองรับ ChatGPT เท่านั้น"); return }
         var text = if (lockCreation && !inputText.contains("ค่าตั้งต้นผู้ใช้ (ใช้แทนค่าตัวอย่าง)")) inputText + "\nค่าตั้งต้นผู้ใช้ (ใช้แทนค่าตัวอย่าง): EP=${prefs.getString("plan_episodes", "").orEmpty().ifBlank { "AI ประเมิน" }} ฉาก/EP=${prefs.getString("plan_scenes", "").orEmpty().ifBlank { "AI ประเมิน" }} เวลา=${prefs.getString("plan_duration", "8")} วินาที สัดส่วน=${"9:16"} กำหนด duration_seconds และ aspect_ratio ใน story.json และคำสั่งทุกฉากตามนี้" else inputText
         if (imagePackage && !bodyOnly && !wardrobeBatch && !text.contains(SimpleProductionCommands.faceOnlyMarker) && !text.contains(BodyReferencePolicy.imageIdentityLock)) text += "\n\n" + BodyReferencePolicy.imageIdentityLock
         if (imagePackage && !bodyOnly && !wardrobeBatch && !text.contains(ImagePromptPolicy.skinTone)) text += "\n\n" + ImagePromptPolicy.skinTone
@@ -3645,6 +3635,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     opened = true; break
                 } catch (_: android.content.ActivityNotFoundException) { }
                   catch (_: SecurityException) { }
+            }
+            if (!opened && imagePackage) {
+                pendingReceipt = null
+                notice("ไม่สามารถเปิด ChatGPT กรุณาตรวจการติดตั้งแอป แล้วส่งภาพใหม่")
+                return
             }
             if (!opened) {
                 try {
@@ -5455,7 +5450,7 @@ $context"""
         }
     }
     private fun productionTaskType(story: JSONObject,number: Int) {
-        choiceMenu("EP.$number • เปิดหรือแก้เฉพาะรายการ",listOf("รูปและปก ChatGPT / Gemini","วิดีโอ Flow")) { productionTaskDeck(story,number,it==0) }
+        choiceMenu("EP.$number • เปิดหรือแก้เฉพาะรายการ",listOf("รูปและปก ChatGPT","วิดีโอ Flow")) { productionTaskDeck(story,number,it==0) }
     }
     private fun returnToImageList(): Boolean {
         val story=plan ?: return false
@@ -7414,8 +7409,7 @@ $context"""
             require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER อ่านไม่ได้" }
             Triple(key,master,MasterLibrary.digest(master.readBytes()))
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
-        val providers=imageProviderOptions(prefs.getString("image_provider","ChatGPT") ?: "ChatGPT")
-        choiceMenu("ส่งสร้างภาพ • MASTER "+piaMasterLabel(selected.first),providers,onCancel={ showSocialPost(post) }) { index ->
+        run {
             runCatching {
                 require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
                 require(prefs.getString(piaChannelMasterKey,"original")==selected.first) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
@@ -7427,9 +7421,9 @@ $context"""
                 out.parentFile!!.mkdirs()
                 ReferenceSnapshot.copyVerified(master,out,selected.third)
                 val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
-                val provider=providers[index]
-                val intent=if(provider=="Gemini") buildGeminiImageShareIntent(prompt,arrayListOf(uri)) else buildChatShareIntent(prompt,arrayListOf(uri))
-                val targets=if(provider=="Gemini") listOf("com.google.android.apps.bard") else listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
+                val provider="ChatGPT"
+                val intent=buildChatShareIntent(prompt,arrayListOf(uri))
+                val targets=listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
                 var opened=false
                 for(target in targets) {
                     try {
