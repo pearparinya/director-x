@@ -5495,10 +5495,18 @@ $context"""
         java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
+    private fun validImagePrompt(record: JSONObject?, sourceHash: String, taskId: String): Boolean =
+        record != null && record.optString("source_sha256") == sourceHash &&
+            record.optString("enhancement").trim().length in 25..700 &&
+            listOf("wardrobe","outfit","shoe","master id","reference image","additional person").none {
+                record.optString("enhancement").contains(it,true)
+            } &&
+            (!record.has("task_id") || record.optString("task_id") == taskId)
+
     private fun refinedImageCommand(ep: Int, task: SimpleProductionCommands.Task): String {
         val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
         val record=runCatching { readProductionPrompt(file) }.getOrNull()
-        val addition=record?.takeIf { it.optString("source_sha256")==promptHash(task.command) }
+        val addition=record?.takeIf { validImagePrompt(it, promptHash(task.command), task.id) }
             ?.optString("enhancement").orEmpty()
         return SimpleProductionCommands.withCameraNote(task.command, addition)
     }
@@ -5524,8 +5532,7 @@ $context"""
         entries.count { (ep,task) ->
             val file=File(folder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
             val record=runCatching { readProductionPrompt(file) }.getOrNull()
-            record?.optString("source_sha256")==promptHash(task.command) &&
-                (record?.optString("enhancement")?.length ?: 0) in 25..700
+            validImagePrompt(record, promptHash(task.command), task.id)
         }
 
     private data class ApiPromptAudit(val verified: Int, val total: Int, val provider: String, val lastUpdated: Long, val legacyCount: Int) {
@@ -5553,8 +5560,7 @@ $context"""
         for((ep,task) in entries) {
             val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
             val record=runCatching { readProductionPrompt(file) }.getOrNull() ?: continue
-            if(record.optString("source_sha256")!=promptHash(task.command) ||
-                record.optString("enhancement").length !in 25..700) continue
+            if(!validImagePrompt(record, promptHash(task.command), task.id)) continue
             verified++
             val timestamp=record.optLong("updated_at_ms",0L)
             val provider=record.optString("api_provider")
@@ -5727,8 +5733,7 @@ $context"""
                 if(!current()) break
                 val previous=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
                 val existing=runCatching { readProductionPrompt(previous) }.getOrNull()
-                if(existing?.optString("source_sha256")==promptHash(task.command) &&
-                    (existing?.optString("enhancement")?.length ?: 0) in 25..700) continue
+                if(validImagePrompt(existing, promptHash(task.command), task.id)) continue
                 if(!current()) {
                     aiPromptKotlin="หยุด: ข้อมูลเรื่องเปลี่ยน"; break
                 }
@@ -5762,7 +5767,7 @@ $context"""
                 } else {
                     aiPromptKotlin="ตรวจและบันทึก "+task.id
                     val file=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-                    val record=JSONObject().put("source_sha256",promptHash(task.command))
+                    val record=JSONObject().put("source_sha256",promptHash(task.command)).put("task_id",task.id)
                         .put("enhancement",addition)
                         .put("api_provider",successfulProvider)
                         .put("updated_at_ms",System.currentTimeMillis())
