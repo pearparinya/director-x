@@ -4708,12 +4708,20 @@ $context"""
             .setNegativeButton("ปิด",null).showNavigationDirector()
     }
 
+    private fun intelligentHybridEnabled(): Boolean = runCatching {
+        GeminiStoryFiles.read(File(project,"gemini_job/spec.json")).optBoolean("intelligent_hybrid")
+    }.getOrDefault(false)
+
     private fun phaseOneWorkflowStatus(story: JSONObject) {
+        val hybrid = intelligentHybridEnabled()
+        val allScenes = if (hybrid) runCatching { rows(story) }.getOrDefault(emptyList()) else emptyList()
         val eps=story.optJSONArray("episodes")
         val total=eps?.length() ?: 0
         val saved=(0 until total).count { index ->
             val ep=eps?.optJSONObject(index)?.optInt("ep",0) ?: 0
-            ep>0 && verifiedFlowFile(ep)
+            val ids = eps?.optJSONObject(index)?.optJSONArray("scenes")
+            val sceneIds = (0 until (ids?.length() ?: 0)).map { ids?.optJSONObject(it)?.optInt("scene",0) ?: 0 }
+            verifiedProductionFlow(ep, sceneIds, hybrid, allScenes)
         }
         var imageTotal=0
         var imageCompleted=0
@@ -4765,7 +4773,6 @@ $context"""
                 "หมายเหตุ: FINAL OUTPUT ตรวจสอบไฟล์และ Fingerprint จริง")
             .setPositiveButton("▶ ทำงานต่อทันที") { _,_ ->
                 if(issues.isNotEmpty() || invalidSceneLists>0) productionCheckMenu(story)
-                else if(saved<total) autoFlowAllEpisodes(story, autoContinue = true)
                 else continueFlowOneTap(story)
             }
             .setNegativeButton("ปิด",null).showNavigationDirector()
@@ -4790,10 +4797,17 @@ $context"""
             saved.optString("api_provider").isNotBlank() && saved.optLong("updated_at_ms")>0L
     }.getOrDefault(false)
 
+    private fun verifiedProductionFlow(episode: Int, ids: List<Int>, hybrid: Boolean, scenes: List<JSONObject>): Boolean {
+        if (episode <= 0) return false
+        if (!hybrid) return verifiedFlowFile(episode)
+        val matching = scenes.filter { it.optInt("ep") == episode }
+        return ProductionPipelinePlanner.hybridFlowVerified(ids, matching.map { it.optInt("scene",0) to verifiedHybridFlow(it) })
+    }
+
     private fun continueFlowOneTap(story: JSONObject) {
         prefs.edit().putString("production_resume_project", project.name).apply()
         val episodes = story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
-        val hybrid=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")).optBoolean("intelligent_hybrid") }.getOrDefault(false)
+        val hybrid=intelligentHybridEnabled()
         val allScenes=runCatching { rows(story) }.getOrElse { return productionCheckMenu(story) }
         val snapshot = (0 until episodes.length()).map { index ->
             val ep = episodes.optJSONObject(index)
@@ -4803,7 +4817,7 @@ $context"""
                 scenes?.optJSONObject(i)?.optInt("scene",0) ?: 0
             }
             ProductionPipelinePlanner.Episode(number,ids,
-                number>0 && if(hybrid) ids.isNotEmpty() && allScenes.filter { it.optInt("ep")==number }.let { it.size==ids.size && it.all(::verifiedHybridFlow) } else verifiedFlowFile(number),
+                verifiedProductionFlow(number, ids, hybrid, allScenes),
                 ids.filter { number>0 && it>0 && verifiedSceneImage(number,it) }.toSet(),
                 ids.filter { number>0 && it>0 && verifiedSceneVideo(number,it) }.toSet(),
                 number>0 && verifiedFinalOutput(number))
