@@ -7631,15 +7631,6 @@ $context"""
 
     private fun startFlowAiBatch(scenes: List<JSONObject>, onComplete: (() -> Unit)? = null, direct: Boolean = false) {
         if(flowAiBatchRunning) { notice("Flow AI กำลังปรับปรุงอยู่ • โปรดรอให้เสร็จ"); return }
-        val providers=orderedFlowProviders()
-        if(providers.isEmpty()) {
-            if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
-            AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
-                .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
-                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
-                .setNegativeButton("กลับ",null).showNavigationDirector()
-            return
-        }
         if(scenes.isEmpty()) { notice("ไม่พบฉากสำหรับปรับปรุง"); return }
         val batchFolder=project
         val projectId=batchFolder.name
@@ -7668,6 +7659,10 @@ $context"""
             else choiceMenu("เปิดคำสั่ง Flow",scenes.map { key(it) }) { openFlowAiSceneDirect(scenes[it]) }
         }
         if(pending.isEmpty()) {
+            if(validIndices.size != scenes.size) {
+                notice("คำสั่ง Flow ยังไม่ครบ • ตรวจข้อมูลฉากที่ไม่ผ่านก่อนทำงานต่อ")
+                return
+            }
             if(direct) {
                 if(validIndices.size == scenes.size && current() && onComplete != null) onComplete()
                 else notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
@@ -7677,6 +7672,15 @@ $context"""
                 .setMessage("พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
                 .setPositiveButton("เปิดคำสั่ง Flow") { _,_ -> results() }
                 .setNegativeButton("ปิด",null).showDirector()
+            return
+        }
+        val providers=orderedFlowProviders()
+        if(providers.isEmpty()) {
+            if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
+            AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
+                .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
+                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
+                .setNegativeButton("กลับ",null).showNavigationDirector()
             return
         }
         fun launchBatch() {
@@ -10873,7 +10877,9 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     }
     private fun resumeScene() {
         val p = plan ?: return notice("สร้างหรือนำเข้าบทก่อนครับ")
+        if (intelligentHybridEnabled()) { continueFlowOneTap(p); return }
         val scenes = rows(p)
+        if (scenes.isEmpty()) return notice("ยังไม่มีฉากสำหรับทำงานต่อ")
         val last = prefs.getString("last_scene_${project.name}",null) ?: File(project,"last_scene.txt").takeIf { it.exists() }?.readText().orEmpty()
         sceneMenu(scenes.firstOrNull { key(it) == last } ?: scenes.firstOrNull { !image(it).exists() } ?: scenes.first())
     }
