@@ -58,3 +58,13 @@ internal class ProductionContinuationGate {
         return true
     }
 }
+
+/** An API batch is valid only for the original project, story instance and source snapshot. */
+internal class ProductionBatchContext(
+    private val folder: java.io.File,
+    private val story: Any?,
+    private val snapshot: String?
+) {
+    fun isCurrent(activeFolder: java.io.File, activeStory: Any?, activeSnapshot: String?, activityAlive: Boolean): Boolean =
+        activityAlive && folder == activeFolder && story === activeStory && snapshot == activeSnapshot
+}
