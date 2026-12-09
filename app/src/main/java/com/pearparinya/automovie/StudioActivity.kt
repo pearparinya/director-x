@@ -140,11 +140,11 @@ class StudioActivity : AppCompatActivity() {
                 val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
                 prefs.getString("pending_kotlin_draft",null)?.let { edit.remove(it) }
                 if(edit.commit()) {
-                    pendingStoryPanel?.dismiss(); render()
+                    closePendingStoryWindow(); render()
                     val spec=runCatching { GeminiStoryFiles.read(File(target,"gemini_job/spec.json")) }.getOrNull()
                     if(spec?.optBoolean("intelligent_hybrid")==true) {
                         root.post {
-                            if(!isFinishing && !isDestroyed && project.name==id && !GeminiStoryService.running) {
+                            if(pendingStoryWindowActive && root.isAttachedToWindow && !isFinishing && !isDestroyed && project.name==id && !GeminiStoryService.running) {
                                 plan?.let { continueFlowOneTap(it) }
                             }
                         }
@@ -161,7 +161,7 @@ class StudioActivity : AppCompatActivity() {
         if(waiting) return
         if(valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true && state!="complete") return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
-            { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
+            { closePendingStoryWindow(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
     }
     private fun refreshPendingControls(dialog: AlertDialog, status: JSONObject?, alive: Boolean) {
         val age=System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)
@@ -172,8 +172,21 @@ class StudioActivity : AppCompatActivity() {
         dialog.getButton(-2)?.apply { isEnabled=alive; visibility=if(alive) android.view.View.VISIBLE else android.view.View.GONE }
     }
     private var pendingStoryPanel: AlertDialog? = null
+    private var pendingStoryWindowActive=false
+    private fun closePendingStoryWindow() {
+        val dialog=pendingStoryPanel ?: return
+        pendingStoryPanel=null
+        geminiLiveDialog=null
+        dialog.setOnDismissListener(null)
+        if(::root.isInitialized) root.visibility=android.view.View.VISIBLE
+        // WindowManager may already have removed the decor during configuration change.
+        try { if(dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow==true) dialog.dismiss() }
+        catch(e: IllegalArgumentException) {
+            if(e.message?.contains("not attached to window manager")!=true) throw e
+        }
+    }
     private fun showPendingStoryProgress() {
-        if(isFinishing || isDestroyed || !root.isAttachedToWindow) return
+        if(!pendingStoryWindowActive || isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
         val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
@@ -2592,6 +2605,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     override fun onResume() {
         super.onResume()
+        pendingStoryWindowActive=true
         pendingStoryShare=null
         pendingReceipt=null
         val receiptPath=prefs.getString("gemini_receipt_pending",null)
@@ -2620,11 +2634,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         storyUiHandler.removeCallbacks(storyPoll)
         // Release the Activity-owned progress window before its decor is detached.
         // The durable pending project and foreground service remain untouched.
-        pendingStoryPanel?.let { dialog ->
-            pendingStoryPanel=null
-            if(dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow==true) dialog.dismiss()
-        }
-        geminiLiveDialog=null
+        pendingStoryWindowActive=false
+        closePendingStoryWindow()
         super.onPause()
     }
     private fun rows(p: JSONObject): List<JSONObject> {
