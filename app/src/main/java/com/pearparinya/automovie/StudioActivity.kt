@@ -5011,19 +5011,25 @@ $context"""
     }
 
     private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }, hybridOnly: Boolean = false) {
+        val openedProject = project.name
+        fun current(): Boolean = !isFinishing && !isDestroyed && project.name == openedProject && plan === story
+        if (!current()) return
+        val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.2f
         var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
         if(hybridOnly) prefs.edit().putBoolean(modeKey,true).apply()
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(16),dp(16),dp(16),dp(12))
+            tag = "production_prompt_dashboard"
+            val inset = if (compact) 10 else 16
+            setPadding(dp(inset),dp(16),dp(inset),dp(12))
             background=backdrop(Color.rgb(7,31,59),navy,Color.rgb(71,169,224))
         }
         fun line(value: String, size: Float, color: Int): TextView = TextView(this).apply {
             text=value; textSize=size; setTextColor(color); setPadding(dp(4),dp(4),dp(4),dp(6))
             panel.addView(this)
         }
-        line(title,24f,gold).setTypeface(null,Typeface.BOLD)
+        line(title,if(compact) 20f else 24f,gold).setTypeface(null,Typeface.BOLD)
         line("เรื่อง: "+story.optString("title").ifBlank { "ไม่ระบุชื่อ" }+"\nหมวด: "+category,15f,ice)
         line(if(hybridOnly) "Intelligent Hybrid • อัตโนมัติ" else "⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
         val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
@@ -5038,7 +5044,7 @@ $context"""
         val kotlinMode=modeCard("Kotlin\nสร้างคำสั่งรวดเร็ว ไม่ใช้ API",Color.rgb(0,111,173),Color.rgb(8,54,105))
         val aiMode=modeCard("AI + Kotlin\nใช้ AI ปรับปรุงคำสั่ง",Color.rgb(114,46,171),Color.rgb(51,24,96))
         if(!hybridOnly) panel.addView(group)
-        val status=line("",17f,Color.rgb(143,231,180))
+        val status=line("",if(compact) 15f else 17f,Color.rgb(143,231,180)).apply { tag = "production_prompt_status" }
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=1
             progressTintList=ColorStateList.valueOf(Color.rgb(65,220,112))
@@ -5049,11 +5055,11 @@ $context"""
         fun refreshStatus() {
             val (count,total,running)=counts(useAi)
             val failed = failures(useAi)
-            val label=when { running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
-            val color=when { running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
+            val label=when { total<=0 -> "ไม่มีรายการให้ประมวลผล"; running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
+            val color=when { total<=0 -> Color.LTGRAY; running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
             status.setTextColor(color)
             status.text="สถานะคำสั่ง ("+(if(useAi) "AI + Kotlin" else "Kotlin")+")\n"+label+" $count/$total รายการ"
-            progress.max=total.coerceAtLeast(1); progress.progress=count
+            progress.max=total.coerceAtLeast(1); progress.progress=count.coerceIn(0,total.coerceAtLeast(0))
             progress.progressTintList=ColorStateList.valueOf(color)
         }
         group.check(if(useAi) aiMode.id else kotlinMode.id)
@@ -5062,24 +5068,29 @@ $context"""
             prefs.edit().putBoolean(modeKey,useAi).apply()
             refreshStatus()
         }
-        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).create()
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { tag = "production_prompt_scroll"; isFillViewport = true; addView(panel) }).create()
         fun action(label: String, top: Int, bottom: Int, work: () -> Unit) {
             panel.addView(Button(this).apply {
-                text=label; isAllCaps=false; textSize=17f; setTextColor(ice)
+                text=label; isAllCaps=false; textSize=if(compact) 15f else 17f; setTextColor(ice)
                 backgroundTintList=null; background=backdrop(top,bottom,Color.rgb(100,190,240))
                 minHeight=dp(60); setSingleLine(false); maxLines=Int.MAX_VALUE; ellipsize=null
                 setPadding(dp(12),dp(12),dp(12),dp(12))
-                setOnClickListener { dialog.dismiss(); pendingMenuBack=back; work() }
+                setOnClickListener {
+                    if (!current()) { dialog.dismiss(); return@setOnClickListener }
+                    dialog.dismiss()
+                    pendingMenuBack = { if (current()) back() }
+                    work()
+                }
             },LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10) })
         }
 
         actions(useAi).forEach { (label,colors,_) ->
-            action(label,colors.first,colors.second) { actions(useAi).first { it.first==label }.third() }
+            action(label,colors.first,colors.second) { actions(useAi).firstOrNull { it.first==label }?.third?.invoke() }
         }
         refreshStatus()
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(resources.displayMetrics.widthPixels-dp(24),-2)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(if(compact) 12 else 24)).coerceAtLeast(dp(240)),-2)
 
     }
 
