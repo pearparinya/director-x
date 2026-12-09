@@ -4975,8 +4975,8 @@ $context"""
 
     }
 
-    private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }) {
-        var useAi=prefs.getBoolean(modeKey,defaultAi)
+    private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }, hybridOnly: Boolean = false) {
+        var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -4989,7 +4989,7 @@ $context"""
         }
         line(title,24f,gold).setTypeface(null,Typeface.BOLD)
         line("เรื่อง: "+story.optString("title").ifBlank { "ไม่ระบุชื่อ" }+"\nหมวด: "+category,15f,ice)
-        line("⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
+        line(if(hybridOnly) "Intelligent Hybrid • อัตโนมัติ" else "⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
         val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
         fun modeCard(label: String, top: Int, bottom: Int): android.widget.RadioButton =
             android.widget.RadioButton(this).apply {
@@ -5001,7 +5001,7 @@ $context"""
             }
         val kotlinMode=modeCard("Kotlin\nสร้างคำสั่งรวดเร็ว ไม่ใช้ API",Color.rgb(0,111,173),Color.rgb(8,54,105))
         val aiMode=modeCard("AI + Kotlin\nใช้ AI ปรับปรุงคำสั่ง",Color.rgb(114,46,171),Color.rgb(51,24,96))
-        panel.addView(group)
+        if(!hybridOnly) panel.addView(group)
         val status=line("",17f,Color.rgb(143,231,180))
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=1
@@ -5022,7 +5022,7 @@ $context"""
         }
         group.check(if(useAi) aiMode.id else kotlinMode.id)
         group.setOnCheckedChangeListener { _, checked ->
-            useAi=checked==aiMode.id
+            useAi=hybridOnly || checked==aiMode.id
             prefs.edit().putBoolean(modeKey,useAi).apply()
             refreshStatus()
         }
@@ -5049,65 +5049,41 @@ $context"""
 
     private fun imageDashboard(story: JSONObject) {
         val eps=story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
-        val entryResult=runCatching { allImagePromptEntries(story) }
-        val entries=entryResult.getOrDefault(emptyList())
+        val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
+            notice(it.message ?: "ตรวจคำสั่งภาพไม่สำเร็จ"); return
+        }
         val modeKey="image_api_assist_${project.name}"
+        prefs.edit().putBoolean(modeKey,true).apply()
         val numbers=(0 until eps.length()).map { eps.getJSONObject(it).optInt("ep") }
-        val scenes=(0 until eps.length()).sumOf { eps.getJSONObject(it).optJSONArray("scenes")?.length() ?: 0 }
-        fun view(ai: Boolean) {
-            if(ai && !imageAiUnlocked(story)) return notice("คำสั่ง AI ยังไม่ครบ • กรุณาประมวลผลก่อนเปิดดู")
-            choiceMenu("ดูคำสั่งสร้างภาพ • "+if(ai) "AI + Kotlin" else "Kotlin",numbers.mapIndexed { i,ep -> "EP.$ep • "+eps.getJSONObject(i).optString("title")+"\n"+(eps.getJSONObject(i).optJSONArray("scenes")?.length() ?: 0)+" ฉาก" },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
+        if(numbers.isEmpty() || entries.isEmpty()) return notice("ยังไม่มีรายการภาพ")
+        val ready=imageAiUnlocked(story)
+        fun openReady() {
+            if(numbers.size==1) openImageEpisodeSafely(story,numbers.first())
+            else choiceMenu("เลือกตอน • ส่งภาพใน ChatGPT",numbers.map { "EP.$it" },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
         }
-        fun processKotlin() {
-            val started = android.os.SystemClock.elapsedRealtime()
-            val result = runCatching {
-                val issues = ProductionCommandCheck.issues(story)
-                require(issues.isEmpty()) { issues.joinToString("\n") }
-                val tasks = allImagePromptEntries(story)
-                require(tasks.isNotEmpty()) { "ไม่มีรายการภาพในบท" }
-                require(tasks.all { it.second.command.isNotBlank() }) { "พบคำสั่งภาพว่าง" }
-                tasks.size
-            }
-            val elapsed = android.os.SystemClock.elapsedRealtime() - started
-            val summary = AlertDialog.Builder(this)
-                .setTitle(if (result.isSuccess) "พร้อมใช้งานทั้งหมด" else "ประมวลผลไม่สำเร็จ")
-                .setMessage(result.fold({ "Kotlin • $it/$it รายการ • เวลา $elapsed ms" },
-                    { it.message ?: "ตรวจสอบคำสั่งภาพไม่สำเร็จ" }))
-                .setNegativeButton("ย้อนกลับ", null)
-            if (result.isSuccess) summary.setPositiveButton("ดูคำสั่งสร้างภาพ") { _, _ ->
-                pendingMenuBack = { imageDashboard(story) }
-                view(false)
-            }
-            summary.showNavigationDirector { imageDashboard(story) }
-        }
-        promptDashboard(story,"🎬 สร้างภาพ",modeKey,false,{ imageDashboard(story) },{ ai ->
-            Triple(if(ai) verifiedImagePromptCount(entries) else entries.count { it.second.command.isNotBlank() },entries.size,ai && aiPromptRunning && imageBatchProject==project.name)
-        },{ ai -> listOf(
-            Triple("ตรวจความพร้อมการผลิต",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ characterQualityMenu(story) }),
-            Triple("🎭 Character Studio • "+castingStatus(story),Color.rgb(114,46,171) to Color.rgb(51,24,96),{ characterStudioMenu(story) }),
-            Triple("📄 ดูคำสั่งสร้างภาพ",Color.rgb(0,133,220) to Color.rgb(5,55,120),{ prefs.edit().putBoolean(modeKey,ai).apply(); view(ai) }),
-            Triple("✨ ประมวลผลคำสั่งสร้างภาพ",Color.rgb(171,52,185) to Color.rgb(77,28,130),{ prefs.edit().putBoolean(modeKey,ai).apply(); pendingMenuBack=null; if(ai) refineImagePromptsAll(story) else processKotlin() }),
-            Triple("🧩 จัดการอุปกรณ์ประกอบฉาก",Color.rgb(114,46,171) to Color.rgb(51,24,96),{ choiceMenu("จัดการอุปกรณ์",listOf("ผูกอุปกรณ์กับตัวละคร","ให้ AI เสนออุปกรณ์รายซีน")) { if(it==0) characterPropMenu(story) else suggestStoryProps(story) } }),
-            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ apiSettingsCenter() }),
-            Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{
-                choiceMenu("ตรวจสอบบท / สร้างคำสั่งใหม่", listOf("ตรวจสอบบท", "สร้างคำสั่งใหม่ • " + if (ai) "AI + Kotlin" else "Kotlin")) { selected ->
-                    if (selected == 0) productionCheckMenu(story)
-                    else {
-                        val confirm = AlertDialog.Builder(this)
-                            .setTitle("สร้างคำสั่งจากบทปัจจุบัน")
-                            .setMessage(if (ai) "ใช้ผล AI เดิมที่ตรงกับบท และประมวลผลรายการที่ขาดหรือบทเปลี่ยนแล้ว" else "ตรวจบทและสร้างคำสั่ง Kotlin โดยเก็บบทและไฟล์ภาพเดิม")
-                            .setNegativeButton("ย้อนกลับ", null)
-                            .setPositiveButton("ประมวลผล") { _, _ ->
-                                pendingMenuBack = null
-                                if (ai) refineImagePromptsAll(story) else processKotlin()
-                            }
-                        confirm.showNavigationDirector()
+        promptDashboard(story,"🎬 สร้างภาพ",modeKey,true,{ imageDashboard(story) },{
+            Triple(verifiedImagePromptCount(entries),entries.size,aiPromptRunning && imageBatchProject==project.name)
+        },{
+            listOf(
+                Triple("🎬 ส่งไปสร้างภาพใน ChatGPT",Color.rgb(128,84,255) to Color.rgb(64,35,150),{
+                    if(imageAiUnlocked(story)) openReady() else { pendingMenuBack=null; refineImagePromptsAll(story) }
+                }),
+                Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
+                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่า API","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
+                        when(i) {
+                            0 -> characterQualityMenu(story)
+                            1 -> characterStudioMenu(story)
+                            2 -> choiceMenu("จัดการอุปกรณ์",listOf("ผูกอุปกรณ์กับตัวละคร","ให้ AI เสนออุปกรณ์รายซีน")) { j -> if(j==0) characterPropMenu(story) else suggestStoryProps(story) }
+                            3 -> apiSettingsCenter()
+                            4 -> productionCheckMenu(story)
+                            else -> refineImagePromptsAll(story)
+                        }
                     }
-                }
-            }),
-            Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
-        ) },entryResult.exceptionOrNull()?.let { "ตรวจคำสั่งภาพไม่ได้: "+(it.message ?: "ข้อมูลไม่ครบ") } ?: "ภาพฉาก $scenes • ภาพปกรวม ${entries.count { it.second.id.startsWith("STORY_COVER_") }} • ภาพปกประจำตอน ${entries.count { it.second.id.startsWith("EP") && it.second.id.contains("_COVER_") }}",
-            failures = { ai -> if (ai && imageBatchProject == project.name) imageFailures else 0 })
+                }),
+                Triple("ย้อนกลับ",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ pendingMenuBack=null })
+            )
+        },if(ready) "พร้อมเลือกภาพและส่ง MASTER ไป ChatGPT" else "ระบบจะเตรียมคำสั่งที่ยังไม่ผ่านโดยอัตโนมัติ",
+            failures={ if(imageBatchProject==project.name) imageFailures else 0 },hybridOnly=true)
     }
 
     private fun suggestStoryWardrobe(story: JSONObject, mode: Int) {
