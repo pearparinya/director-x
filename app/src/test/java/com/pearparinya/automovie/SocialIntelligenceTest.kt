@@ -334,17 +334,25 @@ class SocialIntelligenceTest {
         assertNull(SocialEngagementLearning.summary(emptyList()).shareRate)
     }
     @Test fun semanticRepairOnlyChangesRequestedCaptionAndRejectsInvalidRows() {
-        val rows=JSONArray().put(JSONObject().put("quote","คำคมเดิม").put("caption","ข้อความยาว".repeat(60)))
-            .put(JSONObject().put("quote","อีกคำคม").put("caption","ข้อความเดิม"))
+        fun candidate(quote:String,caption:String)=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote",quote)
+            put("caption",caption)
+        }
+        val incomplete=JSONObject().put("quote","ข้อมูลไม่ครบ").put("caption","ข้อความยาว".repeat(60))
+        val rows=JSONArray().put(candidate("คำคมเดิม","ข้อความยาว".repeat(60)))
+            .put(candidate("อีกคำคม","ข้อความเดิม")).put(incomplete)
         val requested=SocialCaptionSemanticRepair.pending(rows)
         assertEquals(1,requested.length())
         SocialCaptionSemanticRepair.apply(rows,JSONObject().put("repairs",JSONArray()
             .put(JSONObject().put("index",1).put("caption","ห้ามเปลี่ยน"))
+            .put(JSONObject().put("index",2).put("caption","ห้ามซ่อมข้อมูลไม่ครบ"))
             .put(JSONObject().put("index",0).put("caption","ข้อความภาษาไทยที่กระชับ").put("quote","ห้ามเปลี่ยนคำคม"))),requested)
         assertEquals("คำคมเดิม",rows.getJSONObject(0).getString("quote"))
         assertEquals("ข้อความภาษาไทยที่กระชับ",rows.getJSONObject(0).getString("caption"))
         assertEquals("ข้อความเดิม",rows.getJSONObject(1).getString("caption"))
         assertEquals("semantic-ai",rows.getJSONObject(0).getString("captionRepair"))
+        assertEquals("ข้อความยาว".repeat(60),rows.getJSONObject(2).getString("caption"))
     }
     @Test fun writerCheckpointSurvivesReopenAndRejectsChangedInputs() {
         val dir=java.nio.file.Files.createTempDirectory("social-writer").toFile()
