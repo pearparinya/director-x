@@ -153,4 +153,38 @@ class ProductionPipelinePlannerTest {
             p.next(true, listOf(first, clips.copy(imageIdsVerified = setOf(1, 3), finalOutputVerified = true))))
     }
 
+    @Test fun automaticAndManualCompletionShareOneContinuation() {
+        val gate = ProductionContinuationGate()
+        var opened = 0
+        assertEquals(true, gate.runOnce { opened++ })
+        assertEquals(false, gate.runOnce { opened++ })
+        assertEquals(1, opened)
+        assertEquals(true, ProductionContinuationGate().runOnce { opened++ })
+        assertEquals(2, opened)
+    }
+
+    @Test fun simultaneousCompletionSignalsOpenExactlyOnce() {
+        val gate = ProductionContinuationGate()
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        val ready = java.util.concurrent.CountDownLatch(2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val attempts = (1..2).map {
+                pool.submit<Boolean> {
+                    ready.countDown()
+                    check(start.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    gate.runOnce { opened.incrementAndGet() }
+                }
+            }
+            check(ready.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            start.countDown()
+            assertEquals(1, attempts.count { it.get(5, java.util.concurrent.TimeUnit.SECONDS) })
+            assertEquals(1, opened.get())
+        } finally {
+            start.countDown()
+            pool.shutdownNow()
+        }
+    }
+
 }
