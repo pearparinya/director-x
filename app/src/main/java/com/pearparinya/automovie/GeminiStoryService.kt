@@ -106,6 +106,7 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
+                        require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
                                 synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
@@ -120,6 +121,7 @@ class GeminiStoryService : Service() {
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
                         hybrid=spec.optBoolean("hybrid")
                         val automatic=spec.optBoolean("auto_pipeline")
+                        require(!spec.optBoolean("intelligent_hybrid") || automatic) { "Intelligent Hybrid ต้องใช้ API pipeline" }
                         val retryStatus: (String)->Unit={ message -> status("running",lastPercent,"${if(hybrid) "Groq + Gemini" else provider.label} • $message",if(message.startsWith("กำลังทำต่อ")) "requesting" else "retry_wait") }
                         val active=if(automatic) StoryProvider.eligible(this).filter { it.hasKey(this) && (spec.has("${it.id}_model") || StoryProvider.freeOnly(this)) } else if(hybrid) StoryProvider.hybridProviders else listOf(provider)
                         require(automatic || (!hybrid && provider in StoryProvider.eligible(this)) || (hybrid && StoryProvider.hybridProviders.all { it in StoryProvider.eligible(this) })) { "งานเดิมใช้ API ที่ไม่ได้เลือก • ตั้งค่า API และกดทำต่อใหม่" }

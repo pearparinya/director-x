@@ -136,7 +136,17 @@ class StudioActivity : AppCompatActivity() {
             if(story?.optJSONArray("episodes")?.length()?.let { it>0 } == true) {
                 val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
                 prefs.getString("pending_kotlin_draft",null)?.let { edit.remove(it) }
-                if(edit.commit()) { pendingStoryPanel?.dismiss(); render() }
+                if(edit.commit()) {
+                    pendingStoryPanel?.dismiss(); render()
+                    val spec=runCatching { GeminiStoryFiles.read(File(target,"gemini_job/spec.json")) }.getOrNull()
+                    if(spec?.optBoolean("intelligent_hybrid")==true) {
+                        root.post {
+                            if(!isFinishing && !isDestroyed && project.name==id && !GeminiStoryService.running) {
+                                plan?.let { continueFlowOneTap(it) }
+                            }
+                        }
+                    }
+                }
                 return
             }
         }
@@ -162,7 +172,7 @@ class StudioActivity : AppCompatActivity() {
     private fun showPendingStoryProgress() {
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,14f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
+        val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
             .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
@@ -10236,6 +10246,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         }
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
+                        val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
+                        require(storyProviders.isNotEmpty()) { "Intelligent Hybrid ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->
@@ -10253,7 +10265,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             val n=propCatalog.indices.first { propId(it)==id }
                             put(JSONObject().put("prop_id",id).put("name",propCatalog[n]).put("owner_library_id",owner))
                         } }
-                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
+                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).apply {
+                            put("kotlin_story",false)
+                            put("auto_pipeline",true)
+                            put("intelligent_hybrid",true)
+                            put("provider",storyProviders.first().id)
+                            storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }
+                        }.put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
                         require(prefs.edit().putString("pending_kotlin_project",folder.name).putString("pending_kotlin_draft",draftKey).putLong("pending_kotlin_started",System.currentTimeMillis()).putBoolean("casting_api_assist_"+folder.name,castUseAi).commit()) { "บันทึกงานใหม่ไม่สำเร็จ" }
                         if(!startGeminiJob(folder)) {
