@@ -173,6 +173,7 @@ class StudioActivity : AppCompatActivity() {
     }
     private var pendingStoryPanel: AlertDialog? = null
     private fun showPendingStoryProgress() {
+        if(isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
         val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
@@ -202,7 +203,7 @@ class StudioActivity : AppCompatActivity() {
         }
     }
     private val storyPoll=object: Runnable { override fun run() {
-        if(!isFinishing) {
+        if(!isFinishing && !isDestroyed) {
             reconcilePendingKotlinProject()
             val pendingId=prefs.getString("pending_kotlin_project",null)
             if(pendingId!=null) showPendingStoryProgress()
@@ -2617,6 +2618,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     override fun onPause() {
         storyUiHandler.removeCallbacks(storyPoll)
+        // Release the Activity-owned progress window before its decor is detached.
+        // The durable pending project and foreground service remain untouched.
+        pendingStoryPanel?.let { dialog ->
+            pendingStoryPanel=null
+            if(dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow==true) dialog.dismiss()
+        }
+        geminiLiveDialog=null
         super.onPause()
     }
     private fun rows(p: JSONObject): List<JSONObject> {
