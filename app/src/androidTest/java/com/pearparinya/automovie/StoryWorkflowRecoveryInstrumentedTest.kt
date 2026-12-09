@@ -655,9 +655,21 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     InstrumentationRegistry.getInstrumentation().targetContext.packageName + ":id/select_dialog_listview").orEmpty().firstOrNull()
                 if (list != null) {
                     val bounds = android.graphics.Rect().also { list.getBoundsInScreen(it) }
-                    if (!list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && !bounds.isEmpty) {
+                    // A restored dialog may open with its list already scrolled past the requested scene.
+                    // Choose the direction from the visible scene numbers, not always forward.
+                    val wantedScene = Regex("^ฉาก (\\d+) •").find(label)?.groupValues?.get(1)?.toIntOrNull()
+                    val visibleScenes = (0 until list.childCount).mapNotNull { index ->
+                        val row = list.getChild(index) ?: return@mapNotNull null
+                        Regex("^ฉาก (\\d+) •").find(row.text?.toString().orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                    }
+                    val backward = wantedScene != null && visibleScenes.isNotEmpty() && wantedScene < visibleScenes.minOrNull()!!
+                    val action = if (backward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    if (!list.performAction(action) && !bounds.isEmpty) {
+                        val fromY = if (backward) bounds.top + 20 else bounds.bottom - 20
+                        val toY = if (backward) bounds.bottom - 20 else bounds.top + 20
                         android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(
-                            "input swipe ${bounds.centerX()} ${bounds.bottom - 20} ${bounds.centerX()} ${bounds.top + 20} 350")).use { it.readBytes() }
+                            "input swipe ${bounds.centerX()} $fromY ${bounds.centerX()} $toY 350")).use { it.readBytes() }
                     }
                 }
             }
@@ -1460,7 +1472,55 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
-    @Test fun realCreateButtonOpensOnlyCompletedNewKotlinProject() {
+    // Deterministic provider responses exercise the real AI router and story validators.
+    // No network credentials or generation bypass; the service override is debug-only.
+    private fun withHybridProvider(context: android.content.Context, work: () -> Unit) {
+        val settings=ExtraApiSettings(context,ExtraApiProvider.OPENROUTER)
+        val previousKey=settings.key()
+        val previousModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        try {
+            settings.save("ci-fixture-not-a-real-key","openrouter/free")
+            StoryProvider.setAllowed(context,setOf(StoryProvider.OPENROUTER.id))
+            GeminiStoryService.debugStoryClient={ folder,provider ->
+                check(provider==StoryProvider.OPENROUTER)
+                object: StoryTextClient {
+                    override fun cancel() {}
+                    override fun generate(prompt: String,schema: org.json.JSONObject): org.json.JSONObject {
+                        val props=schema.getJSONObject("properties")
+                        if(props.has("ok")) return org.json.JSONObject().put("ok",true)
+                        calls.incrementAndGet()
+                        val spec=GeminiStoryFiles.read(java.io.File(folder,"spec.json"))
+                        val plan=GeminiStoryFiles.read(java.io.File(folder,"kotlin_production_plan.json"))
+                        val factual=ChannelCatalog.personalCategories.any { it.label==spec.optString("category") || it.name==spec.optString("category") }
+                        val author=KotlinStoryAuthor(spec,plan.getInt("episode_count"),ClipPlan.count(spec),FlowCast.definitions(spec),factual,folder)
+                        val outline=author.outline().put("social_caption","ติดตามเรื่องราวและข้อคิด")
+                        val range=Regex("Write exactly scenes ([0-9]+) to ([0-9]+) for EP ([0-9]+)").find(prompt)
+                        if(props.has("scenes")) {
+                            val match=requireNotNull(range) { "Mock received an unknown scene range" }
+                            val first=match.groupValues[1].toInt()
+                            val last=match.groupValues[2].toInt()
+                            val ep=match.groupValues[3].toInt()
+                            val result=author.batch(ep,first,last-first+1)
+                            if(props.has("outline")) result.put("outline",outline)
+                            return result
+                        }
+                        if(props.has("episodes")) return outline
+                        error("Unexpected mock story schema: "+props.keys().asSequence().joinToString())
+                    }
+                }
+            }
+            work()
+            assertTrue("Hybrid must invoke the mocked provider",calls.get()>0)
+        } finally {
+            GeminiStoryService.debugStoryClient=null
+            if(previousKey.isBlank()) settings.clear() else settings.save(previousKey,previousModel)
+            StoryProvider.setAllowed(context,allowed.ifEmpty { StoryProvider.activeProviders.map { it.id }.toSet() })
+        }
+    }
+
+    @Test fun realCreateButtonOpensOnlyCompletedNewKotlinProject() = withHybridProvider(InstrumentationRegistry.getInstrumentation().targetContext) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
         val key = "story_workflow_draft_true"
@@ -1535,6 +1595,9 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 try {
                     java.io.File(completed,"master_candidates").copyRecursively(java.io.File(resumed,"master_candidates"),true)
                     val spec=org.json.JSONObject(java.io.File(completed,"gemini_job/spec.json").readText())
+                    assertTrue(spec.optBoolean("intelligent_hybrid"))
+                    assertTrue(spec.optBoolean("auto_pipeline"))
+                    assertFalse(spec.optBoolean("kotlin_story"))
                     spec.put("creative_seed",java.util.UUID.randomUUID().toString())
                     java.io.File(job,"spec.json").writeText(spec.toString())
                     java.io.File(job,"status.json").writeText(org.json.JSONObject().put("state","paused").put("provider","kotlin").toString())
@@ -1552,6 +1615,37 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     assertTrue(org.json.JSONObject(java.io.File(resumed,"story.json").readText()).getJSONArray("episodes").length()>0)
                     assertFalse(prefs.contains("pending_kotlin_project"))
                     assertTrue(java.io.File(completed,"story.json").isFile)
+                    // Reopen the completed Hybrid project and check real persisted artifacts.
+                    // Activity recreation is not a process-kill test.
+                    val storyFile=java.io.File(resumed,"story.json")
+                    val storyBytes=storyFile.readBytes()
+                    val firstEpisode=org.json.JSONObject(storyFile.readText()).getJSONArray("episodes").getJSONObject(0)
+                    val ep=firstEpisode.getInt("ep")
+                    val scenes=firstEpisode.getJSONArray("scenes")
+                    assertTrue(scenes.length() >= 2)
+                    val firstScene=scenes.getJSONObject(0).getInt("scene")
+                    val secondScene=scenes.getJSONObject(1).getInt("scene")
+                    val imageFile=java.io.File(resumed,"images/EP%02d_SC%03d.img".format(ep,firstScene))
+                    val damagedImage=java.io.File(resumed,"images/EP%02d_SC%03d.img".format(ep,secondScene))
+                    imageFile.parentFile!!.mkdirs()
+                    val bitmap=android.graphics.Bitmap.createBitmap(32,32,android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(0xff315a8c.toInt())
+                        imageFile.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+                    } finally { bitmap.recycle() }
+                    damagedImage.writeText("not a valid image")
+                    val imageBytes=imageFile.readBytes()
+                    scenario.recreate()
+                    scenario.onActivity { activity ->
+                        assertEquals(resumedId,prefs.getString("project",null))
+                        val mode=activity.javaClass.getDeclaredMethod("intelligentHybridEnabled").apply { isAccessible=true }
+                        assertEquals(true,mode.invoke(activity))
+                        val verify=activity.javaClass.getDeclaredMethod("verifiedSceneImage",Int::class.javaPrimitiveType,Int::class.javaPrimitiveType).apply { isAccessible=true }
+                        assertEquals(true,verify.invoke(activity,ep,firstScene))
+                        assertEquals(false,verify.invoke(activity,ep,secondScene))
+                        assertArrayEquals(storyBytes,storyFile.readBytes())
+                        assertArrayEquals(imageBytes,imageFile.readBytes())
+                    }
                 } finally {
                     if(!GeminiStoryService.running) resumed.deleteRecursively()
                     prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_started").commit()
@@ -1566,7 +1660,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
     }
 
 
-    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() {
+    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() = withHybridProvider(InstrumentationRegistry.getInstrumentation().targetContext) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val prefs=context.getSharedPreferences("studio",0)
         val key="story_workflow_draft_true"
@@ -1774,6 +1868,143 @@ class StoryWorkflowRecoveryInstrumentedTest {
             edit.commit()
             folder.deleteRecursively()
         }
+    }
+
+    @Test fun productionPromptReadRecoversInterruptedReplacement() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "prompt-recovery-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val file = java.io.File(folder, "prompt.json")
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val write = activity.javaClass.getDeclaredMethod("writeProductionPrompt", java.io.File::class.java, org.json.JSONObject::class.java).apply { isAccessible = true }
+                    val read = activity.javaClass.getDeclaredMethod("readProductionPrompt", java.io.File::class.java).apply { isAccessible = true }
+                    val original = org.json.JSONObject().put("enhancement", "Original verified camera direction")
+                    write.invoke(activity, file, original)
+                    val atomic = android.util.AtomicFile(file)
+                    val interrupted = atomic.startWrite()
+                    interrupted.write("{".toByteArray(Charsets.UTF_8))
+                    interrupted.close()
+                    val restored = read.invoke(activity, file) as org.json.JSONObject
+                    assertEquals(original.getString("enhancement"), restored.getString("enhancement"))
+                    val replacement = org.json.JSONObject().put("enhancement", "Updated verified camera direction")
+                    write.invoke(activity, file, replacement)
+                    assertEquals(replacement.getString("enhancement"), (read.invoke(activity, file) as org.json.JSONObject).getString("enhancement"))
+                }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun unifiedFlowValidationRejectsStaleAndCrossSceneRecords() {
+        androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val validate = activity.javaClass.getDeclaredMethod("validFlowPrompt", org.json.JSONObject::class.java, String::class.java, String::class.java).apply { isAccessible = true }
+                fun valid(record: org.json.JSONObject?): Boolean =
+                    validate.invoke(activity, record, "source-a", "EP01_SC001") as Boolean
+                val good = org.json.JSONObject().put("source_sha256", "source-a")
+                    .put("enhancement", "Preserve framing and use gentle camera motion.")
+                    .put("api_provider", "fixture").put("updated_at_ms", 1L).put("scene_id", "EP01_SC001")
+                fun copy() = org.json.JSONObject(good.toString())
+                assertTrue(valid(good))
+                assertFalse(valid(null))
+                assertFalse(valid(copy().put("source_sha256", "source-b")))
+                assertFalse(valid(copy().put("scene_id", "EP01_SC002")))
+                assertFalse(valid(copy().put("api_provider", "")))
+                assertFalse(valid(copy().put("updated_at_ms", 0L)))
+                assertFalse(valid(copy().put("enhancement", " ".repeat(40))))
+                val legacy = copy().apply { remove("scene_id") }
+                assertTrue("Preserve compatible legacy prompt", valid(legacy))
+            }
+        }
+    }
+
+    @Test fun productionPromptConcurrentReadersAndWritersSeeCompleteRecords() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "prompt-concurrency-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val file = java.io.File(folder, "prompt.json")
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                lateinit var activity: StudioActivity
+                scenario.onActivity { activity = it }
+                val write = activity.javaClass.getDeclaredMethod("writeProductionPrompt", java.io.File::class.java, org.json.JSONObject::class.java).apply { isAccessible = true }
+                val read = activity.javaClass.getDeclaredMethod("readProductionPrompt", java.io.File::class.java).apply { isAccessible = true }
+                fun record(n: Int) = org.json.JSONObject().put("n", n).put("payload", n.toString().repeat(1000))
+                write.invoke(activity, file, record(0))
+                val start = java.util.concurrent.CountDownLatch(1)
+                val tasks = (1..3).map { worker ->
+                    pool.submit {
+                        check(start.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        repeat(15) { i ->
+                            if (worker < 3) write.invoke(activity, file, record(worker * 100 + i))
+                            else {
+                                val saved = read.invoke(activity, file) as org.json.JSONObject
+                                assertEquals(saved.getInt("n").toString().repeat(1000), saved.getString("payload"))
+                            }
+                        }
+                    }
+                }
+                start.countDown()
+                tasks.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+        } finally {
+            pool.shutdownNow()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun sharedPromptDashboardFitsCompactDisplayAndRejectsStaleActions() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val prefs=instrumentation.targetContext.getSharedPreferences("studio",0)
+        val modeKey="ci_prompt_dashboard_"+java.util.UUID.randomUUID()
+        try {
+            forEachDisplayConfiguration { width, scale ->
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    awaitDisplayConfiguration(scenario,width,scale)
+                    for(title in listOf("สร้างภาพ","คำสั่ง Flow")) {
+                        val calls=java.util.concurrent.atomic.AtomicInteger()
+                        scenario.onActivity { activity ->
+                            val story=org.json.JSONObject().put("title","เรื่องทดสอบการแสดงผลภาษาไทยบนหน้าจอขนาดเล็ก")
+                            activity.javaClass.getDeclaredField("plan").apply { isAccessible=true }.set(activity,story)
+                            val method=activity.javaClass.declaredMethods.single { it.name=="promptDashboard" }.apply { isAccessible=true }
+                            val back: () -> Unit = {}
+                            val counts: (Boolean) -> Triple<Int,Int,Boolean> = { Triple(0,0,false) }
+                            val actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>> = {
+                                listOf(Triple("ส่งคำสั่งพร้อมตรวจสอบข้อมูลต้นฉบับ",0xff8054ff.toInt() to 0xff402396.toInt(),{ calls.incrementAndGet(); Unit }),
+                                    Triple("ย้อนกลับ",0xff1c1438.toInt() to 0xff110e23.toInt(),{ calls.incrementAndGet(); Unit }))
+                            }
+                            val failures: (Boolean) -> Int = { 0 }
+                            method.invoke(activity,story,title,modeKey,true,back,counts,actions,"ตรวจสอบข้อมูลก่อนเริ่มงาน",failures,true)
+                        }
+                        instrumentation.waitForIdleSync()
+                        scenario.onActivity { activity ->
+                            val panel=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewWithTag<android.widget.LinearLayout>("production_prompt_dashboard") }.single()
+                            val status=panel.findViewWithTag<android.widget.TextView>("production_prompt_status")
+                            assertTrue(status.text.contains("ไม่มีรายการให้ประมวลผล"))
+                            val buttons=(0 until panel.childCount).map { panel.getChildAt(it) }.filterIsInstance<android.widget.Button>()
+                            assertEquals(2,buttons.size)
+                            for(view in buttons+status) {
+                                val layout=requireNotNull(view.layout)
+                                val available=view.width-view.compoundPaddingLeft-view.compoundPaddingRight
+                                assertTrue(available>0)
+                                assertTrue(layout.height<=view.height-view.compoundPaddingTop-view.compoundPaddingBottom)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    assertTrue(layout.getLineWidth(line)<=available+1f)
+                                }
+                            }
+                            buttons.forEach { assertTrue(it.height>=48*activity.resources.displayMetrics.density) }
+                            activity.javaClass.getDeclaredField("plan").apply { isAccessible=true }.set(activity,org.json.JSONObject())
+                            buttons.first().performClick()
+                            assertEquals("Stale dashboard must not execute",0,calls.get())
+                        }
+                    }
+                }
+            }
+        } finally { prefs.edit().remove(modeKey).commit() }
     }
 
 }

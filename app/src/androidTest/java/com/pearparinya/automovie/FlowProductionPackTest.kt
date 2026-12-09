@@ -30,12 +30,12 @@ class FlowProductionPackTest {
                     (if(view is ViewGroup) (0 until view.childCount).joinToString("\n") { text(view.getChildAt(it)) } else "")
                 val home=text(activity.window.decorView)
                 assertTrue(home.contains("DIRECTOR X"))
-                assertTrue(home.contains("สร้างเรื่องใหม่"))
+                assertTrue(home.contains("สร้างเรื่องอัจฉริยะ"))
                 assertTrue(home.contains("ตรวจชุดตัวละคร"))
                 assertTrue(home.contains("ตรวจอุปกรณ์ประกอบฉาก"))
-                assertTrue(home.contains("สร้างภาพ"))
-                assertTrue(home.contains("คำสั่ง Flow"))
-                assertTrue(home.contains("เครื่องมือเพิ่มเติม"))
+                assertTrue(home.contains("โปรเจกต์ของฉัน"))
+                assertTrue(home.contains("คลัง MASTER"))
+                assertTrue(home.contains("สื่อพร้อมโพสต์"))
                 assertTrue(home.contains("รอสร้างบท"))
                 assertFalse(home.contains("รับ MP4 / รวม EP / ดาวน์โหลด"))
             } }
@@ -71,7 +71,7 @@ class FlowProductionPackTest {
                 scenario.onActivity {
                     assertFalse(home(it).contains("เคยส่งออกบทนี้แล้ว"))
                     assertTrue(home(it).contains("ชื่อเรื่องแก้ไขแล้ว"))
-                    assertTrue(home(it).contains("เครื่องมือเพิ่มเติม"))
+                    assertTrue(home(it).contains("โปรเจกต์ของฉัน"))
                 }
                 for(channel in listOf("นายเปีย บ้านคลองขุด","ร้อยฉาก")) {
                     story.writeText(JSONObject(story.readText()).put("channel",channel).toString())
@@ -337,12 +337,11 @@ class FlowProductionPackTest {
         }
         try {
             ActivityScenario.launch(StudioActivity::class.java).use {
-                tap("สร้างภาพ")
-                tap("เลือกโหมด AI + Kotlin")
+                tap("โปรเจกต์ของฉัน")
+                tap("ส่งภาพไป ChatGPT")
+                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
                 assertTrue(prefs.getBoolean("image_api_assist_$id",false))
-                tap("เลือกโหมด Kotlin")
-                assertFalse(prefs.getBoolean("image_api_assist_$id",true))
-                tap("ดูคำสั่งสร้างภาพ")
+                tap("ดูคำสั่งภาพ • ตรวจอย่างเดียว")
                 awaitControl("EP.12 • ตอน 12", false)
                 instrumentation.uiAutomation.waitForIdle(300, 5000)
                 val rowTop = episodeRowTop()
@@ -352,7 +351,6 @@ class FlowProductionPackTest {
                     awaitControl("ภาพฉาก", false)
                     if (pass == 0) {
                         tap("ภาพฉาก")
-                        awaitControl("คำสั่งสร้างภาพ • Kotlin", false)
                         awaitControl("ลำดับภาพ 1/2", false)
                         awaitControl("ส่งไปสร้างภาพ", false)
                         tap("ถัดไป ▶")
@@ -379,9 +377,10 @@ class FlowProductionPackTest {
                     assertEquals(rowTop, episodeRowTop())
                 }
                 tap("ย้อนกลับ")
-                tap("ยกเลิก")
+                tap("ย้อนกลับ")
+                tap("โปรเจกต์ของฉัน")
                 tap("คำสั่ง Flow")
-                tap("เลือกโหมด AI + Kotlin")
+                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
                 assertTrue(prefs.getBoolean("flow_dashboard_mode_$id",false))
                 tap("📄 ดูคำสั่ง Flow สร้างวิดีโอ")
                 tap("EP.1")

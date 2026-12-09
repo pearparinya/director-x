@@ -132,11 +132,24 @@ class StudioActivity : AppCompatActivity() {
         val status=target?.let { runCatching { GeminiStoryFiles.read(File(it,"gemini_job/status.json")) }.getOrNull() }
         val state=status?.optString("state")
         if(state=="complete" && target!=null) {
+            // The service writes complete before releasing its worker and project lock.
+            // Keep the pending pointer until cleanup finishes; the existing poll will retry.
+            if(GeminiStoryService.running) return
             val story=runCatching { GeminiStoryFiles.read(File(target,"story.json")) }.getOrNull()
             if(story?.optJSONArray("episodes")?.length()?.let { it>0 } == true) {
                 val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
                 prefs.getString("pending_kotlin_draft",null)?.let { edit.remove(it) }
-                if(edit.commit()) { pendingStoryPanel?.dismiss(); render() }
+                if(edit.commit()) {
+                    closePendingStoryWindow(); render()
+                    val spec=runCatching { GeminiStoryFiles.read(File(target,"gemini_job/spec.json")) }.getOrNull()
+                    if(spec?.optBoolean("intelligent_hybrid")==true) {
+                        root.post {
+                            if(pendingStoryWindowActive && root.isAttachedToWindow && !isFinishing && !isDestroyed && project.name==id && !GeminiStoryService.running) {
+                                plan?.let { continueFlowOneTap(it) }
+                            }
+                        }
+                    }
+                }
                 return
             }
         }
@@ -148,7 +161,7 @@ class StudioActivity : AppCompatActivity() {
         if(waiting) return
         if(valid && target?.let { File(it,"gemini_job/spec.json").isFile }==true && state!="complete") return
         if(prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started").commit())
-            { pendingStoryPanel?.dismiss(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
+            { closePendingStoryWindow(); showMenuNotice("งานสร้างบทใหม่ไม่สำเร็จ • "+(status?.optString("message")?.takeIf { it.isNotBlank() } ?: "ไม่พบผลการสร้างบทที่สมบูรณ์")+"\nเก็บเรื่องเดิมและข้อมูลร่างไว้แล้ว • กรุณาลองใหม่",null) }
     }
     private fun refreshPendingControls(dialog: AlertDialog, status: JSONObject?, alive: Boolean) {
         val age=System.currentTimeMillis()-prefs.getLong("pending_kotlin_started",0L)
@@ -159,10 +172,24 @@ class StudioActivity : AppCompatActivity() {
         dialog.getButton(-2)?.apply { isEnabled=alive; visibility=if(alive) android.view.View.VISIBLE else android.view.View.GONE }
     }
     private var pendingStoryPanel: AlertDialog? = null
+    private var pendingStoryWindowActive=false
+    private fun closePendingStoryWindow() {
+        val dialog=pendingStoryPanel ?: return
+        pendingStoryPanel=null
+        geminiLiveDialog=null
+        dialog.setOnDismissListener(null)
+        if(::root.isInitialized) root.visibility=android.view.View.VISIBLE
+        // WindowManager may already have removed the decor during configuration change.
+        try { if(dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow==true) dialog.dismiss() }
+        catch(e: IllegalArgumentException) {
+            if(e.message?.contains("not attached to window manager")!=true) throw e
+        }
+    }
     private fun showPendingStoryProgress() {
+        if(!pendingStoryWindowActive || isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,14f).apply { text="Kotlin • กำลังเริ่มสร้างบทใหม่"; setTextIsSelectable(true) }
+        val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
             .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
@@ -189,7 +216,7 @@ class StudioActivity : AppCompatActivity() {
         }
     }
     private val storyPoll=object: Runnable { override fun run() {
-        if(!isFinishing) {
+        if(!isFinishing && !isDestroyed) {
             reconcilePendingKotlinProject()
             val pendingId=prefs.getString("pending_kotlin_project",null)
             if(pendingId!=null) showPendingStoryProgress()
@@ -255,12 +282,12 @@ class StudioActivity : AppCompatActivity() {
         set(value) { prefs.edit().putBoolean("backup_mode",value).apply() }
     private lateinit var updater: StudioUpdater
     private lateinit var root: LinearLayout
-    private val navy = Color.rgb(11,19,38)
-    private val gold = Color.rgb(232,180,82)
-    private val electricBlue = Color.rgb(30,156,255)
-    private val cyan = Color.rgb(42,220,255)
-    private val ice = Color.rgb(248,246,239)
-    private val muted = Color.rgb(195,205,229)
+    private val navy = Color.rgb(9,9,15)
+    private val gold = Color.rgb(245,212,154)
+    private val electricBlue = Color.rgb(128,84,255)
+    private val cyan = Color.rgb(0,229,255)
+    private val ice = Color.rgb(247,248,252)
+    private val muted = Color.rgb(165,174,192)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun backdrop(top: Int, bottom: Int, border: Int? = null) = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(top,bottom)).apply {
         cornerRadius = dp(16).toFloat()
@@ -966,7 +993,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             val age=EditText(this).apply { hint="อายุสมมติ 0–1,000 ปี"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; panel.addView(this) }
             val face=EditText(this).apply { hint="ลักษณะใบหน้าและทรงผมใหม่ (ไทยหรืออังกฤษ)"; panel.addView(this) }
             val styling=EditText(this).apply { hint="สีผิวและเสื้อผ้า (ไทยหรืออังกฤษ)"; panel.addView(this) }
-            panel.addView(TextView(this).apply { text="1. ส่งคำสั่งพร้อมแม่แบบไปสร้างใน ChatGPT หรือ Gemini\n2. ตรวจภาพจริง แล้วกลับมาเลือก นำเข้าภาพเพื่อบันทึก" })
+            panel.addView(TextView(this).apply { text="1. ส่งคำสั่งพร้อมแม่แบบไปสร้างใน ChatGPT\n2. ตรวจภาพจริง แล้วกลับมาเลือก นำเข้าภาพเพื่อบันทึก" })
             val dialog=AlertDialog.Builder(this).setTitle("สร้างตัวละครจากแม่แบบ ${index+1}").setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("ส่งคำสั่งสร้างภาพ",null).setNeutralButton("นำเข้าภาพที่ตรวจแล้ว",null).setNegativeButton("ปิด",null).showNavigationDirector()
             fun profile(): JSONObject? {
@@ -2578,6 +2605,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     override fun onResume() {
         super.onResume()
+        pendingStoryWindowActive=true
         pendingStoryShare=null
         pendingReceipt=null
         val receiptPath=prefs.getString("gemini_receipt_pending",null)
@@ -2604,6 +2632,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     override fun onPause() {
         storyUiHandler.removeCallbacks(storyPoll)
+        // Release the Activity-owned progress window before its decor is detached.
+        // The durable pending project and foreground service remain untouched.
+        pendingStoryWindowActive=false
+        closePendingStoryWindow()
         super.onPause()
     }
     private fun rows(p: JSONObject): List<JSONObject> {
@@ -2665,7 +2697,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
     }
     private fun render() {
-        plan = File(project, "story.json").takeIf { it.exists() }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) }
+        val storyFile = File(project, "story.json")
+        val loadedStory = runCatching { storyFile.takeIf { it.isFile }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) } }
+        plan = loadedStory.getOrNull()
         if (plan?.optString("character_mode","original") == "original") {
             listOf("gawin","rinlada","mind").forEach { id ->
                 val target=File(project,"original_masters/$id.master"); val source=File(filesDir,"character_masters/$id.master")
@@ -2679,7 +2713,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             isAppearanceLightNavigationBars = false
         }
         val isFantasyHome=plan?.let { ChannelFeaturePolicy.hasFantasyTools(it.optString("channel")) } == true
-        val scroll = ScrollView(this).apply { background = backdrop(Color.rgb(8,8,10),if(isFantasyHome) Color.rgb(40,25,25) else Color.rgb(31,24,17)); isFillViewport = true; clipToPadding = false }
+        val scroll = ScrollView(this).apply { background = backdrop(navy,if(isFantasyHome) Color.rgb(46,18,49) else Color.rgb(28,20,56)); isFillViewport = true; clipToPadding = false }
         root = LinearLayout(this).apply { orientation = 1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
         scroll.addView(root)
         val host = LinearLayout(this).apply { orientation = 1; setBackgroundColor(navy) }
@@ -3537,21 +3571,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             return
         }
         val orderedCommand=if(bodyOnly || lockedMasterDigests != null) command else SimpleProductionCommands.orderedReferenceCommand(command,references.map { it.first })
-        val preferred=prefs.getString("image_provider","ChatGPT") ?: "ChatGPT"
-        val providers=imageProviderOptions(preferred)
-        val choices=providers.mapIndexed { i,name -> name+if(i==0) " • ตัวเลือกที่จำไว้" else "" } + if (lockedMasterDigests == null) listOf("คัดลอกคำสั่ง • แนบ MASTER เอง") else emptyList()
-        choiceMenu("สร้างภาพด้วยแอปไหน",choices) { selected ->
-            if(selected==providers.size) {
-                copyCommand(orderedCommand)
-                notice("คัดลอกแล้ว • แนบภาพตัวละครตามลำดับในคำสั่งก่อนสร้าง")
-            } else {
-                val provider=providers[selected]
-                prefs.edit().putString("image_provider",provider).apply()
-                shareText(orderedCommand,includeMasters=false,referenceImages=references,destinationLabel=provider,imagePackage=true,referenceLabels=referenceLabels,twoCovers=twoCovers,bodyOnly=bodyOnly,wardrobeBatch=wardrobeBatch,referenceDigests=referenceDigests)
-            }
-        }
+        prefs.edit().putString("image_provider","ChatGPT").apply()
+        shareText(orderedCommand,includeMasters=false,referenceImages=references,destinationLabel="ChatGPT",imagePackage=true,referenceLabels=referenceLabels,twoCovers=twoCovers,bodyOnly=bodyOnly,wardrobeBatch=wardrobeBatch,referenceDigests=referenceDigests)
     }
     private fun shareText(inputText: String, lockCreation: Boolean = false, useNewMasters: Boolean = plan?.optString("character_mode") == "new", includeMasters: Boolean = true, selectedMasterKeys: List<String>? = null, referenceImages: List<Pair<String, File>> = emptyList(), destinationLabel: String = "ChatGPT", imagePackage: Boolean = false, referenceLabels: Map<String,String> = emptyMap(), twoCovers: Boolean = false, bodyOnly: Boolean = false, wardrobeBatch: Boolean = false, referenceDigests: Map<String,String> = emptyMap()) {
+        if (imagePackage && destinationLabel != "ChatGPT") { notice("การสร้างภาพรองรับ ChatGPT เท่านั้น"); return }
         var text = if (lockCreation && !inputText.contains("ค่าตั้งต้นผู้ใช้ (ใช้แทนค่าตัวอย่าง)")) inputText + "\nค่าตั้งต้นผู้ใช้ (ใช้แทนค่าตัวอย่าง): EP=${prefs.getString("plan_episodes", "").orEmpty().ifBlank { "AI ประเมิน" }} ฉาก/EP=${prefs.getString("plan_scenes", "").orEmpty().ifBlank { "AI ประเมิน" }} เวลา=${prefs.getString("plan_duration", "8")} วินาที สัดส่วน=${"9:16"} กำหนด duration_seconds และ aspect_ratio ใน story.json และคำสั่งทุกฉากตามนี้" else inputText
         if (imagePackage && !bodyOnly && !wardrobeBatch && !text.contains(SimpleProductionCommands.faceOnlyMarker) && !text.contains(BodyReferencePolicy.imageIdentityLock)) text += "\n\n" + BodyReferencePolicy.imageIdentityLock
         if (imagePackage && !bodyOnly && !wardrobeBatch && !text.contains(ImagePromptPolicy.skinTone)) text += "\n\n" + ImagePromptPolicy.skinTone
@@ -3645,6 +3669,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     opened = true; break
                 } catch (_: android.content.ActivityNotFoundException) { }
                   catch (_: SecurityException) { }
+            }
+            if (!opened && imagePackage) {
+                pendingReceipt = null
+                notice("ไม่สามารถเปิด ChatGPT กรุณาตรวจการติดตั้งแอป แล้วส่งภาพใหม่")
+                return
             }
             if (!opened) {
                 try {
@@ -4559,8 +4588,9 @@ $context"""
         val summary="สร้างใหม่ $created ตอน • ข้ามไฟล์เดิม $skipped ตอน • ผิดพลาด ${failures.size} ตอน"+
             if(failures.isEmpty()) "" else "\n\n"+failures.take(8).joinToString("\n")
         if (autoContinue && failures.isEmpty()) {
-            // Resume directly at the first unfinished image batch. This does not call an image API.
-            imageBatchFivePlan(story)
+            // Recheck persisted artifacts before choosing the next stage. Avoid recursion on invalid files.
+            val verified=(0 until eps.length()).all { i -> verifiedFlowFile(eps.optJSONObject(i)?.optInt("ep",0) ?: 0) }
+            if(verified) continueFlowOneTap(story) else notice("ตรวจไฟล์คำสั่ง Flow ไม่ผ่าน กรุณาตรวจข้อมูลเดิม")
         } else {
             AlertDialog.Builder(this).setTitle("Flow ทั้งเรื่อง • ผลการทำงาน")
                 .setMessage(summary+"\n\nไฟล์คำสั่งพร้อมตรวจและคัดลอก ยังไม่ได้ส่งไปสร้างวิดีโอ")
@@ -4680,12 +4710,20 @@ $context"""
             .setNegativeButton("ปิด",null).showNavigationDirector()
     }
 
+    private fun intelligentHybridEnabled(): Boolean = runCatching {
+        GeminiStoryFiles.read(File(project,"gemini_job/spec.json")).optBoolean("intelligent_hybrid")
+    }.getOrDefault(false)
+
     private fun phaseOneWorkflowStatus(story: JSONObject) {
+        val hybrid = intelligentHybridEnabled()
+        val allScenes = if (hybrid) runCatching { rows(story) }.getOrDefault(emptyList()) else emptyList()
         val eps=story.optJSONArray("episodes")
         val total=eps?.length() ?: 0
         val saved=(0 until total).count { index ->
             val ep=eps?.optJSONObject(index)?.optInt("ep",0) ?: 0
-            ep>0 && verifiedFlowFile(ep)
+            val ids = eps?.optJSONObject(index)?.optJSONArray("scenes")
+            val sceneIds = (0 until (ids?.length() ?: 0)).map { ids?.optJSONObject(it)?.optInt("scene",0) ?: 0 }
+            verifiedProductionFlow(ep, sceneIds, hybrid, allScenes)
         }
         var imageTotal=0
         var imageCompleted=0
@@ -4737,7 +4775,6 @@ $context"""
                 "หมายเหตุ: FINAL OUTPUT ตรวจสอบไฟล์และ Fingerprint จริง")
             .setPositiveButton("▶ ทำงานต่อทันที") { _,_ ->
                 if(issues.isNotEmpty() || invalidSceneLists>0) productionCheckMenu(story)
-                else if(saved<total) autoFlowAllEpisodes(story, autoContinue = true)
                 else continueFlowOneTap(story)
             }
             .setNegativeButton("ปิด",null).showNavigationDirector()
@@ -4754,107 +4791,105 @@ $context"""
             .apply()
     }
 
+    private fun writeProductionPrompt(file: File, record: JSONObject) = synchronized(ProductionPromptLock.monitor) {
+        file.parentFile?.mkdirs()
+        val atomic = android.util.AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(record.toString().toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (error: Throwable) {
+            atomic.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun readProductionPrompt(file: File): JSONObject = synchronized(ProductionPromptLock.monitor) {
+        JSONObject(android.util.AtomicFile(file).readFully().toString(Charsets.UTF_8))
+    }
+
+    private fun validFlowPrompt(record: JSONObject?, sourceHash: String, sceneId: String): Boolean =
+        record != null && record.optString("source_sha256") == sourceHash &&
+            record.optString("enhancement").trim().length in 25..900 &&
+            record.optString("api_provider").isNotBlank() && record.optLong("updated_at_ms") > 0L &&
+            (!record.has("scene_id") || record.optString("scene_id") == sceneId)
+
+    private fun verifiedHybridFlow(scene: JSONObject): Boolean = runCatching {
+        val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
+        val saved=readProductionPrompt(flowApiFile(scene))
+        validFlowPrompt(saved, promptHash(original), key(scene))
+    }.getOrDefault(false)
+
+    private fun verifiedProductionFlow(episode: Int, ids: List<Int>, hybrid: Boolean, scenes: List<JSONObject>): Boolean {
+        if (episode <= 0) return false
+        if (!hybrid) return verifiedFlowFile(episode)
+        val matching = scenes.filter { it.optInt("ep") == episode }
+        return ProductionPipelinePlanner.hybridFlowVerified(ids, matching.map { it.optInt("scene",0) to verifiedHybridFlow(it) })
+    }
+
     private fun continueFlowOneTap(story: JSONObject) {
-        // Preserve the last cursor until the current artifacts determine the next stage.
-        prefs.edit().putString("production_resume_project", project.name).apply()
+        if (isFinishing || isDestroyed || plan !== story) return
         val episodes = story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
-        if (episodes.length() == 0) return notice("ยังไม่มีตอนในบท")
-        if (ProductionCommandCheck.issues(story).isNotEmpty()) {
-            productionCheckMenu(story)
-            return
+        val hybrid=intelligentHybridEnabled()
+        val allScenes=runCatching { rows(story) }.getOrElse { return productionCheckMenu(story) }
+        val snapshot = (0 until episodes.length()).map { index ->
+            val ep = episodes.optJSONObject(index)
+            val number = ep?.optInt("ep",0) ?: 0
+            val scenes = ep?.optJSONArray("scenes")
+            val ids = (0 until (scenes?.length() ?: 0)).map { i ->
+                scenes?.optJSONObject(i)?.optInt("scene",0) ?: 0
+            }
+            ProductionPipelinePlanner.Episode(number,ids,
+                verifiedProductionFlow(number, ids, hybrid, allScenes),
+                ids.filter { number>0 && it>0 && verifiedSceneImage(number,it) }.toSet(),
+                ids.filter { number>0 && it>0 && verifiedSceneVideo(number,it) }.toSet(),
+                number>0 && verifiedFinalOutput(number))
         }
-        for (index in 0 until episodes.length()) {
-            val episode = episodes.optJSONObject(index) ?: return productionCheckMenu(story)
-            val number = episode.optInt("ep", 0)
-            val scenes = episode.optJSONArray("scenes") ?: return productionCheckMenu(story)
-            val ids = (0 until scenes.length()).mapNotNull { i ->
-                scenes.optJSONObject(i)?.optInt("scene", 0)?.takeIf { it > 0 }
-            }
-            if (number <= 0 || ids.size != scenes.length() || ids.distinct().size != ids.size) {
-                productionCheckMenu(story)
-                return
-            }
-            if (!verifiedFlowFile(number)) {
-                rememberProductionProject(number, 0, "flow")
-                autoFlowAllEpisodes(story, autoContinue = true)
-                return
-            }
-        }
-        // Re-evaluate artifacts on every resume; saved flags alone never imply completion.
-        val incompleteImages = (0 until episodes.length()).any { index ->
-            val episode = episodes.getJSONObject(index)
-            val ep = episode.optInt("ep", 0)
-            val scenes = episode.optJSONArray("scenes")
-            (0 until (scenes?.length() ?: 0)).any { i ->
-                val scene = scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
-                scene <= 0 || !verifiedSceneImage(ep, scene)
-            }
-        }
-        if (incompleteImages) {
-            for (index in 0 until episodes.length()) {
-                val episode = episodes.getJSONObject(index)
-                val number = episode.optInt("ep", 0)
-                val scenes = episode.optJSONArray("scenes")
-                val pendingScene = (0 until (scenes?.length() ?: 0)).mapNotNull { i ->
-                    scenes?.optJSONObject(i)?.optInt("scene", 0)?.takeIf { it > 0 }
-                }.firstOrNull { !verifiedSceneImage(number, it) }
-                if (pendingScene != null) {
-                    rememberProductionProject(number, pendingScene, "image")
-                    break
-                }
-            }
-            imageBatchFivePlan(story)
-        } else {
-            // Recheck media and rendered movie artifacts on every continuation.
-            val next = ProductionPipelinePlanner.next(
-                storyValid = true,
-                finalOutputVerified = (0 until episodes.length()).all { index ->
-                    verifiedFinalOutput(episodes.getJSONObject(index).optInt("ep", 0))
-                },
-                episodes = (0 until episodes.length()).map { index ->
-                    val ep = episodes.getJSONObject(index)
-                    val number = ep.optInt("ep", 0)
-                    val scenes = ep.optJSONArray("scenes")
-                    val ids = (0 until (scenes?.length() ?: 0)).map { i ->
-                        scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
+        val next=ProductionPipelinePlanner.next(
+            storyValid=ProductionCommandCheck.issues(story).isEmpty(),
+            episodes=snapshot)
+        rememberProductionProject(next.episode,next.scene,next.stage.name.lowercase())
+        when(next.stage) {
+            ProductionPipelinePlanner.Stage.STORY -> productionCheckMenu(story)
+            ProductionPipelinePlanner.Stage.FLOW -> if(hybrid) {
+                startFlowAiBatch(allScenes,onComplete={
+                    if(plan===story && allScenes.all(::verifiedHybridFlow)) continueFlowOneTap(story)
+                },direct=true)
+            } else autoFlowAllEpisodes(story,autoContinue=true)
+            ProductionPipelinePlanner.Stage.IMAGE -> {
+                if (!hybrid) imageDashboard(story)
+                else {
+                    val projectId = project.name
+                    val resume = {
+                        if (!isFinishing && !isDestroyed && project.name == projectId && plan === story)
+                            continueFlowOneTap(story)
                     }
-                    ProductionPipelinePlanner.Episode(
-                        number = number,
-                        sceneIds = ids,
-                        flowVerified = verifiedFlowFile(number),
-                        imageIdsVerified = ids.filter { verifiedSceneImage(number, it) }.toSet(),
-                        videoIdsVerified = ids.filter { verifiedSceneVideo(number, it) }.toSet(),
-                        finalOutputVerified = verifiedFinalOutput(number)
-                    )
-                }
-            )
-            rememberProductionProject(next.episode, next.scene, next.stage.name.lowercase())
-            val verifiedVideos = (0 until episodes.length()).sumOf { index ->
-                val ep = episodes.getJSONObject(index)
-                val number = ep.optInt("ep", 0)
-                val scenes = ep.optJSONArray("scenes")
-                (0 until (scenes?.length() ?: 0)).count { i ->
-                    val scene = scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
-                    scene > 0 && verifiedSceneVideo(number, scene)
+                    if (!imageAiUnlocked(story)) refineImagePromptsAll(story, resume)
+                    else {
+                        prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
+                        productionTaskDeck(story, next.episode, true,
+                        setOf("EP%02d_SC%03d".format(next.episode, next.scene)))
+                    }
                 }
             }
-            when (next.stage) {
-                ProductionPipelinePlanner.Stage.VIDEO,
-                ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
-                    val target = (0 until episodes.length()).map { episodes.getJSONObject(it) }
-                        .firstOrNull { it.optInt("ep", 0) == next.episode }
-                        ?: episodes.getJSONObject(0)
-                    AlertDialog.Builder(this)
-                        .setTitle("DIRECTOR X • ทำงานต่อ")
-                        .setMessage("ตรวจวิดีโอผ่าน $verifiedVideos ฉาก\nขั้นตอน: ${next.stage}\nEP.${target.optInt("ep", 0)} SC.${next.scene}")
-                        .setPositiveButton("เปิดจัดการวิดีโอ") { _, _ -> movieEpisode(target) }
-                        .setNegativeButton("ภายหลัง", null)
-                        .show()
+            ProductionPipelinePlanner.Stage.VIDEO -> {
+                if (hybrid) {
+                    val scene = allScenes.singleOrNull { it.optInt("ep") == next.episode && it.optInt("scene") == next.scene }
+                        ?: return productionCheckMenu(story)
+                    sceneMenu(scene)
+                } else {
+                    val target = (0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
+                        .firstOrNull { it.optInt("ep",0)==next.episode } ?: return productionCheckMenu(story)
+                    movieEpisode(target)
                 }
-                ProductionPipelinePlanner.Stage.DONE ->
-                    notice("ตรวจสอบภาพ วิดีโอ และ FINAL OUTPUT ผ่านครบทุกตอน")
-                else -> notice("ขั้นตอนถัดไป: ${next.stage}")
             }
+            ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
+                val target=(0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
+                    .firstOrNull { it.optInt("ep",0)==next.episode }
+                    ?: return productionCheckMenu(story)
+                movieEpisode(target)
+            }
+            ProductionPipelinePlanner.Stage.DONE -> notice("ตรวจสอบภาพ วิดีโอ และ FINAL OUTPUT ผ่านครบทุกตอน")
         }
     }
 
@@ -4927,14 +4962,9 @@ $context"""
             val scenes=eps.getJSONObject(epIndex).optJSONArray("scenes")
             (0 until (scenes?.length() ?: 0)).map { scenes!!.getJSONObject(it) }
         }
-        fun verifiedFlowAi(scene: JSONObject): Boolean = runCatching {
-            val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
-            val record=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
-            record.optString("source_sha256")==promptHash(original) &&
-                record.optString("enhancement").length in 25..900 &&
-                record.optString("api_provider").isNotBlank() &&
-                record.optLong("updated_at_ms")>0L
-        }.getOrDefault(false)
+        fun verifiedFlowAi(scene: JSONObject): Boolean = verifiedHybridFlow(scene.apply {
+            if(!has("ep")) rows(story)
+        })
         val completedFlowScenes=allFlowScenes.filter { verifiedFlowAi(it) }
         val flowAiProgress=PromptMenuStatus.flow(completedFlowScenes.size, allFlowScenes.size, flowAiBatchRunning && flowBatchProject==project.name, if(flowBatchProject==project.name) flowFailures else 0)
         fun viewKotlin() {
@@ -4976,25 +5006,32 @@ $context"""
             Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ flowApiSettings() }),
             Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ if(ai) productionCheckMenu(story) else moreTools() }),
             Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
-        ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 })
+        ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 }, hybridOnly=true)
 
     }
 
-    private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }) {
-        var useAi=prefs.getBoolean(modeKey,defaultAi)
+    private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }, hybridOnly: Boolean = false) {
+        val openedProject = project.name
+        fun current(): Boolean = !isFinishing && !isDestroyed && project.name == openedProject && plan === story
+        if (!current()) return
+        val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.2f
+        var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
+        if(hybridOnly) prefs.edit().putBoolean(modeKey,true).apply()
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(16),dp(16),dp(16),dp(12))
+            tag = "production_prompt_dashboard"
+            val inset = if (compact) 10 else 16
+            setPadding(dp(inset),dp(16),dp(inset),dp(12))
             background=backdrop(Color.rgb(7,31,59),navy,Color.rgb(71,169,224))
         }
         fun line(value: String, size: Float, color: Int): TextView = TextView(this).apply {
             text=value; textSize=size; setTextColor(color); setPadding(dp(4),dp(4),dp(4),dp(6))
             panel.addView(this)
         }
-        line(title,24f,gold).setTypeface(null,Typeface.BOLD)
+        line(title,if(compact) 20f else 24f,gold).setTypeface(null,Typeface.BOLD)
         line("เรื่อง: "+story.optString("title").ifBlank { "ไม่ระบุชื่อ" }+"\nหมวด: "+category,15f,ice)
-        line("⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
+        line(if(hybridOnly) "Intelligent Hybrid • อัตโนมัติ" else "⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
         val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
         fun modeCard(label: String, top: Int, bottom: Int): android.widget.RadioButton =
             android.widget.RadioButton(this).apply {
@@ -5006,8 +5043,8 @@ $context"""
             }
         val kotlinMode=modeCard("Kotlin\nสร้างคำสั่งรวดเร็ว ไม่ใช้ API",Color.rgb(0,111,173),Color.rgb(8,54,105))
         val aiMode=modeCard("AI + Kotlin\nใช้ AI ปรับปรุงคำสั่ง",Color.rgb(114,46,171),Color.rgb(51,24,96))
-        panel.addView(group)
-        val status=line("",17f,Color.rgb(143,231,180))
+        if(!hybridOnly) panel.addView(group)
+        val status=line("",if(compact) 15f else 17f,Color.rgb(143,231,180)).apply { tag = "production_prompt_status" }
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=1
             progressTintList=ColorStateList.valueOf(Color.rgb(65,220,112))
@@ -5018,37 +5055,42 @@ $context"""
         fun refreshStatus() {
             val (count,total,running)=counts(useAi)
             val failed = failures(useAi)
-            val label=when { running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
-            val color=when { running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
+            val label=when { total<=0 -> "ไม่มีรายการให้ประมวลผล"; running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
+            val color=when { total<=0 -> Color.LTGRAY; running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
             status.setTextColor(color)
             status.text="สถานะคำสั่ง ("+(if(useAi) "AI + Kotlin" else "Kotlin")+")\n"+label+" $count/$total รายการ"
-            progress.max=total.coerceAtLeast(1); progress.progress=count
+            progress.max=total.coerceAtLeast(1); progress.progress=count.coerceIn(0,total.coerceAtLeast(0))
             progress.progressTintList=ColorStateList.valueOf(color)
         }
         group.check(if(useAi) aiMode.id else kotlinMode.id)
         group.setOnCheckedChangeListener { _, checked ->
-            useAi=checked==aiMode.id
+            useAi=hybridOnly || checked==aiMode.id
             prefs.edit().putBoolean(modeKey,useAi).apply()
             refreshStatus()
         }
-        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).create()
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { tag = "production_prompt_scroll"; isFillViewport = true; addView(panel) }).create()
         fun action(label: String, top: Int, bottom: Int, work: () -> Unit) {
             panel.addView(Button(this).apply {
-                text=label; isAllCaps=false; textSize=17f; setTextColor(ice)
+                text=label; isAllCaps=false; textSize=if(compact) 15f else 17f; setTextColor(ice)
                 backgroundTintList=null; background=backdrop(top,bottom,Color.rgb(100,190,240))
                 minHeight=dp(60); setSingleLine(false); maxLines=Int.MAX_VALUE; ellipsize=null
                 setPadding(dp(12),dp(12),dp(12),dp(12))
-                setOnClickListener { dialog.dismiss(); pendingMenuBack=back; work() }
+                setOnClickListener {
+                    if (!current()) { dialog.dismiss(); return@setOnClickListener }
+                    dialog.dismiss()
+                    pendingMenuBack = { if (current()) back() }
+                    work()
+                }
             },LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10) })
         }
 
         actions(useAi).forEach { (label,colors,_) ->
-            action(label,colors.first,colors.second) { actions(useAi).first { it.first==label }.third() }
+            action(label,colors.first,colors.second) { actions(useAi).firstOrNull { it.first==label }?.third?.invoke() }
         }
         refreshStatus()
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(resources.displayMetrics.widthPixels-dp(24),-2)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(if(compact) 12 else 24)).coerceAtLeast(dp(240)),-2)
 
     }
 
@@ -5057,62 +5099,42 @@ $context"""
         val entryResult=runCatching { allImagePromptEntries(story) }
         val entries=entryResult.getOrDefault(emptyList())
         val modeKey="image_api_assist_${project.name}"
+        prefs.edit().putBoolean(modeKey,true).apply()
         val numbers=(0 until eps.length()).map { eps.getJSONObject(it).optInt("ep") }
-        val scenes=(0 until eps.length()).sumOf { eps.getJSONObject(it).optJSONArray("scenes")?.length() ?: 0 }
-        fun view(ai: Boolean) {
-            if(ai && !imageAiUnlocked(story)) return notice("คำสั่ง AI ยังไม่ครบ • กรุณาประมวลผลก่อนเปิดดู")
-            choiceMenu("ดูคำสั่งสร้างภาพ • "+if(ai) "AI + Kotlin" else "Kotlin",numbers.mapIndexed { i,ep -> "EP.$ep • "+eps.getJSONObject(i).optString("title")+"\n"+(eps.getJSONObject(i).optJSONArray("scenes")?.length() ?: 0)+" ฉาก" },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
+        if(numbers.isEmpty()) return notice("ยังไม่มีตอนในบท")
+        val ready=imageAiUnlocked(story)
+        fun openReady() {
+            if(numbers.size==1) openImageEpisodeSafely(story,numbers.first())
+            else choiceMenu("เลือกตอน • ส่งภาพใน ChatGPT",numbers.map { ep ->
+                val title=(0 until eps.length()).mapNotNull { eps.optJSONObject(it) }.firstOrNull { it.optInt("ep")==ep }?.optString("title").orEmpty()
+                "EP.$ep • $title"
+            },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
         }
-        fun processKotlin() {
-            val started = android.os.SystemClock.elapsedRealtime()
-            val result = runCatching {
-                val issues = ProductionCommandCheck.issues(story)
-                require(issues.isEmpty()) { issues.joinToString("\n") }
-                val tasks = allImagePromptEntries(story)
-                require(tasks.isNotEmpty()) { "ไม่มีรายการภาพในบท" }
-                require(tasks.all { it.second.command.isNotBlank() }) { "พบคำสั่งภาพว่าง" }
-                tasks.size
-            }
-            val elapsed = android.os.SystemClock.elapsedRealtime() - started
-            val summary = AlertDialog.Builder(this)
-                .setTitle(if (result.isSuccess) "พร้อมใช้งานทั้งหมด" else "ประมวลผลไม่สำเร็จ")
-                .setMessage(result.fold({ "Kotlin • $it/$it รายการ • เวลา $elapsed ms" },
-                    { it.message ?: "ตรวจสอบคำสั่งภาพไม่สำเร็จ" }))
-                .setNegativeButton("ย้อนกลับ", null)
-            if (result.isSuccess) summary.setPositiveButton("ดูคำสั่งสร้างภาพ") { _, _ ->
-                pendingMenuBack = { imageDashboard(story) }
-                view(false)
-            }
-            summary.showNavigationDirector { imageDashboard(story) }
-        }
-        promptDashboard(story,"🎬 สร้างภาพ",modeKey,false,{ imageDashboard(story) },{ ai ->
-            Triple(if(ai) verifiedImagePromptCount(entries) else entries.count { it.second.command.isNotBlank() },entries.size,ai && aiPromptRunning && imageBatchProject==project.name)
-        },{ ai -> listOf(
-            Triple("ตรวจความพร้อมการผลิต",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ characterQualityMenu(story) }),
-            Triple("🎭 Character Studio • "+castingStatus(story),Color.rgb(114,46,171) to Color.rgb(51,24,96),{ characterStudioMenu(story) }),
-            Triple("📄 ดูคำสั่งสร้างภาพ",Color.rgb(0,133,220) to Color.rgb(5,55,120),{ prefs.edit().putBoolean(modeKey,ai).apply(); view(ai) }),
-            Triple("✨ ประมวลผลคำสั่งสร้างภาพ",Color.rgb(171,52,185) to Color.rgb(77,28,130),{ prefs.edit().putBoolean(modeKey,ai).apply(); pendingMenuBack=null; if(ai) refineImagePromptsAll(story) else processKotlin() }),
-            Triple("🧩 จัดการอุปกรณ์ประกอบฉาก",Color.rgb(114,46,171) to Color.rgb(51,24,96),{ choiceMenu("จัดการอุปกรณ์",listOf("ผูกอุปกรณ์กับตัวละคร","ให้ AI เสนออุปกรณ์รายซีน")) { if(it==0) characterPropMenu(story) else suggestStoryProps(story) } }),
-            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ apiSettingsCenter() }),
-            Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{
-                choiceMenu("ตรวจสอบบท / สร้างคำสั่งใหม่", listOf("ตรวจสอบบท", "สร้างคำสั่งใหม่ • " + if (ai) "AI + Kotlin" else "Kotlin")) { selected ->
-                    if (selected == 0) productionCheckMenu(story)
-                    else {
-                        val confirm = AlertDialog.Builder(this)
-                            .setTitle("สร้างคำสั่งจากบทปัจจุบัน")
-                            .setMessage(if (ai) "ใช้ผล AI เดิมที่ตรงกับบท และประมวลผลรายการที่ขาดหรือบทเปลี่ยนแล้ว" else "ตรวจบทและสร้างคำสั่ง Kotlin โดยเก็บบทและไฟล์ภาพเดิม")
-                            .setNegativeButton("ย้อนกลับ", null)
-                            .setPositiveButton("ประมวลผล") { _, _ ->
-                                pendingMenuBack = null
-                                if (ai) refineImagePromptsAll(story) else processKotlin()
-                            }
-                        confirm.showNavigationDirector()
+        promptDashboard(story,"🎬 สร้างภาพ",modeKey,true,{ imageDashboard(story) },{
+            Triple(verifiedImagePromptCount(entries),entries.size,aiPromptRunning && imageBatchProject==project.name)
+        },{
+            listOf(
+                Triple("🎬 ส่งไปสร้างภาพใน ChatGPT",Color.rgb(128,84,255) to Color.rgb(64,35,150),{
+                    if(entries.isEmpty()) notice(entryResult.exceptionOrNull()?.message ?: "ยังไม่มีรายการภาพ กรุณาตรวจบท")
+                    else if(imageAiUnlocked(story)) openReady() else { pendingMenuBack=null; refineImagePromptsAll(story) }
+                }),
+                Triple("ดูคำสั่งภาพ • ตรวจอย่างเดียว",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ openReady() }),
+                Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
+                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่า API","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
+                        when(i) {
+                            0 -> characterQualityMenu(story)
+                            1 -> characterStudioMenu(story)
+                            2 -> choiceMenu("จัดการอุปกรณ์",listOf("ผูกอุปกรณ์กับตัวละคร","ให้ AI เสนออุปกรณ์รายซีน")) { j -> if(j==0) characterPropMenu(story) else suggestStoryProps(story) }
+                            3 -> apiSettingsCenter()
+                            4 -> productionCheckMenu(story)
+                            else -> refineImagePromptsAll(story)
+                        }
                     }
-                }
-            }),
-            Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
-        ) },entryResult.exceptionOrNull()?.let { "ตรวจคำสั่งภาพไม่ได้: "+(it.message ?: "ข้อมูลไม่ครบ") } ?: "ภาพฉาก $scenes • ภาพปกรวม ${entries.count { it.second.id.startsWith("STORY_COVER_") }} • ภาพปกประจำตอน ${entries.count { it.second.id.startsWith("EP") && it.second.id.contains("_COVER_") }}",
-            failures = { ai -> if (ai && imageBatchProject == project.name) imageFailures else 0 })
+                }),
+                Triple("ย้อนกลับ",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ pendingMenuBack=null })
+            )
+        },if(entries.isEmpty()) "ยังไม่พร้อมส่งภาพ • ตรวจบทและ MASTER ก่อน" else if(ready) "พร้อมเลือกภาพและส่ง MASTER ไป ChatGPT" else "ระบบจะเตรียมคำสั่งที่ยังไม่ผ่านโดยอัตโนมัติ",
+            failures={ if(imageBatchProject==project.name) imageFailures else 0 },hybridOnly=true)
     }
 
     private fun suggestStoryWardrobe(story: JSONObject, mode: Int) {
@@ -5455,7 +5477,7 @@ $context"""
         }
     }
     private fun productionTaskType(story: JSONObject,number: Int) {
-        choiceMenu("EP.$number • เปิดหรือแก้เฉพาะรายการ",listOf("รูปและปก ChatGPT / Gemini","วิดีโอ Flow")) { productionTaskDeck(story,number,it==0) }
+        choiceMenu("EP.$number • เปิดหรือแก้เฉพาะรายการ",listOf("รูปและปก ChatGPT","วิดีโอ Flow")) { productionTaskDeck(story,number,it==0) }
     }
     private fun returnToImageList(): Boolean {
         val story=plan ?: return false
@@ -5475,8 +5497,8 @@ $context"""
 
     private fun refinedImageCommand(ep: Int, task: SimpleProductionCommands.Task): String {
         val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-        val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
-        val addition=record?.takeIf { it.optString("source_sha256")==promptHash(task.command) }
+        val record=runCatching { readProductionPrompt(file) }.getOrNull()
+        val addition=record?.takeIf { ImagePromptValidation.validRecord(it, promptHash(task.command), task.id) }
             ?.optString("enhancement").orEmpty()
         return SimpleProductionCommands.withCameraNote(task.command, addition)
     }
@@ -5498,12 +5520,11 @@ $context"""
         return entries
     }
 
-    private fun verifiedImagePromptCount(entries: List<Pair<Int,SimpleProductionCommands.Task>>): Int =
+    private fun verifiedImagePromptCount(entries: List<Pair<Int,SimpleProductionCommands.Task>>, folder: File = project): Int =
         entries.count { (ep,task) ->
-            val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-            val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
-            record?.optString("source_sha256")==promptHash(task.command) &&
-                (record?.optString("enhancement")?.length ?: 0) in 25..700
+            val file=File(folder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+            val record=runCatching { readProductionPrompt(file) }.getOrNull()
+            ImagePromptValidation.validRecord(record, promptHash(task.command), task.id)
         }
 
     private data class ApiPromptAudit(val verified: Int, val total: Int, val provider: String, val lastUpdated: Long, val legacyCount: Int) {
@@ -5530,9 +5551,8 @@ $context"""
         var legacy=0
         for((ep,task) in entries) {
             val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-            val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: continue
-            if(record.optString("source_sha256")!=promptHash(task.command) ||
-                record.optString("enhancement").length !in 25..700) continue
+            val record=runCatching { readProductionPrompt(file) }.getOrNull() ?: continue
+            if(!ImagePromptValidation.validRecord(record, promptHash(task.command), task.id)) continue
             verified++
             val timestamp=record.optLong("updated_at_ms",0L)
             val provider=record.optString("api_provider")
@@ -5567,6 +5587,14 @@ $context"""
         @Volatile var done = initial
         @Volatile var detail = "กำลังเตรียมงาน"
         var action: () -> Unit = {}
+        private val continuation = ProductionContinuationGate()
+        var progressDialog: AlertDialog? = null
+        fun continueOnce(action: () -> Unit) {
+            continuation.runOnce {
+                progressDialog?.let { dialog -> if (dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow == true) dialog.dismiss() }
+                action()
+            }
+        }
         var resultLabel = ""
         fun summary(): String {
             val now = if (ended >= 0) ended else android.os.SystemClock.elapsedRealtime()
@@ -5592,6 +5620,8 @@ $context"""
     }
 
     private fun showBatch(job: BatchDisplay) {
+        if (isFinishing || isDestroyed || project.name != job.projectId) return
+        if (job.progressDialog?.isShowing == true) return
         val panel = progressPanel()
         val heading = progressLine(panel, 18f)
         val bar = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
@@ -5603,10 +5633,20 @@ $context"""
         val dialog = AlertDialog.Builder(this).setTitle(job.title).setView(panel)
             .setPositiveButton("เปิดผลลัพธ์") { _,_ -> if(project.name==job.projectId) job.action() }
             .setNegativeButton("ย่อหน้าต่าง",null).showDirector()
+        job.progressDialog = dialog
         val refresh = object : Runnable {
             override fun run() {
-                if (!dialog.isShowing) return
-                if (job.projectId != project.name || isDestroyed || isFinishing) { dialog.dismiss(); return }
+                // A posted refresh can outlive the Activity or its dialog window.
+                // Do not dismiss a window already removed by Activity teardown.
+                if (isDestroyed || isFinishing || !dialog.isShowing || !panel.isAttachedToWindow) {
+                    panel.removeCallbacks(this)
+                    return
+                }
+                if (job.projectId != project.name) {
+                    panel.removeCallbacks(this)
+                    dialog.dismiss()
+                    return
+                }
                 val finished = job.ended >= 0
                 heading.text = if (!finished) "กำลังทำงาน" else if (job.done == job.total) "พร้อมใช้งานทั้งหมด" else if (job.done == 0) "ประมวลผลไม่สำเร็จ" else "พร้อมใช้งานบางส่วน"
                 bar.progress = job.done
@@ -5619,13 +5659,16 @@ $context"""
                 if (!finished) panel.postDelayed(this, 500)
             }
         }
-        dialog.setOnDismissListener { panel.removeCallbacks(refresh) }
+        dialog.setOnDismissListener {
+            panel.removeCallbacks(refresh)
+            if (job.progressDialog === dialog) job.progressDialog = null
+        }
         refresh.run()
     }
 
     private fun showImageAnalysisProgress() { imageDisplay?.let { showBatch(it) } }
 
-    private fun refineImagePromptsAll(story: JSONObject) {
+    private fun refineImagePromptsAll(story: JSONObject, onComplete: (() -> Unit)? = null) {
         val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
             aiPromptKotlin="ตรวจข้อมูลไม่สำเร็จ: "+(it.message ?: "unknown")
             notice(aiPromptKotlin); return
@@ -5638,7 +5681,7 @@ $context"""
             aiPromptRunning=false
             aiPromptKotlin="ปลดล็อกแล้ว • ตรวจข้อมูลที่บันทึกไว้ครบ"
             aiPromptApi="ผ่านจากข้อมูลเดิม • ไม่ต้องเรียก API"
-            notice("Prompt ผ่านครบ ${entries.size}/${entries.size} แล้ว • เปิดเมนูสร้างภาพใหม่เพื่อดูสถานะปลดล็อก")
+            if(onComplete != null) onComplete() else notice("Prompt ผ่านครบ ${entries.size}/${entries.size} แล้ว • เปิดเมนูสร้างภาพใหม่เพื่อดูสถานะปลดล็อก")
             return
         }
         if(aiPromptRunning) { notice("AI กำลังทำงานอยู่แล้ว"); return }
@@ -5648,8 +5691,11 @@ $context"""
             notice("กรุณาตั้งค่า API ก่อนใช้ AI ปรับปรุง Prompt")
             return
         }
-        val projectId=project.name
+        val batchFolder=project
+        val projectId=batchFolder.name
         val snapshot=story.toString()
+        val context = ProductionBatchContext(batchFolder, story, snapshot)
+        fun current(): Boolean = context.isCurrent(project, plan, story.toString(), !isFinishing && !isDestroyed)
         imageBatchProject=projectId; imageFailures=0
         aiPromptRunning=true; aiPromptDone=verifiedImagePromptCount(entries); aiPromptTotal=entries.size
         aiPromptStart=android.os.SystemClock.elapsedRealtime()
@@ -5660,7 +5706,9 @@ $context"""
         imageDisplay = job
         val failedItems = mutableListOf<String>()
         job.action = {
-            if(job.done < job.total) refineImagePromptsAll(story)
+            if(!current()) Unit
+            else if(job.done < job.total) refineImagePromptsAll(story, onComplete)
+            else if(onComplete != null) job.continueOnce(onComplete)
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
                 val episodes = entries.map { it.first }.distinct()
@@ -5674,11 +5722,11 @@ $context"""
                 .put("required",org.json.JSONArray().put("enhancement"))
             var failures=0
             for((ep,task) in entries) {
-                val previous=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-                val existing=runCatching { JSONObject(previous.readText(Charsets.UTF_8)) }.getOrNull()
-                if(existing?.optString("source_sha256")==promptHash(task.command) &&
-                    (existing?.optString("enhancement")?.length ?: 0) in 25..700) continue
-                if(project.name!=projectId || plan!==story || story.toString()!=snapshot) {
+                if(!current()) break
+                val previous=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+                val existing=runCatching { readProductionPrompt(previous) }.getOrNull()
+                if(ImagePromptValidation.validRecord(existing, promptHash(task.command), task.id)) continue
+                if(!current()) {
                     aiPromptKotlin="หยุด: ข้อมูลเรื่องเปลี่ยน"; break
                 }
                 aiPromptKotlin="ล็อก MASTER/ชุด "+task.id
@@ -5689,46 +5737,45 @@ $context"""
                 var addition=""
                 var successfulProvider=""
                 for(provider in providers) {
+                    if(!current()) break
                     aiApiProvider=provider.label
                     aiPromptApi=provider.label+" • "+task.id
                     job.detail="กำลังรอ ${provider.label} · ${task.id}\n$aiPromptKotlin"
                     val result=runCatching {
                         StoryClientFactory.create(provider,provider.key(this@StudioActivity),
                             provider.model(this@StudioActivity),
-                            { project.name!=projectId || plan!==story },
+                            { !current() },
                             automaticRetry=false,context=this@StudioActivity)
-                            .generate(instruction,schema).optString("enhancement").trim()
+                            .generate(instruction,schema).let { ImagePromptValidation.enhancement(it) }
                     }.getOrDefault("")
-                    val banned=listOf("wardrobe","outfit","shoe","master id","reference image","additional person")
-                    if(result.length in 25..700 && banned.none { result.contains(it,true) }) {
+                    if(ImagePromptValidation.validEnhancement(result)) {
                         addition=result; successfulProvider=provider.label; break
                     }
                 }
+                if(!current()) break
                 if(addition.isBlank()) {
                     failures++; aiApiError="API ไม่ผ่าน • คง Prompt เดิม"; aiPromptKotlin="API ไม่ผ่าน • คง Prompt เดิม"
                 } else {
                     aiPromptKotlin="ตรวจและบันทึก "+task.id
-                    val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-                    val record=JSONObject().put("source_sha256",promptHash(task.command))
+                    val file=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+                    val record=JSONObject().put("source_sha256",promptHash(task.command)).put("task_id",task.id)
                         .put("enhancement",addition)
                         .put("api_provider",successfulProvider)
                         .put("updated_at_ms",System.currentTimeMillis())
                     val saved=runCatching {
-                        val temp=File(project,file.name+".tmp")
-                        temp.writeText(record.toString(),Charsets.UTF_8)
-                        if(!temp.renameTo(file)) { file.writeText(record.toString(),Charsets.UTF_8); temp.delete() }
+                        writeProductionPrompt(file, record)
                     }.isSuccess
                     if(!saved) failures++ else aiApiSuccesses++
                 }
                 if(failures > imageFailures) failedItems.add(task.id)
                 imageFailures=failures
                 aiApiAttempts++
-                aiPromptDone=verifiedImagePromptCount(entries)
+                aiPromptDone=verifiedImagePromptCount(entries, batchFolder)
                 job.done=aiPromptDone
             }
-            val verified=runCatching { verifiedImagePromptCount(entries) }.getOrDefault(0)
+            val verified=runCatching { verifiedImagePromptCount(entries, batchFolder) }.getOrDefault(0)
             val complete=failures==0 && verified==entries.size &&
-                project.name==projectId && plan===story && story.toString()==snapshot
+                current()
             aiPromptApi=if(complete) "สำเร็จ • ตรวจผ่าน" else "ยังไม่ครบ • ผ่าน $verified/"+entries.size
             aiPromptKotlin=if(complete) "ปลดล็อกแล้ว" else "ยังล็อก • ลองใหม่ได้"
             job.done=verified
@@ -5736,6 +5783,9 @@ $context"""
             job.resultLabel=if(complete) "ดูคำสั่งสร้างภาพ" else "ลองใหม่เฉพาะที่ยังไม่สำเร็จ"
             job.ended=android.os.SystemClock.elapsedRealtime()
             aiPromptRunning=false
+            if(complete && onComplete != null) runOnUiThread {
+                if(current()) job.continueOnce(onComplete)
+            }
         }.start()
         showImageAnalysisProgress()
     }
@@ -5863,6 +5913,7 @@ $context"""
                     return@setOnClickListener
                 }
                 if(problems.isNotEmpty()) { productionCheckMenu(story); return@setOnClickListener }
+                if(!imageAiUnlocked(story)) { notice("คำสั่ง Hybrid ยังไม่ผ่านครบ กรุณาประมวลผลก่อนส่งภาพ"); return@setOnClickListener }
                 val refs=task.references.map { person -> referenceId(person.getString("master")) to masterFor(person) }
                 if(refs.isEmpty()) { notice("ไม่มีตัวละครหรือ MASTER ที่ระบุในรายการนี้"); return@setOnClickListener }
                 val missing=task.references.zip(refs).filter { !it.second.second.isFile }.map { (person,ref) -> "${person.optString("name")} • ${ref.first}" }
@@ -6178,11 +6229,8 @@ $context"""
         fun refresh() {
             val scene=scenes[index]
             val original=runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
-            val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
-            val valid=original!=null && record?.optString("source_sha256")==promptHash(original) &&
-                record.optString("enhancement").length in 25..900 &&
-                record.optString("api_provider").isNotBlank() &&
-                record.optLong("updated_at_ms")>0L
+            val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
+            val valid=original!=null && validFlowPrompt(record, promptHash(original), key(scene))
             currentCommand=if(valid) flowEnhancedCommand(scene,original!!) else null
             storyRow.text="เรื่อง: $storyTitle"
             categoryRow.text="หมวดหมู่: $category"
@@ -6687,7 +6735,7 @@ $context"""
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(15),dp(10),dp(15),dp(10))
-            background=backdrop(Color.rgb(16,43,78),Color.rgb(10,21,42),Color.rgb(55,186,228))
+            background=backdrop(Color.rgb(28,20,56),navy,cyan)
         }
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n${HomeStoryLabels.channel(channel)}"
@@ -6704,12 +6752,24 @@ $context"""
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
             setPadding(0,dp(6),0,dp(2))
         }
-        val flowEpisodes=scenes.map { it.optInt("ep") }.filter { it>0 }.distinct()
-        val flowReady=flowEpisodes.count { verifiedFlowFile(it) }
+        val flowEpisodes = current?.optJSONArray("episodes")
+        val expectedFlow = (0 until (flowEpisodes?.length() ?: 0)).map { index ->
+            val episode = flowEpisodes?.optJSONObject(index)
+            val ids = episode?.optJSONArray("scenes")
+            (episode?.optInt("ep",0) ?: 0) to (0 until (ids?.length() ?: 0)).map { i ->
+                ids?.optJSONObject(i)?.optInt("scene",0) ?: 0
+            }
+        }
+        // The production Flow dashboard is Hybrid-only in this version. Preserve
+        // valid legacy Kotlin exports, but never count a partial AI episode as ready.
+        val flowReady = ProductionPipelinePlanner.homeFlowReadyCount(expectedFlow) { number, ids ->
+            verifiedProductionFlow(number, ids, true, scenes) ||
+                (!intelligentHybridEnabled() && verifiedFlowFile(number))
+        }
         listOf(
             "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
             "ภาพฉาก $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
-            "Flow $flowReady/${flowEpisodes.size}" to (flowEpisodes.isNotEmpty() && flowReady==flowEpisodes.size)
+            "Flow $flowReady/${expectedFlow.size}" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
         ).forEachIndexed { index,item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
@@ -6769,7 +6829,7 @@ $context"""
         val summary=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(12),dp(8),dp(12),dp(8))
-            background=backdrop(Color.rgb(19,37,59),Color.rgb(12,24,41),Color.rgb(63,104,148))
+            background=backdrop(Color.rgb(28,20,56),navy,electricBlue)
         }
         fun statusLine(label: String,detail: String,complete: Boolean=false,onTap: ()->Unit) {
             summary.addView(TextView(this).apply {
@@ -6921,7 +6981,7 @@ $context"""
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
-        button("🎬 สร้างเรื่องใหม่",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
+        button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
             text="เครื่องมือผู้กำกับ"; textSize=17f; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
@@ -6933,7 +6993,7 @@ $context"""
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                     minimumHeight=dp(88)
-                    background=backdrop(Color.rgb(20,49,80),Color.rgb(12,22,40),Color.rgb(181,131,53))
+                    background=backdrop(Color.rgb(42,25,79),Color.rgb(28,20,56),electricBlue)
                     setPadding(dp(7),dp(7),dp(7),dp(7))
                     isClickable=true; isFocusable=true
                     contentDescription=item.second.first+" • "+item.second.second
@@ -6962,20 +7022,29 @@ $context"""
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
         menuRow(listOf(
-            Triple(R.drawable.menu_cast,"ตัวละคร" to "จัดการ MASTER",{ unifiedMasterMenu() }),
-            Triple(R.drawable.menu_script,"บทละคร" to "เขียน • ตรวจบท",{ current?.let { productionCheckMenu(it) } ?: notice("เปิดเรื่องที่มีบทก่อน") })
+            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำงานต่อ",{
+                val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
+                choiceMenu("โปรเจกต์ของฉัน",options) { index ->
+                    if(current==null) storiesMenu() else when(index) {
+                        0 -> continueFlowOneTap(current)
+                        1 -> imageDashboard(current)
+                        2 -> launchSmartImagePicker()
+                        3 -> commandCardsMenu()
+                        4 -> productionCheckMenu(current)
+                        else -> storiesMenu()
+                    }
+                }
+            }),
+            Triple(R.drawable.menu_cast,"คลัง MASTER" to "ตัวละคร • ชุด • อุปกรณ์",{ unifiedMasterMenu() })
         ))
         menuRow(listOf(
-            Triple(R.drawable.menu_cover,"สร้างภาพ" to "ปก • ฉาก",{ current?.let { story ->
-                imageDashboard(story)
-            } ?: notice("เปิดเรื่องที่มีบทก่อน") }),
-            Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
+            Triple(R.drawable.menu_cover,"สื่อพร้อมโพสต์" to "ภาพ • แคปชั่น • SEO",{
+                if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น")) { i -> if(i==0) postDetails(current) else socialPostMenu() }
+            })
         ))
-        splitActions("▶ ทำงานต่อ","▤ เรื่องที่บันทึก",
-            { if(job) geminiJobMenu() else if(current!=null) productionCheckMenu(current) else flowPlanning() },
-            { storiesMenu() })
-        splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
-            { extraToolsMenu(current) },{ flowSettings() })
+        splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
+            { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
+            { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
     }
     private fun socialPostMenu() {
@@ -7414,8 +7483,7 @@ $context"""
             require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER อ่านไม่ได้" }
             Triple(key,master,MasterLibrary.digest(master.readBytes()))
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
-        val providers=imageProviderOptions(prefs.getString("image_provider","ChatGPT") ?: "ChatGPT")
-        choiceMenu("ส่งสร้างภาพ • MASTER "+piaMasterLabel(selected.first),providers,onCancel={ showSocialPost(post) }) { index ->
+        run {
             runCatching {
                 require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
                 require(prefs.getString(piaChannelMasterKey,"original")==selected.first) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
@@ -7427,9 +7495,9 @@ $context"""
                 out.parentFile!!.mkdirs()
                 ReferenceSnapshot.copyVerified(master,out,selected.third)
                 val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
-                val provider=providers[index]
-                val intent=if(provider=="Gemini") buildGeminiImageShareIntent(prompt,arrayListOf(uri)) else buildChatShareIntent(prompt,arrayListOf(uri))
-                val targets=if(provider=="Gemini") listOf("com.google.android.apps.bard") else listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
+                val provider="ChatGPT"
+                val intent=buildChatShareIntent(prompt,arrayListOf(uri))
+                val targets=listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
                 var opened=false
                 for(target in targets) {
                     try {
@@ -7551,8 +7619,8 @@ $context"""
         File(File(project,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
 
     private fun flowEnhancedCommand(scene: JSONObject, original: String): String {
-        val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
-        val addition=record?.takeIf { it.optString("source_sha256")==promptHash(original) }
+        val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
+        val addition=record?.takeIf { validFlowPrompt(it, promptHash(original), key(scene)) }
             ?.optString("enhancement").orEmpty()
         return if(addition.length !in 25..900) original else original+
             "\n\nFLOW CAMERA GUIDANCE (original cast, MASTER, clothing, location, dialogue, timing and actions override):\n"+addition
@@ -7566,10 +7634,8 @@ $context"""
         val original=runCatching {
             ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
         }.getOrElse { notice("สร้างคำสั่ง Kotlin ไม่สำเร็จ: ${it.message}"); return }
-        val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
-        val valid=record?.optString("source_sha256")==promptHash(original) &&
-            record.optString("enhancement").length in 25..900 &&
-            record.optString("api_provider").isNotBlank()
+        val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
+        val valid=validFlowPrompt(record, promptHash(original), key(scene))
         val provider=if(valid) record?.optString("api_provider").orEmpty() else ""
         val current=if(valid) flowEnhancedCommand(scene,original) else original
         val label=if(valid) "AI • $provider" else "Kotlin • AI ยังไม่ Gen"
@@ -7610,17 +7676,13 @@ $context"""
 
     private fun startFlowAiBatch(scenes: List<JSONObject>, onComplete: (() -> Unit)? = null, direct: Boolean = false) {
         if(flowAiBatchRunning) { notice("Flow AI กำลังปรับปรุงอยู่ • โปรดรอให้เสร็จ"); return }
-        val providers=orderedFlowProviders()
-        if(providers.isEmpty()) {
-            if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
-            AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
-                .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
-                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
-                .setNegativeButton("กลับ",null).showNavigationDirector()
-            return
-        }
         if(scenes.isEmpty()) { notice("ไม่พบฉากสำหรับปรับปรุง"); return }
-        val projectId=project.name
+        val batchFolder=project
+        val projectId=batchFolder.name
+        val batchStory=plan
+        val snapshot=batchStory?.toString()
+        val context = ProductionBatchContext(batchFolder, batchStory, snapshot)
+        fun current(): Boolean = context.isCurrent(project, plan, batchStory?.toString(), !isFinishing && !isDestroyed)
         val originals=scenes.map { scene ->
             runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
         }
@@ -7630,33 +7692,53 @@ $context"""
             val scene=scenes[index]
             val original=originals[index]!!
             runCatching {
-                val saved=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
-                saved.optString("source_sha256")==promptHash(original) &&
-                    saved.optString("enhancement").length in 25..900 &&
-                    saved.optString("api_provider").isNotBlank() &&
-                    saved.optLong("updated_at_ms")>0L
+                val saved=readProductionPrompt(flowApiFile(scene))
+                validFlowPrompt(saved, promptHash(original), key(scene))
             }.getOrDefault(false).not()
         }
         fun results() {
             if(scenes.size==1) openFlowAiSceneDirect(scenes.first())
             else choiceMenu("เปิดคำสั่ง Flow",scenes.map { key(it) }) { openFlowAiSceneDirect(scenes[it]) }
         }
-        if(pending.isEmpty()) {
-            if(direct) { notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก"); return }
+        val providers by lazy { orderedFlowProviders() }
+        val recovery = ProductionPipelinePlanner.flowRecovery(scenes.size, validIndices.size, pending.size) { providers.isNotEmpty() }
+        if (recovery == ProductionPipelinePlanner.FlowRecovery.INVALID) {
+            notice("คำสั่ง Flow ยังไม่ครบ • ตรวจข้อมูลฉากที่ไม่ผ่านก่อนทำงานต่อ")
+            return
+        }
+        if(recovery == ProductionPipelinePlanner.FlowRecovery.REUSE) {
+            if(direct) {
+                if(validIndices.size == scenes.size && current() && onComplete != null) onComplete()
+                else notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
+                return
+            }
             AlertDialog.Builder(this).setTitle("คำสั่ง Flow")
                 .setMessage("พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
                 .setPositiveButton("เปิดคำสั่ง Flow") { _,_ -> results() }
                 .setNegativeButton("ปิด",null).showDirector()
             return
         }
+        if(recovery == ProductionPipelinePlanner.FlowRecovery.NEED_PROVIDER) {
+            if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
+            AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
+                .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
+                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
+                .setNegativeButton("กลับ",null).showNavigationDirector()
+            return
+        }
         fun launchBatch() {
+                if(!current()) return
                 if(flowAiBatchRunning) { notice("Flow AI กำลังทำงานอยู่"); return }
                 flowBatchProject=projectId
                 flowFailures=scenes.size-validIndices.size
                 flowAiBatchRunning=true
                 val job = BatchDisplay(projectId,"สร้างคำสั่ง Flow",scenes.size,validIndices.size-pending.size)
                 flowDisplay=job
-                job.action={ if(job.done==job.total) results() else startFlowAiBatch(scenes,onComplete,direct) }
+                job.action={ if(current()) {
+                    if(job.done==job.total) {
+                        if(onComplete != null) job.continueOnce(onComplete) else results()
+                    } else startFlowAiBatch(scenes,onComplete,direct)
+                } }
                 val failedItems=scenes.indices.filter { originals[it]==null }.map { key(scenes[it]) }.toMutableList()
                 showBatch(job)
                 Thread {
@@ -7665,7 +7747,7 @@ $context"""
                     for(index in pending) {
                         val scene=scenes[index]
                         val original=originals[index]!!
-                        if(project.name!=projectId || isFinishing || isDestroyed) break
+                        if(!current()) break
                         val progressText=PromptMenuStatus.flow(succeeded,scenes.size,true,failed)
                         job.detail=progressText
                         val schema=JSONObject().put("type","object")
@@ -7674,11 +7756,12 @@ $context"""
                         var addition=""
                         var providerName=""
                         for(provider in providers) {
+                            if(!current()) break
                             job.detail="กำลังรอ ${provider.label} · ${key(scene)}"
                             val instruction="Return JSON enhancement with 1-3 concise English sentences clarifying ONLY camera motion, framing and visual continuity for this 8-second Flow video. Do not modify or add any person, MASTER, appearance, clothing, dialogue, speaker, action, location, prop, timing, aspect ratio or plot. Do not invent details. Existing command:\n"+original.take(14000)
                             val result=runCatching {
                                 StoryClientFactory.create(provider,provider.key(this@StudioActivity),
-                                    provider.model(this@StudioActivity),{ project.name!=projectId },
+                                    provider.model(this@StudioActivity),{ !current() },
                                     automaticRetry=false,context=this@StudioActivity)
                                     .generate(instruction,schema).optString("enhancement").trim()
                             }.getOrDefault("")
@@ -7689,14 +7772,14 @@ $context"""
                                 break
                             }
                         }
-                        if(addition.isNotBlank() && project.name==projectId) {
+                        if(!current()) break
+                        if(addition.isNotBlank()) {
                             val written=runCatching {
-                                val file=flowApiFile(scene)
-                                file.parentFile?.mkdirs()
-                                file.writeText(JSONObject().put("source_sha256",promptHash(original))
+                                val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
+                                writeProductionPrompt(file, JSONObject().put("source_sha256",promptHash(original))
                                     .put("enhancement",addition).put("api_provider",providerName)
                                     .put("scene_id",key(scene))
-                                    .put("updated_at_ms",System.currentTimeMillis()).toString(),Charsets.UTF_8)
+                                    .put("updated_at_ms",System.currentTimeMillis()))
                             }.isSuccess
                             if(written) succeeded++ else failed++
                         } else failed++
@@ -7710,7 +7793,7 @@ $context"""
                     flowAiBatchRunning=false
                     runOnUiThread {
                         if(!isFinishing && !isDestroyed) {
-                            if(project.name==projectId) onComplete?.invoke()
+                            if(current() && scenes.all(::verifiedHybridFlow) && onComplete != null) job.continueOnce(onComplete)
                         }
                     }
                 }.start()
@@ -7725,8 +7808,11 @@ $context"""
     private fun flowApiEnhance(scene: JSONObject, original: String, copy: Boolean) {
         val providers=orderedFlowProviders()
         if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • ใช้ Kotlin เดิมได้"); return }
-        val projectId=project.name
+        val batchFolder=project
+        val batchStory=plan
+        val context=ProductionBatchContext(batchFolder,batchStory,batchStory?.toString())
         val snapshot=scene.toString()
+        fun current(): Boolean = context.isCurrent(project,plan,batchStory?.toString(),!isFinishing && !isDestroyed) && scene.toString()==snapshot
         val loading=AlertDialog.Builder(this).setMessage("กำลังให้ API ปรับปรุง Flow • โปรดรอ")
             .setCancelable(false).showDirector()
         Thread {
@@ -7737,10 +7823,11 @@ $context"""
             var providerName=""
             var lastError=""
             for(provider in providers) {
+                if(!current()) break
                 val instruction="Return JSON enhancement with 1-3 concise English sentences clarifying ONLY camera motion, framing and visual continuity for this 8-second Flow video. Do not modify or add any person, MASTER, appearance, clothing, dialogue, speaker, action, location, prop, timing, aspect ratio or plot. Do not invent details. Existing command:\n"+original.take(14000)
                 val result=runCatching {
                     StoryClientFactory.create(provider,provider.key(this@StudioActivity),
-                        provider.model(this@StudioActivity),{ project.name!=projectId || scene.toString()!=snapshot },
+                        provider.model(this@StudioActivity),{ !current() },
                         automaticRetry=false,context=this@StudioActivity)
                         .generate(instruction,schema).optString("enhancement").trim()
                 }.onFailure { lastError="${provider.label}: ${it.javaClass.simpleName}" }.getOrDefault("")
@@ -7749,19 +7836,19 @@ $context"""
                 }
             }
             runOnUiThread {
-                loading.dismiss()
-                if(project.name!=projectId || scene.toString()!=snapshot || isFinishing || isDestroyed) {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(loading.isShowing && loading.window?.decorView?.isAttachedToWindow==true) loading.dismiss()
+                if(!current()) {
                     notice("ข้อมูลฉากเปลี่ยน • ไม่บันทึกผล API")
                 } else if(addition.isBlank()) {
                     notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nKotlin เดิมยังใช้งานได้")
                 } else {
-                    val file=flowApiFile(scene)
+                    val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
                     runCatching {
-                        file.parentFile?.mkdirs()
-                        file.writeText(JSONObject().put("source_sha256",promptHash(original))
+                        writeProductionPrompt(file, JSONObject().put("source_sha256",promptHash(original))
                             .put("enhancement",addition).put("api_provider",providerName)
                             .put("scene_id",key(scene))
-                            .put("updated_at_ms",System.currentTimeMillis()).toString(),Charsets.UTF_8)
+                            .put("updated_at_ms",System.currentTimeMillis()))
                     }.onFailure { notice("บันทึกผล API ไม่สำเร็จ: ${it.message}"); return@runOnUiThread }
                     val result=flowEnhancedCommand(scene,original)
                     if(copy) copyCommand(result)
@@ -9560,7 +9647,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.minHeight=dp(52)
             }
             stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • Kotlin จะเขียนบทจากหมวดและสถานการณ์ที่เลือก"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • AI เขียนบท และ Kotlin ตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
@@ -10320,6 +10407,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         }
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
+                        val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
+                        require(storyProviders.isNotEmpty()) { "Intelligent Hybrid ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->
@@ -10337,7 +10426,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             val n=propCatalog.indices.first { propId(it)==id }
                             put(JSONObject().put("prop_id",id).put("name",propCatalog[n]).put("owner_library_id",owner))
                         } }
-                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).put("kotlin_story",true).put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
+                        GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).apply {
+                            put("kotlin_story",false)
+                            put("auto_pipeline",true)
+                            put("intelligent_hybrid",true)
+                            put("provider",storyProviders.first().id)
+                            storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }
+                        }.put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
                         require(prefs.edit().putString("pending_kotlin_project",folder.name).putString("pending_kotlin_draft",draftKey).putLong("pending_kotlin_started",System.currentTimeMillis()).putBoolean("casting_api_assist_"+folder.name,castUseAi).commit()) { "บันทึกงานใหม่ไม่สำเร็จ" }
                         if(!startGeminiJob(folder)) {
@@ -10828,7 +10923,9 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     }
     private fun resumeScene() {
         val p = plan ?: return notice("สร้างหรือนำเข้าบทก่อนครับ")
+        if (intelligentHybridEnabled()) { continueFlowOneTap(p); return }
         val scenes = rows(p)
+        if (scenes.isEmpty()) return notice("ยังไม่มีฉากสำหรับทำงานต่อ")
         val last = prefs.getString("last_scene_${project.name}",null) ?: File(project,"last_scene.txt").takeIf { it.exists() }?.readText().orEmpty()
         sceneMenu(scenes.firstOrNull { key(it) == last } ?: scenes.firstOrNull { !image(it).exists() } ?: scenes.first())
     }
@@ -10887,7 +10984,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
         val enhanced=flowEnhancedCommand(s,code)
         val saved=enhanced!=code
-        val record=runCatching { JSONObject(flowApiFile(s).readText(Charsets.UTF_8)) }.getOrNull()
+        val record=runCatching { readProductionPrompt(flowApiFile(s)) }.getOrNull()
         val stale=record!=null && !saved
         val provider=if(saved) record?.optString("api_provider").orEmpty().ifBlank { "ข้อมูลเดิม" } else ""
         val status=when {
@@ -11822,3 +11919,6 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
 }
 
 
+
+/** AtomicFile does not serialize callers; shared across Activity instances in this process. */
+private object ProductionPromptLock { val monitor = Any() }

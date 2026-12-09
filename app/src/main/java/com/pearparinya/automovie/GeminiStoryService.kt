@@ -21,6 +21,7 @@ class GeminiStoryService : Service() {
         const val CANCEL="cancel_gemini"
         // In-process instrumentation seam; never selected by an Intent or external caller.
         @Volatile internal var debugLifecycleFixture: ((String, () -> Boolean) -> Unit)? = null
+        @Volatile internal var debugStoryClient: ((File, StoryProvider) -> StoryTextClient)? = null
         private const val CHANNEL="gemini_story"
         private const val ID=160
     }
@@ -106,6 +107,7 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
+                        require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
                                 synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
@@ -120,6 +122,7 @@ class GeminiStoryService : Service() {
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
                         hybrid=spec.optBoolean("hybrid")
                         val automatic=spec.optBoolean("auto_pipeline")
+                        require(!spec.optBoolean("intelligent_hybrid") || automatic) { "Intelligent Hybrid ต้องใช้ API pipeline" }
                         val retryStatus: (String)->Unit={ message -> status("running",lastPercent,"${if(hybrid) "Groq + Gemini" else provider.label} • $message",if(message.startsWith("กำลังทำต่อ")) "requesting" else "retry_wait") }
                         val active=if(automatic) StoryProvider.eligible(this).filter { it.hasKey(this) && (spec.has("${it.id}_model") || StoryProvider.freeOnly(this)) } else if(hybrid) StoryProvider.hybridProviders else listOf(provider)
                         require(automatic || (!hybrid && provider in StoryProvider.eligible(this)) || (hybrid && StoryProvider.hybridProviders.all { it in StoryProvider.eligible(this) })) { "งานเดิมใช้ API ที่ไม่ได้เลือก • ตั้งค่า API และกดทำต่อใหม่" }
@@ -128,7 +131,8 @@ class GeminiStoryService : Service() {
                         val connections=active.associateWith { target ->
                             val key=target.key(this); require(key.isNotBlank()) { "ตั้งค่า ${target.label} API Key ก่อนเริ่ม" }
                             val model=if(automatic || hybrid) spec.optString("${target.id}_model").ifBlank { target.model(this) } else spec.getString("model")
-                            StoryClientFactory.create(target,key,model,{ cancelled },{ seconds -> status("running",lastPercent,if(seconds>0) "Groq • พัก $seconds วินาที • ครบเวลาแล้วทำต่ออัตโนมัติ • กดหยุดได้" else "Groq • กำลังส่งคำขอ / รอคำตอบบท",if(seconds>0) "waiting" else "requesting") },retryStatus,!hybrid && !automatic,context=this)
+                            val mock=if(applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) debugStoryClient else null
+                            mock?.invoke(folder,target) ?: StoryClientFactory.create(target,key,model,{ cancelled },{ seconds -> status("running",lastPercent,if(seconds>0) "Groq • พัก $seconds วินาที • ครบเวลาแล้วทำต่ออัตโนมัติ • กดหยุดได้" else "Groq • กำลังส่งคำขอ / รอคำตอบบท",if(seconds>0) "waiting" else "requesting") },retryStatus,!hybrid && !automatic,context=this)
                         }
                         // Consent is opt-in and scoped to currently eligible, configured providers.
                         // Legacy single-provider jobs keep their original behavior unless opted in.

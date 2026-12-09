@@ -110,6 +110,44 @@ class SocialPostContractTest {
     }
     private fun alternatives(vararg rows:JSONObject)=JSONObject().put("candidates",org.json.JSONArray(rows.toList()))
     private fun goodEditorial()=post("อย่ามัวแต่หาเงินจนลืมแบ่งเวลาให้คนที่รัก").put("caption","กลับบ้านไปกินข้าวด้วยกันบ้าง ความสุขบางอย่างไม่ต้องใช้เงิน")
+    @Test fun longCaptionRepairsBeforePreReviewWithoutMutatingWriterResult() {
+        val original=goodEditorial()
+        val first=original.getString("caption")
+        original.put("caption",first+"\n"+"ก".repeat(400)).put("hashtags","#ครอบครัว")
+        val snapshot=original.toString()
+        val accepted=SocialPostContract.preReviewCandidates(org.json.JSONArray().put(original),emptyList())
+        assertEquals(1,accepted.length())
+        val repaired=accepted.getJSONObject(0)
+        assertEquals(first,repaired.getString("caption"))
+        assertEquals("whole-sentence",repaired.getString("captionRepair"))
+        assertTrue(repaired.getString("hashtags").contains(SocialPostContract.channelTag))
+        assertEquals(snapshot,original.toString())
+    }
+    @Test fun finalizeRepairsLongCaptionAndRetainsCreativeFields() {
+        val value=goodEditorial()
+        val first=value.getString("caption")
+        val quote=value.getString("quote")
+        val outfit=value.getString("outfit")
+        value.put("caption",first+"\n"+"ก".repeat(400))
+        SocialPostContract.finalizeCreative(value,emptyList())
+        assertEquals(first,value.getString("caption"))
+        assertEquals(quote,value.getString("quote"))
+        assertEquals(outfit,value.getString("outfit"))
+        assertTrue(SocialPostContract.validCaption(value))
+        val saved=value.toString()
+        SocialPostContract.finalizeCreative(value,emptyList())
+        assertEquals(saved,value.toString())
+    }
+    @Test fun captionRepairDoesNotAcceptMissingEnglishOrHashtagOnlyBody() {
+        val invalid=listOf(goodEditorial().apply { remove("caption") },
+            goodEditorial().put("caption","English only"),
+            goodEditorial().put("caption","#ภาษาไทย"),
+            goodEditorial().put("caption",123456))
+        invalid.forEach { row ->
+            assertTrue(runCatching { SocialPostContract.finalizeCreative(row,emptyList()) }.isFailure)
+        }
+        assertEquals(0,SocialPostContract.preReviewCandidates(org.json.JSONArray(invalid),emptyList()).length())
+    }
     @Test fun hybridPlansBeforeOneCreativeCall() {
         var calls=0
         val result=SocialPostContract.generateHybrid("คำคมชีวิต",0,emptyList(),{false}) { brief ->

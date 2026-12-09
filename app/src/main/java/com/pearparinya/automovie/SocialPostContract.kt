@@ -327,7 +327,6 @@ internal object SocialPostContract {
         for(i in 0 until candidates.length()) {
             val raw=candidates.optJSONObject(i) ?: continue
             val candidate=JSONObject(raw.toString())
-            if(!validCaption(candidate)) continue
             if(runCatching {
                 finalizeCreative(candidate,previous)
                 require(!isNearDuplicate(candidate,previous) && !repeatsMeaning(candidate,previous))
@@ -360,6 +359,8 @@ internal object SocialPostContract {
         if(repeatedGesture.containsMatchIn(answer.optString("pose"))) {
             answer.put("pose",direction[1]+" มืออยู่ห่างจากศีรษะ สีหน้าสอดคล้องกับข้อความบนภาพ")
         }
+        // Repair deterministic defects before rejecting creative output.
+        repairCaptionBeforeReview(answer)
         val caption=readyCaption(answer)
         val body=hashtagPattern.replace(caption,"").trim()
         require(validCaption(answer)) { "แคปชั่นต้องเป็นภาษาไทย 5–320 ตัวอักษร" }
