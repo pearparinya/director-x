@@ -655,9 +655,21 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     InstrumentationRegistry.getInstrumentation().targetContext.packageName + ":id/select_dialog_listview").orEmpty().firstOrNull()
                 if (list != null) {
                     val bounds = android.graphics.Rect().also { list.getBoundsInScreen(it) }
-                    if (!list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && !bounds.isEmpty) {
+                    // A restored dialog may open with its list already scrolled past the requested scene.
+                    // Choose the direction from the visible scene numbers, not always forward.
+                    val wantedScene = Regex("^ฉาก (\\d+) •").find(label)?.groupValues?.get(1)?.toIntOrNull()
+                    val visibleScenes = (0 until list.childCount).mapNotNull { index ->
+                        val row = list.getChild(index) ?: return@mapNotNull null
+                        Regex("^ฉาก (\\d+) •").find(row.text?.toString().orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                    }
+                    val backward = wantedScene != null && visibleScenes.isNotEmpty() && wantedScene < visibleScenes.minOrNull()!!
+                    val action = if (backward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    if (!list.performAction(action) && !bounds.isEmpty) {
+                        val fromY = if (backward) bounds.top + 20 else bounds.bottom - 20
+                        val toY = if (backward) bounds.bottom - 20 else bounds.top + 20
                         android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(
-                            "input swipe ${bounds.centerX()} ${bounds.bottom - 20} ${bounds.centerX()} ${bounds.top + 20} 350")).use { it.readBytes() }
+                            "input swipe ${bounds.centerX()} $fromY ${bounds.centerX()} $toY 350")).use { it.readBytes() }
                     }
                 }
             }
