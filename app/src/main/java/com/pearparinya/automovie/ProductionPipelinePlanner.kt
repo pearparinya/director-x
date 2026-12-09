@@ -48,3 +48,13 @@ internal object ProductionPipelinePlanner {
         return Decision(Stage.DONE)
     }
 }
+
+/** Shared by manual and automatic completion of a single production batch. */
+internal class ProductionContinuationGate {
+    private val consumed = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun runOnce(action: () -> Unit): Boolean {
+        if (!consumed.compareAndSet(false, true)) return false
+        action()
+        return true
+    }
+}
