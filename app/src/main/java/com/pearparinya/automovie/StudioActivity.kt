@@ -7658,11 +7658,13 @@ $context"""
             if(scenes.size==1) openFlowAiSceneDirect(scenes.first())
             else choiceMenu("เปิดคำสั่ง Flow",scenes.map { key(it) }) { openFlowAiSceneDirect(scenes[it]) }
         }
-        if(pending.isEmpty()) {
-            if(validIndices.size != scenes.size) {
-                notice("คำสั่ง Flow ยังไม่ครบ • ตรวจข้อมูลฉากที่ไม่ผ่านก่อนทำงานต่อ")
-                return
-            }
+        val providers by lazy { orderedFlowProviders() }
+        val recovery = ProductionPipelinePlanner.flowRecovery(scenes.size, validIndices.size, pending.size) { providers.isNotEmpty() }
+        if (recovery == ProductionPipelinePlanner.FlowRecovery.INVALID) {
+            notice("คำสั่ง Flow ยังไม่ครบ • ตรวจข้อมูลฉากที่ไม่ผ่านก่อนทำงานต่อ")
+            return
+        }
+        if(recovery == ProductionPipelinePlanner.FlowRecovery.REUSE) {
             if(direct) {
                 if(validIndices.size == scenes.size && current() && onComplete != null) onComplete()
                 else notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
@@ -7674,8 +7676,7 @@ $context"""
                 .setNegativeButton("ปิด",null).showDirector()
             return
         }
-        val providers=orderedFlowProviders()
-        if(providers.isEmpty()) {
+        if(recovery == ProductionPipelinePlanner.FlowRecovery.NEED_PROVIDER) {
             if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
             AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
                 .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
