@@ -187,4 +187,15 @@ class ProductionPipelinePlannerTest {
         }
     }
 
+    @Test fun apiBatchRejectsProjectSwitchAndReopenedStory() {
+        val folder = java.io.File("project-a")
+        val story = Any()
+        val context = ProductionBatchContext(folder, story, "original")
+        assertEquals(true, context.isCurrent(folder, story, "original", true))
+        assertEquals(false, context.isCurrent(java.io.File("project-b"), story, "original", true))
+        assertEquals(false, context.isCurrent(folder, Any(), "original", true))
+        assertEquals(false, context.isCurrent(folder, story, "edited", true))
+        assertEquals(false, context.isCurrent(folder, story, "original", false))
+    }
+
 }
