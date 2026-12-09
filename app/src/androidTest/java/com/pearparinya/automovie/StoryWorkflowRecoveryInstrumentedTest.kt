@@ -1615,6 +1615,37 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     assertTrue(org.json.JSONObject(java.io.File(resumed,"story.json").readText()).getJSONArray("episodes").length()>0)
                     assertFalse(prefs.contains("pending_kotlin_project"))
                     assertTrue(java.io.File(completed,"story.json").isFile)
+                    // Reopen the completed Hybrid project and check real persisted artifacts.
+                    // Activity recreation is not a process-kill test.
+                    val storyFile=java.io.File(resumed,"story.json")
+                    val storyBytes=storyFile.readBytes()
+                    val firstEpisode=org.json.JSONObject(storyFile.readText()).getJSONArray("episodes").getJSONObject(0)
+                    val ep=firstEpisode.getInt("ep")
+                    val scenes=firstEpisode.getJSONArray("scenes")
+                    assertTrue(scenes.length() >= 2)
+                    val firstScene=scenes.getJSONObject(0).getInt("scene")
+                    val secondScene=scenes.getJSONObject(1).getInt("scene")
+                    val imageFile=java.io.File(resumed,"images/EP%02d_SC%03d.img".format(ep,firstScene))
+                    val damagedImage=java.io.File(resumed,"images/EP%02d_SC%03d.img".format(ep,secondScene))
+                    imageFile.parentFile!!.mkdirs()
+                    val bitmap=android.graphics.Bitmap.createBitmap(32,32,android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(0xff315a8c.toInt())
+                        imageFile.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+                    } finally { bitmap.recycle() }
+                    damagedImage.writeText("not a valid image")
+                    val imageBytes=imageFile.readBytes()
+                    scenario.recreate()
+                    scenario.onActivity { activity ->
+                        assertEquals(resumedId,prefs.getString("project",null))
+                        val mode=activity.javaClass.getDeclaredMethod("intelligentHybridEnabled").apply { isAccessible=true }
+                        assertEquals(true,mode.invoke(activity))
+                        val verify=activity.javaClass.getDeclaredMethod("verifiedSceneImage",Int::class.javaPrimitiveType,Int::class.javaPrimitiveType).apply { isAccessible=true }
+                        assertEquals(true,verify.invoke(activity,ep,firstScene))
+                        assertEquals(false,verify.invoke(activity,ep,secondScene))
+                        assertArrayEquals(storyBytes,storyFile.readBytes())
+                        assertArrayEquals(imageBytes,imageFile.readBytes())
+                    }
                 } finally {
                     if(!GeminiStoryService.running) resumed.deleteRecursively()
                     prefs.edit().remove("pending_kotlin_project").remove("pending_kotlin_started").commit()
