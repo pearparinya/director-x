@@ -60,17 +60,18 @@ class StoryJobStatusTest {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-                    val labels=setOf("ตัวละคร • จัดการ MASTER","บทละคร • เขียน • ตรวจบท","สร้างภาพ • ปก • ฉาก","คำสั่ง Flow • สร้างคำสั่งวิดีโอ")
+                    val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO","🎬 สร้างเรื่องอัจฉริยะ")
                     val tiles=mutableListOf<android.view.View>()
                     fun collect(v: android.view.View) {
-                        if(v.contentDescription?.toString() in labels) tiles.add(v)
+                        if(v.contentDescription?.toString() in labels || (v is android.widget.Button && v.text.toString() in labels)) tiles.add(v)
                         if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
                     }
                     collect(root)
                     assertEquals(4,tiles.size)
                     assertTrue(tiles.all { it.height>0 })
-                    assertEquals(tiles[0].height,tiles[1].height)
-                    assertEquals(tiles[2].height,tiles[3].height)
+                    val pair=tiles.filter { it.contentDescription?.toString() in labels && it.contentDescription?.toString()!="สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO" }
+                    assertEquals(2,pair.size)
+                    assertEquals(pair[0].height,pair[1].height)
                 }
                 }
                 shell("wm size ${width}x${height}")
@@ -98,16 +99,17 @@ class StoryJobStatusTest {
                     }
                     fail("Cannot open dashboard menu: $label")
                 }
-                val destinations=linkedMapOf(
-                    "ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO" to "SMART SOCIAL SEO",
-                    "ตัวละคร • จัดการ MASTER" to "คลัง MASTER • เลือกหมวด",
-                    "บทละคร • เขียน • ตรวจบท" to "ตรวจคำสั่ง • ",
-                    "สร้างภาพ • ปก • ฉาก" to "🎬 สร้างภาพ",
-                    "คำสั่ง Flow • สร้างคำสั่งวิดีโอ" to "🎬 คำสั่ง Flow",
-                    "▤ เรื่องที่บันทึก" to "📚 เลือกชื่อช่อง",
-                    "＋ เครื่องมือเพิ่มเติม" to "🧰 เครื่องมือเพิ่มเติม",
-                    "⚙ ตั้งค่า" to "ตั้งค่า DIRECTOR X",
-                    "🎬 สร้างเรื่องใหม่" to "ขั้นแรก • เลือกชื่อช่อง"
+                val destinations=listOf(
+                    listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO") to "SMART SOCIAL SEO",
+                    listOf("คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์") to "คลัง MASTER • เลือกหมวด",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
+                    listOf("⚙ ตั้งค่า","เครื่องมือเพิ่มเติม") to "🧰 เครื่องมือเพิ่มเติม",
+                    listOf("⚙ ตั้งค่า","ตั้งค่า DIRECTOR X") to "ตั้งค่า DIRECTOR X",
+                    listOf("🎬 สร้างเรื่องอัจฉริยะ") to "ขั้นแรก • เลือกชื่อช่อง",
+                    listOf("สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO") to "สื่อพร้อมโพสต์"
                 )
                 fun destinationVisible(node: android.view.accessibility.AccessibilityNodeInfo, expected: String): Boolean {
                     val title=node.text?.toString().orEmpty()
@@ -115,10 +117,11 @@ class StoryJobStatusTest {
                     for(i in 0 until node.childCount) if(node.getChild(i)?.let { destinationVisible(it,expected) }==true) return true
                     return false
                 }
-                for((label,expected) in destinations) {
+                for((route,expected) in destinations) {
                     androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     instrumentation.waitForIdleSync()
-                    open(label)
+                    val label=route.joinToString(" → ")
+                    route.forEach { open(it); instrumentation.waitForIdleSync() }
                     instrumentation.waitForIdleSync()
                     val window=automation.rootInActiveWindow
                     assertNotNull("No window after opening $label",window)
@@ -318,7 +321,7 @@ class StoryJobStatusTest {
             assertTrue(StoryProvider.eligible(context).isEmpty())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
                 val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
-                click("สร้างเรื่องใหม่")
+                click("สร้างเรื่องอัจฉริยะ")
                 click(ChannelCatalog.channel)
                 click(category.menuLabel)
                 click(ChannelCatalog.shortTopics(category.id).first())
