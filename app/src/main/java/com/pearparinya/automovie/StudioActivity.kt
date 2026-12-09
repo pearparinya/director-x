@@ -4763,9 +4763,19 @@ $context"""
             .apply()
     }
 
+    private fun verifiedHybridFlow(scene: JSONObject): Boolean = runCatching {
+        val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
+        val saved=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
+        saved.optString("source_sha256")==promptHash(original) &&
+            saved.optString("enhancement").length in 25..900 &&
+            saved.optString("api_provider").isNotBlank() && saved.optLong("updated_at_ms")>0L
+    }.getOrDefault(false)
+
     private fun continueFlowOneTap(story: JSONObject) {
         prefs.edit().putString("production_resume_project", project.name).apply()
         val episodes = story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
+        val hybrid=runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")).optBoolean("intelligent_hybrid") }.getOrDefault(false)
+        val allScenes=runCatching { rows(story) }.getOrElse { return productionCheckMenu(story) }
         val snapshot = (0 until episodes.length()).map { index ->
             val ep = episodes.optJSONObject(index)
             val number = ep?.optInt("ep",0) ?: 0
@@ -4774,7 +4784,7 @@ $context"""
                 scenes?.optJSONObject(i)?.optInt("scene",0) ?: 0
             }
             ProductionPipelinePlanner.Episode(number,ids,
-                number>0 && verifiedFlowFile(number),
+                number>0 && if(hybrid) ids.isNotEmpty() && allScenes.filter { it.optInt("ep")==number }.let { it.size==ids.size && it.all(::verifiedHybridFlow) } else verifiedFlowFile(number),
                 ids.filter { number>0 && it>0 && verifiedSceneImage(number,it) }.toSet(),
                 ids.filter { number>0 && it>0 && verifiedSceneVideo(number,it) }.toSet(),
                 number>0 && verifiedFinalOutput(number))
@@ -4785,7 +4795,11 @@ $context"""
         rememberProductionProject(next.episode,next.scene,next.stage.name.lowercase())
         when(next.stage) {
             ProductionPipelinePlanner.Stage.STORY -> productionCheckMenu(story)
-            ProductionPipelinePlanner.Stage.FLOW -> autoFlowAllEpisodes(story,autoContinue=true)
+            ProductionPipelinePlanner.Stage.FLOW -> if(hybrid) {
+                startFlowAiBatch(allScenes,onComplete={
+                    if(plan===story && allScenes.all(::verifiedHybridFlow)) continueFlowOneTap(story)
+                },direct=true)
+            } else autoFlowAllEpisodes(story,autoContinue=true)
             ProductionPipelinePlanner.Stage.IMAGE -> imageDashboard(story)
             ProductionPipelinePlanner.Stage.VIDEO, ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
                 val target=(0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
@@ -4866,14 +4880,9 @@ $context"""
             val scenes=eps.getJSONObject(epIndex).optJSONArray("scenes")
             (0 until (scenes?.length() ?: 0)).map { scenes!!.getJSONObject(it) }
         }
-        fun verifiedFlowAi(scene: JSONObject): Boolean = runCatching {
-            val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
-            val record=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
-            record.optString("source_sha256")==promptHash(original) &&
-                record.optString("enhancement").length in 25..900 &&
-                record.optString("api_provider").isNotBlank() &&
-                record.optLong("updated_at_ms")>0L
-        }.getOrDefault(false)
+        fun verifiedFlowAi(scene: JSONObject): Boolean = verifiedHybridFlow(scene.apply {
+            if(!has("ep")) rows(story)
+        })
         val completedFlowScenes=allFlowScenes.filter { verifiedFlowAi(it) }
         val flowAiProgress=PromptMenuStatus.flow(completedFlowScenes.size, allFlowScenes.size, flowAiBatchRunning && flowBatchProject==project.name, if(flowBatchProject==project.name) flowFailures else 0)
         fun viewKotlin() {
@@ -7639,7 +7648,7 @@ $context"""
                     flowAiBatchRunning=false
                     runOnUiThread {
                         if(!isFinishing && !isDestroyed) {
-                            if(project.name==projectId) onComplete?.invoke()
+                            if(project.name==projectId && scenes.all(::verifiedHybridFlow)) onComplete?.invoke()
                         }
                     }
                 }.start()
