@@ -4902,12 +4902,13 @@ $context"""
             Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ flowApiSettings() }),
             Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ if(ai) productionCheckMenu(story) else moreTools() }),
             Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
-        ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 })
+        ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 }, hybridOnly=true)
 
     }
 
     private fun promptDashboard(story: JSONObject, title: String, modeKey: String, defaultAi: Boolean, back: () -> Unit, counts: (Boolean) -> Triple<Int,Int,Boolean>, actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>>, details: String = "", failures: (Boolean) -> Int = { 0 }, hybridOnly: Boolean = false) {
         var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
+        if(hybridOnly) prefs.edit().putBoolean(modeKey,true).apply()
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -4990,7 +4991,10 @@ $context"""
         val ready=imageAiUnlocked(story)
         fun openReady() {
             if(numbers.size==1) openImageEpisodeSafely(story,numbers.first())
-            else choiceMenu("เลือกตอน • ส่งภาพใน ChatGPT",numbers.map { "EP.$it" },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
+            else choiceMenu("เลือกตอน • ส่งภาพใน ChatGPT",numbers.map { ep ->
+                val title=(0 until eps.length()).mapNotNull { eps.optJSONObject(it) }.firstOrNull { it.optInt("ep")==ep }?.optString("title").orEmpty()
+                "EP.$ep • $title"
+            },compactImageMenu=true) { i -> openImageEpisodeSafely(story,numbers[i]) }
         }
         promptDashboard(story,"🎬 สร้างภาพ",modeKey,true,{ imageDashboard(story) },{
             Triple(verifiedImagePromptCount(entries),entries.size,aiPromptRunning && imageBatchProject==project.name)
@@ -4999,6 +5003,7 @@ $context"""
                 Triple("🎬 ส่งไปสร้างภาพใน ChatGPT",Color.rgb(128,84,255) to Color.rgb(64,35,150),{
                     if(imageAiUnlocked(story)) openReady() else { pendingMenuBack=null; refineImagePromptsAll(story) }
                 }),
+                Triple("ดูคำสั่งภาพ • ตรวจอย่างเดียว",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ openReady() }),
                 Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
                     choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่า API","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
                         when(i) {
@@ -5765,6 +5770,7 @@ $context"""
                     return@setOnClickListener
                 }
                 if(problems.isNotEmpty()) { productionCheckMenu(story); return@setOnClickListener }
+                if(!imageAiUnlocked(story)) { notice("คำสั่ง Hybrid ยังไม่ผ่านครบ กรุณาประมวลผลก่อนส่งภาพ"); return@setOnClickListener }
                 val refs=task.references.map { person -> referenceId(person.getString("master")) to masterFor(person) }
                 if(refs.isEmpty()) { notice("ไม่มีตัวละครหรือ MASTER ที่ระบุในรายการนี้"); return@setOnClickListener }
                 val missing=task.references.zip(refs).filter { !it.second.second.isFile }.map { (person,ref) -> "${person.optString("name")} • ${ref.first}" }
