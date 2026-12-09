@@ -4791,9 +4791,25 @@ $context"""
             .apply()
     }
 
+    private fun writeProductionPrompt(file: File, record: JSONObject) {
+        file.parentFile?.mkdirs()
+        val atomic = android.util.AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(record.toString().toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (error: Throwable) {
+            atomic.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun readProductionPrompt(file: File): JSONObject =
+        JSONObject(android.util.AtomicFile(file).readFully().toString(Charsets.UTF_8))
+
     private fun verifiedHybridFlow(scene: JSONObject): Boolean = runCatching {
         val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
-        val saved=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
+        val saved=readProductionPrompt(flowApiFile(scene))
         saved.optString("source_sha256")==promptHash(original) &&
             saved.optString("enhancement").length in 25..900 &&
             saved.optString("api_provider").isNotBlank() && saved.optLong("updated_at_ms")>0L
@@ -5694,7 +5710,7 @@ $context"""
             for((ep,task) in entries) {
                 if(!current()) break
                 val previous=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-                val existing=runCatching { JSONObject(previous.readText(Charsets.UTF_8)) }.getOrNull()
+                val existing=runCatching { readProductionPrompt(previous) }.getOrNull()
                 if(existing?.optString("source_sha256")==promptHash(task.command) &&
                     (existing?.optString("enhancement")?.length ?: 0) in 25..700) continue
                 if(!current()) {
@@ -5735,9 +5751,7 @@ $context"""
                         .put("api_provider",successfulProvider)
                         .put("updated_at_ms",System.currentTimeMillis())
                     val saved=runCatching {
-                        val temp=File(batchFolder,file.name+".tmp")
-                        temp.writeText(record.toString(),Charsets.UTF_8)
-                        if(!temp.renameTo(file)) { file.writeText(record.toString(),Charsets.UTF_8); temp.delete() }
+                        writeProductionPrompt(file, record)
                     }.isSuccess
                     if(!saved) failures++ else aiApiSuccesses++
                 }
@@ -7659,7 +7673,7 @@ $context"""
             val scene=scenes[index]
             val original=originals[index]!!
             runCatching {
-                val saved=JSONObject(flowApiFile(scene).readText(Charsets.UTF_8))
+                val saved=readProductionPrompt(flowApiFile(scene))
                 saved.optString("source_sha256")==promptHash(original) &&
                     saved.optString("enhancement").length in 25..900 &&
                     saved.optString("api_provider").isNotBlank() &&
@@ -7746,11 +7760,10 @@ $context"""
                         if(addition.isNotBlank()) {
                             val written=runCatching {
                                 val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
-                                file.parentFile?.mkdirs()
-                                file.writeText(JSONObject().put("source_sha256",promptHash(original))
+                                writeProductionPrompt(file, JSONObject().put("source_sha256",promptHash(original))
                                     .put("enhancement",addition).put("api_provider",providerName)
                                     .put("scene_id",key(scene))
-                                    .put("updated_at_ms",System.currentTimeMillis()).toString(),Charsets.UTF_8)
+                                    .put("updated_at_ms",System.currentTimeMillis()))
                             }.isSuccess
                             if(written) succeeded++ else failed++
                         } else failed++
@@ -7779,8 +7792,11 @@ $context"""
     private fun flowApiEnhance(scene: JSONObject, original: String, copy: Boolean) {
         val providers=orderedFlowProviders()
         if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • ใช้ Kotlin เดิมได้"); return }
-        val projectId=project.name
+        val batchFolder=project
+        val batchStory=plan
+        val context=ProductionBatchContext(batchFolder,batchStory,batchStory?.toString())
         val snapshot=scene.toString()
+        fun current(): Boolean = context.isCurrent(project,plan,batchStory?.toString(),!isFinishing && !isDestroyed) && scene.toString()==snapshot
         val loading=AlertDialog.Builder(this).setMessage("กำลังให้ API ปรับปรุง Flow • โปรดรอ")
             .setCancelable(false).showDirector()
         Thread {
@@ -7791,10 +7807,11 @@ $context"""
             var providerName=""
             var lastError=""
             for(provider in providers) {
+                if(!current()) break
                 val instruction="Return JSON enhancement with 1-3 concise English sentences clarifying ONLY camera motion, framing and visual continuity for this 8-second Flow video. Do not modify or add any person, MASTER, appearance, clothing, dialogue, speaker, action, location, prop, timing, aspect ratio or plot. Do not invent details. Existing command:\n"+original.take(14000)
                 val result=runCatching {
                     StoryClientFactory.create(provider,provider.key(this@StudioActivity),
-                        provider.model(this@StudioActivity),{ project.name!=projectId || scene.toString()!=snapshot },
+                        provider.model(this@StudioActivity),{ !current() },
                         automaticRetry=false,context=this@StudioActivity)
                         .generate(instruction,schema).optString("enhancement").trim()
                 }.onFailure { lastError="${provider.label}: ${it.javaClass.simpleName}" }.getOrDefault("")
@@ -7803,19 +7820,19 @@ $context"""
                 }
             }
             runOnUiThread {
-                loading.dismiss()
-                if(project.name!=projectId || scene.toString()!=snapshot || isFinishing || isDestroyed) {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(loading.isShowing && loading.window?.decorView?.isAttachedToWindow==true) loading.dismiss()
+                if(!current()) {
                     notice("ข้อมูลฉากเปลี่ยน • ไม่บันทึกผล API")
                 } else if(addition.isBlank()) {
                     notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nKotlin เดิมยังใช้งานได้")
                 } else {
-                    val file=flowApiFile(scene)
+                    val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
                     runCatching {
-                        file.parentFile?.mkdirs()
-                        file.writeText(JSONObject().put("source_sha256",promptHash(original))
+                        writeProductionPrompt(file, JSONObject().put("source_sha256",promptHash(original))
                             .put("enhancement",addition).put("api_provider",providerName)
                             .put("scene_id",key(scene))
-                            .put("updated_at_ms",System.currentTimeMillis()).toString(),Charsets.UTF_8)
+                            .put("updated_at_ms",System.currentTimeMillis()))
                     }.onFailure { notice("บันทึกผล API ไม่สำเร็จ: ${it.message}"); return@runOnUiThread }
                     val result=flowEnhancedCommand(scene,original)
                     if(copy) copyCommand(result)
