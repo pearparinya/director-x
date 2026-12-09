@@ -132,6 +132,9 @@ class StudioActivity : AppCompatActivity() {
         val status=target?.let { runCatching { GeminiStoryFiles.read(File(it,"gemini_job/status.json")) }.getOrNull() }
         val state=status?.optString("state")
         if(state=="complete" && target!=null) {
+            // The service writes complete before releasing its worker and project lock.
+            // Keep the pending pointer until cleanup finishes; the existing poll will retry.
+            if(GeminiStoryService.running) return
             val story=runCatching { GeminiStoryFiles.read(File(target,"story.json")) }.getOrNull()
             if(story?.optJSONArray("episodes")?.length()?.let { it>0 } == true) {
                 val edit=prefs.edit().putString("project",id).remove("pending_kotlin_project").remove("pending_kotlin_draft").remove("pending_kotlin_started")
@@ -9486,7 +9489,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.minHeight=dp(52)
             }
             stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • Kotlin จะเขียนบทจากหมวดและสถานการณ์ที่เลือก"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • AI เขียนบท และ Kotlin ตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
