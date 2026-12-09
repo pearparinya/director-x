@@ -24,6 +24,14 @@ internal object ProductionPipelinePlanner {
             records.map { it.first }.toSet() == expected.toSet() &&
             records.all { it.second }
 
+    enum class FlowRecovery { INVALID, REUSE, GENERATE, NEED_PROVIDER }
+
+    fun flowRecovery(total: Int, valid: Int, pending: Int, providerAvailable: () -> Boolean): FlowRecovery {
+        if (total <= 0 || valid != total || pending !in 0..valid) return FlowRecovery.INVALID
+        if (pending == 0) return FlowRecovery.REUSE
+        return if (providerAvailable()) FlowRecovery.GENERATE else FlowRecovery.NEED_PROVIDER
+    }
+
     fun next(
         storyValid: Boolean,
         episodes: List<Episode>,
