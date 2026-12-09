@@ -5541,6 +5541,10 @@ $context"""
         @Volatile var done = initial
         @Volatile var detail = "กำลังเตรียมงาน"
         var action: () -> Unit = {}
+        private val continuationConsumed = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun continueOnce(action: () -> Unit) {
+            if (continuationConsumed.compareAndSet(false, true)) action()
+        }
         var resultLabel = ""
         fun summary(): String {
             val now = if (ended >= 0) ended else android.os.SystemClock.elapsedRealtime()
@@ -5647,7 +5651,7 @@ $context"""
         job.action = {
             if(!current()) Unit
             else if(job.done < job.total) refineImagePromptsAll(story, onComplete)
-            else if(onComplete != null) onComplete()
+            else if(onComplete != null) job.continueOnce(onComplete)
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
                 val episodes = entries.map { it.first }.distinct()
@@ -5677,6 +5681,7 @@ $context"""
                 var addition=""
                 var successfulProvider=""
                 for(provider in providers) {
+                    if(!current()) break
                     aiApiProvider=provider.label
                     aiPromptApi=provider.label+" • "+task.id
                     job.detail="กำลังรอ ${provider.label} · ${task.id}\n$aiPromptKotlin"
@@ -5726,7 +5731,7 @@ $context"""
             job.ended=android.os.SystemClock.elapsedRealtime()
             aiPromptRunning=false
             if(complete && onComplete != null) runOnUiThread {
-                if(current()) onComplete()
+                if(current()) job.continueOnce(onComplete)
             }
         }.start()
         showImageAnalysisProgress()
@@ -7647,7 +7652,11 @@ $context"""
             else choiceMenu("เปิดคำสั่ง Flow",scenes.map { key(it) }) { openFlowAiSceneDirect(scenes[it]) }
         }
         if(pending.isEmpty()) {
-            if(direct) { notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก"); return }
+            if(direct) {
+                if(validIndices.size == scenes.size && current() && onComplete != null) onComplete()
+                else notice("คำสั่ง Flow พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
+                return
+            }
             AlertDialog.Builder(this).setTitle("คำสั่ง Flow")
                 .setMessage("พร้อมแล้ว ${validIndices.size}/${scenes.size} ฉาก")
                 .setPositiveButton("เปิดคำสั่ง Flow") { _,_ -> results() }
@@ -7662,7 +7671,11 @@ $context"""
                 flowAiBatchRunning=true
                 val job = BatchDisplay(projectId,"สร้างคำสั่ง Flow",scenes.size,validIndices.size-pending.size)
                 flowDisplay=job
-                job.action={ if(current()) { if(job.done==job.total) results() else startFlowAiBatch(scenes,onComplete,direct) } }
+                job.action={ if(current()) {
+                    if(job.done==job.total) {
+                        if(onComplete != null) job.continueOnce(onComplete) else results()
+                    } else startFlowAiBatch(scenes,onComplete,direct)
+                } }
                 val failedItems=scenes.indices.filter { originals[it]==null }.map { key(scenes[it]) }.toMutableList()
                 showBatch(job)
                 Thread {
@@ -7680,6 +7693,7 @@ $context"""
                         var addition=""
                         var providerName=""
                         for(provider in providers) {
+                            if(!current()) break
                             job.detail="กำลังรอ ${provider.label} · ${key(scene)}"
                             val instruction="Return JSON enhancement with 1-3 concise English sentences clarifying ONLY camera motion, framing and visual continuity for this 8-second Flow video. Do not modify or add any person, MASTER, appearance, clothing, dialogue, speaker, action, location, prop, timing, aspect ratio or plot. Do not invent details. Existing command:\n"+original.take(14000)
                             val result=runCatching {
@@ -7717,7 +7731,7 @@ $context"""
                     flowAiBatchRunning=false
                     runOnUiThread {
                         if(!isFinishing && !isDestroyed) {
-                            if(current() && scenes.all(::verifiedHybridFlow)) onComplete?.invoke()
+                            if(current() && scenes.all(::verifiedHybridFlow) && onComplete != null) job.continueOnce(onComplete)
                         }
                     }
                 }.start()
