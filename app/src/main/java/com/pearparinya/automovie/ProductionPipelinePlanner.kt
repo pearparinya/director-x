@@ -17,6 +17,13 @@ internal object ProductionPipelinePlanner {
         val finalOutputVerified: Boolean = false
     )
 
+    fun hybridFlowVerified(expected: List<Int>, records: List<Pair<Int, Boolean>>): Boolean =
+        expected.isNotEmpty() && expected.all { it > 0 } &&
+            expected.distinct().size == expected.size &&
+            records.size == expected.size &&
+            records.map { it.first }.toSet() == expected.toSet() &&
+            records.all { it.second }
+
     fun next(
         storyValid: Boolean,
         episodes: List<Episode>,
