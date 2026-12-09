@@ -4994,13 +4994,12 @@ $context"""
 
     private fun imageDashboard(story: JSONObject) {
         val eps=story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
-        val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
-            notice(it.message ?: "ตรวจคำสั่งภาพไม่สำเร็จ"); return
-        }
+        val entryResult=runCatching { allImagePromptEntries(story) }
+        val entries=entryResult.getOrDefault(emptyList())
         val modeKey="image_api_assist_${project.name}"
         prefs.edit().putBoolean(modeKey,true).apply()
         val numbers=(0 until eps.length()).map { eps.getJSONObject(it).optInt("ep") }
-        if(numbers.isEmpty() || entries.isEmpty()) return notice("ยังไม่มีรายการภาพ")
+        if(numbers.isEmpty()) return notice("ยังไม่มีตอนในบท")
         val ready=imageAiUnlocked(story)
         fun openReady() {
             if(numbers.size==1) openImageEpisodeSafely(story,numbers.first())
@@ -5014,7 +5013,8 @@ $context"""
         },{
             listOf(
                 Triple("🎬 ส่งไปสร้างภาพใน ChatGPT",Color.rgb(128,84,255) to Color.rgb(64,35,150),{
-                    if(imageAiUnlocked(story)) openReady() else { pendingMenuBack=null; refineImagePromptsAll(story) }
+                    if(entries.isEmpty()) notice(entryResult.exceptionOrNull()?.message ?: "ยังไม่มีรายการภาพ กรุณาตรวจบท")
+                    else if(imageAiUnlocked(story)) openReady() else { pendingMenuBack=null; refineImagePromptsAll(story) }
                 }),
                 Triple("ดูคำสั่งภาพ • ตรวจอย่างเดียว",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ openReady() }),
                 Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
@@ -5031,7 +5031,7 @@ $context"""
                 }),
                 Triple("ย้อนกลับ",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ pendingMenuBack=null })
             )
-        },if(ready) "พร้อมเลือกภาพและส่ง MASTER ไป ChatGPT" else "ระบบจะเตรียมคำสั่งที่ยังไม่ผ่านโดยอัตโนมัติ",
+        },if(entries.isEmpty()) "ยังไม่พร้อมส่งภาพ • ตรวจบทและ MASTER ก่อน" else if(ready) "พร้อมเลือกภาพและส่ง MASTER ไป ChatGPT" else "ระบบจะเตรียมคำสั่งที่ยังไม่ผ่านโดยอัตโนมัติ",
             failures={ if(imageBatchProject==project.name) imageFailures else 0 },hybridOnly=true)
     }
 
