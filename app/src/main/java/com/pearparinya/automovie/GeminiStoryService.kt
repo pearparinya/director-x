@@ -21,6 +21,7 @@ class GeminiStoryService : Service() {
         const val CANCEL="cancel_gemini"
         // In-process instrumentation seam; never selected by an Intent or external caller.
         @Volatile internal var debugLifecycleFixture: ((String, () -> Boolean) -> Unit)? = null
+        @Volatile internal var debugStoryClient: ((File, StoryProvider) -> StoryTextClient)? = null
         private const val CHANNEL="gemini_story"
         private const val ID=160
     }
@@ -130,7 +131,8 @@ class GeminiStoryService : Service() {
                         val connections=active.associateWith { target ->
                             val key=target.key(this); require(key.isNotBlank()) { "ตั้งค่า ${target.label} API Key ก่อนเริ่ม" }
                             val model=if(automatic || hybrid) spec.optString("${target.id}_model").ifBlank { target.model(this) } else spec.getString("model")
-                            StoryClientFactory.create(target,key,model,{ cancelled },{ seconds -> status("running",lastPercent,if(seconds>0) "Groq • พัก $seconds วินาที • ครบเวลาแล้วทำต่ออัตโนมัติ • กดหยุดได้" else "Groq • กำลังส่งคำขอ / รอคำตอบบท",if(seconds>0) "waiting" else "requesting") },retryStatus,!hybrid && !automatic,context=this)
+                            val mock=if(applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) debugStoryClient else null
+                            mock?.invoke(folder,target) ?: StoryClientFactory.create(target,key,model,{ cancelled },{ seconds -> status("running",lastPercent,if(seconds>0) "Groq • พัก $seconds วินาที • ครบเวลาแล้วทำต่ออัตโนมัติ • กดหยุดได้" else "Groq • กำลังส่งคำขอ / รอคำตอบบท",if(seconds>0) "waiting" else "requesting") },retryStatus,!hybrid && !automatic,context=this)
                         }
                         // Consent is opt-in and scoped to currently eligible, configured providers.
                         // Legacy single-provider jobs keep their original behavior unless opted in.

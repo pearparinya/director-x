@@ -1460,7 +1460,55 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
-    @Test fun realCreateButtonOpensOnlyCompletedNewKotlinProject() {
+    // Deterministic provider responses exercise the real AI router and story validators.
+    // No network credentials or generation bypass; the service override is debug-only.
+    private fun withHybridProvider(context: android.content.Context, work: () -> Unit) {
+        val settings=ExtraApiSettings(context,ExtraApiProvider.OPENROUTER)
+        val previousKey=settings.key()
+        val previousModel=settings.model()
+        val allowed=StoryProvider.allowedIds(context)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        try {
+            settings.save("ci-fixture-not-a-real-key","openrouter/free")
+            StoryProvider.setAllowed(context,setOf(StoryProvider.OPENROUTER.id))
+            GeminiStoryService.debugStoryClient={ folder,provider ->
+                check(provider==StoryProvider.OPENROUTER)
+                object: StoryTextClient {
+                    override fun cancel() {}
+                    override fun generate(prompt: String,schema: org.json.JSONObject): org.json.JSONObject {
+                        val props=schema.getJSONObject("properties")
+                        if(props.has("ok")) return org.json.JSONObject().put("ok",true)
+                        calls.incrementAndGet()
+                        val spec=GeminiStoryFiles.read(java.io.File(folder,"spec.json"))
+                        val plan=GeminiStoryFiles.read(java.io.File(folder,"kotlin_production_plan.json"))
+                        val factual=ChannelCatalog.personalCategories.any { it.label==spec.optString("category") || it.name==spec.optString("category") }
+                        val author=KotlinStoryAuthor(spec,plan.getInt("episode_count"),ClipPlan.count(spec),FlowCast.definitions(spec),factual,folder)
+                        val outline=author.outline().put("social_caption","ติดตามเรื่องราวและข้อคิด")
+                        val range=Regex("Write exactly scenes ([0-9]+) to ([0-9]+) for EP ([0-9]+)").find(prompt)
+                        if(props.has("scenes")) {
+                            val match=requireNotNull(range) { "Mock received an unknown scene range" }
+                            val first=match.groupValues[1].toInt()
+                            val last=match.groupValues[2].toInt()
+                            val ep=match.groupValues[3].toInt()
+                            val result=author.batch(ep,first,last-first+1)
+                            if(props.has("outline")) result.put("outline",outline)
+                            return result
+                        }
+                        if(props.has("episodes")) return outline
+                        error("Unexpected mock story schema: "+props.keys().asSequence().joinToString())
+                    }
+                }
+            }
+            work()
+            assertTrue("Hybrid must invoke the mocked provider",calls.get()>0)
+        } finally {
+            GeminiStoryService.debugStoryClient=null
+            if(previousKey.isBlank()) settings.clear() else settings.save(previousKey,previousModel)
+            StoryProvider.setAllowed(context,allowed.ifEmpty { StoryProvider.activeProviders.map { it.id }.toSet() })
+        }
+    }
+
+    @Test fun realCreateButtonOpensOnlyCompletedNewKotlinProject() = withHybridProvider(InstrumentationRegistry.getInstrumentation().targetContext) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val prefs = instrumentation.targetContext.getSharedPreferences("studio", 0)
         val key = "story_workflow_draft_true"
@@ -1535,6 +1583,9 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 try {
                     java.io.File(completed,"master_candidates").copyRecursively(java.io.File(resumed,"master_candidates"),true)
                     val spec=org.json.JSONObject(java.io.File(completed,"gemini_job/spec.json").readText())
+                    assertTrue(spec.optBoolean("intelligent_hybrid"))
+                    assertTrue(spec.optBoolean("auto_pipeline"))
+                    assertFalse(spec.optBoolean("kotlin_story"))
                     spec.put("creative_seed",java.util.UUID.randomUUID().toString())
                     java.io.File(job,"spec.json").writeText(spec.toString())
                     java.io.File(job,"status.json").writeText(org.json.JSONObject().put("state","paused").put("provider","kotlin").toString())
@@ -1566,7 +1617,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
     }
 
 
-    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() {
+    @Test fun standOneTapFromUnconfirmedDraftCreatesEightSceneProject() = withHybridProvider(InstrumentationRegistry.getInstrumentation().targetContext) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val prefs=context.getSharedPreferences("studio",0)
         val key="story_workflow_draft_true"
