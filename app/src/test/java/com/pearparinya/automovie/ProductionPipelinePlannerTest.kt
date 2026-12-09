@@ -207,4 +207,16 @@ class ProductionPipelinePlannerTest {
         assertEquals(false, p.hybridFlowVerified(emptyList(), emptyList()))
     }
 
+    @Test fun completeFlowRecoveryDoesNotEvenReadProviderConfiguration() {
+        assertEquals(ProductionPipelinePlanner.FlowRecovery.REUSE,
+            p.flowRecovery(3, 3, 0) { error("provider must not be queried") })
+    }
+
+    @Test fun incompleteFlowRecoveryRequiresProviderAndRejectsInvalidScenes() {
+        assertEquals(ProductionPipelinePlanner.FlowRecovery.NEED_PROVIDER, p.flowRecovery(3, 3, 1) { false })
+        assertEquals(ProductionPipelinePlanner.FlowRecovery.GENERATE, p.flowRecovery(3, 3, 1) { true })
+        assertEquals(ProductionPipelinePlanner.FlowRecovery.INVALID, p.flowRecovery(3, 2, 1) { error("invalid") })
+        assertEquals(ProductionPipelinePlanner.FlowRecovery.INVALID, p.flowRecovery(0, 0, 0) { error("empty") })
+    }
+
 }
