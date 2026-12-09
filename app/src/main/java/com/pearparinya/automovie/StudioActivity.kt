@@ -2697,7 +2697,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
     }
     private fun render() {
-        plan = File(project, "story.json").takeIf { it.exists() }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) }
+        val storyFile = File(project, "story.json")
+        val loadedStory = runCatching { storyFile.takeIf { it.isFile }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) } }
+        plan = loadedStory.getOrNull()
         if (plan?.optString("character_mode","original") == "original") {
             listOf("gawin","rinlada","mind").forEach { id ->
                 val target=File(project,"original_masters/$id.master"); val source=File(filesDir,"character_masters/$id.master")
@@ -4805,7 +4807,7 @@ $context"""
     }
 
     private fun continueFlowOneTap(story: JSONObject) {
-        prefs.edit().putString("production_resume_project", project.name).apply()
+        if (isFinishing || isDestroyed || plan !== story) return
         val episodes = story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
         val hybrid=intelligentHybridEnabled()
         val allScenes=runCatching { rows(story) }.getOrElse { return productionCheckMenu(story) }
@@ -5556,8 +5558,12 @@ $context"""
         @Volatile var detail = "กำลังเตรียมงาน"
         var action: () -> Unit = {}
         private val continuation = ProductionContinuationGate()
+        var progressDialog: AlertDialog? = null
         fun continueOnce(action: () -> Unit) {
-            continuation.runOnce(action)
+            continuation.runOnce {
+                progressDialog?.let { dialog -> if (dialog.isShowing && dialog.window?.decorView?.isAttachedToWindow == true) dialog.dismiss() }
+                action()
+            }
         }
         var resultLabel = ""
         fun summary(): String {
@@ -5584,6 +5590,8 @@ $context"""
     }
 
     private fun showBatch(job: BatchDisplay) {
+        if (isFinishing || isDestroyed || project.name != job.projectId) return
+        if (job.progressDialog?.isShowing == true) return
         val panel = progressPanel()
         val heading = progressLine(panel, 18f)
         val bar = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
@@ -5595,6 +5603,7 @@ $context"""
         val dialog = AlertDialog.Builder(this).setTitle(job.title).setView(panel)
             .setPositiveButton("เปิดผลลัพธ์") { _,_ -> if(project.name==job.projectId) job.action() }
             .setNegativeButton("ย่อหน้าต่าง",null).showDirector()
+        job.progressDialog = dialog
         val refresh = object : Runnable {
             override fun run() {
                 // A posted refresh can outlive the Activity or its dialog window.
@@ -5620,7 +5629,10 @@ $context"""
                 if (!finished) panel.postDelayed(this, 500)
             }
         }
-        dialog.setOnDismissListener { panel.removeCallbacks(refresh) }
+        dialog.setOnDismissListener {
+            panel.removeCallbacks(refresh)
+            if (job.progressDialog === dialog) job.progressDialog = null
+        }
         refresh.run()
     }
 
