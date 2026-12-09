@@ -4819,8 +4819,34 @@ $context"""
                     if(plan===story && allScenes.all(::verifiedHybridFlow)) continueFlowOneTap(story)
                 },direct=true)
             } else autoFlowAllEpisodes(story,autoContinue=true)
-            ProductionPipelinePlanner.Stage.IMAGE -> imageDashboard(story)
-            ProductionPipelinePlanner.Stage.VIDEO, ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
+            ProductionPipelinePlanner.Stage.IMAGE -> {
+                if (!hybrid) imageDashboard(story)
+                else {
+                    val projectId = project.name
+                    val resume = {
+                        if (!isFinishing && !isDestroyed && project.name == projectId && plan === story)
+                            continueFlowOneTap(story)
+                    }
+                    if (!imageAiUnlocked(story)) refineImagePromptsAll(story, resume)
+                    else {
+                        prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
+                        productionTaskDeck(story, next.episode, true,
+                        setOf("EP%02d_SC%03d".format(next.episode, next.scene)))
+                    }
+                }
+            }
+            ProductionPipelinePlanner.Stage.VIDEO -> {
+                if (hybrid) {
+                    val scene = allScenes.singleOrNull { it.optInt("ep") == next.episode && it.optInt("scene") == next.scene }
+                        ?: return productionCheckMenu(story)
+                    sceneMenu(scene)
+                } else {
+                    val target = (0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
+                        .firstOrNull { it.optInt("ep",0)==next.episode } ?: return productionCheckMenu(story)
+                    movieEpisode(target)
+                }
+            }
+            ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
                 val target=(0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
                     .firstOrNull { it.optInt("ep",0)==next.episode }
                     ?: return productionCheckMenu(story)
@@ -5582,7 +5608,7 @@ $context"""
 
     private fun showImageAnalysisProgress() { imageDisplay?.let { showBatch(it) } }
 
-    private fun refineImagePromptsAll(story: JSONObject) {
+    private fun refineImagePromptsAll(story: JSONObject, onComplete: (() -> Unit)? = null) {
         val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
             aiPromptKotlin="ตรวจข้อมูลไม่สำเร็จ: "+(it.message ?: "unknown")
             notice(aiPromptKotlin); return
@@ -5595,7 +5621,7 @@ $context"""
             aiPromptRunning=false
             aiPromptKotlin="ปลดล็อกแล้ว • ตรวจข้อมูลที่บันทึกไว้ครบ"
             aiPromptApi="ผ่านจากข้อมูลเดิม • ไม่ต้องเรียก API"
-            notice("Prompt ผ่านครบ ${entries.size}/${entries.size} แล้ว • เปิดเมนูสร้างภาพใหม่เพื่อดูสถานะปลดล็อก")
+            if(onComplete != null) onComplete() else notice("Prompt ผ่านครบ ${entries.size}/${entries.size} แล้ว • เปิดเมนูสร้างภาพใหม่เพื่อดูสถานะปลดล็อก")
             return
         }
         if(aiPromptRunning) { notice("AI กำลังทำงานอยู่แล้ว"); return }
@@ -5617,7 +5643,8 @@ $context"""
         imageDisplay = job
         val failedItems = mutableListOf<String>()
         job.action = {
-            if(job.done < job.total) refineImagePromptsAll(story)
+            if(job.done < job.total) refineImagePromptsAll(story, onComplete)
+            else if(onComplete != null) onComplete()
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
                 val episodes = entries.map { it.first }.distinct()
@@ -5693,6 +5720,9 @@ $context"""
             job.resultLabel=if(complete) "ดูคำสั่งสร้างภาพ" else "ลองใหม่เฉพาะที่ยังไม่สำเร็จ"
             job.ended=android.os.SystemClock.elapsedRealtime()
             aiPromptRunning=false
+            if(complete && onComplete != null) runOnUiThread {
+                if(!isFinishing && !isDestroyed && project.name==projectId && plan===story && story.toString()==snapshot) onComplete()
+            }
         }.start()
         showImageAnalysisProgress()
     }
