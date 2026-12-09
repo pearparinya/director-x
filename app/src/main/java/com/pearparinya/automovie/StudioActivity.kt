@@ -4554,8 +4554,9 @@ $context"""
         val summary="สร้างใหม่ $created ตอน • ข้ามไฟล์เดิม $skipped ตอน • ผิดพลาด ${failures.size} ตอน"+
             if(failures.isEmpty()) "" else "\n\n"+failures.take(8).joinToString("\n")
         if (autoContinue && failures.isEmpty()) {
-            // Resume directly at the first unfinished image batch. This does not call an image API.
-            imageBatchFivePlan(story)
+            // Recheck persisted artifacts before choosing the next stage. Avoid recursion on invalid files.
+            val verified=(0 until eps.length()).all { i -> verifiedFlowFile(eps.optJSONObject(i)?.optInt("ep",0) ?: 0) }
+            if(verified) continueFlowOneTap(story) else notice("ตรวจไฟล์คำสั่ง Flow ไม่ผ่าน กรุณาตรวจข้อมูลเดิม")
         } else {
             AlertDialog.Builder(this).setTitle("Flow ทั้งเรื่อง • ผลการทำงาน")
                 .setMessage(summary+"\n\nไฟล์คำสั่งพร้อมตรวจและคัดลอก ยังไม่ได้ส่งไปสร้างวิดีโอ")
@@ -4750,106 +4751,36 @@ $context"""
     }
 
     private fun continueFlowOneTap(story: JSONObject) {
-        // Preserve the last cursor until the current artifacts determine the next stage.
         prefs.edit().putString("production_resume_project", project.name).apply()
         val episodes = story.optJSONArray("episodes") ?: return notice("ยังไม่มีตอนในบท")
-        if (episodes.length() == 0) return notice("ยังไม่มีตอนในบท")
-        if (ProductionCommandCheck.issues(story).isNotEmpty()) {
-            productionCheckMenu(story)
-            return
+        val snapshot = (0 until episodes.length()).map { index ->
+            val ep = episodes.optJSONObject(index)
+            val number = ep?.optInt("ep",0) ?: 0
+            val scenes = ep?.optJSONArray("scenes")
+            val ids = (0 until (scenes?.length() ?: 0)).map { i ->
+                scenes?.optJSONObject(i)?.optInt("scene",0) ?: 0
+            }
+            ProductionPipelinePlanner.Episode(number,ids,
+                number>0 && verifiedFlowFile(number),
+                ids.filter { number>0 && it>0 && verifiedSceneImage(number,it) }.toSet(),
+                ids.filter { number>0 && it>0 && verifiedSceneVideo(number,it) }.toSet(),
+                number>0 && verifiedFinalOutput(number))
         }
-        for (index in 0 until episodes.length()) {
-            val episode = episodes.optJSONObject(index) ?: return productionCheckMenu(story)
-            val number = episode.optInt("ep", 0)
-            val scenes = episode.optJSONArray("scenes") ?: return productionCheckMenu(story)
-            val ids = (0 until scenes.length()).mapNotNull { i ->
-                scenes.optJSONObject(i)?.optInt("scene", 0)?.takeIf { it > 0 }
+        val next=ProductionPipelinePlanner.next(
+            storyValid=ProductionCommandCheck.issues(story).isEmpty(),
+            episodes=snapshot)
+        rememberProductionProject(next.episode,next.scene,next.stage.name.lowercase())
+        when(next.stage) {
+            ProductionPipelinePlanner.Stage.STORY -> productionCheckMenu(story)
+            ProductionPipelinePlanner.Stage.FLOW -> autoFlowAllEpisodes(story,autoContinue=true)
+            ProductionPipelinePlanner.Stage.IMAGE -> imageDashboard(story)
+            ProductionPipelinePlanner.Stage.VIDEO, ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
+                val target=(0 until episodes.length()).mapNotNull { episodes.optJSONObject(it) }
+                    .firstOrNull { it.optInt("ep",0)==next.episode }
+                    ?: return productionCheckMenu(story)
+                movieEpisode(target)
             }
-            if (number <= 0 || ids.size != scenes.length() || ids.distinct().size != ids.size) {
-                productionCheckMenu(story)
-                return
-            }
-            if (!verifiedFlowFile(number)) {
-                rememberProductionProject(number, 0, "flow")
-                autoFlowAllEpisodes(story, autoContinue = true)
-                return
-            }
-        }
-        // Re-evaluate artifacts on every resume; saved flags alone never imply completion.
-        val incompleteImages = (0 until episodes.length()).any { index ->
-            val episode = episodes.getJSONObject(index)
-            val ep = episode.optInt("ep", 0)
-            val scenes = episode.optJSONArray("scenes")
-            (0 until (scenes?.length() ?: 0)).any { i ->
-                val scene = scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
-                scene <= 0 || !verifiedSceneImage(ep, scene)
-            }
-        }
-        if (incompleteImages) {
-            for (index in 0 until episodes.length()) {
-                val episode = episodes.getJSONObject(index)
-                val number = episode.optInt("ep", 0)
-                val scenes = episode.optJSONArray("scenes")
-                val pendingScene = (0 until (scenes?.length() ?: 0)).mapNotNull { i ->
-                    scenes?.optJSONObject(i)?.optInt("scene", 0)?.takeIf { it > 0 }
-                }.firstOrNull { !verifiedSceneImage(number, it) }
-                if (pendingScene != null) {
-                    rememberProductionProject(number, pendingScene, "image")
-                    break
-                }
-            }
-            imageBatchFivePlan(story)
-        } else {
-            // Recheck media and rendered movie artifacts on every continuation.
-            val next = ProductionPipelinePlanner.next(
-                storyValid = true,
-                finalOutputVerified = (0 until episodes.length()).all { index ->
-                    verifiedFinalOutput(episodes.getJSONObject(index).optInt("ep", 0))
-                },
-                episodes = (0 until episodes.length()).map { index ->
-                    val ep = episodes.getJSONObject(index)
-                    val number = ep.optInt("ep", 0)
-                    val scenes = ep.optJSONArray("scenes")
-                    val ids = (0 until (scenes?.length() ?: 0)).map { i ->
-                        scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
-                    }
-                    ProductionPipelinePlanner.Episode(
-                        number = number,
-                        sceneIds = ids,
-                        flowVerified = verifiedFlowFile(number),
-                        imageIdsVerified = ids.filter { verifiedSceneImage(number, it) }.toSet(),
-                        videoIdsVerified = ids.filter { verifiedSceneVideo(number, it) }.toSet(),
-                        finalOutputVerified = verifiedFinalOutput(number)
-                    )
-                }
-            )
-            rememberProductionProject(next.episode, next.scene, next.stage.name.lowercase())
-            val verifiedVideos = (0 until episodes.length()).sumOf { index ->
-                val ep = episodes.getJSONObject(index)
-                val number = ep.optInt("ep", 0)
-                val scenes = ep.optJSONArray("scenes")
-                (0 until (scenes?.length() ?: 0)).count { i ->
-                    val scene = scenes?.optJSONObject(i)?.optInt("scene", 0) ?: 0
-                    scene > 0 && verifiedSceneVideo(number, scene)
-                }
-            }
-            when (next.stage) {
-                ProductionPipelinePlanner.Stage.VIDEO,
-                ProductionPipelinePlanner.Stage.FINAL_OUTPUT -> {
-                    val target = (0 until episodes.length()).map { episodes.getJSONObject(it) }
-                        .firstOrNull { it.optInt("ep", 0) == next.episode }
-                        ?: episodes.getJSONObject(0)
-                    AlertDialog.Builder(this)
-                        .setTitle("DIRECTOR X • ทำงานต่อ")
-                        .setMessage("ตรวจวิดีโอผ่าน $verifiedVideos ฉาก\nขั้นตอน: ${next.stage}\nEP.${target.optInt("ep", 0)} SC.${next.scene}")
-                        .setPositiveButton("เปิดจัดการวิดีโอ") { _, _ -> movieEpisode(target) }
-                        .setNegativeButton("ภายหลัง", null)
-                        .show()
-                }
-                ProductionPipelinePlanner.Stage.DONE ->
-                    notice("ตรวจสอบภาพ วิดีโอ และ FINAL OUTPUT ผ่านครบทุกตอน")
-                else -> notice("ขั้นตอนถัดไป: ${next.stage}")
-            }
+            ProductionPipelinePlanner.Stage.DONE -> notice("ตรวจสอบภาพ วิดีโอ และ FINAL OUTPUT ผ่านครบทุกตอน")
         }
     }
 
@@ -6892,7 +6823,7 @@ $context"""
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
-        button("🎬 สร้างเรื่องใหม่",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
+        button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
             text="เครื่องมือผู้กำกับ"; textSize=17f; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
@@ -6933,20 +6864,29 @@ $context"""
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
         menuRow(listOf(
-            Triple(R.drawable.menu_cast,"ตัวละคร" to "จัดการ MASTER",{ unifiedMasterMenu() }),
-            Triple(R.drawable.menu_script,"บทละคร" to "เขียน • ตรวจบท",{ current?.let { productionCheckMenu(it) } ?: notice("เปิดเรื่องที่มีบทก่อน") })
+            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำงานต่อ",{
+                val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
+                choiceMenu("โปรเจกต์ของฉัน",options) { index ->
+                    if(current==null) storiesMenu() else when(index) {
+                        0 -> continueFlowOneTap(current)
+                        1 -> imageDashboard(current)
+                        2 -> launchSmartImagePicker()
+                        3 -> commandCardsMenu()
+                        4 -> productionCheckMenu(current)
+                        else -> storiesMenu()
+                    }
+                }
+            }),
+            Triple(R.drawable.menu_cast,"คลัง MASTER" to "ตัวละคร • ชุด • อุปกรณ์",{ unifiedMasterMenu() })
         ))
         menuRow(listOf(
-            Triple(R.drawable.menu_cover,"สร้างภาพ" to "ปก • ฉาก",{ current?.let { story ->
-                imageDashboard(story)
-            } ?: notice("เปิดเรื่องที่มีบทก่อน") }),
-            Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
+            Triple(R.drawable.menu_cover,"สื่อพร้อมโพสต์" to "ภาพ • แคปชั่น • SEO",{
+                if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น")) { i -> if(i==0) postDetails(current) else socialPostMenu() }
+            })
         ))
-        splitActions("▶ ทำงานต่อ","▤ เรื่องที่บันทึก",
+        splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
             { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
-            { storiesMenu() })
-        splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
-            { extraToolsMenu(current) },{ flowSettings() })
+            { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
     }
     private fun socialPostMenu() {
