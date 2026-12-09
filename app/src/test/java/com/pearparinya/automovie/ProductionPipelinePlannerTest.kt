@@ -219,4 +219,18 @@ class ProductionPipelinePlannerTest {
         assertEquals(ProductionPipelinePlanner.FlowRecovery.INVALID, p.flowRecovery(0, 0, 0) { error("empty") })
     }
 
+
+    @Test fun homeFlowCountsCompleteHybridEpisodeWithoutKotlinExport() {
+        val expected = listOf(1 to listOf(1, 2, 3, 4))
+        val saved = (1..4).map { it to true }
+        assertEquals(1, p.homeFlowReadyCount(expected) { _, ids -> p.hybridFlowVerified(ids, saved) })
+        assertEquals(0, p.homeFlowReadyCount(expected) { _, ids -> p.hybridFlowVerified(ids, saved.dropLast(1)) })
+        assertEquals(0, p.homeFlowReadyCount(expected) { _, ids -> p.hybridFlowVerified(ids, saved.map { it.first to (it.first != 4) }) })
+    }
+
+    @Test fun homeFlowRejectsInvalidEpisodeStructureEvenWithReadyFiles() {
+        assertEquals(0, p.homeFlowReadyCount(listOf(1 to listOf(1), 1 to listOf(2))) { _, _ -> true })
+        assertEquals(0, p.homeFlowReadyCount(listOf(0 to listOf(1), 2 to emptyList(), 3 to listOf(1, 1))) { _, _ -> true })
+        assertEquals(1, p.homeFlowReadyCount(listOf(1 to listOf(1), 2 to listOf(1))) { ep, _ -> ep == 2 })
+    }
 }

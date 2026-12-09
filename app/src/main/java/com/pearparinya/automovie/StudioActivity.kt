@@ -6752,12 +6752,24 @@ $context"""
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
             setPadding(0,dp(6),0,dp(2))
         }
-        val flowEpisodes=scenes.map { it.optInt("ep") }.filter { it>0 }.distinct()
-        val flowReady=flowEpisodes.count { verifiedFlowFile(it) }
+        val flowEpisodes = current?.optJSONArray("episodes")
+        val expectedFlow = (0 until (flowEpisodes?.length() ?: 0)).map { index ->
+            val episode = flowEpisodes?.optJSONObject(index)
+            val ids = episode?.optJSONArray("scenes")
+            (episode?.optInt("ep",0) ?: 0) to (0 until (ids?.length() ?: 0)).map { i ->
+                ids?.optJSONObject(i)?.optInt("scene",0) ?: 0
+            }
+        }
+        // The production Flow dashboard is Hybrid-only in this version. Preserve
+        // valid legacy Kotlin exports, but never count a partial AI episode as ready.
+        val flowReady = ProductionPipelinePlanner.homeFlowReadyCount(expectedFlow) { number, ids ->
+            verifiedProductionFlow(number, ids, true, scenes) ||
+                (!intelligentHybridEnabled() && verifiedFlowFile(number))
+        }
         listOf(
             "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
             "ภาพฉาก $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
-            "Flow $flowReady/${flowEpisodes.size}" to (flowEpisodes.isNotEmpty() && flowReady==flowEpisodes.size)
+            "Flow $flowReady/${expectedFlow.size}" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
         ).forEachIndexed { index,item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first

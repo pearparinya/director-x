@@ -24,6 +24,16 @@ internal object ProductionPipelinePlanner {
             records.map { it.first }.toSet() == expected.toSet() &&
             records.all { it.second }
 
+    /** Count complete episodes from the declared story, never from discovered files. */
+    fun homeFlowReadyCount(expected: List<Pair<Int, List<Int>>>, verified: (Int, List<Int>) -> Boolean): Int {
+        val duplicateEpisodes = expected.groupingBy { it.first }.eachCount()
+        return expected.count { (number, ids) ->
+            number > 0 && duplicateEpisodes[number] == 1 &&
+                ids.isNotEmpty() && ids.all { it > 0 } && ids.distinct().size == ids.size &&
+                verified(number, ids)
+        }
+    }
+
     enum class FlowRecovery { INVALID, REUSE, GENERATE, NEED_PROVIDER }
 
     fun flowRecovery(total: Int, valid: Int, pending: Int, providerAvailable: () -> Boolean): FlowRecovery {
