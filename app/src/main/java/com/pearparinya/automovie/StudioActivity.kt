@@ -4791,7 +4791,7 @@ $context"""
             .apply()
     }
 
-    private fun writeProductionPrompt(file: File, record: JSONObject) {
+    private fun writeProductionPrompt(file: File, record: JSONObject) = synchronized(ProductionPromptLock.monitor) {
         file.parentFile?.mkdirs()
         val atomic = android.util.AtomicFile(file)
         val stream = atomic.startWrite()
@@ -4804,15 +4804,20 @@ $context"""
         }
     }
 
-    private fun readProductionPrompt(file: File): JSONObject =
+    private fun readProductionPrompt(file: File): JSONObject = synchronized(ProductionPromptLock.monitor) {
         JSONObject(android.util.AtomicFile(file).readFully().toString(Charsets.UTF_8))
+    }
+
+    private fun validFlowPrompt(record: JSONObject?, sourceHash: String, sceneId: String): Boolean =
+        record != null && record.optString("source_sha256") == sourceHash &&
+            record.optString("enhancement").trim().length in 25..900 &&
+            record.optString("api_provider").isNotBlank() && record.optLong("updated_at_ms") > 0L &&
+            (!record.has("scene_id") || record.optString("scene_id") == sceneId)
 
     private fun verifiedHybridFlow(scene: JSONObject): Boolean = runCatching {
         val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
         val saved=readProductionPrompt(flowApiFile(scene))
-        saved.optString("source_sha256")==promptHash(original) &&
-            saved.optString("enhancement").length in 25..900 &&
-            saved.optString("api_provider").isNotBlank() && saved.optLong("updated_at_ms")>0L
+        validFlowPrompt(saved, promptHash(original), key(scene))
     }.getOrDefault(false)
 
     private fun verifiedProductionFlow(episode: Int, ids: List<Int>, hybrid: Boolean, scenes: List<JSONObject>): Boolean {
@@ -6218,10 +6223,7 @@ $context"""
             val scene=scenes[index]
             val original=runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
             val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
-            val valid=original!=null && record?.optString("source_sha256")==promptHash(original) &&
-                record.optString("enhancement").length in 25..900 &&
-                record.optString("api_provider").isNotBlank() &&
-                record.optLong("updated_at_ms")>0L
+            val valid=original!=null && validFlowPrompt(record, promptHash(original), key(scene))
             currentCommand=if(valid) flowEnhancedCommand(scene,original!!) else null
             storyRow.text="เรื่อง: $storyTitle"
             categoryRow.text="หมวดหมู่: $category"
@@ -7599,7 +7601,7 @@ $context"""
 
     private fun flowEnhancedCommand(scene: JSONObject, original: String): String {
         val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
-        val addition=record?.takeIf { it.optString("source_sha256")==promptHash(original) }
+        val addition=record?.takeIf { validFlowPrompt(it, promptHash(original), key(scene)) }
             ?.optString("enhancement").orEmpty()
         return if(addition.length !in 25..900) original else original+
             "\n\nFLOW CAMERA GUIDANCE (original cast, MASTER, clothing, location, dialogue, timing and actions override):\n"+addition
@@ -7614,9 +7616,7 @@ $context"""
             ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
         }.getOrElse { notice("สร้างคำสั่ง Kotlin ไม่สำเร็จ: ${it.message}"); return }
         val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
-        val valid=record?.optString("source_sha256")==promptHash(original) &&
-            record.optString("enhancement").length in 25..900 &&
-            record.optString("api_provider").isNotBlank()
+        val valid=validFlowPrompt(record, promptHash(original), key(scene))
         val provider=if(valid) record?.optString("api_provider").orEmpty() else ""
         val current=if(valid) flowEnhancedCommand(scene,original) else original
         val label=if(valid) "AI • $provider" else "Kotlin • AI ยังไม่ Gen"
@@ -7674,10 +7674,7 @@ $context"""
             val original=originals[index]!!
             runCatching {
                 val saved=readProductionPrompt(flowApiFile(scene))
-                saved.optString("source_sha256")==promptHash(original) &&
-                    saved.optString("enhancement").length in 25..900 &&
-                    saved.optString("api_provider").isNotBlank() &&
-                    saved.optLong("updated_at_ms")>0L
+                validFlowPrompt(saved, promptHash(original), key(scene))
             }.getOrDefault(false).not()
         }
         fun results() {
@@ -11903,3 +11900,6 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
 }
 
 
+
+/** AtomicFile does not serialize callers; shared across Activity instances in this process. */
+private object ProductionPromptLock { val monitor = Any() }
