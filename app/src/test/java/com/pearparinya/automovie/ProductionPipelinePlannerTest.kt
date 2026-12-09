@@ -198,4 +198,13 @@ class ProductionPipelinePlannerTest {
         assertEquals(false, context.isCurrent(folder, story, "original", false))
     }
 
+    @Test fun hybridFlowRequiresExactVerifiedSceneSet() {
+        assertEquals(true, p.hybridFlowVerified(listOf(1, 2), listOf(2 to true, 1 to true)))
+        assertEquals(false, p.hybridFlowVerified(listOf(1, 2), listOf(1 to true, 3 to true)))
+        assertEquals(false, p.hybridFlowVerified(listOf(1, 2), listOf(1 to true, 1 to true)))
+        assertEquals(false, p.hybridFlowVerified(listOf(1, 2), listOf(1 to true, 2 to false)))
+        assertEquals(false, p.hybridFlowVerified(listOf(1, 2), listOf(1 to true)))
+        assertEquals(false, p.hybridFlowVerified(emptyList(), emptyList()))
+    }
+
 }
