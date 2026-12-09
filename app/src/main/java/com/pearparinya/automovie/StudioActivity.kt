@@ -5631,8 +5631,10 @@ $context"""
             notice("กรุณาตั้งค่า API ก่อนใช้ AI ปรับปรุง Prompt")
             return
         }
-        val projectId=project.name
+        val batchFolder=project
+        val projectId=batchFolder.name
         val snapshot=story.toString()
+        fun current(): Boolean = !isFinishing && !isDestroyed && project == batchFolder && plan === story && story.toString() == snapshot
         imageBatchProject=projectId; imageFailures=0
         aiPromptRunning=true; aiPromptDone=verifiedImagePromptCount(entries); aiPromptTotal=entries.size
         aiPromptStart=android.os.SystemClock.elapsedRealtime()
@@ -5643,7 +5645,8 @@ $context"""
         imageDisplay = job
         val failedItems = mutableListOf<String>()
         job.action = {
-            if(job.done < job.total) refineImagePromptsAll(story, onComplete)
+            if(!current()) Unit
+            else if(job.done < job.total) refineImagePromptsAll(story, onComplete)
             else if(onComplete != null) onComplete()
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
@@ -5658,11 +5661,12 @@ $context"""
                 .put("required",org.json.JSONArray().put("enhancement"))
             var failures=0
             for((ep,task) in entries) {
-                val previous=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+                if(!current()) break
+                val previous=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
                 val existing=runCatching { JSONObject(previous.readText(Charsets.UTF_8)) }.getOrNull()
                 if(existing?.optString("source_sha256")==promptHash(task.command) &&
                     (existing?.optString("enhancement")?.length ?: 0) in 25..700) continue
-                if(project.name!=projectId || plan!==story || story.toString()!=snapshot) {
+                if(!current()) {
                     aiPromptKotlin="หยุด: ข้อมูลเรื่องเปลี่ยน"; break
                 }
                 aiPromptKotlin="ล็อก MASTER/ชุด "+task.id
@@ -5679,7 +5683,7 @@ $context"""
                     val result=runCatching {
                         StoryClientFactory.create(provider,provider.key(this@StudioActivity),
                             provider.model(this@StudioActivity),
-                            { project.name!=projectId || plan!==story },
+                            { !current() },
                             automaticRetry=false,context=this@StudioActivity)
                             .generate(instruction,schema).optString("enhancement").trim()
                     }.getOrDefault("")
@@ -5688,17 +5692,18 @@ $context"""
                         addition=result; successfulProvider=provider.label; break
                     }
                 }
+                if(!current()) break
                 if(addition.isBlank()) {
                     failures++; aiApiError="API ไม่ผ่าน • คง Prompt เดิม"; aiPromptKotlin="API ไม่ผ่าน • คง Prompt เดิม"
                 } else {
                     aiPromptKotlin="ตรวจและบันทึก "+task.id
-                    val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
+                    val file=File(batchFolder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
                     val record=JSONObject().put("source_sha256",promptHash(task.command))
                         .put("enhancement",addition)
                         .put("api_provider",successfulProvider)
                         .put("updated_at_ms",System.currentTimeMillis())
                     val saved=runCatching {
-                        val temp=File(project,file.name+".tmp")
+                        val temp=File(batchFolder,file.name+".tmp")
                         temp.writeText(record.toString(),Charsets.UTF_8)
                         if(!temp.renameTo(file)) { file.writeText(record.toString(),Charsets.UTF_8); temp.delete() }
                     }.isSuccess
@@ -5712,7 +5717,7 @@ $context"""
             }
             val verified=runCatching { verifiedImagePromptCount(entries) }.getOrDefault(0)
             val complete=failures==0 && verified==entries.size &&
-                project.name==projectId && plan===story && story.toString()==snapshot
+                current()
             aiPromptApi=if(complete) "สำเร็จ • ตรวจผ่าน" else "ยังไม่ครบ • ผ่าน $verified/"+entries.size
             aiPromptKotlin=if(complete) "ปลดล็อกแล้ว" else "ยังล็อก • ลองใหม่ได้"
             job.done=verified
@@ -5721,7 +5726,7 @@ $context"""
             job.ended=android.os.SystemClock.elapsedRealtime()
             aiPromptRunning=false
             if(complete && onComplete != null) runOnUiThread {
-                if(!isFinishing && !isDestroyed && project.name==projectId && plan===story && story.toString()==snapshot) onComplete()
+                if(current()) onComplete()
             }
         }.start()
         showImageAnalysisProgress()
@@ -7616,7 +7621,11 @@ $context"""
             return
         }
         if(scenes.isEmpty()) { notice("ไม่พบฉากสำหรับปรับปรุง"); return }
-        val projectId=project.name
+        val batchFolder=project
+        val projectId=batchFolder.name
+        val batchStory=plan
+        val snapshot=batchStory?.toString()
+        fun current(): Boolean = !isFinishing && !isDestroyed && project == batchFolder && plan === batchStory && batchStory?.toString() == snapshot
         val originals=scenes.map { scene ->
             runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
         }
@@ -7646,13 +7655,14 @@ $context"""
             return
         }
         fun launchBatch() {
+                if(!current()) return
                 if(flowAiBatchRunning) { notice("Flow AI กำลังทำงานอยู่"); return }
                 flowBatchProject=projectId
                 flowFailures=scenes.size-validIndices.size
                 flowAiBatchRunning=true
                 val job = BatchDisplay(projectId,"สร้างคำสั่ง Flow",scenes.size,validIndices.size-pending.size)
                 flowDisplay=job
-                job.action={ if(job.done==job.total) results() else startFlowAiBatch(scenes,onComplete,direct) }
+                job.action={ if(current()) { if(job.done==job.total) results() else startFlowAiBatch(scenes,onComplete,direct) } }
                 val failedItems=scenes.indices.filter { originals[it]==null }.map { key(scenes[it]) }.toMutableList()
                 showBatch(job)
                 Thread {
@@ -7661,7 +7671,7 @@ $context"""
                     for(index in pending) {
                         val scene=scenes[index]
                         val original=originals[index]!!
-                        if(project.name!=projectId || isFinishing || isDestroyed) break
+                        if(!current()) break
                         val progressText=PromptMenuStatus.flow(succeeded,scenes.size,true,failed)
                         job.detail=progressText
                         val schema=JSONObject().put("type","object")
@@ -7674,7 +7684,7 @@ $context"""
                             val instruction="Return JSON enhancement with 1-3 concise English sentences clarifying ONLY camera motion, framing and visual continuity for this 8-second Flow video. Do not modify or add any person, MASTER, appearance, clothing, dialogue, speaker, action, location, prop, timing, aspect ratio or plot. Do not invent details. Existing command:\n"+original.take(14000)
                             val result=runCatching {
                                 StoryClientFactory.create(provider,provider.key(this@StudioActivity),
-                                    provider.model(this@StudioActivity),{ project.name!=projectId },
+                                    provider.model(this@StudioActivity),{ !current() },
                                     automaticRetry=false,context=this@StudioActivity)
                                     .generate(instruction,schema).optString("enhancement").trim()
                             }.getOrDefault("")
@@ -7685,9 +7695,10 @@ $context"""
                                 break
                             }
                         }
-                        if(addition.isNotBlank() && project.name==projectId) {
+                        if(!current()) break
+                        if(addition.isNotBlank()) {
                             val written=runCatching {
-                                val file=flowApiFile(scene)
+                                val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
                                 file.parentFile?.mkdirs()
                                 file.writeText(JSONObject().put("source_sha256",promptHash(original))
                                     .put("enhancement",addition).put("api_provider",providerName)
@@ -7706,7 +7717,7 @@ $context"""
                     flowAiBatchRunning=false
                     runOnUiThread {
                         if(!isFinishing && !isDestroyed) {
-                            if(project.name==projectId && scenes.all(::verifiedHybridFlow)) onComplete?.invoke()
+                            if(current() && scenes.all(::verifiedHybridFlow)) onComplete?.invoke()
                         }
                     }
                 }.start()
