@@ -278,7 +278,7 @@ class StoryJobStatusTest {
 
 
 
-    @Test fun createNewStoryFromHomeUsesNoStoryApi() {
+    @Test fun createNewStoryWithoutApiPreservesDraftAndDoesNotGenerate() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
@@ -328,22 +328,23 @@ class StoryJobStatusTest {
                 click("คลิปสั้น")
                 click("แนะนำเริ่มต้น")
                 click("กดครั้งเดียว",scroll=true)
-                val deadline=android.os.SystemClock.elapsedRealtime()+45000
-                var job: java.io.File?=null
+                // Without an eligible provider, Hybrid must preserve the draft, not silently create a Kotlin story.
+                val deadline=android.os.SystemClock.elapsedRealtime()+20000
+                var blocked=false
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
-                    job=(base.listFiles().orEmpty().toSet()-before)
-                        .map { project -> java.io.File(project,"gemini_job") }
-                        .firstOrNull { folder -> java.io.File(folder.parentFile,"story.json").isFile }
-                    if(job!=null) break
+                    instrumentation.waitForIdleSync()
+                    val nodes=instrumentation.uiAutomation.rootInActiveWindow
+                        ?.findAccessibilityNodeInfosByText("Intelligent Hybrid ต้องมี API").orEmpty()
+                    if(nodes.any { it.isVisibleToUser }) { blocked=true; break }
                     Thread.sleep(100)
                 }
-                val folder=requireNotNull(job) { "The Create Story screen did not save a complete draft" }
-                val story=GeminiStoryFiles.read(java.io.File(folder.parentFile,"story.json"))
-                val spec=GeminiStoryFiles.read(java.io.File(folder,"spec.json"))
-                val status=GeminiStoryFiles.read(java.io.File(folder,"status.json"))
-                assertEquals(ClipPlan.count(spec),story.getInt("scene_count"))
-                assertEquals(0L,status.getLong("logical_requests"))
-                assertEquals(0L,status.getLong("http_post_attempts"))
+                assertTrue("Missing API must be reported explicitly",blocked)
+                assertEquals(oldProject,prefs.getString("project",null))
+                assertFalse(prefs.contains("pending_kotlin_project"))
+                assertTrue("Draft must remain saved",prefs.contains("story_workflow_draft_false"))
+                assertTrue((base.listFiles().orEmpty().toSet()-before).none {
+                    java.io.File(it,"story.json").isFile || java.io.File(it,"gemini_job/spec.json").isFile
+                })
                 assertEquals(requests,GeminiStoryService.generationRequests.get())
                 assertEquals(posts,StoryHttpAttempts.total())
             }
