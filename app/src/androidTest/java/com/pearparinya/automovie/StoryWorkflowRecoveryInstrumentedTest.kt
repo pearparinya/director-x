@@ -1870,4 +1870,31 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun productionPromptReadRecoversInterruptedReplacement() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "prompt-recovery-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val file = java.io.File(folder, "prompt.json")
+        try {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val write = activity.javaClass.getDeclaredMethod("writeProductionPrompt", java.io.File::class.java, org.json.JSONObject::class.java).apply { isAccessible = true }
+                    val read = activity.javaClass.getDeclaredMethod("readProductionPrompt", java.io.File::class.java).apply { isAccessible = true }
+                    val original = org.json.JSONObject().put("enhancement", "Original verified camera direction")
+                    write.invoke(activity, file, original)
+                    val atomic = android.util.AtomicFile(file)
+                    val interrupted = atomic.startWrite()
+                    interrupted.write("{".toByteArray(Charsets.UTF_8))
+                    interrupted.close()
+                    val restored = read.invoke(activity, file) as org.json.JSONObject
+                    assertEquals(original.getString("enhancement"), restored.getString("enhancement"))
+                    val replacement = org.json.JSONObject().put("enhancement", "Updated verified camera direction")
+                    write.invoke(activity, file, replacement)
+                    assertEquals(replacement.getString("enhancement"), (read.invoke(activity, file) as org.json.JSONObject).getString("enhancement"))
+                }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
 }
