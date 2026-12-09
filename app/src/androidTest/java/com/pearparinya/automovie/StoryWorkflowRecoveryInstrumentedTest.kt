@@ -1955,4 +1955,56 @@ class StoryWorkflowRecoveryInstrumentedTest {
         }
     }
 
+    @Test fun sharedPromptDashboardFitsCompactDisplayAndRejectsStaleActions() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val prefs=instrumentation.targetContext.getSharedPreferences("studio",0)
+        val modeKey="ci_prompt_dashboard_"+java.util.UUID.randomUUID()
+        try {
+            forEachDisplayConfiguration { width, scale ->
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    awaitDisplayConfiguration(scenario,width,scale)
+                    for(title in listOf("สร้างภาพ","คำสั่ง Flow")) {
+                        val calls=java.util.concurrent.atomic.AtomicInteger()
+                        scenario.onActivity { activity ->
+                            val story=org.json.JSONObject().put("title","เรื่องทดสอบการแสดงผลภาษาไทยบนหน้าจอขนาดเล็ก")
+                            activity.javaClass.getDeclaredField("plan").apply { isAccessible=true }.set(activity,story)
+                            val method=activity.javaClass.declaredMethods.single { it.name=="promptDashboard" }.apply { isAccessible=true }
+                            val back: () -> Unit = {}
+                            val counts: (Boolean) -> Triple<Int,Int,Boolean> = { Triple(0,0,false) }
+                            val actions: (Boolean) -> List<Triple<String,Pair<Int,Int>,()->Unit>> = {
+                                listOf(Triple("ส่งคำสั่งพร้อมตรวจสอบข้อมูลต้นฉบับ",0xff8054ff.toInt() to 0xff402396.toInt(),{ calls.incrementAndGet(); Unit }),
+                                    Triple("ย้อนกลับ",0xff1c1438.toInt() to 0xff110e23.toInt(),{ calls.incrementAndGet(); Unit }))
+                            }
+                            val failures: (Boolean) -> Int = { 0 }
+                            method.invoke(activity,story,title,modeKey,true,back,counts,actions,"ตรวจสอบข้อมูลก่อนเริ่มงาน",failures,true)
+                        }
+                        instrumentation.waitForIdleSync()
+                        scenario.onActivity { activity ->
+                            val panel=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .mapNotNull { it.findViewWithTag<android.widget.LinearLayout>("production_prompt_dashboard") }.single()
+                            val status=panel.findViewWithTag<android.widget.TextView>("production_prompt_status")
+                            assertTrue(status.text.contains("ไม่มีรายการให้ประมวลผล"))
+                            val buttons=(0 until panel.childCount).map { panel.getChildAt(it) }.filterIsInstance<android.widget.Button>()
+                            assertEquals(2,buttons.size)
+                            for(view in buttons+status) {
+                                val layout=requireNotNull(view.layout)
+                                val available=view.width-view.compoundPaddingLeft-view.compoundPaddingRight
+                                assertTrue(available>0)
+                                assertTrue(layout.height<=view.height-view.compoundPaddingTop-view.compoundPaddingBottom)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    assertTrue(layout.getLineWidth(line)<=available+1f)
+                                }
+                            }
+                            buttons.forEach { assertTrue(it.height>=48*activity.resources.displayMetrics.density) }
+                            activity.javaClass.getDeclaredField("plan").apply { isAccessible=true }.set(activity,org.json.JSONObject())
+                            buttons.first().performClick()
+                            assertEquals("Stale dashboard must not execute",0,calls.get())
+                        }
+                    }
+                }
+            }
+        } finally { prefs.edit().remove(modeKey).commit() }
+    }
+
 }
