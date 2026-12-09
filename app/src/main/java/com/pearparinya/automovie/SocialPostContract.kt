@@ -211,6 +211,7 @@ internal object SocialPostContract {
         for(index in 0 until candidates.length()) {
             val raw=candidates.optJSONObject(index)
             if(raw==null) { reasons.add("รูปแบบข้อมูลผิด"); continue }
+            if(raw.length()==0) continue
             try {
                 val candidate=JSONObject(raw.toString())
                 finalizeCreative(candidate,previous)
@@ -223,7 +224,7 @@ internal object SocialPostContract {
                 else if(compareValuesBy(candidate,accepted[duplicate],{ it.optInt("reviewScore",0) },{ editorialScore(it) })>0) accepted[duplicate]=candidate
             } catch(e:IllegalArgumentException) { reasons.add(e.message ?: "ไม่ผ่านเกณฑ์") }
         }
-        require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220) }
+        require(accepted.isNotEmpty()) { reasons.distinct().joinToString(" / ").take(220).ifBlank { "ไม่มีทางเลือกที่ผ่านการตรวจเนื้อหา" } }
         return accepted.maxWithOrNull(compareBy<JSONObject> { it.optInt("reviewScore",0) }.thenBy { editorialScore(it) })!!.put("editorialCandidates",3)
             .put("editorialAccepted",accepted.size).put("editorialRevision",2)
     }

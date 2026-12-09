@@ -212,7 +212,7 @@ class SocialIntelligenceTest {
                 val approved=SocialHybridAttempt.process(envelope,previous,{false},
                     onWriter={},repair={ requested ->
                         repairCalls++
-                        assertEquals(3,mode)
+                        assertTrue(mode in 1..3)
                         assertEquals(1,requested.length())
                         JSONObject().put("repairs",JSONArray().put(JSONObject().put("index",0).put("caption",captions[i])))
                     },onRepaired={},review={ eligible ->
@@ -229,10 +229,10 @@ class SocialIntelligenceTest {
                     })
                 SocialPostContract.selectEditorialCandidate(approved,previous)
             }
-            val accepted=mode==0 || mode==3
+            val accepted=mode in 0..3
             assertEquals(name,accepted,result.isSuccess)
-            assertEquals(name,if(mode in listOf(1,2,4,5)) 0 else 1,reviewCalls)
-            assertEquals(name,if(mode==3) 1 else 0,repairCalls)
+            assertEquals(name,if(mode in listOf(4,5)) 0 else 1,reviewCalls)
+            assertEquals(name,if(mode in 1..3) 1 else 0,repairCalls)
             if(accepted) {
                 val selected=result.getOrThrow()
                 assertEquals(name,captions[i],selected.getString("caption"))
@@ -436,5 +436,37 @@ class SocialIntelligenceTest {
         assertTrue(runCatching { SocialThaiBenchmark.validate(result("เงินเดือนหายไปแล้ว")) }.isFailure)
         assertTrue(runCatching { SocialThaiBenchmark.validate(result("เงินเดือนหายไปแล้ว","เงินเดือนหายไปแล้ว","แม่ยังคอยลูกอยู่")) }.isFailure)
         assertTrue(runCatching { SocialThaiBenchmark.validate(result("English","เพื่อนฝากงานทุกวัน","แม่ยังคอยลูกอยู่")) }.isFailure)
+    }
+
+    @Test fun invalidLegacyWriterCheckpointIsNotReusedAfterRepairBudgetSpent() {
+        val row=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption","ข้อความยาว".repeat(60))
+            put("hashtags","#ครอบครัว")
+        }
+        val response=JSONObject().put("candidates",JSONArray().put(row).put(JSONObject()).put(JSONObject()))
+        assertTrue(SocialHybridAttempt.canResume(response,emptyList(),true))
+        assertFalse(SocialHybridAttempt.canResume(response,emptyList(),false))
+        row.put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้")
+        assertTrue(SocialHybridAttempt.canResume(response,emptyList(),false))
+        assertFalse(SocialHybridAttempt.canResume(response,listOf(JSONObject(row.toString())),false))
+    }
+    @Test fun eligibleAlternativeAvoidsSemanticRepairCall() {
+        val good=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("quote","ความอบอุ่นเริ่มจากการฟังกัน")
+            put("caption","เมื่อกลับถึงบ้าน ลองวางโทรศัพท์แล้วนั่งฟังคนในครอบครัวเล่าเรื่องของวันนี้")
+            put("hashtags","#ครอบครัว")
+        }
+        val bad=JSONObject(good.toString()).put("caption","English only")
+        val response=JSONObject().put("candidates",JSONArray().put(bad).put(good).put(JSONObject()))
+        val result=SocialHybridAttempt.process(response,emptyList(),{false},{},
+            { error("valid alternative must avoid repair") },{error("unexpected repair")},
+            { eligible ->
+                assertEquals(1,eligible.length())
+                JSONObject().put("reviews",JSONArray().put(reviews().getJSONArray("reviews").getJSONObject(0)))
+            })
+        assertEquals(good.getString("caption"),result.getJSONArray("candidates").getJSONObject(0).getString("caption"))
     }
 }
