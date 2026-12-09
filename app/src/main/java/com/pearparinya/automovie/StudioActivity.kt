@@ -5541,9 +5541,9 @@ $context"""
         @Volatile var done = initial
         @Volatile var detail = "กำลังเตรียมงาน"
         var action: () -> Unit = {}
-        private val continuationConsumed = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val continuation = ProductionContinuationGate()
         fun continueOnce(action: () -> Unit) {
-            if (continuationConsumed.compareAndSet(false, true)) action()
+            continuation.runOnce(action)
         }
         var resultLabel = ""
         fun summary(): String {
