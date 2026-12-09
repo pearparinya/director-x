@@ -118,4 +118,22 @@ class ProductionPipelinePlannerTest {
             p.next(true, listOf(first, second)))
     }
 
+    @Test fun invalidLaterEpisodeBlocksEarlierMissingFlow() {
+        val first = episode(flow = false)
+        val later = ProductionPipelinePlanner.Episode(2, listOf(1, 1), true, setOf(1))
+        assertEquals(ProductionPipelinePlanner.Stage.STORY, p.next(true, listOf(first, later)).stage)
+    }
+
+    @Test fun continuationReevaluatesEveryArtifactAfterFlowPreparation() {
+        val pending = episode(flow = false, images = setOf(1))
+        assertEquals(ProductionPipelinePlanner.Stage.FLOW, p.next(true, listOf(pending)).stage)
+        val flowReady = pending.copy(flowVerified = true)
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.IMAGE, 1, 2), p.next(true, listOf(flowReady)))
+        val imagesReady = flowReady.copy(imageIdsVerified = setOf(1, 2))
+        assertEquals(ProductionPipelinePlanner.Decision(ProductionPipelinePlanner.Stage.VIDEO, 1, 1), p.next(true, listOf(imagesReady)))
+        val videosReady = imagesReady.copy(videoIdsVerified = setOf(1, 2))
+        assertEquals(ProductionPipelinePlanner.Stage.FINAL_OUTPUT, p.next(true, listOf(videosReady)).stage)
+        assertEquals(ProductionPipelinePlanner.Stage.DONE, p.next(true, listOf(videosReady.copy(finalOutputVerified = true))).stage)
+    }
+
 }
