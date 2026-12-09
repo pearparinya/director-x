@@ -5746,7 +5746,7 @@ $context"""
                             provider.model(this@StudioActivity),
                             { !current() },
                             automaticRetry=false,context=this@StudioActivity)
-                            .generate(instruction,schema).optString("enhancement").trim()
+                            .generate(instruction,schema).let { ImagePromptValidation.enhancement(it) }
                     }.getOrDefault("")
                     if(ImagePromptValidation.validEnhancement(result)) {
                         addition=result; successfulProvider=provider.label; break

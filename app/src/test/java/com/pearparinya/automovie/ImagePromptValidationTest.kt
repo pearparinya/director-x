@@ -57,4 +57,20 @@ class ImagePromptValidationTest {
         assertFalse(ImagePromptValidation.validEnhancement(""))
         assertFalse(ImagePromptValidation.validRecord(record().apply { remove("enhancement") }, hash, task))
     }
+
+    @Test fun nonStringEnhancementCannotBecomePromptByCoercion() {
+        val invalidValues = listOf(JSONObject().put("camera", note),
+            org.json.JSONArray().put(note), JSONObject.NULL, 123456789)
+        for (value in invalidValues) {
+            val invalid = record().put("enhancement", value)
+            assertEquals("", ImagePromptValidation.enhancement(invalid))
+            assertFalse(ImagePromptValidation.validRecord(invalid, hash, task))
+        }
+        assertEquals(note, ImagePromptValidation.enhancement(record("  $note  ")))
+    }
+
+    @Test fun nonStringIdentityCannotMatchByCoercion() {
+        assertFalse(ImagePromptValidation.validRecord(record().put("task_id", 123), hash, "123"))
+        assertFalse(ImagePromptValidation.validRecord(record().put("source_sha256", 123), "123", task))
+    }
 }

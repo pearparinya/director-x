@@ -9,8 +9,10 @@ internal object ImagePromptValidation {
     fun validEnhancement(value: String): Boolean =
         value.trim().length in 25..700 && banned.none { value.contains(it, ignoreCase = true) }
 
+    fun enhancement(record: JSONObject): String = (record.opt("enhancement") as? String)?.trim().orEmpty()
+
     fun validRecord(record: JSONObject?, sourceHash: String, taskId: String): Boolean =
-        record != null && record.optString("source_sha256") == sourceHash &&
-            validEnhancement(record.optString("enhancement")) &&
-            (!record.has("task_id") || record.optString("task_id") == taskId)
+        record != null && record.opt("source_sha256") == sourceHash &&
+            validEnhancement(enhancement(record)) &&
+            (!record.has("task_id") || record.opt("task_id") == taskId)
 }
