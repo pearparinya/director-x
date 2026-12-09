@@ -5481,7 +5481,7 @@ $context"""
 
     private fun refinedImageCommand(ep: Int, task: SimpleProductionCommands.Task): String {
         val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-        val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+        val record=runCatching { readProductionPrompt(file) }.getOrNull()
         val addition=record?.takeIf { it.optString("source_sha256")==promptHash(task.command) }
             ?.optString("enhancement").orEmpty()
         return SimpleProductionCommands.withCameraNote(task.command, addition)
@@ -5507,7 +5507,7 @@ $context"""
     private fun verifiedImagePromptCount(entries: List<Pair<Int,SimpleProductionCommands.Task>>, folder: File = project): Int =
         entries.count { (ep,task) ->
             val file=File(folder,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-            val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+            val record=runCatching { readProductionPrompt(file) }.getOrNull()
             record?.optString("source_sha256")==promptHash(task.command) &&
                 (record?.optString("enhancement")?.length ?: 0) in 25..700
         }
@@ -5536,7 +5536,7 @@ $context"""
         var legacy=0
         for((ep,task) in entries) {
             val file=File(project,"ai_prompt_EP%02d_%s.json".format(ep,task.id))
-            val record=runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: continue
+            val record=runCatching { readProductionPrompt(file) }.getOrNull() ?: continue
             if(record.optString("source_sha256")!=promptHash(task.command) ||
                 record.optString("enhancement").length !in 25..700) continue
             verified++
@@ -6217,7 +6217,7 @@ $context"""
         fun refresh() {
             val scene=scenes[index]
             val original=runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
-            val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
+            val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
             val valid=original!=null && record?.optString("source_sha256")==promptHash(original) &&
                 record.optString("enhancement").length in 25..900 &&
                 record.optString("api_provider").isNotBlank() &&
@@ -7598,7 +7598,7 @@ $context"""
         File(File(project,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
 
     private fun flowEnhancedCommand(scene: JSONObject, original: String): String {
-        val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
+        val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
         val addition=record?.takeIf { it.optString("source_sha256")==promptHash(original) }
             ?.optString("enhancement").orEmpty()
         return if(addition.length !in 25..900) original else original+
@@ -7613,7 +7613,7 @@ $context"""
         val original=runCatching {
             ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
         }.getOrElse { notice("สร้างคำสั่ง Kotlin ไม่สำเร็จ: ${it.message}"); return }
-        val record=runCatching { JSONObject(flowApiFile(scene).readText(Charsets.UTF_8)) }.getOrNull()
+        val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
         val valid=record?.optString("source_sha256")==promptHash(original) &&
             record.optString("enhancement").length in 25..900 &&
             record.optString("api_provider").isNotBlank()
@@ -10968,7 +10968,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
         val enhanced=flowEnhancedCommand(s,code)
         val saved=enhanced!=code
-        val record=runCatching { JSONObject(flowApiFile(s).readText(Charsets.UTF_8)) }.getOrNull()
+        val record=runCatching { readProductionPrompt(flowApiFile(s)) }.getOrNull()
         val stale=record!=null && !saved
         val provider=if(saved) record?.optString("api_provider").orEmpty().ifBlank { "ข้อมูลเดิม" } else ""
         val status=when {
