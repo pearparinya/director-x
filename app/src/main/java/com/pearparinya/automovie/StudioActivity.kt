@@ -255,12 +255,12 @@ class StudioActivity : AppCompatActivity() {
         set(value) { prefs.edit().putBoolean("backup_mode",value).apply() }
     private lateinit var updater: StudioUpdater
     private lateinit var root: LinearLayout
-    private val navy = Color.rgb(11,19,38)
-    private val gold = Color.rgb(232,180,82)
-    private val electricBlue = Color.rgb(30,156,255)
-    private val cyan = Color.rgb(42,220,255)
-    private val ice = Color.rgb(248,246,239)
-    private val muted = Color.rgb(195,205,229)
+    private val navy = Color.rgb(9,9,15)
+    private val gold = Color.rgb(245,212,154)
+    private val electricBlue = Color.rgb(128,84,255)
+    private val cyan = Color.rgb(0,229,255)
+    private val ice = Color.rgb(247,248,252)
+    private val muted = Color.rgb(165,174,192)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun backdrop(top: Int, bottom: Int, border: Int? = null) = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(top,bottom)).apply {
         cornerRadius = dp(16).toFloat()
@@ -2679,7 +2679,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             isAppearanceLightNavigationBars = false
         }
         val isFantasyHome=plan?.let { ChannelFeaturePolicy.hasFantasyTools(it.optString("channel")) } == true
-        val scroll = ScrollView(this).apply { background = backdrop(Color.rgb(8,8,10),if(isFantasyHome) Color.rgb(40,25,25) else Color.rgb(31,24,17)); isFillViewport = true; clipToPadding = false }
+        val scroll = ScrollView(this).apply { background = backdrop(navy,if(isFantasyHome) Color.rgb(46,18,49) else Color.rgb(28,20,56)); isFillViewport = true; clipToPadding = false }
         root = LinearLayout(this).apply { orientation = 1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
         scroll.addView(root)
         val host = LinearLayout(this).apply { orientation = 1; setBackgroundColor(navy) }
@@ -6658,7 +6658,7 @@ $context"""
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(15),dp(10),dp(15),dp(10))
-            background=backdrop(Color.rgb(16,43,78),Color.rgb(10,21,42),Color.rgb(55,186,228))
+            background=backdrop(Color.rgb(28,20,56),navy,cyan)
         }
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n${HomeStoryLabels.channel(channel)}"
@@ -6740,7 +6740,7 @@ $context"""
         val summary=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(12),dp(8),dp(12),dp(8))
-            background=backdrop(Color.rgb(19,37,59),Color.rgb(12,24,41),Color.rgb(63,104,148))
+            background=backdrop(Color.rgb(28,20,56),navy,electricBlue)
         }
         fun statusLine(label: String,detail: String,complete: Boolean=false,onTap: ()->Unit) {
             summary.addView(TextView(this).apply {
@@ -6904,7 +6904,7 @@ $context"""
                 val tile=LinearLayout(this).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                     minimumHeight=dp(88)
-                    background=backdrop(Color.rgb(20,49,80),Color.rgb(12,22,40),Color.rgb(181,131,53))
+                    background=backdrop(Color.rgb(42,25,79),Color.rgb(28,20,56),electricBlue)
                     setPadding(dp(7),dp(7),dp(7),dp(7))
                     isClickable=true; isFocusable=true
                     contentDescription=item.second.first+" • "+item.second.second
@@ -6943,7 +6943,7 @@ $context"""
             Triple(R.drawable.menu_scene,"คำสั่ง Flow" to "สร้างคำสั่งวิดีโอ",{ commandCardsMenu() })
         ))
         splitActions("▶ ทำงานต่อ","▤ เรื่องที่บันทึก",
-            { if(job) geminiJobMenu() else if(current!=null) productionCheckMenu(current) else flowPlanning() },
+            { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
             { storiesMenu() })
         splitActions("＋ เครื่องมือเพิ่มเติม","⚙ ตั้งค่า",
             { extraToolsMenu(current) },{ flowSettings() })
