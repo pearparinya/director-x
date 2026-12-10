@@ -107,6 +107,40 @@ class SocialPostAttachmentTest {
         } finally { file.delete() }
     }
 
+    @Test fun legacyPostDisablesImageActionButKeepsCaptionAvailable() {
+        val ins=InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val history=File(context.filesDir,"social_posts")
+        val id=java.util.UUID.randomUUID().toString()
+        val file=File(history,"$id.json")
+        val post=org.json.JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",id).put("topic","ข้อคิดชีวิต").put("size",0)
+            put("quote","ตั้งใจทำวันนี้ให้ดีที่สุด").put("caption","เริ่มต้นใหม่ได้เสมอ").put("hashtags","#ข้อคิด")
+        }
+        try {
+            SocialPostContract.save(history,post)
+            val original=file.readBytes()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    StudioActivity::class.java.getDeclaredMethod("showSocialPost",org.json.JSONObject::class.java).apply { isAccessible=true }.invoke(activity,post)
+                }
+                ins.waitForIdleSync()
+                ins.runOnMainSync {
+                    val buttons=mutableListOf<android.widget.Button>()
+                    fun collect(view:android.view.View) {
+                        if(view is android.widget.Button) buttons.add(view)
+                        if(view is android.view.ViewGroup) for(i in 0 until view.childCount) collect(view.getChildAt(i))
+                    }
+                    android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown }.forEach { collect(it) }
+                    assertFalse(buttons.single { it.text.toString()=="🖼️ ส่งสร้างภาพ" }.isEnabled)
+                    assertTrue(buttons.single { it.text.toString()=="📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก" }.isEnabled)
+                    assertArrayEquals(original,file.readBytes())
+                }
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun originalMasterBytesAndShareContracts() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val bytes=context.assets.open("pia_identity_431.png").use { it.readBytes() }

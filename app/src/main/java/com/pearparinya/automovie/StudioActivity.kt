@@ -7347,11 +7347,13 @@ $context"""
                 setPadding(0,dp(6),0,dp(10))
             })
         }
-        fun action(value: String, from: Int, to: Int, run: ()->Unit) {
+        fun action(value: String, from: Int, to: Int, enabled: Boolean=true, run: ()->Unit) {
             panel.addView(Button(this).apply {
                 text=value; isAllCaps=false; textSize=DirectorUiMetrics.MENU; setTextColor(Color.WHITE)
                 minimumHeight=dp(52); backgroundTintList=null
                 background=backdrop(from,to,cyan)
+                isEnabled=enabled
+                alpha=if(enabled) 1f else 0.55f
                 setOnClickListener { run() }
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
@@ -7360,7 +7362,7 @@ $context"""
         if(post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
-        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
+        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=post.optString("referenceSha256").isNotBlank()) {
             runCatching { SocialPostContract.save(socialHistory,post) }.onSuccess {
                 dialog.dismiss()
                 chooseSocialImageApp(post,prompt)
