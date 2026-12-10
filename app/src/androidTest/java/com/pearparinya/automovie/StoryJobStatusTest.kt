@@ -277,7 +277,7 @@ class StoryJobStatusTest {
                 if(click(root)) return
                 // Ask the actual rendered row to reveal itself in its parent ScrollView.
                 // Still require a visible accessibility node and a real click on the next pass.
-                if(it==0) {
+                if(it%5==0) {
                     ins.runOnMainSync {
                         fun reveal(view:android.view.View):Boolean {
                             val description=view.contentDescription?.toString().orEmpty()
@@ -288,7 +288,7 @@ class StoryJobStatusTest {
                             if(view is android.view.ViewGroup) for(n in 0 until view.childCount) if(reveal(view.getChildAt(n))) return true
                             return false
                         }
-                        android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().any { reveal(it) }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().filter { it.isShown && it.hasWindowFocus() }.any { reveal(it) }
                     }
                     android.os.SystemClock.sleep(500)
                     return@repeat

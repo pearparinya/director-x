@@ -625,6 +625,9 @@ class StudioActivity : AppCompatActivity() {
         scroll.layoutParams = LinearLayout.LayoutParams(-1,0,1f)
         dialog.window?.setLayout(width,desiredHeight)
         scroll.requestFocus()
+        // Fresh menus already start at zero. Never install a delayed reset that
+        // could override a user's first swipe or accessibility reveal.
+        if (restoredScroll == 0) return
         // Window resizing is asynchronous. A posted scroll alone can run before
         // the weighted viewport is laid out, clamping the restored offset to zero.
         val restoreOnLayout = object : android.view.View.OnLayoutChangeListener {
