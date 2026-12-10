@@ -279,15 +279,31 @@ class StoryJobStatusTest {
                             if(menu=="socialPostSize") StudioActivity::class.java.getDeclaredMethod(menu,String::class.java).apply { isAccessible=true }.invoke(activity,"ข้อคิดชีวิตและการเริ่มต้นใหม่")
                             else StudioActivity::class.java.getDeclaredMethod(menu).apply { isAccessible=true }.invoke(activity)
                         }
-                        ins.waitForIdleSync()
-                        ins.runOnMainSync {
+                        // Dialog window focus and layout are delivered asynchronously.
+                        // Wait for the actual dialog rows to be attached and measured.
+                        val deadline=android.os.SystemClock.elapsedRealtime()+5000
+                        fun collectRows(): List<android.view.View> {
                             val rows=mutableListOf<android.view.View>()
                             fun collect(v:android.view.View) {
                                 if(v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true && v.isClickable) rows.add(v)
                                 if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
                             }
                             android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.forEach { collect(it) }
+                            return rows
+                        }
+                        var ready=false
+                        while(!ready && android.os.SystemClock.elapsedRealtime()<deadline) {
+                            ins.waitForIdleSync()
+                            ins.runOnMainSync {
+                                val rows=collectRows()
+                                ready=rows.size==count && rows.all { it.isAttachedToWindow && it.width>0 && it.height>0 }
+                            }
+                            if(!ready) android.os.SystemClock.sleep(100)
+                        }
+                        ins.runOnMainSync {
+                            val rows=collectRows()
                             assertEquals("$menu $width/$scale",count,rows.size)
+                            assertTrue("Dialog rows not measured: $menu $width/$scale",ready)
                             fun measure(v:android.view.View) {
                                 if(v is android.widget.TextView) {
                                     val layout=requireNotNull(v.layout)
