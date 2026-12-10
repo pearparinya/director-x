@@ -292,3 +292,7 @@ Read [development/master-control-v6.2.md](development/master-control-v6.2.md) an
 
 ## MASTER CONTROL V7.0 — Parallel development and release freeze
 Read [development/master-control-v7.0.md](development/master-control-v7.0.md), V6.2 and V6.1. Freeze release scope; do not restart release CI for unrelated changes. Separate next-development/infrastructure work, preserve all nine gates and acceptance. Prior aliases remain compatible. No new policy version without a demonstrated need.
+
+
+## CONTROL V7.5 — permanent owner-approved master control
+Read `development/master-control-v7.5.md` first as the current execution policy. V7.5 remains fixed across every app upgrade; older CONTROL aliases resolve to V7.5 and historical policy pointers are superseded. Preserve all existing applicable safety, acceptance and release gates. Do not issue new CONTROL versions or require the owner to repeat the full command. App version/build remain independent.
