@@ -478,6 +478,9 @@ class StudioActivity : AppCompatActivity() {
                 val choiceLabel=TextView(this).apply {
                     text=value; textSize=DirectorUiMetrics.MENU; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
                     gravity=Gravity.CENTER_VERTICAL
+                    // Reserve a small text-layout gutter for Thai combining glyphs and font rounding.
+                    setPadding(0,0,dp(4),0)
+                    breakStrategy=android.text.Layout.BREAK_STRATEGY_SIMPLE
                     importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
                 row.addView(choiceLabel,LinearLayout.LayoutParams(0,-2,1f))
@@ -7102,7 +7105,7 @@ $context"""
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
