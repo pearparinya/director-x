@@ -7269,7 +7269,7 @@ $context"""
                     job.finalResult(answer)
                 }
                 if(!stopped.get()) {
-                    SocialPostContract.save(socialHistory,post)
+                    persistNewSocialPost(post)
                     job.markSaved()
                     checkpoint.clear()
                     job.markCompleted()
@@ -7292,7 +7292,11 @@ $context"""
     }
     private fun runSocialOfflineRecovery(topic:String,size:Int) {
         runCatching {
-            SocialPostContract.saveOfflineRecovery(socialHistory,topic,size)
+            SocialPostContract.dimensions(size)
+            val post=SocialPostContract.offlineRecovery(topic,SocialPostContract.read(socialHistory))
+                .put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
+            persistNewSocialPost(post)
+            post
         }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
     }
     private fun showSocialPost(source: JSONObject) {
@@ -7483,6 +7487,11 @@ $context"""
                 fields.first().error=it.message ?: "บันทึกไม่สำเร็จ"
             }
         }
+    }
+    // Bind the selected MASTER before the generated post becomes visible or durable.
+    private fun persistNewSocialPost(post: JSONObject) {
+        prepareSocialMaster(post)
+        SocialPostContract.save(socialHistory,post)
     }
     private fun prepareSocialMaster(post: JSONObject): Triple<File,String,String> {
         return run {

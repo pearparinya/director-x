@@ -33,7 +33,6 @@ class SocialPostAttachmentTest {
         val export=File(context.cacheDir,"scene_reference_exports/$id/MASTER.png")
         try {
             assertTrue(prefs.edit().putString(key,"original").commit())
-            SocialPostContract.save(history,post)
             val stale=org.json.JSONObject(post.toString())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -45,6 +44,10 @@ class SocialPostAttachmentTest {
                     val digest=MasterLibrary.digest(originalBytes)
                     val dir=File(context.filesDir,"social_reference_snapshots")
                     existed=dir.listFiles()?.any { it.name.startsWith("$digest.") }==true
+                    val persist=StudioActivity::class.java.getDeclaredMethod("persistNewSocialPost",org.json.JSONObject::class.java).apply { isAccessible=true }
+                    persist.invoke(activity,post)
+                    assertEquals(digest,SocialPostContract.read(history).single { it.optString("id")==id }.getString("referenceSha256"))
+                    assertTrue(prefs.edit().putString(key,"missing-test-selection").commit())
                     val first=method.invoke(activity,post) as Triple<*,*,*>
                     val stored=first.first as File
                     archive=stored
