@@ -397,7 +397,7 @@ class StudioActivity : AppCompatActivity() {
         })
         if(choices.size>1) panel.addView(TextView(this).apply {
             text = "✦ เลือกเมนูเพื่อดำเนินการ • กดย้อนกลับได้ทุกเมื่อ"
-            textSize = 12f; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(10))
+            textSize = DirectorUiMetrics.STATUS; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(10))
         })
         }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -461,7 +461,7 @@ class StudioActivity : AppCompatActivity() {
                 }
             }
             row.addView(TextView(this).apply {
-                text=(index+1).toString(); textSize=18f; setTextColor(Color.WHITE)
+                text=(index+1).toString(); textSize=DirectorUiMetrics.PRIMARY; setTextColor(Color.WHITE)
                 setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
                 background=backdrop(palette[2],palette[0])
                 importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -522,7 +522,7 @@ class StudioActivity : AppCompatActivity() {
             } else list.addView(row)
 
             if(index==0 && inlineImageProgress!=null) {
-                val label=TextView(this).apply { textSize=14f; setTextColor(gold); setTypeface(null,Typeface.BOLD) }
+                val label=TextView(this).apply { textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(gold); setTypeface(null,Typeface.BOLD) }
                 val bar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(6),0,dp(12)) }
                 val colors=intArrayOf(0xff00c77b.toInt(),0xff7fdb16.toInt(),0xffffd11a.toInt(),0xffff8a17.toInt(),0xffff3d62.toInt(),0xffed3ab6.toInt(),0xff9a5cf5.toInt(),0xff16b5ff.toInt())
                 repeat(20) { n ->
@@ -532,7 +532,7 @@ class StudioActivity : AppCompatActivity() {
                 }
                 list.addView(label)
                 list.addView(bar)
-                val aiStatus=TextView(this).apply { textSize=12f; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(8)) }
+                val aiStatus=TextView(this).apply { textSize=DirectorUiMetrics.STATUS; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(8)) }
                 if(title.startsWith("สร้างภาพ •")) list.addView(aiStatus)
                 fun refreshProgress() {
                     val (done,total)=inlineImageProgress()
@@ -567,10 +567,10 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
-            text=SocialIntelligence(this@StudioActivity).status(); textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+            text=SocialIntelligence(this@StudioActivity).status(); textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
         })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
-            text = "📭 ยังไม่มีรายการ"; textSize = 16f; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
+            text = "📭 ยังไม่มีรายการ"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
         })
         var backRestored = false
         fun restoreParentMenu() {
@@ -588,13 +588,13 @@ class StudioActivity : AppCompatActivity() {
         }
         panel.addView(TextView(this).apply {
             text = if (parentMenu != null && onCancel == null) "◀ ย้อนกลับ" else cancel
-            textSize = 16f; setTextColor(ice); gravity = Gravity.CENTER
+            textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(ice); gravity = Gravity.CENTER
             minHeight = dp(48); background = backdrop(Color.rgb(23,75,114),Color.rgb(11,43,81),Color.rgb(75,170,222))
             isFocusable = true; setOnClickListener { goBack() }
         })
         if (parentMenu != null && onCancel == null && cancelable) {
             panel.addView(TextView(this).apply {
-                text = "⌂ หน้าหลัก"; textSize = 15f; setTextColor(gold); gravity = Gravity.CENTER
+                text = "⌂ หน้าหลัก"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(gold); gravity = Gravity.CENTER
                 minHeight = dp(48); isFocusable = true
                 background = backdrop(Color.rgb(18,38,65),navy,Color.rgb(181,131,53))
                 layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) }
@@ -816,7 +816,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         active -> "✓ กำลังใช้งาน • $label"
                         else -> "เลือกใช้งาน • $label"
                     }
-                    textSize=12f
+                    textSize=DirectorUiMetrics.STATUS
                     isAllCaps=false
                     setTextColor(ink)
                     backgroundTintList=android.content.res.ColorStateList.valueOf(accent)
@@ -2497,14 +2497,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         panel.addView(TextView(this).apply {
             text = "เลือกภาพหลายภาพพร้อมกัน"
-            textSize = 21f
+            textSize = DirectorUiMetrics.SECTION
             setTextColor(gold)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(8))
         })
         panel.addView(TextView(this).apply {
             text = "เลือกแหล่งที่มาของภาพ • รองรับการเลือกหลายภาพ"
-            textSize = 14f
+            textSize = DirectorUiMetrics.DESCRIPTION
             setTextColor(Color.rgb(210, 220, 238))
             setPadding(0, 0, 0, dp(14))
         })
@@ -2512,7 +2512,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         fun addBrowseButton(label: String, top: Int, bottom: Int, onSelect: () -> Unit) {
             panel.addView(Button(this).apply {
                 text = label
-                textSize = 17f
+                textSize = DirectorUiMetrics.MENU
                 isAllCaps = false
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
@@ -2530,7 +2530,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         panel.addView(Button(this).apply {
             text = "ยกเลิก"
-            textSize = 16f
+            textSize = DirectorUiMetrics.CARD_TITLE
             isAllCaps = false
             setTextColor(Color.WHITE)
             backgroundTintList = null
@@ -2726,7 +2726,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         host.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         host.addView(TextView(this).apply {
             text = "Veo 3.1 Lite • ${plan?.optInt("duration_seconds",8) ?: 8} วินาที • ${plan?.optString("aspect_ratio","9:16") ?: "9:16"}\nพัฒนาโดย : นายปริญญา จันทร์จักษุ"
-            textSize = 11f; gravity = Gravity.CENTER; setTextColor(muted)
+            textSize = DirectorUiMetrics.STATUS; gravity = Gravity.CENTER; setTextColor(muted)
             setPadding(dp(10),dp(2),dp(10),dp(2))
             background = backdrop(navy,navy)
         })
@@ -2756,15 +2756,15 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val installed = packageManager.getPackageInfo(packageName, 0)
         versionRow.addView(TextView(this).apply {
             text = "DIRECTOR X ${installed.versionName} • Build ${installed.longVersionCode}"
-            textSize = 11f
+            textSize = DirectorUiMetrics.STATUS
             gravity = Gravity.END
             setTextColor(gold)
         })
         val refreshIcon = TextView(this).apply {
-            text = "↻"; textSize = 16f; setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER
+            text = "↻"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER
         }
         val updateLabel = TextView(this).apply {
-            text = "ตรวจสอบ"; textSize = 11f
+            text = "ตรวจสอบ"; textSize = DirectorUiMetrics.STATUS
             setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER_VERTICAL
         }
         val updateButton = LinearLayout(this).apply {
@@ -3025,17 +3025,17 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             setOnClickListener { if (enabled && !importing) action() else if (importing) Toast.makeText(this@StudioActivity,"กำลังนำเข้าภาพ กรุณารอสักครู่",Toast.LENGTH_SHORT).show() }
         }
         card.addView(TextView(this).apply {
-            text = "ขั้นตอน $number  •  $status"; textSize = 10f
+            text = "ขั้นตอน $number  •  $status"; textSize = DirectorUiMetrics.STATUS
             setTextColor(if(completed || active) cyan else muted)
             setTypeface(null,Typeface.BOLD)
         })
         card.addView(TextView(this).apply {
-            text = "$title  ${if (completed) "✓" else if (enabled) "›" else "🔒"}"; textSize = 16f
+            text = "$title  ${if (completed) "✓" else if (enabled) "›" else "🔒"}"; textSize = DirectorUiMetrics.CARD_TITLE
             setTypeface(null,Typeface.BOLD); setTextColor(if(enabled || completed) ice else muted)
             setPadding(0,dp(7),0,0)
         })
         card.addView(TextView(this).apply {
-            text = detail; textSize = 12f; setTextColor(if(enabled || completed) Color.rgb(185,198,218) else Color.rgb(112,120,137)); setPadding(0,dp(6),0,0)
+            text = detail; textSize = DirectorUiMetrics.STATUS; setTextColor(if(enabled || completed) Color.rgb(185,198,218) else Color.rgb(112,120,137)); setPadding(0,dp(6),0,0)
         })
         row.addView(card)
         root.addView(row)
@@ -3213,7 +3213,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(12),dp(12),dp(12)) }
         fun stepLabel(number: String, title: String) = TextView(this).apply {
             text="❶❷❸"[number.toInt()-1].toString()+"  "+title
-            textSize=18f; setTextColor(Color.rgb(255,193,69)); setTypeface(null,Typeface.BOLD)
+            textSize=DirectorUiMetrics.PRIMARY; setTextColor(Color.rgb(255,193,69)); setTypeface(null,Typeface.BOLD)
             setPadding(dp(12),dp(12),dp(12),dp(6))
         }
         val referenceMode=Spinner(this).apply {
@@ -3399,7 +3399,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         // Preflight count follows the scene task's actual character references.
         // Never silently remove characters or change the user's chosen mode.
         val imageBudget=TextView(this).apply {
-            textSize=16f
+            textSize=DirectorUiMetrics.CARD_TITLE
             setTypeface(null,Typeface.BOLD)
             setPadding(dp(12),dp(10),dp(12),dp(10))
             setBackgroundColor(Color.rgb(34,43,59))
@@ -3797,7 +3797,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             if(ref==null) {
                 card.addView(TextView(this).apply {
                     text=if(heading=="ใบหน้า") "⚠ ยังไม่ได้แนบภาพใบหน้า\nกลับไปเลือกครอปใบหน้าจาก MASTER ก่อนส่ง" else "ไม่มีภาพอ้างอิง"
-                    textSize=12f
+                    textSize=DirectorUiMetrics.STATUS
                     setTextColor(Color.rgb(255,194,109))
                     setPadding(dp(6),dp(8),dp(6),dp(8))
                 })
@@ -3811,7 +3811,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 })
                 card.addView(TextView(this).apply {
                     text="ภาพที่ ${ref.index+1}"
-                    textSize=11f
+                    textSize=DirectorUiMetrics.STATUS
                     setTextColor(Color.WHITE)
                     setPadding(0,dp(4),0,0)
                 })
@@ -3862,7 +3862,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
             block.addView(TextView(this).apply {
                 text="รหัส MASTER  •  ${master?.masterId ?: face?.masterId ?: "ไม่พบ"}"
-                textSize=10f
+                textSize=DirectorUiMetrics.STATUS
                 setTextColor(Color.LTGRAY)
                 setPadding(dp(5),dp(6),0,0)
                 maxLines=2
@@ -3872,7 +3872,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if(missingFaceCount>0) {
             preview.addView(TextView(this).apply {
                 text="⚠ ยังไม่มีภาพใบหน้า $missingFaceCount ตัวละคร • กรุณาเลือกภาพใบหน้าก่อนส่ง"
-                textSize=14f
+                textSize=DirectorUiMetrics.DESCRIPTION
                 setTextColor(Color.rgb(255,194,109))
                 setPadding(dp(8),dp(10),dp(8),dp(10))
             },1)
@@ -3883,20 +3883,20 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if(unmatchedCrops.isNotEmpty()) {
             preview.addView(TextView(this).apply {
                 text="⚠ ภาพครอปใบหน้า ${unmatchedCrops.size} ภาพไม่มี MASTER ที่มีรหัสตรงกัน • โปรดตรวจสอบก่อนส่ง"
-                textSize=14f
+                textSize=DirectorUiMetrics.DESCRIPTION
                 setTextColor(Color.YELLOW)
             })
         }
         val auditDetails=TextView(this).apply {
             text="รายละเอียดไฟล์ (แตะเพื่อดู)"
-            textSize=14f
+            textSize=DirectorUiMetrics.DESCRIPTION
             setTextColor(Color.CYAN)
             setPadding(0,dp(12),0,dp(8))
         }
         preview.addView(auditDetails)
         val auditText=TextView(this).apply {
             text=imageList
-            textSize=12f
+            textSize=DirectorUiMetrics.STATUS
             setTextColor(Color.LTGRAY)
             setTextIsSelectable(true)
             visibility=android.view.View.GONE
@@ -3907,14 +3907,14 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val commandDetails=TextView(this).apply {
             text="คำสั่งสร้างภาพ (แตะเพื่อขยาย)"
-            textSize=14f
+            textSize=DirectorUiMetrics.DESCRIPTION
             setTextColor(Color.CYAN)
             setPadding(0,dp(10),0,dp(8))
         }
         preview.addView(commandDetails)
         val commandText=TextView(this).apply {
             text=text
-            textSize=13f
+            textSize=DirectorUiMetrics.DESCRIPTION
             setTextColor(Color.WHITE)
             setTextIsSelectable(true)
             visibility=android.view.View.GONE
@@ -5041,7 +5041,7 @@ $context"""
         val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
         fun modeCard(label: String, top: Int, bottom: Int): android.widget.RadioButton =
             android.widget.RadioButton(this).apply {
-                id=android.view.View.generateViewId(); text=label; contentDescription="เลือกโหมด "+label.substringBefore("\n"); textSize=16f; setTextColor(ice)
+                id=android.view.View.generateViewId(); text=label; contentDescription="เลือกโหมด "+label.substringBefore("\n"); textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(ice)
                 buttonTintList=ColorStateList.valueOf(ice)
                 background=backdrop(top,bottom,cyan)
                 setPadding(dp(12),dp(8),dp(12),dp(8))
@@ -5231,7 +5231,7 @@ Return JSON assignments. Each item must contain exact master ID and exact story_
                     val affected=scenes.filter { it.optString("story_day").trim().equals(day,true) && FlowReferencePrompt.people(it).any { p -> referenceId(p.optString("master")).equals(id,true) } }.map { key(it) }
                     val originalOutfit=original.optString("outfit").trim()
                     val noDetails=WardrobeEvidence.isUnknownOrAllNone(originalOutfit)
-                    card.addView(TextView(this).apply { text="ตัวละคร: $name\nวันในเรื่อง: $day • MASTER: $id"; setTypeface(null,Typeface.BOLD); textSize=18f })
+                    card.addView(TextView(this).apply { text="ตัวละคร: $name\nวันในเรื่อง: $day • MASTER: $id"; setTypeface(null,Typeface.BOLD); textSize=DirectorUiMetrics.PRIMARY })
                     val master=runCatching { masterFor(original) }.getOrNull()
                     if(master?.isFile==true) {
                         card.addView(TextView(this).apply { text="ภาพ MASTER ตัวละคร • แตะเพื่อขยาย" })
@@ -5241,7 +5241,7 @@ Return JSON assignments. Each item must contain exact master ID and exact story_
                     val summary=row.optString("summary_th").trim()
                     card.addView(TextView(this).apply { text=if(summary.isBlank()) "ชุดที่ AI เสนอ: ไม่มีคำสรุปภาษาไทย • ตรวจรายละเอียดด้านล่าง" else "ชุดที่ AI เสนอ (ตรวจความตรงกับรายละเอียด): $summary" })
                     card.addView(TextView(this).apply { text="ยังไม่มีภาพตัวอย่างชุดในแอป • ภาพ MASTER ด้านบนไม่ใช่ภาพชุดที่เสนอ" })
-                    val input=EditText(this).apply { setText(row.optString("outfit")); minLines=3; textSize=16f; hint="รายละเอียดชุดที่เสนอ"; card.addView(this) }
+                    val input=EditText(this).apply { setText(row.optString("outfit")); minLines=3; textSize=DirectorUiMetrics.CARD_TITLE; hint="รายละเอียดชุดที่เสนอ"; card.addView(this) }
                     inputs.add(input)
                     val warning=TextView(this).apply { text="⚠️ ข้อเสนอระบุว่าไม่มีเสื้อผ้า/เกราะ/อุปกรณ์ทั้งหมด • ระบบไม่ได้อ่านภาพ MASTER อัตโนมัติ กรุณาตรวจด้วยตนเอง" }
                     val confirm=android.widget.CheckBox(this).apply { text="ฉันตรวจแล้วและยืนยันว่าตั้งใจไม่ใช้เสื้อผ้า เกราะ และเครื่องประดับสำหรับ $name ใน $day" }
@@ -6052,8 +6052,8 @@ $context"""
         var index=0
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(8),dp(12),dp(8)) }
         val picker=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,cards.map { it.title }); panel.addView(this) }
-        panel.addView(TextView(this).apply { text=if(kind==0) "แนบ MASTER ตามรายชื่อ • สร้างทีละภาพใน Gemini" else "แม่แบบ Flow • แนบภาพซีนที่ตรวจแล้ว ตรวจผู้พูดและตำแหน่งก่อนใช้ • เสียงสร้างจากคำสั่งใน Flow"; textSize=12f })
-        val code=TextView(this).apply { textSize=13f; setTextIsSelectable(true); setPadding(dp(8),dp(8),dp(8),dp(8)) }
+        panel.addView(TextView(this).apply { text=if(kind==0) "แนบ MASTER ตามรายชื่อ • สร้างทีละภาพใน Gemini" else "แม่แบบ Flow • แนบภาพซีนที่ตรวจแล้ว ตรวจผู้พูดและตำแหน่งก่อนใช้ • เสียงสร้างจากคำสั่งใน Flow"; textSize=DirectorUiMetrics.STATUS })
+        val code=TextView(this).apply { textSize=DirectorUiMetrics.DESCRIPTION; setTextIsSelectable(true); setPadding(dp(8),dp(8),dp(8),dp(8)) }
         panel.addView(ScrollView(this).apply { addView(code) },LinearLayout.LayoutParams(-1,(resources.displayMetrics.heightPixels*0.38).toInt()))
         val nav=LinearLayout(this).apply { orientation=0; panel.addView(this) }
         fun show(n: Int) { index=n.coerceIn(cards.indices); code.text=cards[index].command; if(picker.selectedItemPosition!=index) picker.setSelection(index) }
@@ -6084,13 +6084,13 @@ $context"""
         }
         val heading = TextView(this).apply {
             text = "📋 คำสั่ง Kotlin"
-            textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(gold)
+            textSize = DirectorUiMetrics.MENU; setTypeface(null, Typeface.BOLD); setTextColor(gold)
             setPadding(dp(6), 0, dp(6), dp(5))
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }
         panel.addView(heading)
         fun metadataRow(): TextView = TextView(this).apply {
-            textSize = 13f; setTextColor(ice)
+            textSize = DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
             setPadding(dp(6), dp(2), dp(6), dp(2))
             maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
         }.also { panel.addView(it) }
@@ -6099,7 +6099,7 @@ $context"""
         val episodeRow = metadataRow()
         val sceneRow = metadataRow()
         val prompt = TextView(this).apply {
-            textSize = 14f; typeface = Typeface.MONOSPACE; setTextColor(ice)
+            textSize = DirectorUiMetrics.DESCRIPTION; typeface = Typeface.MONOSPACE; setTextColor(ice)
             setTextIsSelectable(true); setPadding(dp(12), dp(12), dp(12), dp(12))
             setBackgroundColor(navy)
         }
@@ -6112,7 +6112,7 @@ $context"""
         navigation.addView(next, LinearLayout.LayoutParams(0, dp(54), 1f))
         panel.addView(navigation)
         val copy = Button(this).apply {
-            text = "📋 คัดลอกคำสั่ง"; textSize = 17f; isAllCaps = false
+            text = "📋 คัดลอกคำสั่ง"; textSize = DirectorUiMetrics.MENU; isAllCaps = false
             setTypeface(null, Typeface.BOLD); setTextColor(Color.rgb(20, 30, 50))
             backgroundTintList = null
             background = backdrop(Color.rgb(255, 210, 93), Color.rgb(224, 157, 45))
@@ -6177,7 +6177,7 @@ $context"""
         }
         val heading=TextView(this).apply {
             text="✨ Flow AI"
-            textSize=17f
+            textSize=DirectorUiMetrics.MENU
             setTypeface(null,Typeface.BOLD)
             setTextColor(gold)
             setPadding(dp(6),0,dp(6),dp(5))
@@ -6187,7 +6187,7 @@ $context"""
         panel.addView(heading)
         fun metadataRow(label: String): TextView {
             return TextView(this).apply {
-                textSize=13f
+                textSize=DirectorUiMetrics.DESCRIPTION
                 setTextColor(ice)
                 setPadding(dp(6),dp(2),dp(6),dp(2))
                 maxLines=2
@@ -6200,7 +6200,7 @@ $context"""
         val episodeRow=metadataRow("ตอน")
         val sceneRow=metadataRow("ฉาก")
         val prompt=TextView(this).apply {
-            textSize=14f
+            textSize=DirectorUiMetrics.DESCRIPTION
             typeface=Typeface.MONOSPACE
             setTextColor(ice)
             setTextIsSelectable(true)
@@ -6216,7 +6216,7 @@ $context"""
         navigation.addView(next,LinearLayout.LayoutParams(0,dp(54),1f))
         panel.addView(navigation)
         val copy=Button(this).apply {
-            textSize=17f
+            textSize=DirectorUiMetrics.MENU
             isAllCaps=false
             setTypeface(null,Typeface.BOLD)
             setTextColor(Color.rgb(20,30,50))
@@ -6284,7 +6284,7 @@ $context"""
         val files = task.references.count { masterFor(it).isFile }
         val heading = TextView(this).apply {
             text = "คำสั่งสร้างภาพ • $mode"
-            textSize = 18f
+            textSize = DirectorUiMetrics.PRIMARY
             setTextColor(gold)
             setTypeface(null, Typeface.BOLD)
         }
@@ -6356,7 +6356,7 @@ $context"""
 
     private fun showFlowCode(title: String, code: String, filename: String): AlertDialog {
         val text=TextView(this).apply {
-            this.text=code; textSize=13f; typeface=Typeface.MONOSPACE; setTextIsSelectable(true)
+            this.text=code; textSize=DirectorUiMetrics.DESCRIPTION; typeface=Typeface.MONOSPACE; setTextIsSelectable(true)
             setPadding(dp(16),dp(12),dp(16),dp(12)); setTextColor(ice); setBackgroundColor(navy)
         }
         // Bound only the scroll area, leaving dialog title and action buttons visible.
@@ -6745,14 +6745,14 @@ $context"""
         }
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n${HomeStoryLabels.channel(channel)}"
-            textSize=12f; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+            textSize=DirectorUiMetrics.STATUS; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
             if(scriptComplete) text=android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(105,225,165)),0,indexOf('\n'),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             
         })
         HomeStoryLabels.rows(this,category,title).forEach { card.addView(it) }
         card.addView(TextView(this).apply {
             text=if(current==null) "เริ่มสร้างเรื่องใหม่ หรือเปิดเรื่องที่บันทึก" else "$episodes ตอน  •  ${scenes.size} ฉาก  •  ${current.optString("aspect_ratio","9:16")}  •  ${if(scriptComplete) "มีข้อมูลบท" else "ตรวจข้อมูลบท"}"
-            textSize=12f; setTextColor(ice)
+            textSize=DirectorUiMetrics.STATUS; setTextColor(ice)
         })
         val progress=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -6779,7 +6779,7 @@ $context"""
         ).forEachIndexed { index,item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
-                textSize=11f; gravity=Gravity.CENTER
+                textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER
                 
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 setTextColor(if(item.second) Color.rgb(105,225,165) else goldLight)
@@ -6805,20 +6805,20 @@ $context"""
                 }
             })
             foreground=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),null,GradientDrawable().apply { cornerRadius=dp(18).toFloat(); setColor(Color.WHITE) })
-            addView(TextView(this@StudioActivity).apply { text="📱"; textSize=28f; gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(44),-2))
+            addView(TextView(this@StudioActivity).apply { text="📱"; textSize=DirectorUiMetrics.ICON; gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(44),-2))
             addView(LinearLayout(this@StudioActivity).apply {
                 orientation=LinearLayout.VERTICAL
                 gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(8),0,dp(8),0)
                 importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(TextView(this@StudioActivity).apply { text="ข้อมูลพร้อมโพสต์"; textSize=19f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD) })
+                addView(TextView(this@StudioActivity).apply { text="ข้อมูลพร้อมโพสต์"; textSize=DirectorUiMetrics.SECTION; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD) })
                 addView(TextView(this@StudioActivity).apply {
-                    text="SMART SOCIAL SEO"; textSize=11f; setTextColor(Color.rgb(25,20,10)); setTypeface(null,Typeface.BOLD)
+                    text="SMART SOCIAL SEO"; textSize=DirectorUiMetrics.STATUS; setTextColor(Color.rgb(25,20,10)); setTypeface(null,Typeface.BOLD)
                     setPadding(dp(9),dp(3),dp(9),dp(3))
                     background=GradientDrawable().apply { cornerRadius=dp(12).toFloat(); setColor(Color.rgb(255,204,77)) }
                 },LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(4) })
             },LinearLayout.LayoutParams(0,-2,1f))
-            addView(TextView(this@StudioActivity).apply { text="›"; textSize=32f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
+            addView(TextView(this@StudioActivity).apply { text="›"; textSize=DirectorUiMetrics.CHEVRON; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
             setOnClickListener { postDetails(current) }
         },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         // Compact, accessible production status: keep the original workflow visible
@@ -6913,18 +6913,18 @@ $context"""
             val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
             geminiStatusView=TextView(this).apply {
                 text="${MiniStoryProgress.provider(status)} • ${MiniStoryProgress.stage(status,alive)}"
-                textSize=12f; setTextColor(ice); setTypeface(null,Typeface.BOLD)
+                textSize=DirectorUiMetrics.STATUS; setTextColor(ice); setTypeface(null,Typeface.BOLD)
                 
             }
             top.addView(geminiStatusView,LinearLayout.LayoutParams(0,-2,1f))
             miniStoryPercent=TextView(this).apply {
                 text="${MiniStoryProgress.percent(status)}%"
-                textSize=14f; setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else goldLight); setTypeface(null,Typeface.BOLD)
+                textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(if(status?.optString("state")=="complete") Color.rgb(105,225,165) else goldLight); setTypeface(null,Typeface.BOLD)
                 gravity=Gravity.END
             }
             top.addView(miniStoryPercent,LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
             mini.addView(top)
-            if(status?.optString("state")=="complete" && scriptComplete) mini.addView(TextView(this).apply { text="บันทึกบท ${scenes.size} ฉาก"; textSize=11f; setTextColor(Color.rgb(105,225,165)) })
+            if(status?.optString("state")=="complete" && scriptComplete) mini.addView(TextView(this).apply { text="บันทึกบท ${scenes.size} ฉาก"; textSize=DirectorUiMetrics.STATUS; setTextColor(Color.rgb(105,225,165)) })
             miniStoryBar=RainbowStoryProgress(this).apply {
                 show(MiniStoryProgress.percent(status),MiniStoryProgress.waiting(status) && alive)
             }
@@ -6933,7 +6933,7 @@ $context"""
                 text=if(MiniStoryRecovery.needsAttention(status,alive))
                     "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                     "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
-                textSize=10f; setTextColor(muted)
+                textSize=DirectorUiMetrics.STATUS; setTextColor(muted)
                 
                 setPadding(0,dp(3),0,0)
             }
@@ -6953,9 +6953,9 @@ $context"""
                     setPadding(dp(11),dp(8),dp(11),dp(8))
                     background=backdrop(Color.rgb(30,33,48),Color.rgb(13,20,37),Color.rgb(87,104,146))
                 }
-                val heading=TextView(this).apply { textSize=12f; setTextColor(ice); setTypeface(null,Typeface.BOLD) }
+                val heading=TextView(this).apply { textSize=DirectorUiMetrics.STATUS; setTextColor(ice); setTypeface(null,Typeface.BOLD) }
                 val bar=RainbowStoryProgress(this)
-                val caption=TextView(this).apply { textSize=10f; setTextColor(muted) }
+                val caption=TextView(this).apply { textSize=DirectorUiMetrics.STATUS; setTextColor(muted) }
                 card.addView(heading)
                 card.addView(bar,LinearLayout.LayoutParams(-1,dp(12)).apply { topMargin=dp(5) })
                 card.addView(caption)
@@ -7120,7 +7120,7 @@ $context"""
     private fun runSocialBrainTest(brain:SocialIntelligence,route:SocialIntelligence.Route,benchmark:Boolean) {
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
-        val message=TextView(this).apply { text=route.label(); textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val message=TextView(this).apply { text=route.label(); textSize=DirectorUiMetrics.CARD_TITLE; setPadding(dp(16),dp(16),dp(16),dp(16)) }
         val dialog=AlertDialog.Builder(this).setTitle("กำลังทดสอบ API").setView(message)
             .setNegativeButton("ยกเลิก",null).showNavigationDirector { socialBrainMenu() }
         dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
@@ -7177,7 +7177,7 @@ $context"""
             val detail=SocialThaiBenchmark.topics.mapIndexed { i,topic -> topic+"\n"+samples.getString(i) }.joinToString("\n\n")
             val comparison=rows.map { it.second }.filter { it !== row && it.optString("provenance")=="user_supplied_reference" && IntelligenceBenchmark.comparable(row,it) }.firstOrNull()?.let { "\nเทียบผลอ้างอิงที่ผู้ใช้นำเข้า: "+IntelligenceBenchmark.comparison(row,it) }.orEmpty()
             val input=EditText(this).apply { hint="คะแนนภาษาไทยและความคิดสร้างสรรค์ 0–100"; inputType=android.text.InputType.TYPE_CLASS_NUMBER; if(row.has("humanScore")) setText(row.optInt("humanScore").toString()) }
-            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\n"+(if(row.has("elapsedMs")) "เวลา "+row.optLong("elapsedMs")+" ms\n" else "ผลอ้างอิงจากผู้ใช้ • ไม่ยืนยันแหล่งที่มา\n")+IntelligenceBenchmark.summary(row)+comparison; textSize=16f }); addView(input) }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)); addView(TextView(this@StudioActivity).apply { text=detail+"\n\n"+(if(row.has("elapsedMs")) "เวลา "+row.optLong("elapsedMs")+" ms\n" else "ผลอ้างอิงจากผู้ใช้ • ไม่ยืนยันแหล่งที่มา\n")+IntelligenceBenchmark.summary(row)+comparison; textSize=DirectorUiMetrics.CARD_TITLE }); addView(input) }
             val dialog=AlertDialog.Builder(this).setTitle("ประเมินผลด้วยตนเอง").setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("บันทึกคะแนน",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialBenchmarkResults() }.showNavigationDirector { socialBenchmarkResults() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -7407,7 +7407,7 @@ $context"""
         val directory=File(filesDir,"social_audit_1339").apply { mkdirs() }
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
-        val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=16f; setPadding(dp(16),dp(16),dp(16),dp(16)) }
+        val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=DirectorUiMetrics.CARD_TITLE; setPadding(dp(16),dp(16),dp(16),dp(16)) }
         val dialog=AlertDialog.Builder(this).setTitle("Hybrid • Live AI Audit").setView(message)
             .setNegativeButton("หยุด",null).showNavigationDirector { socialPostStats() }
         dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
@@ -7459,7 +7459,7 @@ $context"""
         val previous=post.optJSONObject("engagement")
         val keys=listOf("reach","likes","shares","comments","views","followers","revenueBaht","publishedAt")
         val fields=listOf("ยอดเข้าถึง","ยอดถูกใจ/ความรู้สึก","ยอดแชร์","ความคิดเห็น","ยอดวิว (ไม่บังคับ)","ผู้ติดตามใหม่ (ไม่บังคับ)","รายได้บาท (ไม่บังคับ)","วันเวลาเผยแพร่ (ไม่บังคับ)").mapIndexed { index, label ->
-            panel.addView(TextView(this).apply { text=label; textSize=14f })
+            panel.addView(TextView(this).apply { text=label; textSize=DirectorUiMetrics.DESCRIPTION })
             EditText(this).apply {
                 inputType=when(index) { 6 -> android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; 7 -> android.text.InputType.TYPE_CLASS_TEXT; else -> android.text.InputType.TYPE_CLASS_NUMBER }
                 hint=label
@@ -7668,7 +7668,7 @@ $context"""
         val label=if(valid) "AI • $provider" else "Kotlin • AI ยังไม่ Gen"
         val preview=TextView(this).apply {
             text=current
-            textSize=13f
+            textSize=DirectorUiMetrics.DESCRIPTION
             typeface=Typeface.MONOSPACE
             setTextIsSelectable(true)
             setTextColor(ice)
@@ -8291,7 +8291,7 @@ $context"""
         val statusViews=mutableListOf<TextView>()
         for(index in 0 until 5) {
             val settings=GeminiSettings(this,StoryProvider.GEMINI,index)
-            val heading=TextView(this).apply { text="คีย์ช่องที่ ${index+1}"+if(index==0) " • คีย์เดิม" else ""; textSize=18f; setTypeface(null,Typeface.BOLD); panel.addView(this) }
+            val heading=TextView(this).apply { text="คีย์ช่องที่ ${index+1}"+if(index==0) " • คีย์เดิม" else ""; textSize=DirectorUiMetrics.PRIMARY; setTypeface(null,Typeface.BOLD); panel.addView(this) }
             val status=TextView(this).apply {
                 text=if(!settings.hasSaved()) "ยังไม่มีคีย์" else if(settings.hasKey()) "มีคีย์เข้ารหัสแล้ว • ว่างเพื่อคงคีย์เดิม" else "อ่านคีย์ไม่ได้ • กรุณาตรวจ"
                 panel.addView(this)
@@ -8440,11 +8440,11 @@ $context"""
             }
             panel.addView(TextView(this).apply {
                 text="ชื่อในบท: ${issue.alias}\nซีนที่ได้รับผลกระทบ: ${group.locations.joinToString(", ")}\n$recommended"
-                textSize=15f; setTextColor(gold); setPadding(0,0,0,dp(8))
+                textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(gold); setPadding(0,0,0,dp(8))
             })
             panel.addView(TextView(this).apply {
                 text="ข้อความในซีน: ${issue.action}\nแตะเพื่อขยาย"
-                textSize=13f; setTextColor(ice)
+                textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
                 setPadding(0,dp(6),0,dp(8))
                 setOnClickListener {
                     AlertDialog.Builder(this@StudioActivity).setTitle("การกระทำในซีน ${issue.scene}")
@@ -8453,7 +8453,7 @@ $context"""
             })
             panel.addView(TextView(this).apply {
                 text="ตรวจภาพ MASTER และชื่อให้แน่ใจก่อนยืนยัน • ระบบจะจดจำภายในเรื่องนี้"
-                textSize=12f; setTextColor(muted)
+                textSize=DirectorUiMetrics.STATUS; setTextColor(muted)
             })
             AlertDialog.Builder(this).setTitle("🎭 ตรวจตัวละคร • ซีน ${issue.scene}")
                 .setView(panel)
@@ -8525,7 +8525,7 @@ $context"""
         }
         outer.addView(TextView(this).apply {
             text="${MiniStoryProgress.provider(status)} • บันทึกแล้ว ${MiniStoryProgress.percent(status)}%"
-            textSize=15f; setTypeface(null,Typeface.BOLD); setTextColor(gold)
+            textSize=DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD); setTextColor(gold)
             setPadding(0,0,0,dp(7))
         })
         outer.addView(RainbowStoryProgress(this).apply {
@@ -8533,13 +8533,13 @@ $context"""
         },LinearLayout.LayoutParams(-1,dp(12)).apply { bottomMargin=dp(12) })
         outer.addView(TextView(this).apply {
             text="⚠ ${MiniStoryRecovery.reason(status)}\n${MiniStoryRecovery.explanation(status)}"
-            textSize=13f; setTextColor(ice)
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
             setPadding(0,0,0,dp(12))
         })
         fun recoveryButton(title: String,primary: Boolean=false,action: ()->Unit) {
             outer.addView(TextView(this).apply {
                 text=title
-                textSize=15f; setTypeface(null,Typeface.BOLD)
+                textSize=DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD)
                 gravity=Gravity.CENTER_VERTICAL
                 setTextColor(if(primary) Color.rgb(28,25,23) else ice)
                 background=if(primary) backdrop(Color.rgb(255,198,76),Color.rgb(231,150,21))
@@ -8680,7 +8680,7 @@ $context"""
         var dirty=false
         val platformButtons=mutableMapOf<SocialPostText.Field,Button>()
         val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(12),dp(12),dp(12),dp(12)); setBackgroundColor(Color.rgb(12,24,41)) }
-        fun label(value:String)=TextView(this).apply { text=value; setTextColor(Color.WHITE); textSize=14f; panel.addView(this) }
+        fun label(value:String)=TextView(this).apply { text=value; setTextColor(Color.WHITE); textSize=DirectorUiMetrics.DESCRIPTION; panel.addView(this) }
         fun surface(colors:IntArray, selected:Boolean=false)=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,colors).apply {
             cornerRadius=dp(12).toFloat()
             setStroke(dp(if(selected) 2 else 1),if(selected) Color.rgb(85,235,255) else Color.rgb(45,70,100))
@@ -8691,12 +8691,12 @@ $context"""
             button.background=surface(colors,selected)
         }
         fun action(parent:LinearLayout, title:String, color:Int, click:()->Unit)=Button(this).apply {
-            text=title; setTextColor(Color.WHITE); backgroundTintList=null; isAllCaps=false; textSize=13f; minHeight=dp(48); setPadding(dp(8),dp(10),dp(8),dp(10))
+            text=title; setTextColor(Color.WHITE); backgroundTintList=null; isAllCaps=false; textSize=DirectorUiMetrics.DESCRIPTION; minHeight=dp(48); setPadding(dp(8),dp(10),dp(8),dp(10))
             palettes[this]=intArrayOf(color,color); paint(this)
             setOnClickListener { click() }; parent.addView(this,LinearLayout.LayoutParams(if(parent.orientation==0) 0 else -1,-2,if(parent.orientation==0) 1f else 0f).apply { setMargins(dp(3),dp(4),dp(3),dp(4)) })
         }
         fun row()=LinearLayout(this).apply { orientation=0; panel.addView(this) }
-        label("SMART SOCIAL SEO").apply { textSize=22f; setTextColor(Color.rgb(255,194,76)) }
+        label("SMART SOCIAL SEO").apply { textSize=DirectorUiMetrics.DISPLAY; setTextColor(Color.rgb(255,194,76)) }
         label("ชื่อเรื่อง : "+story.optString("title"))
         label("ชื่อช่อง : "+story.optString("channel"))
         val episodeLabel=label("")
@@ -8705,7 +8705,7 @@ $context"""
         val platformRow2=row()
         val youtubeRow=row()
         val fieldLabel=label("")
-        val edit=EditText(this).apply { setTextColor(Color.WHITE); textSize=16f; background=surface(intArrayOf(Color.rgb(16,34,55),Color.rgb(16,34,55))); setPadding(dp(12),dp(12),dp(12),dp(12)); minLines=6; maxLines=10; gravity=Gravity.TOP; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE; panel.addView(this,LinearLayout.LayoutParams(-1,-2)) }
+        val edit=EditText(this).apply { setTextColor(Color.WHITE); textSize=DirectorUiMetrics.CARD_TITLE; background=surface(intArrayOf(Color.rgb(16,34,55),Color.rgb(16,34,55))); setPadding(dp(12),dp(12),dp(12),dp(12)); minLines=6; maxLines=10; gravity=Gravity.TOP; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE; panel.addView(this,LinearLayout.LayoutParams(-1,-2)) }
         val counter=label("")
         val progress=android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { panel.addView(this,LinearLayout.LayoutParams(-1,dp(8))) }
         val nav=row()
@@ -9651,7 +9651,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val sameDraft=saved.optString("channel")==chosenChannel && saved.optInt("category",-1)==index && saved.optString("topic")==selectedStoryTopic && saved.optString("format")==format && saved.optInt("seconds")==seconds
             val panel=LinearLayout(this).apply { orientation=1; setPadding(dp(16),dp(8),dp(16),dp(8)) }
             panel.setBackgroundColor(Color.rgb(12,30,49))
-            panel.addView(TextView(this).apply { text="หมวดหลัก: ${DisplayText.category(categories[index])}\nหมวดเรื่อง: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=14f })
+            panel.addView(TextView(this).apply { text="หมวดหลัก: ${DisplayText.category(categories[index])}\nหมวดเรื่อง: $selectedStoryTopic\n${if(chosenChannel=="นายเปีย บ้านคลองขุด") "เลือกนายเปียเป็นผู้ดำเนินเรื่องและเลือกชุดเริ่มต้น" else "AI เลือกนักแสดงจากคลัง MASTER และตั้งชื่ออัตโนมัติตามบท"} ${if(format=="short") "สร้างเรื่องจบในคลิปเดียว" else "แล้วเขียนเรื่องต่อครบทุก EP"}"; textSize=DirectorUiMetrics.DESCRIPTION })
             val stepRows=linkedMapOf<String,android.view.View>()
             fun stepHeader(number: String, label: String, color: Int) {
                 val row=LinearLayout(this).apply {
@@ -9660,8 +9660,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     setPadding(dp(12),dp(8),dp(12),dp(8))
                     background=GradientDrawable().apply { setColor(color); cornerRadius=dp(12).toFloat() }
                 }
-                row.addView(TextView(this).apply { text=number; textSize=22f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
-                row.addView(TextView(this).apply { text=label; textSize=16f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+                row.addView(TextView(this).apply { text=number; textSize=DirectorUiMetrics.DISPLAY; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,dp(12),0) })
+                row.addView(TextView(this).apply { text=label; textSize=DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE) },LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
                 row.tag="story_workflow_step_"+number
                 stepRows[number]=row
                 panel.addView(row,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin=dp(10); bottomMargin=dp(6) })
@@ -9669,7 +9669,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             fun colorAction(button: Button, color: Int, darkText: Boolean=false) {
                 button.backgroundTintList=ColorStateList.valueOf(color)
                 button.setTextColor(if(darkText) Color.rgb(25,31,36) else Color.WHITE)
-                button.textSize=16f
+                button.textSize=DirectorUiMetrics.CARD_TITLE
                 button.setTypeface(null,Typeface.BOLD)
                 button.minHeight=dp(52)
             }
@@ -9755,7 +9755,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 val start=android.os.SystemClock.elapsedRealtime()
                 val handler=android.os.Handler(android.os.Looper.getMainLooper())
                 val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),dp(16),dp(24),dp(8)) }
-                val status=TextView(this).apply { textSize=18f }
+                val status=TextView(this).apply { textSize=DirectorUiMetrics.PRIMARY }
                 content.addView(status)
                 content.addView(ProgressBar(this).apply { isIndeterminate=true })
                 val dialog=AlertDialog.Builder(this).setTitle(label).setView(content).setNegativeButton("ยกเลิก",null).showNavigationDirector()
@@ -10233,13 +10233,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(slot>13) continue
                         val card=LinearLayout(this).apply { orientation=1; setPadding(dp(3),dp(4),dp(3),dp(4)); layoutParams=LinearLayout.LayoutParams(0,-2,1f); line.addView(this) }
                         val preview=ImageView(this).apply { val file=presenterOutfitFile(piaActorId,slot); setImageBitmap(castingThumbnail(file)); adjustViewBounds=true; layoutParams=LinearLayout.LayoutParams(-1,dp(135)); contentDescription=presenterOutfits[slot]; card.addView(this) }
-                        val radio=android.widget.RadioButton(this).apply { text=presenterOutfits[slot]; textSize=12f; card.addView(this) }
+                        val radio=android.widget.RadioButton(this).apply { text=presenterOutfits[slot]; textSize=DirectorUiMetrics.STATUS; card.addView(this) }
                         buttons.add(radio)
                         val choose={ presenterOutfit.setSelection(slot); buttons.forEachIndexed { i,button -> button.isChecked=i==slot } }
                         radio.setOnClickListener { choose() }; preview.setOnClickListener { choose() }; card.setOnClickListener { choose() }
                     }
                 }
-                panel.addView(TextView(this).apply { text="หากเปลี่ยนไฟล์ภาพชุด ให้เปิดหน้าสร้างเรื่องใหม่เพื่อดูภาพล่าสุด"; textSize=12f })
+                panel.addView(TextView(this).apply { text="หากเปลี่ยนไฟล์ภาพชุด ให้เปิดหน้าสร้างเรื่องใหม่เพื่อดูภาพล่าสุด"; textSize=DirectorUiMetrics.STATUS })
             }
             if(chosenChannel=="นายเปีย บ้านคลองขุด") panel.addView(Button(this).apply {
                 text="เพิ่มหรือเปลี่ยนรูปของชุดที่เลือก"
@@ -10667,7 +10667,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             background = backdrop(navy, Color.rgb(27,24,57))
         }
         panel.addView(TextView(this).apply {
-            text = "🎬 เลือกช่องสร้างหนัง"; textSize = 20f
+            text = "🎬 เลือกช่องสร้างหนัง"; textSize = DirectorUiMetrics.SECTION
             setTextColor(gold); setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(14))
         })
@@ -10690,7 +10690,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 contentDescription = "สตูดิโอ • เพิ่มตัวละครใหม่ของคุณ"
             })
             card.addView(TextView(this).apply {
-                text = title; textSize = 18f; setTextColor(navy)
+                text = title; textSize = DirectorUiMetrics.PRIMARY; setTextColor(navy)
                 setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 setPadding(dp(10), dp(12), dp(10), dp(14))
                 layoutParams = LinearLayout.LayoutParams(-1,-2)
@@ -10704,7 +10704,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             setOnClickListener { dialog.dismiss(); characterMasters() }
         })
         panel.addView(TextView(this).apply {
-            text = "ตรวจภาพต้นฉบับก่อนส่ง • เลือกช่องด้านล่างเมื่อพร้อม"; textSize = 12f
+            text = "ตรวจภาพต้นฉบับก่อนส่ง • เลือกช่องด้านล่างเมื่อพร้อม"; textSize = DirectorUiMetrics.STATUS
             setTextColor(ice); setPadding(0,dp(6),0,dp(10))
         })
         option(true, "🎬 ร้อยฉาก\nซีรีส์สั้นหลากชีวิต", intArrayOf(Color.rgb(255,204,86), Color.rgb(255,174,38))) {
@@ -10714,7 +10714,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             chooseGenre(prefs.getString("other_channel", "")?.takeIf { it.isNotBlank() } ?: smartDirector, "new")
         }
         panel.addView(TextView(this).apply {
-            text = "ยกเลิก"; textSize = 14f; setTextColor(muted)
+            text = "ยกเลิก"; textSize = DirectorUiMetrics.DESCRIPTION; setTextColor(muted)
             gravity = Gravity.CENTER; minHeight = dp(48)
             setOnClickListener { dialog.dismiss() }
         })
@@ -11204,7 +11204,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     private fun compareScene(s: JSONObject) {
         val panel = LinearLayout(this).apply { orientation = 1; setPadding(dp(12),dp(12),dp(12),dp(12)) }
         fun picture(title: String, file: File) {
-            panel.addView(TextView(this).apply { text = title; textSize = 15f; setTypeface(null,Typeface.BOLD) })
+            panel.addView(TextView(this).apply { text = title; textSize = DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD) })
             if (file.exists()) panel.addView(ImageView(this).apply {
                 setImageBitmap(previewBitmap(Uri.fromFile(file))); adjustViewBounds = true
                 layoutParams = LinearLayout.LayoutParams(-1,dp(280))
@@ -11338,12 +11338,12 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
         grid.addView(TextView(this).apply {
             text="🎭 $title"
-            textSize=19f; setTypeface(null,Typeface.BOLD); setTextColor(gold)
+            textSize=DirectorUiMetrics.SECTION; setTypeface(null,Typeface.BOLD); setTextColor(gold)
             setPadding(dp(4),dp(5),dp(4),dp(10))
         })
         grid.addView(TextView(this).apply {
             text="ตรวจสอบภาพ MASTER และชื่อให้ตรงกับบทก่อนเลือก • ระบบจะไม่เดาตัวละครแทนคุณ"
-            textSize=13f; setTextColor(ice); setPadding(dp(4),0,dp(4),dp(14))
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice); setPadding(dp(4),0,dp(4),dp(14))
         })
         val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(grid) })
             .setNegativeButton("กลับ",null).createNavigationDirector()
@@ -11375,18 +11375,18 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             })
             card.addView(TextView(this).apply {
                 text=name
-                textSize=15f; setTypeface(null,Typeface.BOLD); setTextColor(gold)
+                textSize=DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD); setTextColor(gold)
                 gravity=Gravity.CENTER
                 setPadding(dp(3),dp(8),dp(3),dp(3))
             })
             card.addView(TextView(this).apply {
                 text=if(valid) person.optString("master") else "⚠ ไม่พบ MASTER • เลือกไม่ได้"
-                textSize=11f; setTextColor(ice); gravity=Gravity.CENTER
+                textSize=DirectorUiMetrics.STATUS; setTextColor(ice); gravity=Gravity.CENTER
                 setPadding(dp(2),0,dp(2),dp(9))
             })
             card.addView(TextView(this).apply {
                 text=if(valid) "✓ เลือกตัวละครนี้" else "ต้องเพิ่ม MASTER ก่อน"
-                textSize=13f; setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
+                textSize=DirectorUiMetrics.DESCRIPTION; setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
                 setTextColor(if(valid) Color.rgb(23,29,42) else muted)
                 background=if(valid) backdrop(Color.rgb(255,204,83),Color.rgb(235,147,25))
                     else backdrop(Color.rgb(56,67,82),Color.rgb(44,53,68))
@@ -11833,7 +11833,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     }
     private fun movieProgress(ep: Int) {
         val job=movieJobs(ep).firstOrNull() ?: return notice("ยังไม่มีงานรวม EP นี้")
-        val text=TextView(this).apply { setPadding(dp(16),dp(16),dp(16),dp(16)); textSize=16f }
+        val text=TextView(this).apply { setPadding(dp(16),dp(16),dp(16),dp(16)); textSize=DirectorUiMetrics.CARD_TITLE }
         val dialog=AlertDialog.Builder(this).setTitle("รวมหนัง EP $ep").setView(text).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
             if(EpisodeRenderService.running) startService(Intent(this,EpisodeRenderService::class.java).setAction(EpisodeRenderService.CANCEL).putExtra("job",job.path))
         }.create()

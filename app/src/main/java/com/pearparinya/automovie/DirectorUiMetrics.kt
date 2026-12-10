@@ -1,6 +1,9 @@
 package com.pearparinya.automovie
 
 internal object DirectorUiMetrics {
+    const val DISPLAY = 22f
+    const val ICON = 28f
+    const val CHEVRON = 32f
     const val SECTION = 20f
     const val PRIMARY = 18f
     const val MENU = 17f
