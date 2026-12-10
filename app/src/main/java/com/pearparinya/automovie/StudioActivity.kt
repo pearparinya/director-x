@@ -377,7 +377,7 @@ class StudioActivity : AppCompatActivity() {
             lines.forEachIndexed { index, line ->
                 panel.addView(TextView(this).apply {
                     text=line
-                    textSize=if(index==0) 20f else if(line.startsWith("เรื่อง:")) 15f else if(line.startsWith("หมวดหมู่:")) 14f else if(line.startsWith("EP.")) 15f else 13f
+                    textSize=if(index==0) DirectorUiMetrics.SECTION else if(line.startsWith("เรื่อง:") || line.startsWith("EP.")) DirectorUiMetrics.CARD_TITLE else DirectorUiMetrics.DESCRIPTION
                     setTextColor(if(index==0) gold else if(index==lines.lastIndex) Color.rgb(143,231,180) else ice)
                     setTypeface(null,if(index==0) Typeface.BOLD else Typeface.NORMAL)
                     
@@ -462,11 +462,9 @@ class StudioActivity : AppCompatActivity() {
             if((title=="ตั้งค่าคีย์ API • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                labels.addView(TextView(this).apply { text=parts[0]; textSize=if(title.startsWith("หมวดช่อง")) 14f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); 
-                    if(title.startsWith("หมวดช่อง")) androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP) })
+                labels.addView(TextView(this).apply { text=parts[0]; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); })
                 labels.addView(TextView(this).apply {
-                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); 
-                    androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,8,12,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                    text=parts.getOrElse(1) { "" }; setTextColor(Color.WHITE); textSize=DirectorUiMetrics.DESCRIPTION
                 },LinearLayout.LayoutParams(-1,-2))
                 row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
             } else {
@@ -481,11 +479,11 @@ class StudioActivity : AppCompatActivity() {
             }
             if (imageDone != null && toggleImageDone != null && index > 0) {
                 val doneButton = TextView(this).apply {
-                    textSize = 14f
+                    textSize = DirectorUiMetrics.DESCRIPTION
                     setTextColor(Color.WHITE)
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    minHeight = dp(44)
+                    minHeight = dp(48)
                     setPadding(dp(10),dp(7),dp(10),dp(7))
                 }
                 fun refresh() {
@@ -7309,7 +7307,7 @@ $context"""
             .showNavigationDirector { socialPostMenu() }
         fun label(value: String, heading: Boolean=false) {
             panel.addView(TextView(this).apply {
-                text=value; textSize=if(heading) 20f else 16f
+                text=value; textSize=if(heading) DirectorUiMetrics.SECTION else DirectorUiMetrics.CARD_TITLE
                 setTextColor(if(heading) gold else Color.WHITE)
                 if(heading) setTypeface(null,Typeface.BOLD)
                 setTextIsSelectable(!heading)
@@ -7318,7 +7316,7 @@ $context"""
         }
         fun action(value: String, from: Int, to: Int, run: ()->Unit) {
             panel.addView(Button(this).apply {
-                text=value; isAllCaps=false; textSize=16f; setTextColor(Color.WHITE)
+                text=value; isAllCaps=false; textSize=DirectorUiMetrics.MENU; setTextColor(Color.WHITE)
                 minimumHeight=dp(52); backgroundTintList=null
                 background=backdrop(from,to,cyan)
                 setOnClickListener { run() }
@@ -7345,7 +7343,7 @@ $context"""
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
             if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนประเมินข้อความโดย AI: "+post.optInt("reviewScore")+"/100 (ยังไม่ได้ตรวจภาพจริงหรือยอดแชร์)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
-            textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
+            textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
         })
     }
     private fun socialPostStats() {

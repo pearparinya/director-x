@@ -202,6 +202,61 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun socialSubmenusNavigateThroughRenderedChoices() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=ins.uiAutomation
+        fun open(label:String) {
+            repeat(35) {
+                ins.waitForIdleSync()
+                val root=automation.rootInActiveWindow ?: return@repeat
+                fun click(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
+                    val value=node.contentDescription?.toString().orEmpty()
+                    val text=node.text?.toString().orEmpty()
+                    if(node.isVisibleToUser && node.isClickable &&
+                        (text==label || value==label || value.matches(Regex("ตัวเลือก \\d+: "+Regex.escape(label)))) &&
+                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { click(it) }==true) return true
+                    return false
+                }
+                if(click(root)) return
+                fun scroll(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
+                    if(node.isScrollable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { scroll(it) }==true) return true
+                    return false
+                }
+                scroll(root)
+                android.os.SystemClock.sleep(150)
+            }
+            fail("Cannot navigate to "+label)
+        }
+        fun visibleTitle(expected:String):Boolean {
+            val root=automation.rootInActiveWindow ?: return false
+            fun contains(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
+                if(node.isVisibleToUser && node.text?.toString()==expected) return true
+                for(i in 0 until node.childCount) if(node.getChild(i)?.let { contains(it) }==true) return true
+                return false
+            }
+            return contains(root)
+        }
+        for((route,title) in listOf(
+            listOf("กำหนดหัวข้อเอง") to "กำหนดหัวข้อเอง",
+            listOf("ตั้งค่าสมอง AI","เลือกผู้คิดเนื้อหา") to "เลือก AI",
+            listOf("ตั้งค่าสมอง AI","เลือกผู้ตรวจสอบ") to "เลือก AI",
+            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
+            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
+        )) {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    StudioActivity::class.java.getDeclaredMethod("socialPostMenu").apply { isAccessible=true }.invoke(activity)
+                }
+                route.forEach { open(it); ins.waitForIdleSync() }
+                assertTrue("Wrong destination: "+route.joinToString(" / "),visibleTitle(title))
+                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                ins.waitForIdleSync()
+            }
+        }
+    }
+
     @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
