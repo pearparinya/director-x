@@ -139,6 +139,57 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val id=java.util.UUID.randomUUID().toString()
+        val file=java.io.File(directory,id+".json")
+        val post=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",id).put("topic","ชีวิต").put("size",0)
+            put("title","ทดสอบเรียกคืนโพสต์").put("quote","วันนี้เริ่มต้นใหม่ได้เสมอ")
+            put("caption","เก็บบทเรียนจากเมื่อวานแล้วตั้งใจทำวันนี้").put("hashtags","#ข้อคิด")
+            put("createdAt",Long.MAX_VALUE)
+        }
+        SocialPostContract.save(directory,post)
+        val expected=SocialPostContract.savedCaption(post)
+        val bytes=file.readBytes()
+        try {
+            for(methodName in listOf("openLatestSocialPost","socialPostHistory")) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        StudioActivity::class.java.getDeclaredMethod(methodName).apply { isAccessible=true }.invoke(activity)
+                    }
+                    instrumentation.waitForIdleSync()
+                    fun clickText(value:String) {
+                        scenario.onActivity { activity ->
+                            val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            fun find(view:android.view.View):android.view.View? {
+                                if(view is android.widget.TextView && view.text.toString()==value) return view
+                                if(view is android.view.ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+                                return null
+                            }
+                            val target=windows.mapNotNull { find(it) }.firstOrNull()
+                            assertNotNull("Missing rendered text: "+value,target)
+                            var clickable=target!!
+                            while(!clickable.isClickable && clickable.parent is android.view.View) clickable=clickable.parent as android.view.View
+                            assertTrue(clickable.performClick())
+                        }
+                        instrumentation.waitForIdleSync()
+                    }
+                    if(methodName=="socialPostHistory") clickText(SocialPostContract.historyLabel(post))
+                    clickText("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก")
+                    scenario.onActivity { activity ->
+                        val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        assertEquals(expected,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+                    }
+                    assertArrayEquals(bytes,file.readBytes())
+                }
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

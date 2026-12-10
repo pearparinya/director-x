@@ -7023,7 +7023,7 @@ $context"""
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
         menuRow(listOf(
-            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำต่อ",{
+            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำงานต่อ",{
                 val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
                 choiceMenu("โปรเจกต์ของฉัน",options) { index ->
                     if(current==null) storiesMenu() else when(index) {
