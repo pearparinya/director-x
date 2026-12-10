@@ -7484,17 +7484,18 @@ $context"""
             }
         }
     }
-    private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
-        val fingerprint=SocialPostContract.contentFingerprint(post)
-        val selected=runCatching {
-            val id=UUID.fromString(post.getString("id")).toString()
+    private fun prepareSocialMaster(post: JSONObject): Triple<File,String,String> {
+        return run {
+            UUID.fromString(post.getString("id"))
             val archive=File(filesDir,"social_reference_snapshots")
-            val pinned=post.optString("referenceSha256")
-            val ext=post.optString("referenceExtension")
+            val persisted=SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==post.optString("id") }
+            val pinned=persisted?.optString("referenceSha256").orEmpty().ifBlank { post.optString("referenceSha256") }
+            val ext=if(persisted?.optString("referenceSha256").orEmpty().isNotBlank()) persisted!!.optString("referenceExtension") else post.optString("referenceExtension")
             if(pinned.isNotBlank()) {
                 require(pinned.matches(Regex("[0-9a-f]{64}")) && ext in listOf("jpg","png","webp")) { "ข้อมูล MASTER เดิมไม่ถูกต้อง" }
                 val stored=File(archive,"$pinned.$ext")
                 require(stored.isFile && MasterLibrary.digest(stored.readBytes())==pinned) { "MASTER ของโพสต์เดิมสูญหายหรือเปลี่ยนแปลง ไม่ส่งภาพแทน" }
+                post.put("referenceSha256",pinned).put("referenceExtension",ext)
                 Triple(stored,pinned,ext)
             } else {
                 val key=prefs.getString(piaChannelMasterKey,"original").orEmpty()
@@ -7520,6 +7521,11 @@ $context"""
                 SocialPostContract.save(socialHistory,post)
                 Triple(stored,digest,extension)
             }
+        }
+    }
+    private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
+        val fingerprint=SocialPostContract.contentFingerprint(post)
+        val selected=runCatching { prepareSocialMaster(post)
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
         run {
             runCatching {
