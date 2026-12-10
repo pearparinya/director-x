@@ -139,6 +139,69 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun dashboardMeasuredAtAllSixteenDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO")
+        try {
+            shell("wm density 320")
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val config=activity.resources.configuration
+                        assertTrue("width=$width actual=${config.screenWidthDp}",config.screenWidthDp in width-2..width)
+                        assertEquals(scale,config.fontScale,0.01f)
+                        val tiles=mutableListOf<android.view.View>()
+                        fun collect(v:android.view.View) {
+                            if(v.visibility!=android.view.View.VISIBLE) return
+                            if(v.contentDescription?.toString() in labels) tiles.add(v)
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        collect(activity.findViewById<android.view.View>(android.R.id.content))
+                        assertEquals(3,tiles.size)
+                        fun measure(v:android.view.View) {
+                            if(v is android.widget.TextView) {
+                                val layout=requireNotNull(v.layout)
+                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                assertTrue("empty text bounds ${v.text}",available>0)
+                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                }
+                            }
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                        }
+                        for(tile in tiles) {
+                            assertTrue(tile.width>0 && tile.height>=48*activity.resources.displayMetrics.density)
+                            measure(tile)
+                        }
+                        val pair=tiles.filter { it.contentDescription.toString().startsWith("โปรเจกต์") || it.contentDescription.toString().startsWith("คลัง MASTER") }
+                        assertEquals(2,pair.size)
+                        val parent=pair[0].parent as android.widget.LinearLayout
+                        assertSame(parent,pair[1].parent)
+                        if(parent.orientation==android.widget.LinearLayout.HORIZONTAL) {
+                            assertEquals(pair[0].height,pair[1].height)
+                            assertTrue(pair[0].right<=pair[1].left)
+                        } else assertTrue(pair[0].bottom<=pair[1].top)
+                        android.util.Log.i("UI727","MEASURED_HOME $width/$scale PASS")
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
     @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

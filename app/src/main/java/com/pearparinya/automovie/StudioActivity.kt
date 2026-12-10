@@ -2621,6 +2621,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     if(!returnToImageList()) notice("ยังไม่มีรายการรูป/ซีนที่เปิดไว้ในเรื่องนี้")
                 }.showDirector()
         }
+        if(receiptPath==null && !importing) restoreSocialPostAfterHandoff()
         storyUiHandler.removeCallbacks(storyPoll)
         storyUiHandler.post(storyPoll)
         if(!importing && !GeminiStoryService.running) updater.checkAutomatically()
@@ -7334,8 +7335,7 @@ $context"""
             }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
         }
         action("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
-            copyCommand(caption,false)
-            Toast.makeText(this,"คัดลอกแคปชั่นแล้ว",Toast.LENGTH_SHORT).show()
+            if(copyCommand(caption,false)) Toast.makeText(this,"คัดลอกแคปชั่นแล้ว",Toast.LENGTH_SHORT).show()
         }
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
@@ -7505,6 +7505,8 @@ $context"""
                 val provider="ChatGPT"
                 val intent=buildChatShareIntent(prompt,arrayListOf(uri))
                 val targets=listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
+                val handoffId=post.getString("id")
+                check(prefs.edit().putString("social_handoff_post",handoffId).commit()) { "บันทึกการกลับมาเปิดโพสต์ไม่สำเร็จ" }
                 var opened=false
                 for(target in targets) {
                     try {
@@ -7517,8 +7519,17 @@ $context"""
                 require(opened) { "ไม่สามารถเปิด "+provider+" กรุณาตรวจการติดตั้งแอป" }
                 prefs.edit().putString("image_provider",provider).apply()
                 // Share intent carries the image prompt; never overwrite the caption clipboard on handoff.
-            }.onFailure { showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) } }
+            }.onFailure {
+                prefs.edit().remove("social_handoff_post").apply()
+                showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) }
+            }
         }
+    }
+    private fun restoreSocialPostAfterHandoff() {
+        val id=prefs.getString("social_handoff_post",null) ?: return
+        val post=SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==id }
+        if(post!=null) showSocialPost(post)
+        prefs.edit().remove("social_handoff_post").apply()
     }
     private fun openLatestSocialPost() {
         val post=SocialPostContract.read(socialHistory).firstOrNull()
@@ -10907,14 +10918,14 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it,null,options) }
         }.getOrNull()
     }
-    private fun copyCommand(text: String, showConfirmation: Boolean = true) {
-        runCatching {
+    private fun copyCommand(text: String, showConfirmation: Boolean = true):Boolean {
+        return runCatching {
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                 .setPrimaryClip(ClipData.newPlainText("DIRECTOR X",text))
         }.onSuccess {
             if (showConfirmation) notice("คัดลอกคำสั่งแล้ว • นำไปวางในเครื่องมือที่ต้องการ")
         }
-            .onFailure { notice("คัดลอกไม่ได้หรือข้อความยาวเกินคลิปบอร์ด • เลือกบันทึกไฟล์แล้วแนบใน Gemini หรือเลือกเฉพาะ EP") }
+            .onFailure { notice("คัดลอกไม่ได้หรือข้อความยาวเกินคลิปบอร์ด • เลือกบันทึกไฟล์แล้วแนบใน Gemini หรือเลือกเฉพาะ EP") }.isSuccess
     }
     private fun saveStory() {
         val p = plan ?: return
