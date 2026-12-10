@@ -110,6 +110,14 @@ class SocialPostContractTest {
     }
     private fun alternatives(vararg rows:JSONObject)=JSONObject().put("candidates",org.json.JSONArray(rows.toList()))
     private fun goodEditorial()=post("อย่ามัวแต่หาเงินจนลืมแบ่งเวลาให้คนที่รัก").put("caption","กลับบ้านไปกินข้าวด้วยกันบ้าง ความสุขบางอย่างไม่ต้องใช้เงิน")
+    @Test fun knownAwkwardThaiFromPublishedPostIsRejectedWithoutBlockingOrdinaryWaterImagery() {
+        val known=goodEditorial().put("quote","น้ำที่ไหลผ่านไปแล้ว ไม่มีวันไหลกลับมาหมุนกังหันซ้ำได้อีก")
+            .put("caption","เรื่องที่ผ่านไปแล้วให้มันผ่านไป ตั้งสติกับสิ่งตรงหน้าตอนนี้ดีที่สุด")
+        assertTrue(SocialPostContract.editorialIssues(known).contains("การเปรียบเทียบไม่สมเหตุสมผล"))
+        val natural=goodEditorial().put("quote","ปล่อยเรื่องที่แก้ไม่ได้ แล้วใช้เวลากับสิ่งที่ยังทำได้")
+            .put("caption","มองสายน้ำไหลผ่านแล้วเตือนตัวเองว่า วันนี้ยังมีเรื่องดี ๆ ให้ลงมือทำ")
+        assertFalse(SocialPostContract.editorialIssues(natural).contains("การเปรียบเทียบไม่สมเหตุสมผล"))
+    }
     @Test fun longCaptionRepairsBeforePreReviewWithoutMutatingWriterResult() {
         val original=goodEditorial()
         val first=original.getString("caption")

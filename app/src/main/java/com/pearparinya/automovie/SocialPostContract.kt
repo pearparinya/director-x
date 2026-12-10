@@ -173,7 +173,7 @@ internal object SocialPostContract {
         val combined="$quote $caption"
         return buildList {
             if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
-            if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
+            if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด|น้ำที่ไหลผ่านไปแล้ว.{0,45}(?:ย้อนกลับ|ไหลกลับ).{0,30}หมุนกังหันซ้ำ").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
             if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
             if(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) &&
                 (combined.contains("ผัก") || combined.contains("สัญญาณหัวเราะ"))) add("แนวคิดเปรียบเทียบไม่สัมพันธ์กัน")
