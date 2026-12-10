@@ -174,7 +174,8 @@ class StoryJobStatusTest {
                                 assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
                                 for(line in 0 until layout.lineCount) {
                                     assertEquals(0,layout.getEllipsisCount(line))
-                                    assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
                                 }
                             }
                             if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
@@ -237,7 +238,8 @@ class StoryJobStatusTest {
                                 assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
                                 for(line in 0 until layout.lineCount) {
                                     assertEquals(0,layout.getEllipsisCount(line))
-                                    assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
                                 }
                             }
                             if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
@@ -312,7 +314,8 @@ class StoryJobStatusTest {
                                     assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
                                     for(line in 0 until layout.lineCount) {
                                         assertEquals(0,layout.getEllipsisCount(line))
-                                        assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                        // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
                                     }
                                 }
                                 if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))

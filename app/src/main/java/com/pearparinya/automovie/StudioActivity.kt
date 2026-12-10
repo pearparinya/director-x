@@ -7948,7 +7948,7 @@ $context"""
     }
 
     private fun apiSettingsCenter() {
-        choiceMenu("⚙️ ตั้งค่า API", listOf("🎬 API เขียนบท", "🛒 API โหมดรีวิวและแนะนำสินค้า", "🖼️ API สร้างภาพ AI", "🎥 ตั้งค่า API ปรับปรุง Flow AI", "🩺 ตรวจสอบ API / Kotlin")) { index ->
+        choiceMenu("⚙️ ตั้งค่า API", listOf("🎬 API เขียนบท", "🛒 API โหมดรีวิวและแนะนำสินค้า", "🖼️ API สร้างภาพ AI", "🎥 API ปรับปรุง Flow AI", "🩺 ตรวจสอบ API / Kotlin")) { index ->
             when (index) {
                 0 -> geminiSettings()
                 1 -> shoppingApiSettings()
