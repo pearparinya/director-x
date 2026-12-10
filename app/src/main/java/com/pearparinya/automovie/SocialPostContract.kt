@@ -424,6 +424,11 @@ internal object SocialPostContract {
             check(contentFingerprint(existing)==contentFingerprint(post)) { "รหัสโพสต์เดิมมีข้อมูลต่างกัน" }
             if(existing.has("savedCaption")) post.put("savedCaption",existing.getString("savedCaption"))
             if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt"))
+            if(existing.has("referenceSha256")) {
+                require(!post.has("referenceSha256") || post.optString("referenceSha256")==existing.optString("referenceSha256")) { "ห้ามเปลี่ยน MASTER ของโพสต์เดิม" }
+                post.put("referenceSha256",existing.getString("referenceSha256"))
+                post.put("referenceExtension",existing.getString("referenceExtension"))
+            }
             if(existing.toString()==post.toString()) return
         }
         if(!post.has("savedCaption")) post.put("savedCaption",readyCaption(post))

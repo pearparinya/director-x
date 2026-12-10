@@ -219,6 +219,24 @@ class StoryJobStatusTest {
                     return false
                 }
                 if(click(root)) return
+                // Ask the actual rendered row to reveal itself in its parent ScrollView.
+                // Still require a visible accessibility node and a real click on the next pass.
+                if(it==0) {
+                    ins.runOnMainSync {
+                        fun reveal(view:android.view.View):Boolean {
+                            val description=view.contentDescription?.toString().orEmpty()
+                            if(description.endsWith(": "+label) && view.isClickable) {
+                                view.requestRectangleOnScreen(android.graphics.Rect(0,0,view.width,view.height),true)
+                                return true
+                            }
+                            if(view is android.view.ViewGroup) for(n in 0 until view.childCount) if(reveal(view.getChildAt(n))) return true
+                            return false
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().any { reveal(it) }
+                    }
+                    android.os.SystemClock.sleep(500)
+                    return@repeat
+                }
                 fun scrollable(node:android.view.accessibility.AccessibilityNodeInfo):android.view.accessibility.AccessibilityNodeInfo? {
                     if(node.isScrollable && node.isVisibleToUser) return node
                     for(i in 0 until node.childCount) node.getChild(i)?.let { scrollable(it) }?.let { return it }

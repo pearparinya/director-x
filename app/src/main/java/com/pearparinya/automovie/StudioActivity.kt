@@ -7487,25 +7487,45 @@ $context"""
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val fingerprint=SocialPostContract.contentFingerprint(post)
         val selected=runCatching {
-            val key=prefs.getString(piaChannelMasterKey,"original").orEmpty()
-            val master=piaMasterChoices().firstOrNull { it.first==key && it.second.isFile }?.second
-                ?: error("MASTER ประจำช่องไม่พร้อม กรุณาเลือกใหม่ในเมนู 9")
-            val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
-            android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
-            require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER อ่านไม่ได้" }
-            Triple(key,master,MasterLibrary.digest(master.readBytes()))
+            val id=UUID.fromString(post.getString("id")).toString()
+            val archive=File(filesDir,"social_reference_snapshots")
+            val pinned=post.optString("referenceSha256")
+            val ext=post.optString("referenceExtension")
+            if(pinned.isNotBlank()) {
+                require(pinned.matches(Regex("[0-9a-f]{64}")) && ext in listOf("jpg","png","webp")) { "ข้อมูล MASTER เดิมไม่ถูกต้อง" }
+                val stored=File(archive,"$pinned.$ext")
+                require(stored.isFile && MasterLibrary.digest(stored.readBytes())==pinned) { "MASTER ของโพสต์เดิมสูญหายหรือเปลี่ยนแปลง ไม่ส่งภาพแทน" }
+                Triple(stored,pinned,ext)
+            } else {
+                val key=prefs.getString(piaChannelMasterKey,"original").orEmpty()
+                val master=piaMasterChoices().firstOrNull { it.first==key && it.second.isFile }?.second
+                    ?: error("MASTER ประจำช่องไม่พร้อม กรุณาเลือกใหม่ในเมนู 9")
+                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
+                require(bounds.outWidth>0 && bounds.outHeight>0) { "MASTER อ่านไม่ได้" }
+                val extension=when(bounds.outMimeType) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> error("ชนิดภาพ MASTER ไม่รองรับ") }
+                val digest=MasterLibrary.digest(master.readBytes())
+                val stored=File(archive,"$digest.$extension")
+                if(!stored.isFile) {
+                    check(archive.isDirectory || archive.mkdirs())
+                    val temp=File.createTempFile("master-",".tmp",archive)
+                    try {
+                        ReferenceSnapshot.copyVerified(master,temp,digest)
+                        check(temp.renameTo(stored)) { "บันทึก MASTER เดิมไม่สำเร็จ" }
+                    } finally { temp.delete() }
+                }
+                require(MasterLibrary.digest(stored.readBytes())==digest) { "MASTER ที่บันทึกไว้ไม่ตรงต้นฉบับ" }
+                require(prefs.getString(piaChannelMasterKey,"original")==key) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
+                post.put("referenceSha256",digest).put("referenceExtension",extension)
+                SocialPostContract.save(socialHistory,post)
+                Triple(stored,digest,extension)
+            }
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
         run {
             runCatching {
                 require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
-                require(prefs.getString(piaChannelMasterKey,"original")==selected.first) { "MASTER เปลี่ยน กรุณาส่งใหม่" }
-                val master=selected.second
-                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                android.graphics.BitmapFactory.decodeFile(master.absolutePath,bounds)
-                val ext=when(bounds.outMimeType) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> error("ชนิดภาพ MASTER ไม่รองรับ") }
-                val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+ext)
-                out.parentFile!!.mkdirs()
-                ReferenceSnapshot.copyVerified(master,out,selected.third)
+                val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+selected.third)
+                ReferenceSnapshot.copyVerified(selected.first,out,selected.second)
                 val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
                 val provider="ChatGPT"
                 val intent=buildChatShareIntent(prompt,arrayListOf(uri))
