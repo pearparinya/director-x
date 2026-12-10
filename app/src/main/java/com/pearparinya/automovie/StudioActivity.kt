@@ -401,8 +401,15 @@ class StudioActivity : AppCompatActivity() {
         })
         }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(list) }
-        panel.addView(scroll,LinearLayout.LayoutParams(-1,-2))
+        val scroll = ScrollView(this).apply {
+            addView(list)
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            isFocusableInTouchMode = true
+            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        }
+        // Reserve space for the heading and back actions during the first measurement.
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
         val liveImageMenuLabels=mutableListOf<TextView>()
         choices.forEachIndexed { index, value ->
@@ -603,22 +610,22 @@ class StudioActivity : AppCompatActivity() {
         }
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(resources.displayMetrics.widthPixels - dp(24),-2)
-        if (restoredScroll > 0) scroll.requestFocus()
-        panel.post {
-            val maximum = (resources.displayMetrics.heightPixels * 0.85f).toInt()
-            val available = maximum - (panel.height - scroll.height)
-            if (scroll.height > available) scroll.layoutParams = LinearLayout.LayoutParams(-1,available.coerceAtLeast(dp(80)))
-            scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    scroll.viewTreeObserver.removeOnPreDrawListener(this)
-                    scroll.scrollTo(0, restoredScroll)
-                    scroll.post { if (dialog.isShowing) scroll.scrollTo(0, restoredScroll) }
-                    return true
-                }
-            })
-            scroll.invalidate()
-        }
+        val visibleFrame = android.graphics.Rect()
+        window.decorView.getWindowVisibleDisplayFrame(visibleFrame)
+        val availableHeight = visibleFrame.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val maximum = (availableHeight * 0.85f).toInt()
+        val width = resources.displayMetrics.widthPixels - dp(24)
+        // Measure natural content once, then constrain the dialog; the weighted
+        // scroll viewport receives only the remaining height, even on API 35.
+        val widthSpec = android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY)
+        val naturalSpec = android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1,-2)
+        panel.measure(widthSpec,naturalSpec)
+        val desiredHeight = panel.measuredHeight.coerceAtMost(maximum)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1,0,1f)
+        dialog.window?.setLayout(width,desiredHeight)
+        scroll.requestFocus()
+        scroll.post { if (dialog.isShowing) scroll.scrollTo(0,restoredScroll) }
     }
     private val legacyCategories = listOf(
         "The Broken Vows | บันทึกรอยร้าวชีวิตคู่",
