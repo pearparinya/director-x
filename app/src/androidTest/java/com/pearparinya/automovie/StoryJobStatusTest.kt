@@ -219,13 +219,29 @@ class StoryJobStatusTest {
                     return false
                 }
                 if(click(root)) return
-                fun scroll(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
-                    if(node.isScrollable && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { scroll(it) }==true) return true
-                    return false
+                fun scrollable(node:android.view.accessibility.AccessibilityNodeInfo):android.view.accessibility.AccessibilityNodeInfo? {
+                    if(node.isScrollable && node.isVisibleToUser) return node
+                    for(i in 0 until node.childCount) node.getChild(i)?.let { scrollable(it) }?.let { return it }
+                    return null
                 }
-                scroll(root)
-                android.os.SystemClock.sleep(150)
+                val target=scrollable(root)
+                val bounds=android.graphics.Rect()
+                if(target!=null) {
+                    target.getBoundsInScreen(bounds)
+                    if(bounds.height()>80 && bounds.width()>0) {
+                        val x=bounds.centerX()
+                        val from=bounds.top+bounds.height()*4/5
+                        val to=bounds.top+bounds.height()/5
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                            automation.executeShellCommand("input swipe $x $from $x $to 350")
+                        ).use { it.readBytes() }
+                    } else target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                } else {
+                    // A transient accessibility tree can omit the scroll container.
+                    // Wait for the active window rather than clicking an invisible row.
+                    android.os.SystemClock.sleep(300)
+                }
+                android.os.SystemClock.sleep(350)
             }
             fail("Cannot navigate to "+label)
         }
