@@ -7335,6 +7335,7 @@ $context"""
         }
         label("ภาพโพสต์และแคปชั่น",true)
         label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
+        if(post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
@@ -7534,7 +7535,9 @@ $context"""
     }
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val fingerprint=SocialPostContract.contentFingerprint(post)
-        val selected=runCatching { prepareSocialMaster(post)
+        val selected=runCatching {
+            require(post.optString("referenceSha256").isNotBlank()) { "โพสต์เก่านี้ไม่มีหลักฐาน MASTER ต้นฉบับ กรุณาสร้างโพสต์ใหม่ ไม่ส่งภาพแทน" }
+            prepareSocialMaster(post)
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
         run {
             runCatching {

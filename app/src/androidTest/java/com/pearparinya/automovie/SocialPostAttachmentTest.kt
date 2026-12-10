@@ -83,6 +83,30 @@ class SocialPostAttachmentTest {
         }
     }
 
+    @Test fun legacyPostWithoutMasterDoesNotSilentlyBindCurrentSelection() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val history=File(context.filesDir,"social_posts")
+        val id=java.util.UUID.randomUUID().toString()
+        val file=File(history,"$id.json")
+        val post=org.json.JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",id).put("topic","ข้อคิดชีวิต").put("size",0)
+            put("quote","ตั้งใจทำวันนี้ให้ดีที่สุด").put("caption","เริ่มต้นใหม่ได้เสมอ").put("hashtags","#ข้อคิด")
+        }
+        try {
+            SocialPostContract.save(history,post)
+            val original=file.readBytes()
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val method=StudioActivity::class.java.getDeclaredMethod("chooseSocialImageApp",org.json.JSONObject::class.java,String::class.java).apply { isAccessible=true }
+                    method.invoke(activity,post,"สร้างภาพเดิม")
+                    assertArrayEquals(original,file.readBytes())
+                    assertFalse(post.has("referenceSha256"))
+                }
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun originalMasterBytesAndShareContracts() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val bytes=context.assets.open("pia_identity_431.png").use { it.readBytes() }
