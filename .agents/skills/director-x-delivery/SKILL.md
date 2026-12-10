@@ -57,3 +57,7 @@ Read `development/master-control-v6.2.md` and inherited V6.1. Apply dependency-a
 
 ## CONTROL V7.0
 Follow development/master-control-v7.0.md. Separate frozen release and next-development work; batch independent implementation and preflight. Verify exact-head nine workflows plus acceptance before merge. Do not modify a frozen release merely to update control policy.
+
+
+## CONTROL V7.5 — permanent owner-approved master control
+Read `development/master-control-v7.5.md` first as the current execution policy. V7.5 remains fixed across every app upgrade; older CONTROL aliases resolve to V7.5 and historical policy pointers are superseded. Preserve all existing applicable safety, acceptance and release gates. Do not issue new CONTROL versions or require the owner to repeat the full command. App version/build remain independent.
