@@ -431,8 +431,14 @@ class SocialIntelligenceTest {
         assertTrue(runCatching { SocialRouteGuard.requireReady(false,true) }.isFailure)
     }
     @Test fun fallbackOnlyForAuthorizedAutomaticNonQuotaFailure() {
-        for(status in listOf(401,403,404)) assertTrue(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
-        for(status in listOf(400,429,500,503)) assertFalse(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
+        for(status in listOf(401,403,404,500,502,503,504)) assertTrue(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
+        for(status in listOf(400,429)) assertFalse(SocialFallbackPolicy.allowed(status,false,false,"auto",""))
+        for(status in listOf(500,502,503,504)) {
+            assertFalse(SocialFallbackPolicy.allowed(status,true,false,"auto",""))
+            assertFalse(SocialFallbackPolicy.allowed(status,false,true,"auto",""))
+            assertFalse(SocialFallbackPolicy.allowed(status,false,false,"gemini",""))
+            assertFalse(SocialFallbackPolicy.allowed(status,false,false,"auto","pinned-model"))
+        }
         assertFalse(SocialFallbackPolicy.allowed(401,true,false,"auto",""))
         assertFalse(SocialFallbackPolicy.allowed(401,false,true,"auto",""))
         assertFalse(SocialFallbackPolicy.allowed(401,false,false,"gemini",""))
