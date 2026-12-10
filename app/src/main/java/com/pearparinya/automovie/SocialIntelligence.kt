@@ -36,13 +36,13 @@ internal class SocialIntelligence(private val context:Context,
         val until=prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)
         return until>System.currentTimeMillis() || (route.slot>0 && GeminiPacing.keyCooldownMillis(key(route))>0)
     }
-    fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet()):Route {
+    fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet(),excludedRoutes:Set<Route> = emptySet()):Route {
         val selected=selection(role)
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
         val available=routes()
-        val all=available.filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val all=available.filter { it.provider !in excludedProviders && it!=exclude && it !in excludedRoutes && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
         val cursor=prefs.getInt("cursor_"+role,0)
         val picked=IntelligenceModelRouter.select(order,all,{ it.provider },
             { provider -> available.any { it.provider==provider && blocked(it) } },cursor)
@@ -220,7 +220,10 @@ internal class SocialIntelligence(private val context:Context,
                             val result=try { call(reviewer,reviewPrompt,SocialReviewContract.schema()) } catch(e:StoryHttpFailure) {
                                 if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("reviewer"),modelChoice("reviewer"))) throw e
                                 val replacement=runCatching {
-                                    route("reviewer",exclude=writer,excludedProviders=setOf(reviewer.provider))
+                                    if(e.status in setOf(500,502,503,504)) {
+                                        // Exclude both exact routes; another Gemini project is still eligible.
+                                        route("reviewer",exclude=writer,excludedRoutes=setOf(reviewer))
+                                    } else route("reviewer",exclude=writer,excludedProviders=setOf(reviewer.provider))
                                 }.getOrElse { throw e }
                                 reviewer=replacement; fallbackUsed=true
                                 persistBudget()
