@@ -392,7 +392,7 @@ class StudioActivity : AppCompatActivity() {
             if(start>=0) decorated.setSpan(
                 android.text.style.ForegroundColorSpan(if(title.contains("สถานะ: ยืนยันชุดในบทแล้ว")) Color.rgb(129,225,167) else Color.rgb(255,196,104)),
                 start,title.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text = decorated; textSize = 20f; setTextColor(gold); setTypeface(null,Typeface.BOLD)
+            text = decorated; textSize = DirectorUiMetrics.SECTION; setTextColor(gold); setTypeface(null,Typeface.BOLD)
             setPadding(0,0,0,dp(14))
         })
         if(choices.size>1) panel.addView(TextView(this).apply {
@@ -471,7 +471,7 @@ class StudioActivity : AppCompatActivity() {
                 row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
             } else {
                 val choiceLabel=TextView(this).apply {
-                    text=value; textSize=if(flowTools) 17f else 16f; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
+                    text=value; textSize=DirectorUiMetrics.MENU; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
                     gravity=Gravity.CENTER_VERTICAL
                     importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
@@ -2807,7 +2807,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         listOf(left to leftAction, right to rightAction).forEachIndexed { index, item ->
             row.addView(Button(this).apply {
-                text = item.first; isAllCaps = false; textSize = 12f
+                text = item.first; isAllCaps = false; textSize = DirectorUiMetrics.DESCRIPTION
                 setTextColor(gold); setTypeface(null,Typeface.BOLD); gravity = Gravity.CENTER
                 minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48)
                 setPadding(dp(4),dp(5),dp(4),dp(5))
@@ -3068,13 +3068,13 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val darkText = !value.startsWith("②") && !value.startsWith("③")
         root.addView(Button(this).apply {
-            text = value; isAllCaps = false; textSize = if (primary) 16f else 14f
+            text = value; isAllCaps = false; textSize = if (primary) DirectorUiMetrics.PRIMARY else DirectorUiMetrics.DESCRIPTION
             setTypeface(null,if (primary) Typeface.BOLD else Typeface.NORMAL)
             setTextColor(if (primary) navy else gold)
             backgroundTintList = null
             background = if (primary) backdrop(gold,Color.rgb(208,151,54)) else backdrop(Color.rgb(25,25,28),Color.rgb(19,19,22),Color.rgb(63,55,39))
             elevation = dp(if (primary) 3 else 0).toFloat()
-            minHeight = dp(if (primary) 46 else 38); minimumHeight = minHeight
+            minHeight = dp(48); minimumHeight = minHeight
             layoutParams = LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,dp(4),0,dp(4)) }
             setPadding(dp(10),dp(6),dp(10),dp(6))
             setOnClickListener { if (!importing) action() else Toast.makeText(this@StudioActivity,"กำลังนำเข้าภาพ กรุณารอสักครู่",Toast.LENGTH_SHORT).show() }
@@ -6855,8 +6855,9 @@ $context"""
                         offset+=line.length+1
                     }
                 }
-                textSize=11f; setTextColor(ice)
-                setPadding(dp(3),dp(5),dp(3),dp(5))
+                textSize=DirectorUiMetrics.STATUS; setTextColor(ice)
+                minHeight=dp(48)
+                setPadding(dp(3),dp(7),dp(3),dp(7))
                 isClickable=true; isFocusable=true
                 setOnClickListener { onTap() }
             })
@@ -6983,11 +6984,11 @@ $context"""
         }
         button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
-            text="เครื่องมือผู้กำกับ"; textSize=17f; setTextColor(goldLight)
+            text="เครื่องมือผู้กำกับ"; textSize=DirectorUiMetrics.SECTION; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
         })
         fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
-            val compact=resources.configuration.screenWidthDp<360 || resources.configuration.fontScale>=1.2f
+            val compact=DirectorUiMetrics.stackHomeCards(resources.configuration.screenWidthDp,resources.configuration.fontScale)
             val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; isBaselineAligned=false }
             items.forEachIndexed { index,item ->
                 val tile=LinearLayout(this).apply {
@@ -7006,12 +7007,12 @@ $context"""
                 tile.addView(LinearLayout(this).apply {
                     orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.first; textSize=if(compact) 18f else 16f; setTextColor(Color.WHITE)
+                        text=item.second.first; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE)
                         setTypeface(null,Typeface.BOLD)
 
                     })
                     addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=12f; setTextColor(ice)
+                        text=item.second.second; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
 
                     })
                 },LinearLayout.LayoutParams(0,-2,1f))
@@ -7022,7 +7023,7 @@ $context"""
             root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
         menuRow(listOf(
-            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำงานต่อ",{
+            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำต่อ",{
                 val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
                 choiceMenu("โปรเจกต์ของฉัน",options) { index ->
                     if(current==null) storiesMenu() else when(index) {
@@ -7039,7 +7040,7 @@ $context"""
         ))
         menuRow(listOf(
             Triple(R.drawable.menu_cover,"สื่อพร้อมโพสต์" to "ภาพ • แคปชั่น • SEO",{
-                if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น")) { i -> if(i==0) postDetails(current) else socialPostMenu() }
+                if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","เปิดโพสต์ล่าสุด")) { i -> when(i) { 0 -> postDetails(current); 1 -> socialPostMenu(); else -> openLatestSocialPost() } }
             })
         ))
         splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
@@ -7049,11 +7050,12 @@ $context"""
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.shareCategories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI")) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI","เปิดโพสต์ล่าสุด")) { index ->
             when(index) {
                 17 -> socialPostHistory()
                 18 -> socialPostStats()
                 19 -> socialBrainMenu()
+                20 -> openLatestSocialPost()
                 15 -> {
                     val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
                     AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
@@ -7293,7 +7295,7 @@ $context"""
         val topic=post.optString("topic")
         val size=post.optInt("size")
         val dimensions=SocialPostContract.dimensions(size)
-        val caption=SocialPostContract.readyCaption(post)
+        val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
         val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
@@ -7322,14 +7324,19 @@ $context"""
             },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         }
         label("ภาพโพสต์และแคปชั่น",true)
-        label(dimensions+" • โพสต์ "+fingerprint.take(12))
+        label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160)) {
-            dialog.dismiss()
-            chooseSocialImageApp(post,prompt)
+            runCatching { SocialPostContract.save(socialHistory,post) }.onSuccess {
+                dialog.dismiss()
+                chooseSocialImageApp(post,prompt)
+            }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
         }
-        action("📋 คัดลอกแคปชั่น",Color.rgb(8,112,164),Color.rgb(5,59,112)) { copyCommand(caption) }
+        action("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
+            copyCommand(caption,false)
+            Toast.makeText(this,"คัดลอกแคปชั่นแล้ว",Toast.LENGTH_SHORT).show()
+        }
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
         action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
@@ -7509,14 +7516,18 @@ $context"""
                 }
                 require(opened) { "ไม่สามารถเปิด "+provider+" กรุณาตรวจการติดตั้งแอป" }
                 prefs.edit().putString("image_provider",provider).apply()
-                copyCommand(prompt)
+                // Share intent carries the image prompt; never overwrite the caption clipboard on handoff.
             }.onFailure { showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) } }
         }
+    }
+    private fun openLatestSocialPost() {
+        val post=SocialPostContract.read(socialHistory).firstOrNull()
+        if(post==null) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() } else showSocialPost(post)
     }
     private fun socialPostHistory() {
         val posts=SocialPostContract.read(socialHistory)
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() }
-        choiceMenu("ประวัติภาพโพสต์",posts.map { it.optString("title") }) { showSocialPost(posts[it]) }
+        choiceMenu("ประวัติภาพโพสต์",posts.map { SocialPostContract.historyLabel(it) }) { showSocialPost(posts[it]) }
     }
     private fun flowSettings() {
         choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่า API")) { i -> when(i) {

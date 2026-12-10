@@ -41,7 +41,7 @@ internal object SocialPostContract {
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
             เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
-            ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
+            ใช้ภาษาพูดที่คนไทยใช้จริง หลีกเลี่ยงการยืดคำเปรียบเทียบ เช่น น้ำไหลย้อนกลับมาหมุนกังหันซ้ำ ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
             ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
             ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
@@ -274,6 +274,11 @@ internal object SocialPostContract {
         return java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
+    fun savedCaption(post:JSONObject):String = post.optString("savedCaption").takeIf { it.isNotBlank() } ?: readyCaption(post)
+    fun historyDate(post:JSONObject):String = post.optLong("createdAt",0L).takeIf { it>0L }?.let {
+        java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale("th","TH")).format(java.util.Date(it))
+    } ?: "ไม่ทราบเวลาสร้าง"
+    fun historyLabel(post:JSONObject):String = post.optString("quote").ifBlank { post.optString("title") }+"\n"+historyDate(post)+" • "+post.optString("id").take(8)
     fun readyCaption(post: JSONObject): String {
         val raw=post.optString("caption")
         val body=hashtagPattern.replace(raw,"").trim().replace(Regex("[ \\t]+")," ")
@@ -417,8 +422,12 @@ internal object SocialPostContract {
         if(target.exists()) {
             val existing=JSONObject(target.readText())
             check(contentFingerprint(existing)==contentFingerprint(post)) { "รหัสโพสต์เดิมมีข้อมูลต่างกัน" }
+            if(existing.has("savedCaption")) post.put("savedCaption",existing.getString("savedCaption"))
+            if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt"))
             if(existing.toString()==post.toString()) return
         }
+        if(!post.has("savedCaption")) post.put("savedCaption",readyCaption(post))
+        if(!post.has("createdAt") && !target.exists()) post.put("createdAt",System.currentTimeMillis())
         val tmp=File.createTempFile(id+"-", ".tmp",directory)
         try {
             java.io.FileOutputStream(tmp).use { out ->
@@ -431,5 +440,5 @@ internal object SocialPostContract {
     fun read(directory: File): List<JSONObject> = directory.listFiles()?.filter { it.extension=="json" }
         ?.sortedByDescending { it.lastModified() }.orEmpty().mapNotNull {
             runCatching { JSONObject(it.readText()).also { post -> validate(post,emptyList()); dimensions(post.getInt("size")); UUID.fromString(post.getString("id")); require(post.getString("topic").isNotBlank()) } }.getOrNull()
-        }
+        }.sortedByDescending { it.optLong("createdAt",File(directory,it.optString("id")+".json").lastModified()) }
 }
