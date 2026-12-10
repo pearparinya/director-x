@@ -267,7 +267,7 @@ class StoryJobStatusTest {
         val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
         try {
             shell("wm density 320")
-            for((width,scale) in listOf(320 to 1.5f,411 to 1f)) {
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
                 shell("wm size ${width*2}x1440")
                 shell("settings put system font_scale $scale")
                 android.os.SystemClock.sleep(1500)
