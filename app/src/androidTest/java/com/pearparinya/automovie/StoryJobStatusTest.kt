@@ -253,6 +253,65 @@ class StoryJobStatusTest {
         } finally { file.delete() }
     }
 
+    @Test fun socialHandoffResumeAndColdActivityLaunchRestoreExactPost() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="social_handoff_post"
+        val previous=prefs.getString(key,null)
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val files=mutableListOf<java.io.File>()
+        fun seed(quote:String,caption:String,created:Long):JSONObject {
+            val post=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+                put("id",java.util.UUID.randomUUID().toString()).put("topic","ชีวิต").put("size",0)
+                put("title",quote).put("quote",quote).put("caption",caption)
+                put("hashtags","#ข้อคิด").put("createdAt",created)
+            }
+            SocialPostContract.save(directory,post)
+            files.add(java.io.File(directory,post.getString("id")+".json"))
+            return post
+        }
+        try {
+            prefs.edit().remove(key).commit()
+            val older=seed("เรียนรู้จากวันวาน","ตั้งใจทำสิ่งตรงหน้าให้ดีที่สุด",System.currentTimeMillis()-10000)
+            seed("เริ่มใหม่วันนี้","วันนี้มีโอกาสให้เริ่มต้นอีกครั้ง",System.currentTimeMillis())
+            val id=older.getString("id")
+            val expected=SocialPostContract.savedCaption(older)
+            val original=files.first().readBytes()
+            fun verify(scenario:androidx.test.core.app.ActivityScenario<StudioActivity>) {
+                ins.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    fun find(v:android.view.View,value:String):android.view.View? {
+                        if(v is android.widget.TextView && v.text.toString()==value) return v
+                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i),value)?.let { return it }
+                        return null
+                    }
+                    val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    assertNotNull("Exact saved quote must reopen",windows.mapNotNull { find(it,older.getString("quote")) }.firstOrNull())
+                    val button=windows.mapNotNull { find(it,"📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก") }.firstOrNull()
+                    assertNotNull("Missing caption action",button)
+                    assertTrue(button!!.performClick())
+                    val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    assertEquals(expected,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+                    assertNull("Consumed handoff must clear",prefs.getString(key,null))
+                }
+                assertArrayEquals(original,files.first().readBytes())
+            }
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                assertTrue(prefs.edit().putString(key,id).commit())
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                verify(scenario)
+            }
+            assertTrue(prefs.edit().putString(key,id).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario -> verify(scenario) }
+        } finally {
+            prefs.edit().putString(key,previous).commit()
+            files.forEach { it.delete() }
+        }
+    }
+
     @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
