@@ -139,6 +139,440 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun dashboardMeasuredAtAllSixteenDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO")
+        try {
+            shell("wm density 320")
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val config=activity.resources.configuration
+                        assertTrue("width=$width actual=${config.screenWidthDp}",config.screenWidthDp in width-2..width)
+                        assertEquals(scale,config.fontScale,0.01f)
+                        val tiles=mutableListOf<android.view.View>()
+                        fun collect(v:android.view.View) {
+                            if(v.visibility!=android.view.View.VISIBLE) return
+                            if(v.contentDescription?.toString() in labels) tiles.add(v)
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        collect(activity.findViewById<android.view.View>(android.R.id.content))
+                        assertEquals(3,tiles.size)
+                        fun measure(v:android.view.View) {
+                            if(v is android.widget.TextView) {
+                                val layout=requireNotNull(v.layout)
+                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                assertTrue("empty text bounds ${v.text}",available>0)
+                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
+                                }
+                            }
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                        }
+                        for(tile in tiles) {
+                            assertTrue(tile.width>0 && tile.height>=48*activity.resources.displayMetrics.density)
+                            measure(tile)
+                        }
+                        val pair=tiles.filter { it.contentDescription.toString().startsWith("โปรเจกต์") || it.contentDescription.toString().startsWith("คลัง MASTER") }
+                        assertEquals(2,pair.size)
+                        val parent=pair[0].parent as android.widget.LinearLayout
+                        assertSame(parent,pair[1].parent)
+                        if(parent.orientation==android.widget.LinearLayout.HORIZONTAL) {
+                            assertEquals(pair[0].height,pair[1].height)
+                            assertTrue(pair[0].right<=pair[1].left)
+                        } else assertTrue(pair[0].bottom<=pair[1].top)
+                        android.util.Log.i("UI727","MEASURED_HOME $width/$scale PASS")
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
+    @Test fun socialMenuMeasuredAtAllSixteenDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        try {
+            shell("wm density 320")
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                        assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                        StudioActivity::class.java.getDeclaredMethod("socialPostMenu").apply { isAccessible=true }.invoke(activity)
+                    }
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        val rows=mutableListOf<android.view.View>()
+                        fun collect(v:android.view.View) {
+                            if(v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true && v.isClickable) rows.add(v)
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collect(it) }
+                        assertEquals("social menu rows $width/$scale",21,rows.size)
+                        fun measure(v:android.view.View) {
+                            if(v is android.widget.TextView) {
+                                val layout=requireNotNull(v.layout)
+                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                assertTrue("empty text bounds ${v.text}",available>0)
+                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
+                                }
+                            }
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                        }
+                        for(row in rows) {
+                            assertTrue(row.width>0 && row.height>=48*row.resources.displayMetrics.density)
+                            measure(row)
+                        }
+                        assertTrue(rows.zipWithNext().all { (first,next) -> first.bottom<=next.top })
+                        android.util.Log.i("UI727","MEASURED_SOCIAL_MENU $width/$scale PASS")
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
+    @Test fun settingsAndSocialSubmenuMeasuredAtExtremeDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
+        try {
+            shell("wm density 320")
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                for((menu,count) in menus) {
+                    androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                        scenario.onActivity { activity ->
+                            assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                            assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                            if(menu=="socialPostSize") StudioActivity::class.java.getDeclaredMethod(menu,String::class.java).apply { isAccessible=true }.invoke(activity,"ข้อคิดชีวิตและการเริ่มต้นใหม่")
+                            else StudioActivity::class.java.getDeclaredMethod(menu).apply { isAccessible=true }.invoke(activity)
+                        }
+                        // Dialog window focus and layout are delivered asynchronously.
+                        // Wait for the actual dialog rows to be attached and measured.
+                        val deadline=android.os.SystemClock.elapsedRealtime()+5000
+                        fun collectRows(): List<android.view.View> {
+                            val rows=mutableListOf<android.view.View>()
+                            fun collect(v:android.view.View) {
+                                if(v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true && v.isClickable) rows.add(v)
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                            }
+                            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.forEach { collect(it) }
+                            return rows
+                        }
+                        var ready=false
+                        while(!ready && android.os.SystemClock.elapsedRealtime()<deadline) {
+                            ins.waitForIdleSync()
+                            ins.runOnMainSync {
+                                val rows=collectRows()
+                                ready=rows.size==count && rows.all { it.isAttachedToWindow && it.width>0 && it.height>0 }
+                            }
+                            if(!ready) android.os.SystemClock.sleep(100)
+                        }
+                        ins.runOnMainSync {
+                            val rows=collectRows()
+                            assertEquals("$menu $width/$scale",count,rows.size)
+                            assertTrue("Dialog rows not measured: $menu $width/$scale",ready)
+                            fun measure(v:android.view.View) {
+                                if(v is android.widget.TextView) {
+                                    val layout=requireNotNull(v.layout)
+                                    val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                    assertTrue("empty text bounds ${v.text}",available>0)
+                                    assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                    for(line in 0 until layout.lineCount) {
+                                        assertEquals(0,layout.getEllipsisCount(line))
+                                        // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
+                                    }
+                                }
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                            }
+                            rows.forEach { row ->
+                                assertTrue(row.width>0 && row.height>=48*row.resources.displayMetrics.density)
+                                measure(row)
+                            }
+                            assertTrue(rows.zipWithNext().all { (first,next) -> first.bottom<=next.top })
+                            android.util.Log.i("UI727","MEASURED_SUBMENU $menu $width/$scale PASS")
+                        }
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
+    @Test fun socialSubmenusNavigateThroughRenderedChoices() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val automation=ins.uiAutomation
+        fun open(label:String) {
+            repeat(35) {
+                ins.waitForIdleSync()
+                val root=automation.rootInActiveWindow ?: return@repeat
+                fun click(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
+                    val value=node.contentDescription?.toString().orEmpty()
+                    val text=node.text?.toString().orEmpty()
+                    if(node.isVisibleToUser && node.isClickable &&
+                        (text==label || value==label || value.matches(Regex("ตัวเลือก \\d+: "+Regex.escape(label)))) &&
+                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { click(it) }==true) return true
+                    return false
+                }
+                if(click(root)) return
+                // Ask the actual rendered row to reveal itself in its parent ScrollView.
+                // Still require a visible accessibility node and a real click on the next pass.
+                if(it%5==0) {
+                    ins.runOnMainSync {
+                        fun reveal(view:android.view.View):Boolean {
+                            val description=view.contentDescription?.toString().orEmpty()
+                            if(description.endsWith(": "+label) && view.isClickable) {
+                                view.requestRectangleOnScreen(android.graphics.Rect(0,0,view.width,view.height),true)
+                                return true
+                            }
+                            if(view is android.view.ViewGroup) for(n in 0 until view.childCount) if(reveal(view.getChildAt(n))) return true
+                            return false
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().filter { it.isShown && it.hasWindowFocus() }.any { reveal(it) }
+                    }
+                    android.os.SystemClock.sleep(500)
+                    return@repeat
+                }
+                fun scrollable(node:android.view.accessibility.AccessibilityNodeInfo):android.view.accessibility.AccessibilityNodeInfo? {
+                    if(node.isScrollable && node.isVisibleToUser) return node
+                    for(i in 0 until node.childCount) node.getChild(i)?.let { scrollable(it) }?.let { return it }
+                    return null
+                }
+                val target=scrollable(root)
+                val bounds=android.graphics.Rect()
+                if(target!=null) {
+                    target.getBoundsInScreen(bounds)
+                    if(bounds.height()>80 && bounds.width()>0) {
+                        val x=bounds.centerX()
+                        val from=bounds.top+bounds.height()*4/5
+                        val to=bounds.top+bounds.height()/5
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                            automation.executeShellCommand("input swipe $x $from $x $to 350")
+                        ).use { it.readBytes() }
+                    } else target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                } else {
+                    // A transient accessibility tree can omit the scroll container.
+                    // Wait for the active window rather than clicking an invisible row.
+                    android.os.SystemClock.sleep(300)
+                }
+                android.os.SystemClock.sleep(350)
+            }
+            fail("Cannot navigate to "+label)
+        }
+        fun visibleTitle(expected:String):Boolean {
+            val root=automation.rootInActiveWindow ?: return false
+            fun contains(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
+                if(node.isVisibleToUser && node.text?.toString()==expected) return true
+                for(i in 0 until node.childCount) if(node.getChild(i)?.let { contains(it) }==true) return true
+                return false
+            }
+            return contains(root)
+        }
+        for((route,title) in listOf(
+            listOf("กำหนดหัวข้อเอง") to "กำหนดหัวข้อเอง",
+            listOf("ตั้งค่าสมอง AI","เลือกผู้คิดเนื้อหา") to "เลือก AI",
+            listOf("ตั้งค่าสมอง AI","เลือกผู้ตรวจสอบ") to "เลือก AI",
+            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
+            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
+        )) {
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    StudioActivity::class.java.getDeclaredMethod("socialPostMenu").apply { isAccessible=true }.invoke(activity)
+                }
+                route.forEach { open(it); ins.waitForIdleSync() }
+                assertTrue("Wrong destination: "+route.joinToString(" / "),visibleTitle(title))
+                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                ins.waitForIdleSync()
+            }
+        }
+    }
+
+    @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val id=java.util.UUID.randomUUID().toString()
+        val file=java.io.File(directory,id+".json")
+        val post=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",id).put("topic","ชีวิต").put("size",0)
+            put("title","ทดสอบเรียกคืนโพสต์").put("quote","วันนี้เริ่มต้นใหม่ได้เสมอ")
+            put("caption","เก็บบทเรียนจากเมื่อวานแล้วตั้งใจทำวันนี้").put("hashtags","#ข้อคิด")
+            put("createdAt",Long.MAX_VALUE)
+        }
+        SocialPostContract.save(directory,post)
+        val expected=SocialPostContract.savedCaption(post)
+        val bytes=file.readBytes()
+        try {
+            for(methodName in listOf("openLatestSocialPost","socialPostHistory")) {
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        StudioActivity::class.java.getDeclaredMethod(methodName).apply { isAccessible=true }.invoke(activity)
+                    }
+                    instrumentation.waitForIdleSync()
+                    fun clickText(value:String) {
+                        scenario.onActivity { activity ->
+                            val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            fun find(view:android.view.View):android.view.View? {
+                                if(view is android.widget.TextView && view.text.toString()==value) return view
+                                if(view is android.view.ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+                                return null
+                            }
+                            val target=windows.mapNotNull { find(it) }.firstOrNull()
+                            assertNotNull("Missing rendered text: "+value,target)
+                            var clickable=target!!
+                            while(!clickable.isClickable && clickable.parent is android.view.View) clickable=clickable.parent as android.view.View
+                            assertTrue(clickable.performClick())
+                        }
+                        instrumentation.waitForIdleSync()
+                    }
+                    if(methodName=="socialPostHistory") clickText(SocialPostContract.historyLabel(post))
+                    clickText("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก")
+                    scenario.onActivity { activity ->
+                        val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        assertEquals(expected,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+                    }
+                    assertArrayEquals(bytes,file.readBytes())
+                }
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun socialHandoffResumeAndColdActivityLaunchRestoreExactPost() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="social_handoff_post"
+        val previous=prefs.getString(key,null)
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val files=mutableListOf<java.io.File>()
+        fun seed(quote:String,caption:String,created:Long):JSONObject {
+            val post=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+                put("id",java.util.UUID.randomUUID().toString()).put("topic","ชีวิต").put("size",0)
+                put("title",quote).put("quote",quote).put("caption",caption)
+                put("hashtags","#ข้อคิด").put("createdAt",created)
+            }
+            SocialPostContract.save(directory,post)
+            files.add(java.io.File(directory,post.getString("id")+".json"))
+            return post
+        }
+        try {
+            prefs.edit().remove(key).commit()
+            val older=seed("เรียนรู้จากวันวาน","ตั้งใจทำสิ่งตรงหน้าให้ดีที่สุด",System.currentTimeMillis()-10000)
+            seed("เริ่มใหม่วันนี้","วันนี้มีโอกาสให้เริ่มต้นอีกครั้ง",System.currentTimeMillis())
+            val id=older.getString("id")
+            val expected=SocialPostContract.savedCaption(older)
+            val original=files.first().readBytes()
+            fun verify(scenario:androidx.test.core.app.ActivityScenario<StudioActivity>) {
+                ins.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    fun find(v:android.view.View,value:String):android.view.View? {
+                        if(v is android.widget.TextView && v.text.toString()==value) return v
+                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i),value)?.let { return it }
+                        return null
+                    }
+                    val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    assertNotNull("Exact saved quote must reopen",windows.mapNotNull { find(it,older.getString("quote")) }.firstOrNull())
+                    val button=windows.mapNotNull { find(it,"📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก") }.firstOrNull()
+                    assertNotNull("Missing caption action",button)
+                    assertTrue(button!!.performClick())
+                    val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    assertEquals(expected,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+                    assertNull("Consumed handoff must clear",prefs.getString(key,null))
+                }
+                assertArrayEquals(original,files.first().readBytes())
+            }
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                assertTrue(prefs.edit().putString(key,id).commit())
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                verify(scenario)
+            }
+            assertTrue(prefs.edit().putString(key,id).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario -> verify(scenario) }
+        } finally {
+            prefs.edit().putString(key,previous).commit()
+            files.forEach { it.delete() }
+        }
+    }
+
+    @Test fun missingHandoffPostNeverOpensAnotherPostOrCreatesHistory() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="social_handoff_post"
+        val previous=prefs.getString(key,null)
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val missing=java.util.UUID.randomUUID().toString()
+        val unrelated=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",java.util.UUID.randomUUID().toString()).put("topic","ชีวิต").put("size",0)
+            put("quote","เริ่มใหม่วันนี้").put("caption","วันนี้มีโอกาสให้เริ่มต้นอีกครั้ง").put("hashtags","#ข้อคิด")
+        }
+        val fixture=java.io.File(directory,unrelated.getString("id")+".json")
+        try {
+            SocialPostContract.save(directory,unrelated)
+            val before=directory.listFiles().orEmpty().filter { it.extension=="json" }.associate { it.name to it.readBytes().toList() }
+            assertTrue(prefs.edit().putString(key,missing).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                ins.waitForIdleSync()
+                ins.runOnMainSync {
+                    assertNull(prefs.getString(key,null))
+                    fun hasPost(v:android.view.View):Boolean {
+                        if(v is android.widget.TextView && v.text.toString()=="📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก") return true
+                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) if(hasPost(v.getChildAt(i))) return true
+                        return false
+                    }
+                    assertFalse(android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown }.any { hasPost(it) })
+                }
+                assertEquals(before,directory.listFiles().orEmpty().filter { it.extension=="json" }.associate { it.name to it.readBytes().toList() })
+            }
+        } finally {
+            prefs.edit().putString(key,previous).commit()
+            fixture.delete()
+        }
+    }
+
     @Test fun speechPolishAndroidDialogHandlesRealHttp503WithoutChangingStory() {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

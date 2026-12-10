@@ -37,8 +37,16 @@ menu_manifest() {
     printf '%s\n' "$output" | tee "$RUNNER_TEMP/historical-menu-evidence/instrumentation-$1.txt"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
+social_history_verify() {
+    local phase="$1" build="$2" output
+    output="$(adb shell am instrument -w -e class "$package.NavigationUpgradeTest#retainsSocialPostHistoryAcrossSignedUpgrade" -e fixture "$fixture" -e build "$build" -e social_history_phase "$phase" "$runner")"
+    echo "$output"
+    grep -Fq 'OK (1 test)' <<< "$output"
+    adb logcat -d -s SocialHistoryUpgrade:I '*:S' | grep -F "PASS phase=$phase id=$fixture build=$build"
+}
 verify "${PREVIOUS_BUILD:-1245}" seed
 social_verify seed
+social_history_verify seed "${PREVIOUS_BUILD:-1245}"
 historical_verify() {
     local phase="$1" output marker
     adb logcat -c
@@ -71,6 +79,7 @@ printf 'Historical44 fixture before=%s after=%s\n' "$historical_before" "$histor
 printf 'Persistent files (count:SHA-256) before=%s after=%s\n' "$before" "$after"
 test "$before" = "$after"
 verify "${CANDIDATE_BUILD:-1246}" verify
+social_history_verify verify "${CANDIDATE_BUILD:-1246}"
 social_verify restart
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"

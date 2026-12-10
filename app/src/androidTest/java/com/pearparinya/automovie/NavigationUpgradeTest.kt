@@ -69,6 +69,49 @@ class NavigationUpgradeTest {
         }
     }
 
+    /** Host runs seed on the published APK and verify on the signed upgrade. */
+    @Test fun retainsSocialPostHistoryAcrossSignedUpgrade() {
+        val ins=InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val args=InstrumentationRegistry.getArguments()
+        val phase=args.getString("social_history_phase") ?: return
+        val id=UUID.fromString(requireNotNull(args.getString("fixture"))).toString()
+        val expectedBuild=requireNotNull(args.getString("build")).toLong()
+        assertEquals(expectedBuild,context.packageManager.getPackageInfo(context.packageName,0).longVersionCode)
+        val history=File(context.filesDir,"social_posts")
+        val file=File(history,"$id.json")
+        // A legacy-format record, with no fields introduced in 7.27.
+        val row=org.json.JSONObject().apply {
+            listOf("title","quote","outfit","pose","location","camera","lighting","typography",
+                "caption","hashtags","facebook","tiktok","youtube","instagram").forEach { put(it,"รายละเอียดทดสอบ") }
+            put("id",id).put("topic","ข้อคิดชีวิต").put("size",0)
+            put("quote","เวลาที่ผ่านไปเป็นบทเรียน")
+            put("caption","วันนี้ยังมีโอกาสเริ่มต้นใหม่")
+            put("hashtags","#ข้อคิด")
+        }
+        val expected=row.toString().toByteArray(Charsets.UTF_8)
+        if(phase=="seed") {
+            assertTrue(history.isDirectory || history.mkdirs())
+            assertTrue(file.createNewFile())
+            file.writeBytes(expected)
+            assertArrayEquals(expected,file.readBytes())
+        } else {
+            assertEquals("verify",phase)
+            assertArrayEquals(expected,file.readBytes())
+            // Reflection avoids linking new production methods when the seed phase
+            // runs against the previous published APK.
+            val contract=Class.forName("com.pearparinya.automovie.SocialPostContract")
+            val instance=contract.getField("INSTANCE").get(null)
+            val posts=contract.getMethod("read",File::class.java).invoke(instance,history) as List<*>
+            val saved=posts.filterIsInstance<org.json.JSONObject>().single { it.optString("id")==id }
+            val caption=contract.getMethod("savedCaption",org.json.JSONObject::class.java).invoke(instance,saved) as String
+            assertEquals("วันนี้ยังมีโอกาสเริ่มต้นใหม่\n\n#ข้อคิด #นายเปียบ้านคลองขุด",caption)
+            assertArrayEquals(expected,file.readBytes())
+            assertTrue(file.delete())
+        }
+        android.util.Log.i("SocialHistoryUpgrade","PASS phase=$phase id=$id build=$expectedBuild")
+    }
+
     /** Host compares this digest on the same emulator before and after adb install -r. */
     @Test fun fingerprintPersistentData() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -477,4 +477,41 @@ class SocialIntelligenceTest {
             })
         assertEquals(good.getString("caption"),result.getJSONArray("candidates").getJSONObject(0).getString("caption"))
     }
+
+    @Test fun savedCaptionAndCreationTimeSurviveMetadataUpdateAndReopen() {
+        val dir=java.nio.file.Files.createTempDirectory("social-caption-reopen").toFile()
+        try {
+            val row=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียด") }
+                put("quote","เวลาที่ผ่านไปแล้วไม่ย้อนกลับ")
+                put("caption","อยู่กับวันนี้ให้ดีที่สุด")
+                put("hashtags","#ข้อคิด")
+                put("topic","ชีวิต")
+                put("size",0)
+                put("id",java.util.UUID.randomUUID().toString())
+            }
+            SocialPostContract.save(dir,row)
+            val initial=SocialPostContract.read(dir).single()
+            val caption=SocialPostContract.savedCaption(initial)
+            val created=initial.getLong("createdAt")
+            assertTrue(caption.contains(SocialPostContract.channelTag))
+            assertTrue(caption.contains("อยู่กับวันนี้ให้ดีที่สุด"))
+            initial.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
+            SocialPostContract.save(dir,initial)
+            val reopened=SocialPostContract.read(dir).single()
+            assertEquals(caption,SocialPostContract.savedCaption(reopened))
+            assertEquals(created,reopened.getLong("createdAt"))
+            assertEquals(1,dir.listFiles()!!.size)
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun legacyCaptionRemainsReadableWithoutMetadata() {
+        val row=JSONObject().put("caption","วันนี้เป็นวันใหม่").put("hashtags","#ข้อคิด")
+        assertEquals(SocialPostContract.readyCaption(row),SocialPostContract.savedCaption(row))
+        assertEquals("ไม่ทราบเวลาสร้าง",SocialPostContract.historyDate(row))
+    }
+    @Test fun homeCardPolicySupportsRequestedWidthAndFontMatrix() {
+        for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+            assertEquals(width<393 || scale>=1.15f,DirectorUiMetrics.stackHomeCards(width,scale))
+        }
+    }
 }
