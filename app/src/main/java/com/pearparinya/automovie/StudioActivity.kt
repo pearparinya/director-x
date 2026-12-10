@@ -625,7 +625,26 @@ class StudioActivity : AppCompatActivity() {
         scroll.layoutParams = LinearLayout.LayoutParams(-1,0,1f)
         dialog.window?.setLayout(width,desiredHeight)
         scroll.requestFocus()
-        scroll.post { if (dialog.isShowing) scroll.scrollTo(0,restoredScroll) }
+        // Window resizing is asynchronous. A posted scroll alone can run before
+        // the weighted viewport is laid out, clamping the restored offset to zero.
+        val restoreOnLayout = object : android.view.View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: android.view.View, left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
+                if (!dialog.isShowing || bottom <= top || scroll.isLayoutRequested ||
+                    list.isLayoutRequested || list.height <= 0) return
+                scroll.removeOnLayoutChangeListener(this)
+                scroll.scrollTo(0,restoredScroll)
+            }
+        }
+        scroll.addOnLayoutChangeListener(restoreOnLayout)
+        // Also cover the case where the final layout already completed.
+        scroll.post {
+            if (dialog.isShowing && !scroll.isLayoutRequested && !list.isLayoutRequested &&
+                scroll.height > 0 && list.height > 0) {
+                scroll.removeOnLayoutChangeListener(restoreOnLayout)
+                scroll.scrollTo(0,restoredScroll)
+            }
+        }
     }
     private val legacyCategories = listOf(
         "The Broken Vows | บันทึกรอยร้าวชีวิตคู่",
