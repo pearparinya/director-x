@@ -202,6 +202,62 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun socialMenuMeasuredAtAllSixteenDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        try {
+            shell("wm density 320")
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                        assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                        StudioActivity::class.java.getDeclaredMethod("socialPostMenu").apply { isAccessible=true }.invoke(activity)
+                    }
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        val rows=mutableListOf<android.view.View>()
+                        fun collect(v:android.view.View) {
+                            if(v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true && v.isClickable) rows.add(v)
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collect(it) }
+                        assertEquals("social menu rows $width/$scale",21,rows.size)
+                        fun measure(v:android.view.View) {
+                            if(v is android.widget.TextView) {
+                                val layout=requireNotNull(v.layout)
+                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                assertTrue("empty text bounds ${v.text}",available>0)
+                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                for(line in 0 until layout.lineCount) {
+                                    assertEquals(0,layout.getEllipsisCount(line))
+                                    assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                }
+                            }
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                        }
+                        for(row in rows) {
+                            assertTrue(row.width>0 && row.height>=48*row.resources.displayMetrics.density)
+                            measure(row)
+                        }
+                        assertTrue(rows.zipWithNext().all { (first,next) -> first.bottom<=next.top })
+                        android.util.Log.i("UI727","MEASURED_SOCIAL_MENU $width/$scale PASS")
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
     @Test fun socialSubmenusNavigateThroughRenderedChoices() {
         val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=ins.uiAutomation
