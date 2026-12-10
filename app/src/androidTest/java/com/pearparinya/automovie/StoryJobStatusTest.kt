@@ -258,6 +258,66 @@ class StoryJobStatusTest {
         }
     }
 
+    @Test fun settingsAndSocialSubmenuMeasuredAtExtremeDisplayConfigurations() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        fun shell(cmd:String):String=android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().use { it.readText().trim() }
+        val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
+        val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
+        val font=shell("settings get system font_scale")
+        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
+        try {
+            shell("wm density 320")
+            for((width,scale) in listOf(320 to 1.5f,411 to 1f)) {
+                shell("wm size ${width*2}x1440")
+                shell("settings put system font_scale $scale")
+                android.os.SystemClock.sleep(1500)
+                for((menu,count) in menus) {
+                    androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                        scenario.onActivity { activity ->
+                            assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                            assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                            if(menu=="socialPostSize") StudioActivity::class.java.getDeclaredMethod(menu,String::class.java).apply { isAccessible=true }.invoke(activity,"ข้อคิดชีวิตและการเริ่มต้นใหม่")
+                            else StudioActivity::class.java.getDeclaredMethod(menu).apply { isAccessible=true }.invoke(activity)
+                        }
+                        ins.waitForIdleSync()
+                        ins.runOnMainSync {
+                            val rows=mutableListOf<android.view.View>()
+                            fun collect(v:android.view.View) {
+                                if(v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true && v.isClickable) rows.add(v)
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                            }
+                            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.forEach { collect(it) }
+                            assertEquals("$menu $width/$scale",count,rows.size)
+                            fun measure(v:android.view.View) {
+                                if(v is android.widget.TextView) {
+                                    val layout=requireNotNull(v.layout)
+                                    val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                                    assertTrue("empty text bounds ${v.text}",available>0)
+                                    assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                                    for(line in 0 until layout.lineCount) {
+                                        assertEquals(0,layout.getEllipsisCount(line))
+                                        assertTrue("clipped width ${v.text}",layout.getLineWidth(line)<=available+1f)
+                                    }
+                                }
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+                            }
+                            rows.forEach { row ->
+                                assertTrue(row.width>0 && row.height>=48*row.resources.displayMetrics.density)
+                                measure(row)
+                            }
+                            assertTrue(rows.zipWithNext().all { (first,next) -> first.bottom<=next.top })
+                            android.util.Log.i("UI727","MEASURED_SUBMENU $menu $width/$scale PASS")
+                        }
+                    }
+                }
+            }
+        } finally {
+            shell("wm size "+(size ?: "reset"))
+            shell("wm density "+(density ?: "reset"))
+            if(font=="null") shell("settings delete system font_scale") else shell("settings put system font_scale $font")
+        }
+    }
+
     @Test fun socialSubmenusNavigateThroughRenderedChoices() {
         val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=ins.uiAutomation
@@ -454,6 +514,43 @@ class StoryJobStatusTest {
         } finally {
             prefs.edit().putString(key,previous).commit()
             files.forEach { it.delete() }
+        }
+    }
+
+    @Test fun missingHandoffPostNeverOpensAnotherPostOrCreatesHistory() {
+        val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context=ins.targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val key="social_handoff_post"
+        val previous=prefs.getString(key,null)
+        val directory=java.io.File(context.filesDir,"social_posts")
+        val missing=java.util.UUID.randomUUID().toString()
+        val unrelated=JSONObject().apply {
+            SocialPostContract.fields.forEach { put(it,"รายละเอียดฉาก") }
+            put("id",java.util.UUID.randomUUID().toString()).put("topic","ชีวิต").put("size",0)
+            put("quote","เริ่มใหม่วันนี้").put("caption","วันนี้มีโอกาสให้เริ่มต้นอีกครั้ง").put("hashtags","#ข้อคิด")
+        }
+        val fixture=java.io.File(directory,unrelated.getString("id")+".json")
+        try {
+            SocialPostContract.save(directory,unrelated)
+            val before=directory.listFiles().orEmpty().filter { it.extension=="json" }.associate { it.name to it.readBytes().toList() }
+            assertTrue(prefs.edit().putString(key,missing).commit())
+            androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
+                ins.waitForIdleSync()
+                ins.runOnMainSync {
+                    assertNull(prefs.getString(key,null))
+                    fun hasPost(v:android.view.View):Boolean {
+                        if(v is android.widget.TextView && v.text.toString()=="📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก") return true
+                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) if(hasPost(v.getChildAt(i))) return true
+                        return false
+                    }
+                    assertFalse(android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown }.any { hasPost(it) })
+                }
+                assertEquals(before,directory.listFiles().orEmpty().filter { it.extension=="json" }.associate { it.name to it.readBytes().toList() })
+            }
+        } finally {
+            prefs.edit().putString(key,previous).commit()
+            fixture.delete()
         }
     }
 
