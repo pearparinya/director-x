@@ -12,11 +12,12 @@ internal object ShortStoryIdeas {
     private val safeObjects=listOf(Motif("หนังสือ","book"),Motif("ขวดน้ำปิดฝา","closed water bottle"),Motif("สมุด","notebook"))
     fun resolve(topic:String,seed:Int):String = if(topic==categories.last()) categories[Math.floorMod(seed,13)] else topic.takeIf { it in categories } ?: categories.first()
     fun candidate(topic:String,seed:Int):Pair<SocialShortVideo.Sketch,List<String>> {
-        val n=Math.floorMod(seed,81)
+        val n=Math.floorMod(seed,54)
         val p=props[n%3]; val k=keepsakes[n%3]; val obj=safeObjects[n%3]
         val place=venues[(n/3)%3]
         val outfit=clothes[(n/9)%3]
-        val i=when(resolve(topic,seed)) {
+        val category=resolve(topic,seed)
+        val base=when(category) {
             categories[0] -> Idea("ของหายอยู่ตรงหน้า • "+p.thai,place,"looking around with the "+p.english+" directly beside him",listOf("looks left in confusion","looks right","spots the "+p.english+" beside him","smiles at his own mistake"),"บางทีสิ่งที่ตามหา ก็อยู่ใกล้กว่าที่คิด")
             categories[1] -> Idea("แขกที่มาก่อน • "+p.thai,place,"standing beside a "+p.english+" with a cat partly visible behind it",listOf("reaches toward the "+p.english,"pauses when the cat moves","notices the cat settling down","steps aside with an amused smile"),"ใครเป็นเจ้าของตัวจริงกันแน่")
             categories[2] -> Idea("ของข้างใน • "+k.thai,place,"holding a closed box containing a "+k.english,listOf("examines the box","opens its lid","notices the "+k.english,"smiles in recognition"),"เปิดกล่องครั้งนี้ ได้มากกว่าที่คิด")
@@ -31,6 +32,23 @@ internal object ShortStoryIdeas {
             categories[11] -> Idea("หยุดก่อนกด • "+obj.thai,place,"holding a phone showing an unsolicited message with no readable personal data",listOf("notices the unsolicited message","stops his finger before touching the link","closes the message","puts the phone beside the "+obj.english),"ข้อความไม่รู้ที่มา อย่ารีบกดลิงก์")
             else -> Idea("แบ่งปันกัน • "+obj.thai,"a village community pavilion","standing beside a community shelf holding a "+obj.english,listOf("checks the object","walks to the shelf","places it neatly on the shelf","steps back with a friendly smile"),"ความสุขเล็ก ๆ เกิดขึ้นได้เมื่อเราแบ่งปัน")
         }
+        // A second compatible story mechanism per genre, not merely a new title or outfit.
+        val alternate=when(category) {
+            categories[0] -> Idea("ถุงที่ไม่ยอมเปิด",place,"holding a paper bag with its folded opening facing him",listOf("tries to open the folded bag","turns it around","finds the open edge","laughs and opens it easily"),"เคยแพ้ของง่าย ๆ แบบนี้ไหม")
+            categories[1] -> Idea("เจ้าของเสียงเคาะ",place,"sitting beside a window with a loose bamboo blind",listOf("hears a sudden knock","looks toward the door","notices the blind tapping the frame","grins and secures the blind"),"เดาไว้ตั้งหลายอย่าง")
+            categories[2] -> Idea("ลมพาเรื่องมา",place,"holding an empty basket beside a fallen dry leaf",listOf("notices a leaf tumbling toward him","holds the basket still","watches the leaf land inside","raises the basket with a surprised smile"),"บางวันเรื่องเล็ก ๆ ก็ทำให้ยิ้มได้")
+            categories[3] -> Idea("เตรียมตัวรับวันใหม่",place,"standing by a table with a folded cloth",listOf("unfolds the cloth","wipes the table","folds the cloth neatly","looks at the clean table with satisfaction"),"เริ่มต้นจากสิ่งเล็ก ๆ")
+            categories[4] -> Idea("เวลาของตัวเอง",place,"holding a phone beside a cup of water",listOf("looks at the phone","places it face down","takes a sip of water","relaxes and looks into the distance"),"บางครั้งเราก็อยากมีเวลาเงียบ ๆ")
+            categories[5] -> Idea("เก้าอี้ตัวสุดท้าย",place,"standing near a chair blocking the public walkway",listOf("notices the obstruction","lifts the chair","places it safely beside the wall","walks through the cleared path"),"พื้นที่ร่วมกัน ดูแลด้วยกัน")
+            categories[6] -> Idea("จดหมายที่ยังเก็บไว้",place,"holding a folded handwritten letter without readable text",listOf("unfolds the letter","looks at it silently","folds it carefully","places it close to his heart"),"บางความทรงจำยังอยู่กับเรา")
+            categories[7] -> Idea("เริ่มใหม่อีกครั้ง",place,"sitting beside a sheet of crumpled paper and a pencil",listOf("looks at the crumpled paper","smooths a clean sheet","writes a short unreadable mark","smiles with renewed determination"),"ผิดพลาดได้ เริ่มใหม่ได้")
+            categories[8] -> Idea("ประตูที่ค่อย ๆ เปิด","a dim covered village pavilion","standing beside a slightly ajar wooden door",listOf("notices the door moving","takes a cautious step back","watches it stop","flinches when it moves again"),"เรื่องแต่งสั้น ๆ สำหรับคนชอบความลึกลับ")
+            categories[9] -> Idea("รอยที่หายไป",place,"looking at a wet ring left by a glass on a table",listOf("notices the wet ring","moves the glass aside","touches the damp surface","wipes the ring away"),"มองให้ดี คำตอบอาจง่ายกว่าที่คิด")
+            categories[10] -> Idea("ภาพในกระจก",place,"holding a small mirror facing a plain wall",listOf("tilts the mirror toward his face","observes his reflection","turns the mirror away","observes the reflection change"),"ลองสังเกตภาพสะท้อนเมื่อเปลี่ยนมุมกระจก")
+            categories[11] -> Idea("ทางเดินเปียก",place,"standing beside a visibly wet patch on the floor",listOf("notices the wet patch","stops before stepping onto it","walks around it on a dry path","points toward the slippery area"),"เห็นพื้นเปียก ระวังลื่น")
+            else -> Idea("มุมชุมชนที่น่าอยู่","a village community pavilion","standing near a bench with a fallen dry leaf",listOf("notices the leaf","picks it up","places it in a waste basket","looks at the tidy bench"),"ชุมชนน่าอยู่ เริ่มจากมือเรา")
+        }
+        val i=if((n/27)%2==0) base else alternate
         val suffix=when((n/3)%3){1->" ยามเช้า";2->" ยามบ่าย";else->""}
         val sketch=SocialShortVideo.Sketch(i.title+suffix,i.place,outfit,i.actions,i.caption)
         return sketch to (listOf(i.start)+i.actions.take(3).map { "immediately after "+it })
