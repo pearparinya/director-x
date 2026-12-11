@@ -59,7 +59,7 @@ internal object SocialShortVideo {
         var normalized=fingerprint(post)
         concepts.forEach { (concept,phrases) ->
             phrases.sortedByDescending { it.length }.forEach { phrase ->
-                normalized=normalized.replace(Regex("\\\\b"+Regex.escape(phrase)+"\\\\b"),concept)
+                normalized=normalized.replace(Regex("\\b"+Regex.escape(phrase)+"\\b"),concept)
             }
         }
         return tokens(normalized)
