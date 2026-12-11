@@ -1,0 +1,69 @@
+package com.pearparinya.automovie
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Six direct production entry points. Native layouts retain font scaling and accessibility. */
+internal object DirectorHomeGrid {
+    data class Tile(val label:String,val description:String,val lines:String,val icon:Int,val top:Int,val bottom:Int,val edge:Int)
+    val tiles=listOf(
+        Tile("โปรเจกต์ของฉัน","เปิดเรื่อง • ทำงานต่อ","โปรเจกต์\nของฉัน",R.drawable.menu_script,0xff114b95.toInt(),0xff071c42.toInt(),0xff40cfff.toInt()),
+        Tile("คลัง MASTER","ตัวละคร • ชุด • อุปกรณ์","คลัง\nMASTER",R.drawable.menu_cast,0xff7535aa.toInt(),0xff251349.toInt(),0xffd29aff.toInt()),
+        Tile("คำสั่งสร้างภาพ","คำสั่งภาพรายซีน","คำสั่ง\nสร้างภาพ",R.drawable.menu_scene,0xffa55c12.toInt(),0xff472008.toInt(),0xffffcc65.toInt()),
+        Tile("คำสั่ง Flow","คำสั่งสร้างวิดีโอ","คำสั่ง\nFlow",R.drawable.menu_scene,0xff743493.toInt(),0xff301445.toInt(),0xffec8af4.toInt()),
+        Tile("นำเข้าไฟล์","บท • ภาพ • วิดีโอ","นำเข้า\nไฟล์",R.drawable.menu_script,0xff096c94.toInt(),0xff08334e.toInt(),0xff64dfff.toInt()),
+        Tile("สื่อพร้อมโพสต์","ภาพ • แคปชั่น • SEO","สื่อพร้อม\nโพสต์",R.drawable.menu_cover,0xff384ca5.toInt(),0xff151c50.toInt(),0xff9caaff.toInt())
+    )
+    fun create(context:Context,actions:List<()->Unit>):LinearLayout {
+        require(actions.size==tiles.size)
+        fun dp(n:Int)=(n*context.resources.displayMetrics.density+0.5f).toInt()
+        fun surface(top:Int,bottom:Int,edge:Int,radius:Int)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(top,bottom)).apply {
+            cornerRadius=dp(radius).toFloat(); setStroke(dp(1),edge)
+        }
+        return LinearLayout(context).apply {
+            orientation=LinearLayout.VERTICAL
+            tag="director_home_grid"
+            tiles.chunked(3).forEachIndexed { rowIndex,group ->
+                val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false; tag="director_home_row_"+rowIndex }
+                group.forEachIndexed { col,tile ->
+                    val index=rowIndex*3+col
+                    val card=LinearLayout(context).apply {
+                        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL
+                        minimumHeight=dp(120); setPadding(dp(4),dp(5),dp(4),dp(8))
+                        background=surface(tile.top,tile.bottom,tile.edge,15)
+                        isClickable=true; isFocusable=true
+                        tag="director_home_tile_"+(index+1)
+                        contentDescription=tile.label+" • "+tile.description
+                        setOnClickListener { actions[index]() }
+                    }
+                    card.addView(TextView(context).apply {
+                        text="%02d".format(java.util.Locale.ROOT,index+1)
+                        textSize=DirectorUiMetrics.STATUS; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD)
+                        gravity=Gravity.CENTER; setPadding(dp(5),dp(2),dp(5),dp(2))
+                        background=surface(tile.top,tile.bottom,tile.edge,8)
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.START })
+                    card.addView(ImageView(context).apply {
+                        setImageResource(tile.icon); scaleType=ImageView.ScaleType.FIT_CENTER
+                        contentDescription=null; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(dp(46),dp(46)).apply { topMargin=dp(3); bottomMargin=dp(4) })
+                    card.addView(TextView(context).apply {
+                        text=tile.lines; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(Color.WHITE)
+                        setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-1,-2))
+                    row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply {
+                        if(col>0) marginStart=dp(4)
+                    })
+                }
+                addView(row,LinearLayout.LayoutParams(-1,-2).apply { if(rowIndex>0) topMargin=dp(6) })
+            }
+        }
+    }
+}

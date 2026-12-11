@@ -7015,62 +7015,38 @@ $context"""
             text="เครื่องมือผู้กำกับ"; textSize=DirectorUiMetrics.SECTION; setTextColor(goldLight)
             setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
         })
-        fun menuRow(items: List<Triple<Int,Pair<String,String>,()->Unit>>) {
-            val compact=DirectorUiMetrics.stackHomeCards(resources.configuration.screenWidthDp,resources.configuration.fontScale)
-            val row=LinearLayout(this).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; isBaselineAligned=false }
-            items.forEachIndexed { index,item ->
-                val tile=LinearLayout(this).apply {
-                    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-                    minimumHeight=dp(88)
-                    background=backdrop(Color.rgb(42,25,79),Color.rgb(28,20,56),electricBlue)
-                    setPadding(dp(7),dp(7),dp(7),dp(7))
-                    isClickable=true; isFocusable=true
-                    contentDescription=item.second.first+" • "+item.second.second
-                    setOnClickListener { if(!importing) item.third() }
+        fun projectMenu() {
+            val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
+            choiceMenu("โปรเจกต์ของฉัน",options) { index ->
+                if(current==null) storiesMenu() else when(index) {
+                    0 -> continueFlowOneTap(current)
+                    1 -> imageDashboard(current)
+                    2 -> launchSmartImagePicker()
+                    3 -> commandCardsMenu()
+                    4 -> productionCheckMenu(current)
+                    else -> storiesMenu()
                 }
-                tile.addView(ImageView(this).apply {
-                    setImageResource(item.first); scaleType=ImageView.ScaleType.CENTER_CROP
-                    contentDescription=null
-                },LinearLayout.LayoutParams(dp(48),dp(60)))
-                tile.addView(LinearLayout(this).apply {
-                    orientation=LinearLayout.VERTICAL; setPadding(dp(5),0,0,0)
-                    addView(TextView(this@StudioActivity).apply {
-                        text=item.second.first; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE)
-                        setTypeface(null,Typeface.BOLD)
-
-                    })
-                    addView(TextView(this@StudioActivity).apply {
-                        text=item.second.second; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
-
-                    })
-                },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(tile,LinearLayout.LayoutParams(if(compact) -1 else 0,if(compact) -2 else -1,if(compact) 0f else 1f).apply {
-                    if(compact) bottomMargin=dp(8) else if(index==0) marginEnd=dp(5) else marginStart=dp(5)
-                })
             }
-            root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
-        menuRow(listOf(
-            Triple(R.drawable.menu_script,"โปรเจกต์ของฉัน" to "เปิดเรื่อง • ทำงานต่อ",{
-                val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
-                choiceMenu("โปรเจกต์ของฉัน",options) { index ->
-                    if(current==null) storiesMenu() else when(index) {
-                        0 -> continueFlowOneTap(current)
-                        1 -> imageDashboard(current)
-                        2 -> launchSmartImagePicker()
-                        3 -> commandCardsMenu()
-                        4 -> productionCheckMenu(current)
-                        else -> storiesMenu()
-                    }
-                }
-            }),
-            Triple(R.drawable.menu_cast,"คลัง MASTER" to "ตัวละคร • ชุด • อุปกรณ์",{ unifiedMasterMenu() })
-        ))
-        menuRow(listOf(
-            Triple(R.drawable.menu_cover,"สื่อพร้อมโพสต์" to "ภาพ • แคปชั่น • SEO",{
+        fun importMenu() {
+            val options=if(current==null) listOf("นำเข้าบท / ZIP ชุดงาน") else listOf("นำเข้าภาพฉาก","นำเข้าบท / ZIP / วิดีโอ MP4")
+            choiceMenu("นำเข้าไฟล์",options) { i ->
+                if(current!=null && i==0) launchSmartImagePicker()
+                else packagePicker.launch(arrayOf("*/*"))
+            }
+        }
+        val menuActions=listOf<()->Unit>(
+            { projectMenu() },
+            { unifiedMasterMenu() },
+            { if(current==null) notice("สร้างหรือนำเข้าบทก่อนครับ") else imageDashboard(current) },
+            { commandCardsMenu() },
+            { importMenu() },
+            {
                 if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","เปิดโพสต์ล่าสุด")) { i -> when(i) { 0 -> postDetails(current); 1 -> socialPostMenu(); else -> openLatestSocialPost() } }
-            })
-        ))
+            }
+        )
+        root.addView(DirectorHomeGrid.create(this,menuActions.map { action -> { if(!importing) action() } }),
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
             { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
             { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
