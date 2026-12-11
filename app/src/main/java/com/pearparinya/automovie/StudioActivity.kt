@@ -7076,10 +7076,13 @@ $context"""
             }
         }
     }
+    private fun socialShortTitles():List<String> = socialShortDir.listFiles()?.mapNotNull { folder ->
+        runCatching { JSONObject(File(folder,"draft.json").readText()) }.getOrNull()
+    }?.sortedByDescending { it.optLong("createdAt") }?.map { it.optString("title") }.orEmpty()
     private fun socialShortCreate(seconds:Int,topic:String) {
         choiceMenu("เลือกโหมดสร้างคลิป",listOf("Kotlin • ไม่ใช้ API","AI + Kotlin • ใช้ API"),onCancel={ socialShortMenu() }) { mode ->
             if(mode==0) {
-                runCatching { socialShortSave(SocialShortVideo.create(seconds,topic,kotlin.random.Random.nextInt())) }
+                runCatching { socialShortSave(SocialShortVideo.createFresh(seconds,topic,kotlin.random.Random.nextInt(),socialShortTitles())) }
                     .onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { socialShortMenu() } }
             } else socialShortHybrid(seconds,topic)
         }
