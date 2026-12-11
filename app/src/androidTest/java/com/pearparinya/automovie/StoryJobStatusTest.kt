@@ -364,9 +364,18 @@ class StoryJobStatusTest {
                     val row=android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed()
                         .filter { it.isShown && it.hasWindowFocus() }.mapNotNull { find(it) }.firstOrNull()
                     if(row!=null) {
+                        var parent=row.parent
+                        while(parent is android.view.View) {
+                            if(parent is android.widget.ScrollView) {
+                                val rect=android.graphics.Rect(0,0,row.width,row.height)
+                                parent.offsetDescendantRectToMyCoords(row,rect)
+                                parent.scrollTo(0,(rect.top+parent.scrollY-parent.height/3).coerceAtLeast(0))
+                            }
+                            parent=parent.parent
+                        }
                         row.requestRectangleOnScreen(android.graphics.Rect(0,0,row.width,row.height),true)
                         val visible=android.graphics.Rect()
-                        if(row.getGlobalVisibleRect(visible) && visible.width()>0 && visible.height()>=minOf(row.height,48*row.resources.displayMetrics.density.toInt()))
+                        if(row.getGlobalVisibleRect(visible) && visible.width()>0 && visible.height()>=minOf(row.height,(48*row.resources.displayMetrics.density).toInt()))
                             clicked=row.performClick()
                     }
                 }
@@ -396,7 +405,15 @@ class StoryJobStatusTest {
                     StudioActivity::class.java.getDeclaredMethod("socialPostMenu").apply { isAccessible=true }.invoke(activity)
                 }
                 route.forEach { open(it); ins.waitForIdleSync() }
-                assertTrue("Wrong destination: "+route.joinToString(" / "),visibleTitle(title))
+                var found=visibleTitle(title)
+                repeat(30) {
+                    if(!found) {
+                        android.os.SystemClock.sleep(200)
+                        ins.waitForIdleSync()
+                        found=visibleTitle(title)
+                    }
+                }
+                assertTrue("Wrong destination: "+route.joinToString(" / "),found)
                 automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                 ins.waitForIdleSync()
             }
