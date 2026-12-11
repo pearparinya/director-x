@@ -11,6 +11,17 @@ internal object ShortStoryIdeas {
     private val keepsakes=listOf(Motif("รูปถ่ายเก่า","old photograph"),Motif("สมุดเก่า","old notebook"),Motif("เสื้อเก่า","folded old shirt"))
     private val safeObjects=listOf(Motif("หนังสือ","book"),Motif("ขวดน้ำปิดฝา","closed water bottle"),Motif("สมุด","notebook"))
     fun resolve(topic:String,seed:Int):String = if(topic==categories.last()) categories[Math.floorMod(seed,13)] else topic.takeIf { it in categories } ?: categories.first()
+    /** Opt-in recorded engagement only; sparse categories stay in the normal rotation. */
+    fun resolveWithFeedback(topic:String,seed:Int,posts:List<org.json.JSONObject>):String {
+        if(topic!=categories.last()) return resolve(topic,seed)
+        val measured=IntelligenceAdaptiveLearning.latestPosts(posts).filter(IntelligenceAdaptiveLearning::validMeasurement)
+        val eligible=measured.groupBy { it.optString("topic") }.filterKeys { it in categories.dropLast(1) }
+            .mapValues { SocialEngagementLearning.summary(it.value) }
+            .filterValues { IntelligenceAdaptiveLearning.eligibleTheme(it.count,it.reach) }
+        // Keep exploration even when a measured category has a higher observed share rate.
+        if(eligible.isEmpty() || Math.floorMod(seed,3)==0) return resolve(topic,seed)
+        return eligible.entries.sortedWith(compareByDescending<Map.Entry<String,SocialEngagementLearning.Summary>> { it.value.shareRate ?: 0.0 }.thenBy { it.key }).first().key
+    }
     fun candidate(topic:String,seed:Int):Pair<SocialShortVideo.Sketch,List<String>> {
         val n=Math.floorMod(seed,81)
         val p=props[n%3]; val k=keepsakes[n%3]; val obj=safeObjects[n%3]
