@@ -360,7 +360,17 @@ class StoryJobStatusTest {
                     ins.runOnMainSync {
                         fun reveal(view:android.view.View):Boolean {
                             val description=view.contentDescription?.toString().orEmpty()
-                            if(description.endsWith(": "+label) && view.isClickable) {
+                            if((description==label || description.endsWith(": "+label)) && view.isClickable && view.isEnabled && view.isShown) {
+                                // Scroll the real row into its viewport without relying on emulator swipe timing.
+                                var ancestor=view.parent
+                                while(ancestor is android.view.View) {
+                                    if(ancestor is android.widget.ScrollView) {
+                                        val rect=android.graphics.Rect(0,0,view.width,view.height)
+                                        ancestor.offsetDescendantRectToMyCoords(view,rect)
+                                        ancestor.scrollTo(0,(rect.top-ancestor.height/3).coerceAtLeast(0))
+                                    }
+                                    ancestor=ancestor.parent
+                                }
                                 view.requestRectangleOnScreen(android.graphics.Rect(0,0,view.width,view.height),true)
                                 return true
                             }
