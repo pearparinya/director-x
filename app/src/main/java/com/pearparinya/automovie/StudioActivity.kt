@@ -7116,7 +7116,7 @@ $context"""
             val result=runCatching {
                 val history=socialShortDrafts()
                 val seed=kotlin.random.Random.nextInt()
-                val category=ShortStoryIdeas.resolve(topic,seed)
+                val category=ShortStoryIdeas.resolveWithFeedback(topic,seed,history+SocialPostContract.read(socialHistory))
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
@@ -7168,7 +7168,7 @@ $context"""
                     val quality=post.optJSONObject("quality")
                     val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
                         val criteria=quality.getJSONObject("criteria")
-                        "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายข้อความสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
+                        "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายคำและกลุ่มความหมายสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
                     }
                     socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText) { socialShortShow(post) }
                 }
