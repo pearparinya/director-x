@@ -13,6 +13,24 @@ internal object SocialShortVideo {
         Sketch("เก้าอี้เจ้าปัญหา","a wooden porch in a Thai village","plain gray T-shirt and dark shorts",listOf("walks toward a wooden chair","carefully dusts the seat","notices a cat occupying the chair","steps aside and lets the cat keep the seat"),"บ้านก็ของเรา แต่เก้าอี้เป็นของแมว"),
         Sketch("กาแฟผิดแก้ว","a small village coffee stall","cream shirt and dark trousers",listOf("approaches two cups on a counter","reaches for the nearest cup","takes a small sip and looks surprised","reads the cup label and laughs at his mistake"),"ตั้งใจจะกินกาแฟ ดันหยิบผิดแก้ว")
     )
+    private val extraSketches=listOf(
+        Sketch("ร่มกลับด้าน","a village path during light rain","navy polo shirt and dark trousers",listOf("opens an umbrella","walks along the path","a gust turns the umbrella inside out","holds it upside down and smiles"),"ซื้อร่มกันฝน ได้กระบะรองน้ำแทน"),
+        Sketch("รองเท้าคนละคู่","a wooden house entrance","white shirt and casual trousers",listOf("stands at the doorway","puts on sandals without looking","notices the mismatched colors","laughs and changes one sandal"),"รีบออกจากบ้านจนรองเท้ายังตกลงกันไม่ได้"),
+        Sketch("ถุงกับข้าวลืมจ่าย","a small village grocery shop","blue checked shirt and trousers",listOf("picks up a bag of vegetables","walks toward the door","notices the money still in his hand","turns back to the counter with an embarrassed smile"),"ซื้อของเสร็จเกือบลืมขั้นตอนสำคัญ"),
+        Sketch("โทรศัพท์อยู่ในมือ","a shaded wooden porch","gray polo shirt and shorts",listOf("holds his phone while checking his pockets","looks around the porch","notices the phone already in his hand","smiles and raises the phone"),"หาโทรศัพท์จนเหนื่อย ที่แท้อยู่ในมือ"),
+        Sketch("พัดลมเป่าผิดทาง","a village living room","beige T-shirt and shorts",listOf("sits beside a fan","switches it on","notices the fan blowing toward the wall","turns it toward himself and smiles"),"เปิดพัดลมให้กำแพงเย็นก่อน"),
+        Sketch("เก็บผ้าหนีฝน","a covered village laundry area","green polo shirt and trousers",listOf("notices clouds above the laundry","gathers the dry clothes","a single drop lands on his nose","steps under the roof and grins"),"เก็บผ้าทัน แต่ตัวเองเกือบไม่ทัน")
+    )
+    private val allSketches get()=sketches+extraSketches
+    fun createFresh(seconds:Int,topic:String,seed:Int,previous:List<String>):JSONObject {
+        val pool=allSketches.indices.filter { allSketches[it].title !in previous }
+        val selected=if(pool.isNotEmpty()) pool[Math.floorMod(seed,pool.size)] else {
+            val last=previous.firstOrNull()
+            val available=allSketches.indices.filter { allSketches[it].title!=last }
+            available[Math.floorMod(seed,available.size)]
+        }
+        return create(seconds,topic,selected)
+    }
     fun hybridSchema():JSONObject {
         val string=JSONObject().put("type","string")
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
@@ -32,11 +50,12 @@ internal object SocialShortVideo {
     }
     fun create(seconds:Int,topic:String,seed:Int):JSONObject {
         require(seconds in durations)
-        val sketch=sketches[Math.floorMod(seed,sketches.size)]
+        val sketch=allSketches[Math.floorMod(seed,allSketches.size)]
         val starts=when(sketch.title) {
             "หลบฝนผิดที่" -> listOf("outside the shop in the rain, before running","at the shop entrance, before stopping","under the awning, before the first drip","hair just wet, before looking up")
             "เก้าอี้เจ้าปัญหา" -> listOf("beside the porch, before walking to the chair","beside the chair, before dusting it","beside the chair with a cat hidden on the seat, before noticing it","looking at the cat, before stepping aside")
-            else -> listOf("at the coffee stall entrance, before approaching","beside the counter, before reaching","holding the cup, before sipping","holding the cup with a surprised expression, before reading its label")
+            "กาแฟผิดแก้ว" -> listOf("at the coffee stall entrance, before approaching","beside the counter, before reaching","holding the cup, before sipping","holding the cup with a surprised expression, before reading its label")
+            else -> listOf("at the location before the first action", "immediately after "+sketch.beats[0], "immediately after "+sketch.beats[1], "immediately after "+sketch.beats[2])
         }
         return build(seconds,topic,sketch,starts,"Kotlin")
     }
