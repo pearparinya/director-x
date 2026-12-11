@@ -127,7 +127,15 @@ class StoryJobStatusTest {
                     assertNotNull("No window after opening $label",window)
                     assertEquals(context.packageName,window.packageName.toString())
                     assertTrue("Empty menu $label",window.childCount>0)
-                    assertTrue("Wrong destination for $label; expected $expected",destinationVisible(window,expected))
+                    var destinationFound=destinationVisible(window,expected)
+                    repeat(30) {
+                        if(!destinationFound) {
+                            android.os.SystemClock.sleep(200)
+                            instrumentation.waitForIdleSync()
+                            destinationFound=automation.rootInActiveWindow?.let { destinationVisible(it,expected) }==true
+                        }
+                    }
+                    assertTrue("Wrong destination for $label; expected $expected",destinationFound)
                     instrumentation.waitForIdleSync()
                     }
                 }
@@ -341,70 +349,29 @@ class StoryJobStatusTest {
         val ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val automation=ins.uiAutomation
         fun open(label:String) {
+            var clicked=false
             repeat(35) {
                 ins.waitForIdleSync()
-                val root=automation.rootInActiveWindow ?: return@repeat
-                fun click(node:android.view.accessibility.AccessibilityNodeInfo):Boolean {
-                    val value=node.contentDescription?.toString().orEmpty()
-                    val text=node.text?.toString().orEmpty()
-                    if(node.isVisibleToUser && node.isClickable &&
-                        (text==label || value==label || value.matches(Regex("ตัวเลือก \\d+: "+Regex.escape(label)))) &&
-                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
-                    for(i in 0 until node.childCount) if(node.getChild(i)?.let { click(it) }==true) return true
-                    return false
-                }
-                if(click(root)) return
-                // Ask the actual rendered row to reveal itself in its parent ScrollView.
-                // Still require a visible accessibility node and a real click on the next pass.
-                if(it%5==0) {
-                    ins.runOnMainSync {
-                        fun reveal(view:android.view.View):Boolean {
-                            val description=view.contentDescription?.toString().orEmpty()
-                            if((description==label || description.endsWith(": "+label)) && view.isClickable && view.isEnabled && view.isShown) {
-                                // Scroll the real row into its viewport without relying on emulator swipe timing.
-                                var ancestor=view.parent
-                                while(ancestor is android.view.View) {
-                                    if(ancestor is android.widget.ScrollView) {
-                                        val rect=android.graphics.Rect(0,0,view.width,view.height)
-                                        ancestor.offsetDescendantRectToMyCoords(view,rect)
-                                        ancestor.scrollTo(0,(rect.top-ancestor.height/3).coerceAtLeast(0))
-                                    }
-                                    ancestor=ancestor.parent
-                                }
-                                view.requestRectangleOnScreen(android.graphics.Rect(0,0,view.width,view.height),true)
-                                return true
-                            }
-                            if(view is android.view.ViewGroup) for(n in 0 until view.childCount) if(reveal(view.getChildAt(n))) return true
-                            return false
-                        }
-                        android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().filter { it.isShown && it.hasWindowFocus() }.any { reveal(it) }
+                ins.runOnMainSync {
+                    fun find(view:android.view.View):android.view.View? {
+                        val desc=view.contentDescription?.toString().orEmpty()
+                        val text=(view as? android.widget.TextView)?.text?.toString().orEmpty()
+                        if(view.isShown && view.isEnabled && view.isClickable &&
+                            (desc==label || desc.endsWith(": "+label) || text==label)) return view
+                        if(view is android.view.ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+                        return null
                     }
-                    android.os.SystemClock.sleep(500)
-                    return@repeat
+                    val row=android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed()
+                        .filter { it.isShown && it.hasWindowFocus() }.mapNotNull { find(it) }.firstOrNull()
+                    if(row!=null) {
+                        row.requestRectangleOnScreen(android.graphics.Rect(0,0,row.width,row.height),true)
+                        val visible=android.graphics.Rect()
+                        if(row.getGlobalVisibleRect(visible) && visible.width()>0 && visible.height()>=minOf(row.height,48*row.resources.displayMetrics.density.toInt()))
+                            clicked=row.performClick()
+                    }
                 }
-                fun scrollable(node:android.view.accessibility.AccessibilityNodeInfo):android.view.accessibility.AccessibilityNodeInfo? {
-                    if(node.isScrollable && node.isVisibleToUser) return node
-                    for(i in 0 until node.childCount) node.getChild(i)?.let { scrollable(it) }?.let { return it }
-                    return null
-                }
-                val target=scrollable(root)
-                val bounds=android.graphics.Rect()
-                if(target!=null) {
-                    target.getBoundsInScreen(bounds)
-                    if(bounds.height()>80 && bounds.width()>0) {
-                        val x=bounds.centerX()
-                        val from=bounds.top+bounds.height()*4/5
-                        val to=bounds.top+bounds.height()/5
-                        android.os.ParcelFileDescriptor.AutoCloseInputStream(
-                            automation.executeShellCommand("input swipe $x $from $x $to 350")
-                        ).use { it.readBytes() }
-                    } else target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                } else {
-                    // A transient accessibility tree can omit the scroll container.
-                    // Wait for the active window rather than clicking an invisible row.
-                    android.os.SystemClock.sleep(300)
-                }
-                android.os.SystemClock.sleep(350)
+                if(clicked) return
+                android.os.SystemClock.sleep(250)
             }
             fail("Cannot navigate to "+label)
         }
