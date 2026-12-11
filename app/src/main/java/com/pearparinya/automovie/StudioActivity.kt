@@ -7124,7 +7124,9 @@ $context"""
                     engine.set("AI • กำลังประมวลผล")
                     val candidate=brain.generateShortSketch(category,seconds,history.map { it.optString("title") },{ stopped.get() },active)
                     SocialShortVideo.validate(candidate)
-                    require(history.none { runCatching { SocialShortVideo.fingerprint(it)==SocialShortVideo.fingerprint(candidate) }.getOrDefault(false) }) { "พล็อตซ้ำ" }
+                    SocialShortVideo.assess(candidate,history)
+                    val quality=candidate.getJSONObject("quality")
+                    require(quality.getDouble("maxActionTokenSimilarity")<0.6 && quality.getBoolean("targetMet")) { "บทไม่ผ่านเกณฑ์คุณภาพหรือคล้ายประวัติ" }
                     engine.set(candidate.optString("writerProvider")+" • "+candidate.optString("writerModel")+" + Kotlin")
                     candidate
                 } catch(e:Exception) {
@@ -7163,7 +7165,12 @@ $context"""
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
                     val report=(0 until scenes.length()).joinToString("\n\n") { i -> "SC%02d • 8 วินาที\n".format(i+1)+scenes.getJSONObject(i).optString("action") }
-                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")) { socialShortShow(post) }
+                    val quality=post.optJSONObject("quality")
+                    val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
+                        val criteria=quality.getJSONObject("criteria")
+                        "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายข้อความสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
+                    }
+                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText) { socialShortShow(post) }
                 }
                 1 -> socialShortScenes(post,"image")
                 2 -> socialShortScenes(post,"flow")
