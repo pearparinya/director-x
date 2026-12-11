@@ -36,17 +36,54 @@ internal object SocialShortVideo {
         return (0 until scenes.length()).joinToString(" ") { scenes.getJSONObject(it).optString("action") }
             .lowercase(java.util.Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
     }
+    private fun tokens(text:String):Set<String> = text.lowercase(java.util.Locale.ROOT)
+        .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length>2 && it !in setOf("the","and","then","his","her","with","him","its","toward") }.toSet()
+    fun similarity(a:JSONObject,b:JSONObject):Double {
+        val x=tokens(fingerprint(a)); val y=tokens(fingerprint(b))
+        if(x.isEmpty() || y.isEmpty()) return 0.0
+        return x.intersect(y).size.toDouble()/x.union(y).size
+    }
+    fun quality(post:JSONObject,history:List<JSONObject>):JSONObject {
+        val scenes=post.getJSONArray("scenes")
+        val actions=(0 until scenes.length()).map { scenes.getJSONObject(it).getString("action") }
+        val first=actions.first().substringBefore(";")
+        val last=actions.last().substringAfterLast(";")
+        val caption=post.optString("caption").substringBefore("\n")
+        val similarity=history.maxOfOrNull { runCatching { similarity(post,it) }.getOrDefault(0.0) } ?: 0.0
+        val score=JSONObject()
+        fun add(key:String,value:Int) { score.put(key,value) }
+        add("hook", (if(first.length in 8..110) 10 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds").containsMatchIn(first)) 10 else 0))
+        add("creativity", (if(tokens(fingerprint(post)).size>=12) 8 else 3)+(if(actions.flatMap { it.split(";") }.map { it.trim() }.distinct().size>=4) 7 else 0))
+        add("retention", (if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
+        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction").containsMatchIn(last)) 10 else 3)
+        add("originality",when { similarity>=0.85 -> 0; similarity>=0.6 -> 5; else -> 10 })
+        add("payoff",if(last.isNotBlank() && first.trim()!=last.trim()) 10 else 0)
+        add("timing",if(actions.all { it.split(";").size<=4 && it.split(Regex("\\s+")).size<=42 }) 10 else 0)
+        add("continuity",if(runCatching { validate(post) }.isSuccess) 5 else 0)
+        add("caption",if(caption.length in 8..150 && post.optString("caption").contains("#นายเปียบ้านคลองขุด")) 5 else 0)
+        val total=score.keys().asSequence().sumOf { score.getInt(it) }
+        return JSONObject().put("score",total).put("criteria",score).put("maxActionTokenSimilarity",similarity)
+            .put("method","heuristic structural and lexical assessment; not predicted views or semantic AI rating")
+            .put("targetMet",total>=85)
+    }
+    fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
+        post.put("quality",quality(post,history))
     fun procedural(seconds:Int,topic:String,seed:Int,history:List<JSONObject>):JSONObject {
         val category=ShortStoryIdeas.resolve(topic,seed)
-        val previous=history.mapNotNull { runCatching { fingerprint(it) }.getOrNull() }.toSet()
         var best:JSONObject?=null
-        repeat(27) { offset ->
-            val (sketch,starts)=ShortStoryIdeas.candidate(category,Math.floorMod(seed,81)+offset)
-            val draft=build(seconds,category,sketch,starts,"Kotlin")
-            if(best==null) best=draft
-            if(fingerprint(draft) !in previous) return draft.put("originality","exact action fingerprint not found")
+        var bestRank=Double.NEGATIVE_INFINITY
+        repeat(54) { offset ->
+            val (sketch,starts)=ShortStoryIdeas.candidate(category,Math.floorMod(seed,54)+offset)
+            val draft=assess(build(seconds,category,sketch,starts,"Kotlin"),history)
+            val q=draft.getJSONObject("quality")
+            val similarity=q.getDouble("maxActionTokenSimilarity")
+            val rank=q.getInt("score")-similarity*100
+            if(rank>bestRank) { best=draft; bestRank=rank }
+            if(similarity<0.6 && q.getBoolean("targetMet")) return draft.put("originality","low lexical overlap with history").put("attempts",offset+1)
         }
-        return requireNotNull(best).put("originality","catalogue exhausted; possible repeat")
+        val selected=requireNotNull(best)
+        val similarity=selected.getJSONObject("quality").getDouble("maxActionTokenSimilarity")
+        return selected.put("originality",if(similarity>=0.6) "possible plot repeat; catalogue limited" else "low lexical overlap with history").put("attempts",54)
     }
     fun validate(post:JSONObject):JSONObject {
         val scenes=post.getJSONArray("scenes")
