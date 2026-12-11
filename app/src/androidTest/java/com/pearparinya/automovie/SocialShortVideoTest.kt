@@ -25,6 +25,17 @@ class SocialShortVideoTest {
             assertEquals(draft.toString(),JSONObject(draft.toString()).toString())
         }
     }
+    @Test fun offlineHistoryAvoidsRepeatingUntilCatalogueExhausted() {
+        val history=mutableListOf<String>()
+        repeat(9) {
+            val title=SocialShortVideo.createFresh(8,"เรื่องตลก",0,history).getString("title")
+            assertFalse(history.contains(title))
+            history.add(0,title)
+        }
+        val next=SocialShortVideo.createFresh(32,"เรื่องตลก",0,history)
+        assertNotEquals(history.first(),next.getString("title"))
+        assertEquals(4,next.getJSONArray("scenes").length())
+    }
     @Test fun hybridValidationAndDurations() {
         val answer=JSONObject().put("title","มุกใหม่").put("location","village shop").put("outfit","blue polo shirt").put("caption","มุกใหม่ #คลิปสั้น")
         for(i in 1..4) answer.put("start"+i,"start state "+i).put("beat"+i,"action "+i)
