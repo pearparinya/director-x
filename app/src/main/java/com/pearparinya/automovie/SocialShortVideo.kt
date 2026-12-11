@@ -31,6 +31,37 @@ internal object SocialShortVideo {
         }
         return create(seconds,topic,selected)
     }
+    fun fingerprint(post:JSONObject):String {
+        val scenes=post.getJSONArray("scenes")
+        return (0 until scenes.length()).joinToString(" ") { scenes.getJSONObject(it).optString("action") }
+            .lowercase(java.util.Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
+    }
+    fun procedural(seconds:Int,topic:String,seed:Int,history:List<JSONObject>):JSONObject {
+        val category=ShortStoryIdeas.resolve(topic,seed)
+        val previous=history.mapNotNull { runCatching { fingerprint(it) }.getOrNull() }.toSet()
+        var best:JSONObject?=null
+        repeat(27) { offset ->
+            val (sketch,starts)=ShortStoryIdeas.candidate(category,Math.floorMod(seed,81)+offset)
+            val draft=build(seconds,category,sketch,starts,"Kotlin")
+            if(best==null) best=draft
+            if(fingerprint(draft) !in previous) return draft.put("originality","exact action fingerprint not found")
+        }
+        return requireNotNull(best).put("originality","catalogue exhausted; possible repeat")
+    }
+    fun validate(post:JSONObject):JSONObject {
+        val scenes=post.getJSONArray("scenes")
+        val seconds=post.getInt("seconds")
+        require(seconds in durations && scenes.length()==seconds/8)
+        require(post.optString("title").isNotBlank() && post.optString("caption").isNotBlank())
+        for(i in 0 until scenes.length()) {
+            val scene=scenes.getJSONObject(i)
+            require(scene.getInt("scene")==i+1 && scene.getInt("duration_seconds")==8)
+            require(scene.optString("action").isNotBlank() && scene.optString("start_state").isNotBlank() && scene.optString("end_state").isNotBlank())
+            require(scene.getString("image_prompt").contains("FACE-ONLY MASTER") && scene.getString("flow_prompt").contains("exactly 8 seconds"))
+            if(i>0) require(scenes.getJSONObject(i-1).getString("end_state")==scene.getString("start_state"))
+        }
+        return post.put("structuralValidation","PASS").put("storyFingerprint",fingerprint(post))
+    }
     fun hybridSchema():JSONObject {
         val string=JSONObject().put("type","string")
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
@@ -39,9 +70,9 @@ internal object SocialShortVideo {
         return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
     }
     fun hybridPrompt(topic:String,seconds:Int,previous:List<String>):String =
-        "Create an original safe Thai village short comedy starring นายเปีย บ้านคลองขุด. Topic: "+topic+
+        "Create an original safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
-        " shots of eight seconds. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout, natural ambient sound, no speech. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
+        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout, natural ambient sound, no speech. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         fields.forEach { require(answer.optString(it).isNotBlank() && answer.optString(it).length<=1500) { "ข้อมูล AI ไม่ครบ: "+it } }
@@ -66,11 +97,12 @@ internal object SocialShortVideo {
         groups.forEachIndexed { index, range ->
             val first=range.first
             val action=range.joinToString("; then ") { sketch.beats[it] }
+            val end=if(range.last<3) starts[range.last+1] else "immediately after "+sketch.beats.last()
             val context="นายเปีย บ้านคลองขุด, ${sketch.location}, ${sketch.outfit}"
-            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. ${starts[first]}. Consistent lighting, clothing and location. No text or watermark. Do not depict the completed action."
-            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. Action: $action. Maintain identity, clothing, location and continuity. Natural ambient sound only, no dialogue, no lip-sync, no subtitles. End on the final described action."
-            scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("image_prompt",image).put("flow_prompt",flow))
+            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. ${starts[first]}. Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."
+            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. Action: $action. END STATE: $end. Maintain identity, clothing, location and continuity. Natural ambient sound only, no dialogue, no lip-sync, no subtitles. Keep the camera stable or use a gentle motivated movement. End on the specified state."
+            scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("start_state",starts[first]).put("end_state",end).put("image_prompt",image).put("flow_prompt",flow))
         }
-        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",sketch.caption+"\n\n#เรื่องตลก #คลิปสั้น #ชีวิตชาวบ้าน #นายเปียบ้านคลองขุด").put("scenes",scenes)
+        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด").put("scenes",scenes)
     }
 }
