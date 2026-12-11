@@ -19,6 +19,27 @@ import java.util.zip.ZipInputStream
 
 @RunWith(AndroidJUnit4::class)
 class FlowProductionPackTest {
+    // Grid labels intentionally wrap; verify the actual displayed text and full
+    // accessible name on the same enabled, clickable tile.
+    private fun assertHomeTile(root: View, label: String) {
+        fun find(view: View): View? {
+            if (view.isClickable && view.contentDescription?.toString()?.startsWith(label + " • ") == true) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+            return null
+        }
+        val tile = find(root)
+        assertNotNull("Missing accessible HOME tile: $label", tile)
+        val card = tile!!
+        assertTrue("HOME tile disabled: $label", card.isEnabled)
+        assertEquals("HOME tile hidden: $label", View.VISIBLE, card.visibility)
+        fun hasLabel(view: View): Boolean {
+            if (view is TextView && view.visibility == View.VISIBLE &&
+                view.text.toString().filterNot { it.isWhitespace() } == label.filterNot { it.isWhitespace() }) return true
+            return view is ViewGroup && (0 until view.childCount).any { hasLabel(view.getChildAt(it)) }
+        }
+        assertTrue("Missing displayed HOME label: $label", hasLabel(card))
+    }
+
     @Test fun primaryHomeOffersTextPlanningAndPackExportWithoutAnImageGate() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val prefs=context.getSharedPreferences("studio",0)
@@ -33,9 +54,9 @@ class FlowProductionPackTest {
                 assertTrue(home.contains("สร้างเรื่องอัจฉริยะ"))
                 assertTrue(home.contains("ตรวจชุดตัวละคร"))
                 assertTrue(home.contains("ตรวจอุปกรณ์ประกอบฉาก"))
-                assertTrue(home.contains("โปรเจกต์ของฉัน"))
-                assertTrue(home.contains("คลัง MASTER"))
-                assertTrue(home.contains("สื่อพร้อมโพสต์"))
+                assertHomeTile(activity.window.decorView, "โปรเจกต์ของฉัน")
+                assertHomeTile(activity.window.decorView, "คลัง MASTER")
+                assertHomeTile(activity.window.decorView, "สื่อพร้อมโพสต์")
                 assertTrue(home.contains("รอสร้างบท"))
                 assertFalse(home.contains("รับ MP4 / รวม EP / ดาวน์โหลด"))
             } }
@@ -71,7 +92,7 @@ class FlowProductionPackTest {
                 scenario.onActivity {
                     assertFalse(home(it).contains("เคยส่งออกบทนี้แล้ว"))
                     assertTrue(home(it).contains("ชื่อเรื่องแก้ไขแล้ว"))
-                    assertTrue(home(it).contains("โปรเจกต์ของฉัน"))
+                    assertHomeTile(it.window.decorView, "โปรเจกต์ของฉัน")
                 }
                 for(channel in listOf("นายเปีย บ้านคลองขุด","ร้อยฉาก")) {
                     story.writeText(JSONObject(story.readText()).put("channel",channel).toString())
