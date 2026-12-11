@@ -50,9 +50,11 @@ internal object DirectorHomeGrid {
                         importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.START })
                     card.addView(ImageView(context).apply {
-                        setImageResource(tile.icon); scaleType=ImageView.ScaleType.FIT_CENTER
+                        setImageResource(tile.icon); scaleType=ImageView.ScaleType.CENTER_CROP
+                        background=GradientDrawable().apply { cornerRadius=dp(8).toFloat(); setColor(Color.TRANSPARENT) }
+                        clipToOutline=true
                         contentDescription=null; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    },LinearLayout.LayoutParams(dp(46),dp(46)).apply { topMargin=dp(3); bottomMargin=dp(4) })
+                    },LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(3); bottomMargin=dp(4) })
                     card.addView(TextView(context).apply {
                         text=tile.lines; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(Color.WHITE)
                         setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER

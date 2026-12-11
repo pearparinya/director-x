@@ -33,7 +33,14 @@ class DirectorHomeGridTest {
                         assertTrue(card.right<=row.width)
                         assertEquals(row.getChildAt(0).height,card.height)
                         assertTrue(kotlin.math.abs(card.width-row.getChildAt(0).width)<=1)
+                        val image=card.getChildAt(1) as android.widget.ImageView
+                        assertTrue("Thumbnail must be larger than the previous 46dp",image.width>=60*density-1)
+                        assertTrue(image.height>=64*density-1)
+                        assertEquals(card.width-card.paddingLeft-card.paddingRight,image.width)
+                        assertTrue(image.top>=card.getChildAt(0).bottom)
+                        assertTrue(image.right<=card.width-card.paddingRight)
                         val label=card.getChildAt(2) as TextView
+                        assertTrue(label.top>=image.bottom)
                         val layout=label.layout
                         assertEquals(label.text.length,layout.getLineEnd(layout.lineCount-1))
                         for(line in 0 until layout.lineCount) {
