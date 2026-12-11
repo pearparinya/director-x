@@ -3721,35 +3721,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             setPadding(dp(14),dp(14),dp(14),dp(16))
             setBackgroundColor(Color.rgb(13,18,27))
         }
-        // Render essential identity captions on Canvas independently of TextView.
-        // This isolates the repeated device-specific blank TextView symptom.
-        fun paintedCaption(value: String, sizeSp: Float, color: Int, bold: Boolean = false): android.view.View =
-            object : android.view.View(this@StudioActivity) {
-                private val captionPaint=android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    this.color=color
-                    textSize=sizeSp*resources.displayMetrics.scaledDensity
-                    typeface=if(bold) Typeface.create(Typeface.DEFAULT,Typeface.BOLD) else Typeface.DEFAULT
-                }
-                init {
-                    setLayerType(android.view.View.LAYER_TYPE_SOFTWARE,null)
-                    contentDescription=value
-                    importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                }
-                override fun onDraw(canvas: android.graphics.Canvas) {
-                    super.onDraw(canvas)
-                    val available=(width-dp(8)).coerceAtLeast(1)
-                    val layout=android.text.StaticLayout.Builder.obtain(value,0,value.length,captionPaint,available)
-                        .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
-                        .setIncludePad(true)
-                        .setMaxLines(2)
-                        .setEllipsize(android.text.TextUtils.TruncateAt.END)
-                        .build()
-                    canvas.save()
-                    canvas.translate(dp(4).toFloat(),((height-layout.height)/2).coerceAtLeast(0).toFloat())
-                    layout.draw(canvas)
-                    canvas.restore()
-                }
-            }
+        // Measure the painted labels using their actual scaled text size rather than
+        // fixed heights. The software canvas avoids device-specific blank TextViews.
+        fun paintedCaption(value:String,sizeSp:Float,color:Int,bold:Boolean=false):android.view.View =
+            MasterPreviewLabel(this,value,sizeSp,color,bold)
         val titlePanel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(12),dp(8),dp(12),dp(8))
@@ -3763,9 +3738,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             setMargins(0,0,0,dp(8))
         })
         titlePanel.addView(paintedCaption("🎬 ตรวจภาพก่อนส่ง",16f,Color.WHITE,true),
-            LinearLayout.LayoutParams(-1,dp(36)))
+            LinearLayout.LayoutParams(-1,-2))
         titlePanel.addView(paintedCaption("แสดงภาพอ้างอิงตามประเภท MASTER",11f,Color.rgb(255,204,107),true),
-            LinearLayout.LayoutParams(-1,dp(30)))
+            LinearLayout.LayoutParams(-1,-2))
         // Pair face crops (left) with the original MASTER (right) by MASTER ID.
         // Preview layout never changes attachment order, files, or the outgoing intent.
         val imageGrid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -3802,7 +3777,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val ink=Color.rgb(9,33,60)
         val panel=Color.rgb(12,49,85)
         val gold=Color.rgb(231,189,102)
-        fun addPreviewCell(row: LinearLayout,ref: PreviewRef?,heading: String) {
+        fun addPreviewCell(row:LinearLayout,ref:PreviewRef,heading:String,single:Boolean) {
             val card=LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL
                 setPadding(dp(8),dp(8),dp(8),dp(8))
@@ -3811,32 +3786,34 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     setStroke(dp(1),Color.rgb(56,154,210))
                 }
             }
-            row.addView(card,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply {
-                setMargins(dp(3),0,dp(3),0)
-            })
-            card.addView(paintedCaption(heading,11f,gold,true),
-                LinearLayout.LayoutParams(-1,dp(34)))
-            if(ref==null) {
-                card.addView(TextView(this).apply {
-                    text=if(heading=="ใบหน้า") "⚠ ยังไม่ได้แนบภาพใบหน้า\nกลับไปเลือกครอปใบหน้าจาก MASTER ก่อนส่ง" else "ไม่มีภาพอ้างอิง"
-                    textSize=DirectorUiMetrics.STATUS
-                    setTextColor(Color.rgb(255,194,109))
-                    setPadding(dp(6),dp(8),dp(6),dp(8))
-                })
+            row.addView(card,LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(dp(3),0,dp(3),0) })
+            card.addView(paintedCaption(heading,13f,gold,true),LinearLayout.LayoutParams(-1,-2))
+            val bitmap=previewBitmap(ref.uri)
+            if(bitmap==null) {
+                card.addView(paintedCaption("อ่านภาพไม่ได้ • กรุณาตรวจ MASTER",13f,gold),LinearLayout.LayoutParams(-1,-2))
             } else {
-                card.addView(ImageView(this).apply {
-                    setImageBitmap(previewBitmap(ref.uri))
+                val image=ImageView(this).apply {
+                    setImageBitmap(bitmap)
+                    adjustViewBounds=true
                     scaleType=ImageView.ScaleType.FIT_CENTER
-                    layoutParams=LinearLayout.LayoutParams(-1,dp(150))
-                    contentDescription="${heading} • ${ref.label}"
+                    maxHeight=dp(if(single) 320 else 200)
+                    contentDescription="${heading} • ${ref.label} • แตะเพื่อขยาย"
                     setBackgroundColor(Color.rgb(26,30,39))
-                })
-                card.addView(TextView(this).apply {
-                    text="ภาพที่ ${ref.index+1}"
-                    textSize=DirectorUiMetrics.STATUS
-                    setTextColor(Color.WHITE)
-                    setPadding(0,dp(4),0,0)
-                })
+                    setOnClickListener {
+                        val zoom=ImageView(this@StudioActivity).apply {
+                            setImageBitmap(bitmap)
+                            scaleType=ImageView.ScaleType.FIT_CENTER
+                            contentDescription=ref.label
+                            setBackgroundColor(Color.rgb(13,18,27))
+                        }
+                        val enlarged=AlertDialog.Builder(this@StudioActivity).setView(zoom).create()
+                        zoom.setOnClickListener { enlarged.dismiss() }
+                        enlarged.show()
+                        enlarged.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.85f).toInt())
+                    }
+                }
+                card.addView(image,LinearLayout.LayoutParams(-1,-2))
+                card.addView(paintedCaption("ภาพที่ ${ref.index+1} • แตะเพื่อขยาย",12f,Color.WHITE),LinearLayout.LayoutParams(-1,-2))
             }
         }
         val catalogNames=runCatching { castingCatalog(true) }.getOrDefault(JSONArray()).let { catalog ->
@@ -3868,108 +3845,74 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     cornerRadius=dp(7).toFloat()
                 }
             }
-            block.addView(nameBanner,LinearLayout.LayoutParams(-1,dp(88)).apply {
+            block.addView(nameBanner,LinearLayout.LayoutParams(-1,-2).apply {
                 setMargins(0,0,0,dp(7))
             })
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
             block.addView(row)
             when {
-                master?.costume!=null -> addPreviewCell(row,master,"ภาพต้นแบบเครื่องแต่งกาย")
-                master?.stand!=null -> addPreviewCell(row,master,"ภาพต้นแบบสแตนด์")
-                bodyOnly -> addPreviewCell(row,master ?: face,"ภาพอ้างอิงรูปร่าง")
+                master?.costume!=null -> addPreviewCell(row,master,"ภาพต้นแบบเครื่องแต่งกาย",true)
+                master?.stand!=null -> addPreviewCell(row,master,"ภาพต้นแบบสแตนด์",true)
+                bodyOnly -> (master ?: face)?.let { addPreviewCell(row,it,"ภาพอ้างอิงรูปร่าง",true) }
                 else -> {
-                    addPreviewCell(row,face,"ใบหน้า")
-                    addPreviewCell(row,master,"ภาพต้นแบบตัวละคร")
+                    face?.let { addPreviewCell(row,it,"ใบหน้า",master==null) }
+                    master?.let { addPreviewCell(row,it,"ภาพต้นแบบตัวละคร",face==null) }
                 }
             }
-            block.addView(TextView(this).apply {
-                text="รหัส MASTER  •  ${master?.masterId ?: face?.masterId ?: "ไม่พบ"}"
-                textSize=DirectorUiMetrics.STATUS
-                setTextColor(Color.LTGRAY)
-                setPadding(dp(5),dp(6),0,0)
-                maxLines=2
-            })
+            block.addView(paintedCaption("รหัส MASTER • ${master?.masterId ?: face?.masterId ?: "ไม่พบ"}",12f,Color.LTGRAY),LinearLayout.LayoutParams(-1,-2))
         }
-        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null && master.costume==null && master.stand==null && !bodyOnly }
+        if(imageRefs.isEmpty()) {
+            preview.addView(paintedCaption("ไม่มีภาพอ้างอิง",13f,gold,true),LinearLayout.LayoutParams(-1,-2))
+        }
+        val missingFaceCount=displayRows.count { (face,master) -> master!=null && face==null && master.costume==null && master.stand==null && !bodyOnly && !master.masterId.equals("PIA_MASTER",true) }
         if(missingFaceCount>0) {
-            preview.addView(TextView(this).apply {
-                text="⚠ ยังไม่มีภาพใบหน้า $missingFaceCount ตัวละคร • กรุณาเลือกภาพใบหน้าก่อนส่ง"
-                textSize=DirectorUiMetrics.DESCRIPTION
-                setTextColor(Color.rgb(255,194,109))
-                setPadding(dp(8),dp(10),dp(8),dp(10))
-            },1)
+            preview.addView(paintedCaption("ยังไม่มีภาพครอปใบหน้า $missingFaceCount ตัวละคร • ตรวจสอบก่อนส่ง",12f,gold),LinearLayout.LayoutParams(-1,-2))
         }
         val unmatchedCrops=imageRefs.filter { it.face && imageRefs.none { master ->
             !master.face && master.masterId.equals(it.masterId,true)
         } }
-        if(unmatchedCrops.isNotEmpty()) {
-            preview.addView(TextView(this).apply {
-                text="⚠ ภาพครอปใบหน้า ${unmatchedCrops.size} ภาพไม่มี MASTER ที่มีรหัสตรงกัน • โปรดตรวจสอบก่อนส่ง"
-                textSize=DirectorUiMetrics.DESCRIPTION
-                setTextColor(Color.YELLOW)
-            })
+        if(unmatchedCrops.isNotEmpty()) preview.addView(paintedCaption("ภาพครอปใบหน้า ${unmatchedCrops.size} ภาพไม่มี MASTER รหัสตรงกัน • โปรดตรวจสอบก่อนส่ง",12f,gold),LinearLayout.LayoutParams(-1,-2))
+        fun expandable(label:String,value:String) {
+            val details=paintedCaption(label,13f,Color.CYAN,true)
+            val body=paintedCaption(value,12f,Color.WHITE).apply { visibility=android.view.View.GONE }
+            preview.addView(details,LinearLayout.LayoutParams(-1,-2))
+            preview.addView(body,LinearLayout.LayoutParams(-1,-2))
+            details.setOnClickListener { body.visibility=if(body.visibility==android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
         }
-        val auditDetails=TextView(this).apply {
-            text="รายละเอียดไฟล์ (แตะเพื่อดู)"
-            textSize=DirectorUiMetrics.DESCRIPTION
-            setTextColor(Color.CYAN)
-            setPadding(0,dp(12),0,dp(8))
-        }
-        preview.addView(auditDetails)
-        val auditText=TextView(this).apply {
-            text=imageList
-            textSize=DirectorUiMetrics.STATUS
-            setTextColor(Color.LTGRAY)
-            setTextIsSelectable(true)
-            visibility=android.view.View.GONE
-        }
-        preview.addView(auditText)
-        auditDetails.setOnClickListener {
-            auditText.visibility=if(auditText.visibility==android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
-        }
-        val commandDetails=TextView(this).apply {
-            text="คำสั่งสร้างภาพ (แตะเพื่อขยาย)"
-            textSize=DirectorUiMetrics.DESCRIPTION
-            setTextColor(Color.CYAN)
-            setPadding(0,dp(10),0,dp(8))
-        }
-        preview.addView(commandDetails)
-        val commandText=TextView(this).apply {
-            text=text
-            textSize=DirectorUiMetrics.DESCRIPTION
-            setTextColor(Color.WHITE)
-            setTextIsSelectable(true)
-            visibility=android.view.View.GONE
-        }
-        preview.addView(commandText)
-        commandDetails.setOnClickListener {
-            commandText.visibility=if(commandText.visibility==android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
-        }
+        expandable("รายละเอียดไฟล์ (แตะเพื่อดู)",imageList)
+        expandable("คำสั่งสร้างภาพ (แตะเพื่อขยาย)",text)
         val shell=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(13,18,27))
         }
         shell.addView(ScrollView(this).apply {
-            isFillViewport=true
+            isFillViewport=false
+            isVerticalScrollBarEnabled=true
             addView(preview)
         },LinearLayout.LayoutParams(-1,0,1f))
         val actions=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(12),dp(4),dp(12),dp(8))
         }
-        shell.addView(actions,LinearLayout.LayoutParams(-1,-2))
-        val dialog=AlertDialog.Builder(this).setView(shell).createNavigationDirector()
-        fun action(label: String, handler: () -> Unit) {
-            actions.addView(Button(this).apply {
-                text=label
-                isAllCaps=false
-                minHeight=dp(48)
+        // On short landscape screens the action group can scroll independently.
+        val footer=ScrollView(this).apply { addView(actions); isFillViewport=false }
+        val footerMax=(resources.displayMetrics.heightPixels*0.42f).toInt()
+        shell.addView(footer,LinearLayout.LayoutParams(-1,minOf(dp(174),footerMax)))
+        val back=takeMenuBack()
+        val dialog=AlertDialog.Builder(this).setView(shell).create()
+        if(back!=null) bindDialogNavigation(dialog,back) else installDialogBackKey(dialog)
+        fun action(label:String,handler:()->Unit) {
+            val button=MasterPreviewLabel(this,label,15f,Color.WHITE,true).apply {
+                minimumHeight=dp(48)
+                background=backdrop(Color.rgb(8,112,164),Color.rgb(5,59,112),Color.rgb(66,206,246))
                 setOnClickListener { handler() }
-            },LinearLayout.LayoutParams(-1,-2))
+                isFocusable=true
+            }
+            actions.addView(button,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
         }
-        action("ส่งและเปิด $destinationLabel") { dialog.dismiss(); launchShare() }
-        action("คัดลอกคำสั่ง") { dialog.dismiss(); copyCommand(text) }
-        action("ยกเลิก") { dialog.cancel() }
+        action("01 • ส่งและเปิด $destinationLabel") { dialog.dismiss(); launchShare() }
+        action("02 • คัดลอกคำสั่ง") { dialog.dismiss(); copyCommand(text) }
+        action("◀ ย้อนกลับ") { dialog.cancel() }
         dialog.show()
         dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.85f).toInt())
     }
