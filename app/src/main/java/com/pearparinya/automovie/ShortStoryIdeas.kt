@@ -12,7 +12,7 @@ internal object ShortStoryIdeas {
     private val safeObjects=listOf(Motif("หนังสือ","book"),Motif("ขวดน้ำปิดฝา","closed water bottle"),Motif("สมุด","notebook"))
     fun resolve(topic:String,seed:Int):String = if(topic==categories.last()) categories[Math.floorMod(seed,13)] else topic.takeIf { it in categories } ?: categories.first()
     fun candidate(topic:String,seed:Int):Pair<SocialShortVideo.Sketch,List<String>> {
-        val n=Math.floorMod(seed,54)
+        val n=Math.floorMod(seed,81)
         val p=props[n%3]; val k=keepsakes[n%3]; val obj=safeObjects[n%3]
         val place=venues[(n/3)%3]
         val outfit=clothes[(n/9)%3]
@@ -48,7 +48,22 @@ internal object ShortStoryIdeas {
             categories[11] -> Idea("ทางเดินเปียก",place,"standing beside a visibly wet patch on the floor",listOf("notices the wet patch","stops before stepping onto it","walks around it on a dry path","points toward the slippery area"),"เห็นพื้นเปียก ระวังลื่น")
             else -> Idea("มุมชุมชนที่น่าอยู่","a village community pavilion","standing near a bench with a fallen dry leaf",listOf("notices the leaf","picks it up","places it in a waste basket","looks at the tidy bench"),"ชุมชนน่าอยู่ เริ่มจากมือเรา")
         }
-        val i=if((n/27)%2==0) base else alternate
+        val third=when(category) {
+            categories[0] -> Idea("แว่นอยู่บนหัว",place,"wearing glasses on his forehead while looking down at a table",listOf("searches the table with a puzzled expression","checks his shirt pocket","touches the glasses on his forehead","lowers them onto his nose and laughs"),"ใครเคยหาอะไรจนลืมว่าตัวเองถืออยู่")
+            categories[1] -> Idea("รางวัลของคนขยัน",place,"holding a broom next to a small pile of dry leaves",listOf("sweeps the leaves into a pile","pauses to admire the work","watches a breeze scatter the leaves","raises the broom with a resigned grin"),"งานเสร็จแล้วจริงหรือ")
+            categories[2] -> Idea("เมล็ดที่งอก",place,"holding a small pot with a visible seedling",listOf("examines the small seedling","turns the pot gently","notices a second tiny leaf","sets it in the light with a surprised smile"),"ความประหลาดใจอยู่ใกล้กว่าที่คิด")
+            categories[3] -> Idea("น้ำแก้วแรก",place,"standing beside a jug and an empty glass on a table",listOf("picks up the jug","pours water into the glass","sets down the jug","takes a sip and relaxes"),"ช่วงเวลาธรรมดาที่มีความหมาย")
+            categories[4] -> Idea("กลับถึงบ้านเสียที",place,"standing at a doorway holding a cloth bag",listOf("sets the bag down","slips off his sandals","sits on a nearby bench","closes his eyes briefly with relief"),"ความสุขของการได้กลับบ้าน")
+            categories[5] -> Idea("ก๊อกที่ไม่มีใครปิด","a public courtyard with an outdoor tap","standing beside a running outdoor tap",listOf("notices the running tap","reaches for its handle","turns it off","looks at the stopped water with satisfaction"),"ใส่ใจสิ่งเล็ก ๆ ที่เราใช้ร่วมกัน")
+            categories[6] -> Idea("ที่นั่งเดิมของพ่อ",place,"standing beside an empty wooden chair holding a folded cloth",listOf("looks at the empty chair","unfolds the cloth","lays it over the chair back","rests a hand on the chair with a tender expression"),"บางที่นั่งยังมีความหมายเสมอ")
+            categories[7] -> Idea("ปมที่ค่อย ๆ คลาย",place,"holding a loosely tangled length of rope",listOf("examines the knot","loosens one loop","pulls the free end gently","holds the untangled rope with a calm smile"),"บางปัญหาต้องใช้ความใจเย็น")
+            categories[8] -> Idea("เก้าอี้โยกกลางคืน","a dim sheltered wooden porch","standing beside a gently rocking empty chair",listOf("notices the rocking chair","waits for it to stop","takes a cautious step closer","flinches when it rocks again"),"เรื่องแต่งสั้น ๆ ที่ชวนขนลุก")
+            categories[9] -> Idea("กระดาษที่ขยับเอง",place,"looking at a sheet of paper beside an operating fan",listOf("notices the paper lifting","holds it down briefly","turns the fan off","observes the paper settle"),"บางปริศนามีคำตอบที่เรามองข้าม")
+            categories[10] -> Idea("เสียงจากแก้วเปล่า",place,"standing at a table with an empty glass and a glass partly filled with water",listOf("gently taps the empty glass with a spoon","taps the partly filled glass","listens to the difference","sets the spoon down and smiles"),"ลองฟังความแตกต่างของเสียงอย่างระมัดระวัง")
+            categories[11] -> Idea("สายไฟขวางทาง",place,"standing beside an unplugged extension cable lying across a walkway",listOf("notices the cable across the path","stops before stepping over it","moves the unplugged cable to the side","walks along the clear path"),"เก็บสายไฟให้พ้นทางเดิน ลดโอกาสสะดุด")
+            else -> Idea("ม้านั่งสำหรับทุกคน","a village community pavilion","standing beside a dusty public bench holding a cloth",listOf("notices dust on the bench","wipes its seat","folds the cloth","steps aside with a satisfied smile"),"ความน่าอยู่เริ่มจากการช่วยกัน")
+        }
+        val i=when(n/27) { 0->base; 1->alternate; else->third }
         val suffix=when((n/3)%3){1->" ยามเช้า";2->" ยามบ่าย";else->""}
         val sketch=SocialShortVideo.Sketch(i.title+suffix,i.place,outfit,i.actions,i.caption)
         return sketch to (listOf(i.start)+i.actions.take(3).map { "immediately after "+it })
