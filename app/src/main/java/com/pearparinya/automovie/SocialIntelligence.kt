@@ -36,13 +36,13 @@ internal class SocialIntelligence(private val context:Context,
         val until=prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)
         return until>System.currentTimeMillis() || (route.slot>0 && GeminiPacing.keyCooldownMillis(key(route))>0)
     }
-    fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet()):Route {
+    fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet(),excludedRoutes:Set<Route> = emptySet()):Route {
         val selected=selection(role)
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
         val available=routes()
-        val all=available.filter { it.provider !in excludedProviders && it!=exclude && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val all=available.filter { it.provider !in excludedProviders && it!=exclude && it !in excludedRoutes && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
         val cursor=prefs.getInt("cursor_"+role,0)
         val picked=IntelligenceModelRouter.select(order,all,{ it.provider },
             { provider -> available.any { it.provider==provider && blocked(it) } },cursor)
@@ -188,9 +188,12 @@ internal class SocialIntelligence(private val context:Context,
                 if(resumed!=null) { resumedWriter=true; onStage("กู้คืนผลผู้สร้าง • ตรวจต่อโดยไม่เรียก Writer ซ้ำ") }
                 if(resumed==null) stage(SocialJobState.WRITER_RUNNING)
                 val response=resumed ?: try { call(writer,prompt,SocialPostContract.editorialSchema()) } catch(e:StoryHttpFailure) {
-                    // Only bounded failover for authentication/model availability, never quota.
+                    // Temporary service failures may use a different configured project or provider.
                     if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("writer"),modelChoice("writer"))) throw e
-                    val replacement=route("writer",excludedProviders=setOf(writer.provider))
+                    val replacement=runCatching {
+                        if(e.status in setOf(500,502,503,504)) route("writer",exclude=writer)
+                        else route("writer",excludedProviders=setOf(writer.provider))
+                    }.getOrElse { throw e }
                     val nextReviewer=route("reviewer",replacement)
                     writer=replacement; reviewer=nextReviewer; fallbackUsed=true
                     persistBudget()
@@ -214,7 +217,19 @@ internal class SocialIntelligence(private val context:Context,
                         if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
                         else {
                             stage(SocialJobState.REVIEWER_RUNNING)
-                            val result=call(reviewer,reviewPrompt,SocialReviewContract.schema())
+                            val result=try { call(reviewer,reviewPrompt,SocialReviewContract.schema()) } catch(e:StoryHttpFailure) {
+                                if(!SocialFallbackPolicy.allowed(e.status,stopped(),fallbackUsed,selection("reviewer"),modelChoice("reviewer"))) throw e
+                                val replacement=runCatching {
+                                    if(e.status in setOf(500,502,503,504)) {
+                                        // Exclude both exact routes; another Gemini project is still eligible.
+                                        route("reviewer",exclude=writer,excludedRoutes=setOf(reviewer))
+                                    } else route("reviewer",exclude=writer,excludedProviders=setOf(reviewer.provider))
+                                }.getOrElse { throw e }
+                                reviewer=replacement; fallbackUsed=true
+                                persistBudget()
+                                onStage("เปลี่ยนผู้ตรวจ: "+reviewer.label())
+                                call(reviewer,reviewPrompt,SocialReviewContract.schema())
+                            }
                             SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
                             checkpoint?.saveReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt,result)
                             result
@@ -285,7 +300,7 @@ internal object SocialReviewContract {
 
 internal object SocialFallbackPolicy {
     fun allowed(status:Int,cancelled:Boolean,alreadyUsed:Boolean,selection:String,model:String):Boolean =
-        !cancelled && !alreadyUsed && selection=="auto" && model.isBlank() && status in setOf(401,403,404)
+        !cancelled && !alreadyUsed && selection=="auto" && model.isBlank() && status in setOf(401,403,404,500,502,503,504)
 }
 
 /** Recheck current configuration and provider cooldown before every network request. */
