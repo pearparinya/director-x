@@ -13,12 +13,12 @@ import android.widget.TextView
 internal object DirectorHomeGrid {
     data class Tile(val label:String,val description:String,val lines:String,val icon:Int,val top:Int,val bottom:Int,val edge:Int)
     val tiles=listOf(
-        Tile("โปรเจกต์ของฉัน","เปิดเรื่อง • ทำงานต่อ","โปรเจกต์\nของฉัน",R.drawable.menu_script,0xff114b95.toInt(),0xff071c42.toInt(),0xff40cfff.toInt()),
-        Tile("คลัง MASTER","ตัวละคร • ชุด • อุปกรณ์","คลัง\nMASTER",R.drawable.menu_cast,0xff7535aa.toInt(),0xff251349.toInt(),0xffd29aff.toInt()),
-        Tile("คำสั่งสร้างภาพ","คำสั่งภาพรายซีน","คำสั่ง\nสร้างภาพ",R.drawable.menu_scene,0xffa55c12.toInt(),0xff472008.toInt(),0xffffcc65.toInt()),
-        Tile("คำสั่ง Flow","คำสั่งสร้างวิดีโอ","คำสั่ง\nFlow",R.drawable.menu_scene,0xff743493.toInt(),0xff301445.toInt(),0xffec8af4.toInt()),
-        Tile("นำเข้าไฟล์","บท • ภาพ • วิดีโอ","นำเข้า\nไฟล์",R.drawable.menu_script,0xff096c94.toInt(),0xff08334e.toInt(),0xff64dfff.toInt()),
-        Tile("สื่อพร้อมโพสต์","ภาพ • แคปชั่น • SEO","สื่อพร้อม\nโพสต์",R.drawable.menu_cover,0xff384ca5.toInt(),0xff151c50.toInt(),0xff9caaff.toInt())
+        Tile("โปรเจกต์ของฉัน","เปิดเรื่อง • ทำงานต่อ","โปรเจกต์\nของฉัน",R.drawable.home_project,0xff114b95.toInt(),0xff071c42.toInt(),0xff40cfff.toInt()),
+        Tile("คลัง MASTER","ตัวละคร • ชุด • อุปกรณ์","คลัง\nMASTER",R.drawable.home_master,0xff7535aa.toInt(),0xff251349.toInt(),0xffd29aff.toInt()),
+        Tile("คำสั่งสร้างภาพ","คำสั่งภาพรายซีน","คำสั่ง\nสร้างภาพ",R.drawable.home_image,0xffa55c12.toInt(),0xff472008.toInt(),0xffffcc65.toInt()),
+        Tile("คำสั่ง Flow","คำสั่งสร้างวิดีโอ","คำสั่ง\nFlow",R.drawable.home_flow,0xff743493.toInt(),0xff301445.toInt(),0xffec8af4.toInt()),
+        Tile("นำเข้าไฟล์","บท • ภาพ • วิดีโอ","นำเข้า\nไฟล์",R.drawable.home_import,0xff096c94.toInt(),0xff08334e.toInt(),0xff64dfff.toInt()),
+        Tile("สื่อพร้อมโพสต์","ภาพ • แคปชั่น • SEO","สื่อพร้อม\nโพสต์",R.drawable.home_social,0xff384ca5.toInt(),0xff151c50.toInt(),0xff9caaff.toInt())
     )
     fun create(context:Context,actions:List<()->Unit>):LinearLayout {
         require(actions.size==tiles.size)
