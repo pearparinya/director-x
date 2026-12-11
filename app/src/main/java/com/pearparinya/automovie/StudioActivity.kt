@@ -7042,7 +7042,7 @@ $context"""
             { commandCardsMenu() },
             { importMenu() },
             {
-                if(current==null) socialPostMenu() else choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","เปิดโพสต์ล่าสุด")) { i -> when(i) { 0 -> postDetails(current); 1 -> socialPostMenu(); else -> openLatestSocialPost() } }
+                socialContentMenu()
             }
         )
         root.addView(DirectorHomeGrid.create(this,menuActions.map { action -> { if(!importing) action() } }),
@@ -7051,6 +7051,214 @@ $context"""
             { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
             { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
+    }
+    private fun socialContentMenu() {
+        choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด")) { i ->
+            when(i) {
+                0 -> { val story=plan; if(story==null) showMenuNotice("ยังไม่มีบท") { socialContentMenu() } else postDetails(story) }
+                1 -> socialPostMenu()
+                2 -> socialShortMenu()
+                else -> choiceMenu("เปิดโพสต์ล่าสุด",listOf("ภาพโพสต์ล่าสุด","คลิปสั้นล่าสุด"),onCancel={ socialContentMenu() }) { n ->
+                    if(n==0) openLatestSocialPost() else socialShortHistory(true)
+                }
+            }
+        }
+    }
+    private val socialShortDir get()=File(filesDir,"social_short_v1").apply { mkdirs() }
+    private fun socialShortMenu() {
+        choiceMenu("คลิปสั้นและแคปชั่น",listOf("8 วินาที • 1 ซีน","16 วินาที • 2 ซีน","32 วินาที • 4 ซีน","ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
+            if(n==3) socialShortHistory(false) else {
+                val seconds=SocialShortVideo.durations[n]
+                val topics=listOf("เรื่องตลก • หักมุม","ชีวิตประจำวัน")+SocialPostContract.shareCategories
+                choiceMenu("เลือกหมวดคลิปสั้น",topics,onCancel={ socialShortMenu() }) { t ->
+                    socialShortCreate(seconds,topics[t])
+                }
+            }
+        }
+    }
+    private fun socialShortTitles():List<String> = socialShortDir.listFiles()?.mapNotNull { folder ->
+        runCatching { JSONObject(File(folder,"draft.json").readText()) }.getOrNull()
+    }?.sortedByDescending { it.optLong("createdAt") }?.map { it.optString("title") }.orEmpty()
+    private fun socialShortCreate(seconds:Int,topic:String) {
+        choiceMenu("เลือกโหมดสร้างคลิป",listOf("Kotlin • ไม่ใช้ API","AI + Kotlin • ใช้ API"),onCancel={ socialShortMenu() }) { mode ->
+            if(mode==0) {
+                runCatching { socialShortSave(SocialShortVideo.createFresh(seconds,topic,kotlin.random.Random.nextInt(),socialShortTitles())) }
+                    .onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { socialShortMenu() } }
+            } else socialShortHybrid(seconds,topic)
+        }
+    }
+    private fun socialShortSave(post:JSONObject):JSONObject {
+            val master=piaSelectedMaster()
+            val hash=MasterLibrary.digest(master.readBytes())
+            val id=post.getString("id")
+            val folder=File(socialShortDir,id)
+            check(folder.mkdirs())
+            val name=masterExportName(master,false) ?: error("อ่าน MASTER ไม่ได้")
+            val snapshot=File(folder,"MASTER."+name.substringAfterLast('.'))
+            ReferenceSnapshot.copyVerified(master,snapshot,hash)
+            post.put("referenceFile",snapshot.name).put("referenceSha256",hash)
+            File(folder,"draft.json").writeText(post.toString(2))
+
+        return post
+    }
+    private fun socialShortHybrid(seconds:Int,topic:String) {
+        val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
+        val dialog=AlertDialog.Builder(this).setTitle("AI + Kotlin • คลิปสั้น").setMessage("กำลังสร้างบทและคำสั่ง • 0%")
+            .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true); active.get()?.cancel(); socialShortMenu() }.setCancelable(false).showDirector()
+        val started=android.os.SystemClock.elapsedRealtime()
+        val timer=object:Runnable { override fun run() {
+            if(!dialog.isShowing) return
+            dialog.setMessage("กำลังสร้างบทและคำสั่ง • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+            storyUiHandler.postDelayed(this,1000)
+        } }
+        storyUiHandler.post(timer)
+        Thread {
+            val result=runCatching {
+                val previous=socialShortDir.listFiles()?.mapNotNull { runCatching { JSONObject(File(it,"draft.json").readText()).optString("title") }.getOrNull() }.orEmpty()
+                val post=SocialIntelligence(this).generateShortSketch(topic,seconds,previous,{ stopped.get() },active)
+                check(!stopped.get())
+                socialShortSave(post)
+            }
+            runOnUiThread {
+                if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                result.onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "AI สร้างคลิปไม่สำเร็จ") { socialShortCreate(seconds,topic) } }
+            }
+        }.start()
+    }
+    private fun socialShortHistory(latest:Boolean) {
+        val posts=socialShortDir.listFiles()?.filter { it.isDirectory }?.mapNotNull { folder ->
+            runCatching { JSONObject(File(folder,"draft.json").readText()) }.getOrNull()
+        }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
+        if(posts.isEmpty()) return showMenuNotice("ยังไม่มีคลิปสั้น") { socialShortMenu() }
+        if(latest) socialShortShow(posts.first()) else choiceMenu("ประวัติคลิปสั้น",posts.map { it.optString("title")+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
+    }
+    private fun socialShortShow(post:JSONObject) {
+        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
+            listOf("ตรวจบทและคำสั่งรายซีน","แคปชั่นและ HASHTAG","สร้างใหม่","ประวัติคลิปสั้น","รวมวิดีโอและส่งออก MP4","ผลงานส่งออก"),onCancel={ socialShortMenu() }) { n ->
+            when(n) {
+                0 -> socialShortScenes(post)
+                1 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
+                2 -> socialShortCreate(post.optInt("seconds"),post.optString("topic"))
+                3 -> socialShortHistory(false)
+                4 -> socialShortExport(post)
+                else -> socialShortExports(post)
+            }
+        }
+    }
+    private fun socialShortScenes(post:JSONObject) {
+        val scenes=post.getJSONArray("scenes")
+        choiceMenu("คำสั่งรายซีน",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n -> socialShortScene(post,n) }
+    }
+    private fun socialShortScene(post:JSONObject,index:Int) {
+        val scene=post.getJSONArray("scenes").getJSONObject(index)
+        choiceMenu("SC%02d • 8 วินาที".format(index+1),listOf("ตรวจบทซีน","คำสั่งสร้างภาพ","ส่งภาพ MASTER ไป ChatGPT","คำสั่ง Flow","นำเข้าภาพรายซีน","นำเข้า MP4 รายซีน"),onCancel={ socialShortScenes(post) }) { n ->
+            when(n) {
+                0 -> socialShortPrompt(scene.getString("action")) { socialShortScene(post,index) }
+                1 -> socialShortPrompt(scene.getString("image_prompt")) { socialShortScene(post,index) }
+                2 -> runCatching {
+                    val id=UUID.fromString(post.getString("id")).toString()
+                    val name=post.getString("referenceFile")
+                    require(name in listOf("MASTER.jpg","MASTER.png","MASTER.webp"))
+                    val file=File(File(socialShortDir,id),name)
+                    val hash=post.getString("referenceSha256")
+                    require(file.isFile && MasterLibrary.digest(file.readBytes())==hash) { "MASTER ไม่ตรงต้นฉบับ" }
+                    shareImageCommand(scene.getString("image_prompt"),listOf("PIA_MASTER" to file),lockedMasterDigests=mapOf("PIA_MASTER" to hash))
+                }.onFailure { showMenuNotice(it.message ?: "ส่งภาพไม่ได้") { socialShortScene(post,index) } }
+                3 -> socialShortPrompt(scene.getString("flow_prompt")) { socialShortScene(post,index) }
+                4 -> socialShortImport(post,index,"image")
+                else -> socialShortImport(post,index,"video")
+            }
+        }
+    }
+    private fun socialShortFolder(post:JSONObject):File = File(socialShortDir,UUID.fromString(post.getString("id")).toString())
+    private fun socialShortMedia(post:JSONObject,index:Int,kind:String):File {
+        require(index in 0 until post.getJSONArray("scenes").length())
+        require(kind=="image" || kind=="video")
+        return File(socialShortFolder(post),"SC%02d.%s".format(index+1,if(kind=="image") "img" else "mp4"))
+    }
+    private val socialShortMediaPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pending=prefs.getString("social_short_media_pending",null)
+        prefs.edit().remove("social_short_media_pending").commit()
+        if(uri!=null && pending!=null) {
+            runCatching {
+                val request=JSONObject(pending)
+                val folder=File(socialShortDir,UUID.fromString(request.getString("id")).toString())
+                val post=JSONObject(File(folder,"draft.json").readText())
+                val index=request.getInt("index")
+                val kind=request.getString("kind")
+                val target=socialShortMedia(post,index,kind)
+                AlertDialog.Builder(this).setTitle("ตรวจไฟล์ก่อนนำเข้า").setMessage(displayName(uri)+" → SC"+(index+1)+" • "+kind)
+                    .setPositiveButton("นำเข้า") { _,_ ->
+                        val progress=AlertDialog.Builder(this).setMessage("กำลังตรวจและบันทึกไฟล์…").setCancelable(false).showDirector()
+                        Thread {
+                            val result=runCatching {
+                                val temp=File.createTempFile("media-",".pending",folder)
+                                try {
+                                    contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                                    require(temp.length()>0) { "ไฟล์ว่าง" }
+                                    if(kind=="image") {
+                                        val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                                        android.graphics.BitmapFactory.decodeFile(temp.path,bounds)
+                                        require(bounds.outWidth>0 && bounds.outHeight>0) { "อ่านภาพไม่ได้" }
+                                    } else {
+                                        val info=EpisodeMedia.inspect(temp)
+                                        require(info.durationMs>=8000) { "คลิปต้องยาวอย่างน้อย 8 วินาที" }
+                                    }
+                                    if(target.exists()) archiveVersion(target,folder,"SC"+(index+1),kind)
+                                    check(temp.renameTo(target)) { "บันทึกไฟล์ไม่ได้" }
+                                } finally { temp.delete() }
+                            }
+                            runOnUiThread { if(!isFinishing && !isDestroyed) { progress.dismiss(); result.onSuccess { socialShortScene(post,index) }.onFailure { showMenuNotice(it.message ?: "นำเข้าไม่สำเร็จ") { socialShortScene(post,index) } } } }
+                        }.start()
+                    }.setNegativeButton("ย้อนกลับ") { _,_ -> socialShortScene(post,index) }.showNavigationDirector { socialShortScene(post,index) }
+            }.onFailure { notice(it.message ?: "เปิดงานคลิปไม่ได้") }
+        }
+    }
+    private fun socialShortImport(post:JSONObject,index:Int,kind:String) {
+        prefs.edit().putString("social_short_media_pending",JSONObject().put("id",post.getString("id")).put("index",index).put("kind",kind).toString()).commit()
+        socialShortMediaPicker.launch(arrayOf(if(kind=="image") "image/*" else "video/mp4"))
+    }
+    private fun socialShortExport(post:JSONObject) {
+        if(EpisodeRenderService.running) return showMenuNotice("มีงานรวมวิดีโอกำลังทำอยู่") { socialShortShow(post) }
+        runCatching {
+            val count=post.getJSONArray("scenes").length()
+            require(post.getInt("seconds")==count*8)
+            val clips=JSONArray()
+            val hashes=JSONArray()
+            for(i in 0 until count) {
+                val file=socialShortMedia(post,i,"video")
+                require(file.isFile) { "ยังไม่มี MP4 ซีน "+(i+1) }
+                clips.put(file.path)
+                hashes.put(EpisodeMedia.digest(file))
+            }
+            val job=File(socialShortFolder(post),"exports/"+System.currentTimeMillis()+"_"+UUID.randomUUID())
+            check(job.mkdirs())
+            val spec=JSONObject().put("short_social",true).put("clips",clips).put("short_hashes",hashes)
+                .put("duration_ms",post.getInt("seconds")*1000L).put("fps",30).put("bitrate",8000000)
+                .put("fingerprint",job.name).put("filename","DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4")
+            File(job,"spec.json").writeText(spec.toString())
+            androidx.core.content.ContextCompat.startForegroundService(this,Intent(this,EpisodeRenderService::class.java).putExtra("job",job.path))
+            showMenuNotice("เริ่มรวมคลิปแล้ว • ดูความคืบหน้าในผลงานส่งออก") { socialShortShow(post) }
+        }.onFailure { showMenuNotice(it.message ?: "รวมคลิปไม่ได้") { socialShortShow(post) } }
+    }
+    private fun socialShortExports(post:JSONObject) {
+        val jobs=File(socialShortFolder(post),"exports").listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }.orEmpty()
+        if(jobs.isEmpty()) return showMenuNotice("ยังไม่มีผลงานส่งออก") { socialShortShow(post) }
+        choiceMenu("ผลงานส่งออก",jobs.map { readMovieState(it).optString("message","รอเริ่มงาน")+" • "+readMovieState(it).optInt("progress")+"%" },onCancel={ socialShortShow(post) }) { i ->
+            val job=jobs[i]
+            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showMenuNotice(readMovieState(job).optString("message")) { socialShortExports(post) }
+            choiceMenu("คลิปที่รวมแล้ว",listOf("เปิดดู","บันทึก MP4"),onCancel={ socialShortExports(post) }) { n ->
+                if(n==0) playMediaFile(File(job,"output.mp4"),post.optString("title"))
+                else { prefs.edit().putString("movie_download_job",job.path).apply(); movieDownloadPicker.launch("DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4") }
+            }
+        }
+    }
+    private fun socialShortPrompt(command:String,back:()->Unit) {
+        AlertDialog.Builder(this).setMessage(command)
+            .setPositiveButton("คัดลอก") { _,_ -> copyCommand(command,false); back() }
+            .setNegativeButton("ย้อนกลับ") { _,_ -> back() }.showNavigationDirector { back() }
     }
     private fun socialPostMenu() {
         val categories = SocialPostContract.shareCategories

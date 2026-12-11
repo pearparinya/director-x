@@ -52,7 +52,16 @@ class EpisodeRenderService : Service() {
                     copy.put(dst.path)
                 }
                 val cover=if(spec.has("music")) File(job,"inputs/music") else File(job,"cover.png")
-                File(if(spec.has("music")) spec.getString("music") else spec.getString("cover")).copyTo(cover)
+                if(spec.optBoolean("short_social")) {
+                    val hashes=spec.getJSONArray("short_hashes")
+                    require(hashes.length()==copy.length())
+                    require(copy.length() in listOf(1,2,4) && spec.getLong("duration_ms")==copy.length()*8000L)
+                    for(i in 0 until copy.length()) {
+                        val clip=File(copy.getString(i))
+                        require(EpisodeMedia.digest(clip)==hashes.getString(i)) { "คลิปเปลี่ยนระหว่างเตรียมงาน" }
+                        require(EpisodeMedia.inspect(clip).durationMs>=8000) { "คลิปสั้นกว่า 8 วินาที" }
+                    }
+                } else File(if(spec.has("music")) spec.getString("music") else spec.getString("cover")).copyTo(cover)
                 if(spec.has("music")) for(i in 0 until copy.length()) {
                     require(EpisodeMedia.inspect(File(copy.getString(i))).durationMs >= spec.getJSONArray("trims").getLong(i)) { "คลิป SC${i+1} สั้นกว่าช่วงที่ต้องใช้" }
                 }
@@ -82,9 +91,13 @@ class EpisodeRenderService : Service() {
         try {
             val fps=spec.getInt("fps"); val bitrate=spec.getInt("bitrate")
             val effect=Presentation.createForWidthAndHeight(EpisodeRules.WIDTH,EpisodeRules.HEIGHT,if(spec.optBoolean("crop")) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)
-            val intro=EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(cover)).setImageDurationMs(3000).build()).setFrameRate(fps).setEffects(Effects(emptyList(),listOf(effect))).build()
+            val intro=if(spec.optBoolean("short_social")) null else EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(cover)).setImageDurationMs(3000).build()).setFrameRate(fps).setEffects(Effects(emptyList(),listOf(effect))).build()
             val lossless=spec.optBoolean("lossless")
-            val items=if(lossless) listOf(intro) else listOf(intro)+(0 until clips.length()).map { i -> EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(clips.getString(i))))).setEffects(Effects(emptyList(),listOf(effect))).build() }
+            val items=if(spec.optBoolean("short_social")) (0 until clips.length()).map { i ->
+                val trim=MediaItem.ClippingConfiguration.Builder().setEndPositionMs(8000).build()
+                val item=MediaItem.Builder().setUri(Uri.fromFile(File(clips.getString(i)))).setClippingConfiguration(trim).build()
+                EditedMediaItem.Builder(item).setEffects(Effects(emptyList(),listOf(effect))).build()
+            } else if(lossless) listOf(requireNotNull(intro)) else listOf(requireNotNull(intro))+(0 until clips.length()).map { i -> EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(clips.getString(i))))).setEffects(Effects(emptyList(),listOf(effect))).build() }
             val composition=if(spec.has("music")) {
                 val videoItems=(0 until clips.length()).map { i ->
                     val trim=MediaItem.ClippingConfiguration.Builder().setEndPositionMs(spec.getJSONArray("trims").getLong(i)).build()
