@@ -63,6 +63,28 @@ internal class SocialIntelligence(private val context:Context,
         val available=routes()
         SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
     }
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):JSONObject {
+        val route=route("writer")
+        requireReady(route,stopped)
+        val secret=key(route)
+        val client=debugClientFactory?.invoke(route,secret,stopped) ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+        active.set(client)
+        try {
+            if(stopped()) { client.cancel(); throw CancellationException() }
+            val answer=client.generate(SocialShortVideo.hybridPrompt(topic,seconds,previous),SocialShortVideo.hybridSchema())
+            if(stopped()) throw CancellationException()
+            require(previous.none { it.trim()==answer.optString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
+            return SocialShortVideo.fromHybrid(seconds,topic,answer).put("writerProvider",route.provider.id).put("writerModel",route.model)
+        } catch(e:StoryHttpFailure) {
+            if(e.status==429) {
+                val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(secret) else 0L)
+                val edit=prefs.edit().putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
+                if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
+                edit.apply()
+            }
+            throw e
+        } finally { active.compareAndSet(client,null) }
+    }
     fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
         requireReady(route,stopped)
         val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
