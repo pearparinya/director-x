@@ -6947,7 +6947,7 @@ $context"""
         val topics=ShortStoryIdeas.categories
         choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
             if(n==topics.size) socialShortHistory(false) else {
-                choiceMenu("เลือกความยาว",listOf("8 วินาที • 1 ซีน","16 วินาที • 2 ซีน","32 วินาที • 4 ซีน"),onCancel={ socialShortMenu() }) { t ->
+                choiceMenu("เลือกความยาว",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" },onCancel={ socialShortMenu() }) { t ->
                     socialShortCreate(SocialShortVideo.durations[t],topics[n])
                 }
             }
