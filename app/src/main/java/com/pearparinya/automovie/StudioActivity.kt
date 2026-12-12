@@ -7169,6 +7169,7 @@ $context"""
                 val file=File(File(socialShortDir,id),"draft.json")
                 require(file.isFile)
                 val updated=ShortFeedback.record(JSONObject(file.readText()),values,System.currentTimeMillis())
+                updated.put("viralStrategy",ShortViralStrategy.analyze(updated,socialShortDrafts().filter { it.optString("id")!=id }+updated))
                 GeminiStoryFiles.write(file,updated)
                 updated
             }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { fields.first().error=it.message ?: "ข้อมูลไม่ถูกต้อง" }
@@ -7188,6 +7189,7 @@ $context"""
                 val file=File(File(socialShortDir,UUID.fromString(post.getString("id")).toString()),"draft.json")
                 require(file.isFile)
                 val updated=JSONObject(file.readText()).put("trendReference",reference)
+                updated.put("viralStrategy",ShortViralStrategy.analyze(updated,socialShortDrafts().filter { it.optString("id")!=updated.optString("id") }+updated))
                 GeminiStoryFiles.write(file,updated)
                 updated
             }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { inputs.first().error=it.message ?: "ข้อมูลอ้างอิงไม่ถูกต้อง" }
