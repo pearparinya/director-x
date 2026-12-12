@@ -105,6 +105,13 @@ internal object ShortAudioDirector {
         }
         return Plan(cast,lines,effect,if(comedy) "light original comedy instrumental" else if(topic=="สยองขวัญ") "quiet suspense texture" else "subtle original instrumental",if(comedy) if("laugh" in all && role.isNotEmpty()) "character laughter" else "brief audience laughter" else "")
     }
+    /** Conservative phrase substitutions only; no arbitrary truncation. */
+    fun compactSpeech(text:String):String {
+        var result=text.trim()
+        val equivalents=listOf("ในตอนนี้" to "ตอนนี้","ในขณะนี้" to "ตอนนี้","ในวันนี้" to "วันนี้","เป็นอย่างมาก" to "มาก","ด้วยตัวของตัวเอง" to "ด้วยตัวเอง","เป็นครั้งแรก" to "ครั้งแรก","อีกครั้งหนึ่ง" to "อีกครั้ง","ในความเป็นจริง" to "จริง ๆ","ในที่สุดแล้ว" to "ในที่สุด","ผมอยากจะ" to "ผมอยาก","ฉันอยากจะ" to "ฉันอยาก")
+        equivalents.forEach { (long,short) -> result=result.replace(long,short) }
+        return result
+    }
     fun speechSeconds(text:String):Double = maxOf(0.45, text.count { it.isLetterOrDigit() } / 12.0 + 0.2)
     fun timeline(plan:Plan,range:IntRange):JSONArray {
         val result=JSONArray()
@@ -114,11 +121,12 @@ internal object ShortAudioDirector {
         }
         event("ambient",0.0,8.0,"ENV","natural location ambience","low",false)
         event("music",0.0,8.0,"MUSIC",plan.music+"; duck beneath speech","low",false)
-        val utterances=range.mapNotNull { beat -> plan.lines.getOrNull(beat)?.let { beat to it } }
+        var utterances=range.mapNotNull { beat -> plan.lines.getOrNull(beat)?.let { beat to it } }
         val speechLimit=if(range.last==3) 7.1 else 7.85
         val gap=0.12
-        val required=utterances.sumOf { speechSeconds(it.second.text) }+gap*maxOf(0,utterances.size-1)
-        require(required<=speechLimit) { "บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่" }
+        fun duration(lines:List<Pair<Int,Line>>)=lines.sumOf { speechSeconds(it.second.text) }+gap*maxOf(0,lines.size-1)
+        if(duration(utterances)>speechLimit) utterances=utterances.map { (beat,l) -> beat to l.copy(text=compactSpeech(l.text)) }
+        require(duration(utterances)<=speechLimit) { "บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่" }
         var cursor=0.0
         utterances.forEachIndexed { i,(beat,l) ->
             val remaining=utterances.drop(i).sumOf { speechSeconds(it.second.text) }+gap*(utterances.size-i-1)
