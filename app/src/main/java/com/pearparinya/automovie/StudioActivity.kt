@@ -1166,14 +1166,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val project = com.pearparinya.automovie.stand.StandProject(chosen, projectId)
                 val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
                 val key = "writing:" + project.channel.id + ":" + project.projectId
-                val modes = com.pearparinya.automovie.stand.StandWritingMode.values()
-                val selected = modes.indexOfFirst { it.name == settings.getString(key, null) }.coerceAtLeast(0)
-                AlertDialog.Builder(this).setTitle("โหมดเขียนบทสแตนด์")
-                    .setSingleChoiceItems(arrayOf("Kotlin", "AI + Kotlin"), selected) { dialog, modeIndex ->
-                        settings.edit().putString(key, modes[modeIndex].name).apply()
-                        dialog.dismiss()
-                        standOwnerMenu(project)
-                    }.setNegativeButton("กลับ", null).showNavigationDirector()
+                settings.edit().putString(key, com.pearparinya.automovie.stand.StandWritingMode.values().first { it != com.pearparinya.automovie.stand.StandWritingMode.KOTLIN }.name).apply()
+                standOwnerMenu(project)
         }
         if (channel != null) openChannel(channel)
         else AlertDialog.Builder(this).setTitle("หมวดหมู่สแตนด์")
@@ -1225,56 +1219,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val entries = com.pearparinya.automovie.stand.StandCatalog.all
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
-        val mode = com.pearparinya.automovie.stand.StandWritingMode.values().firstOrNull {
-            it.name == settings.getString("writing:" + project.channel.id + ":" + project.projectId, null)
-        } ?: com.pearparinya.automovie.stand.StandWritingMode.KOTLIN
         AlertDialog.Builder(this).setTitle(project.channel.title)
-            .setPositiveButton(if (mode == com.pearparinya.automovie.stand.StandWritingMode.KOTLIN) "สร้างบท Kotlin" else "สร้างบท AI + Kotlin") { _, _ ->
-                if (mode != com.pearparinya.automovie.stand.StandWritingMode.KOTLIN) {
-                    standAiEpisode(project, store)
-                } else {
-                    val types = com.pearparinya.automovie.stand.StandStoryType.values()
-                    AlertDialog.Builder(this).setTitle("ประเภทเรื่อง")
-                        .setItems(types.map { it.name }.toTypedArray()) { _, index ->
-                            chooseStandEpisodeLocation(project, store) { destination, travelReason ->
-                            val archive = com.pearparinya.automovie.stand.StandUniverseArchive(settings)
-                            val result = runCatching {
-                                val initial = store.load(project)
-                                val history = archive.migrateLegacy(project, initial)
-                                check(history.lastOrNull()?.arc == null) { "โครงการมีแผน AI อยู่แล้ว กรุณาใช้โหมดเดิม" }
-                                val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
-                                    priorVitals = history.lastOrNull()?.vitals.orEmpty(),
-                                    availableOwners = standAvailableHumanOwners(),
-                                    previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
-                                standHumanReferences(story.ownership.snapshot().values.toSet())
-                                Triple(initial, history, story)
-                            }
-                            val generated = result.getOrNull()
-                            if (generated == null) notice("สร้างบทไม่สำเร็จ: " + (result.exceptionOrNull()?.message ?: "ไม่ทราบสาเหตุ"))
-                            else {
-                                val (initial, history, story) = generated
-                                val draft = story.beats.joinToString("\n\n") { "ฉาก " + it.scene.number + ": " + it.narrative }
-                                AlertDialog.Builder(this).setTitle("EP " + (history.size + 1) + " • ตัวอย่างบทสแตนด์").setMessage(draft)
-                                    .setPositiveButton("บันทึก EP และคัดลอกบท") { _, _ ->
-                                        val saved = runCatching {
-                                            val current = store.load(project)
-                                            check(current.snapshot() == initial.snapshot())
-                                            archive.append(project, history, com.pearparinya.automovie.stand.StandPersistentEpisode(
-                                                history.size + 1, draft, story.ownership.snapshot(), story.vitals,
-                                                history.lastOrNull()?.relationships.orEmpty(), goals=history.lastOrNull()?.goals.orEmpty(),
-                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason))
-                                        }.getOrDefault(false)
-                                        if (saved) {
-                                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Stand story", draft))
-                                            standScenePromptMenu(story.ownership, story.beats, history.size + 1)
-                                        } else notice("ข้อมูลเจ้าของเปลี่ยนแปลง กรุณาสร้างบทใหม่")
-                                    }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
-                            }
-                            }
-                        }.setNegativeButton("กลับ", null).showNavigationDirector()
-                }
-            }
+            .setPositiveButton("สร้างบท API + Kotlin") { _, _ -> standAiEpisode(project, store) }
             .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
             .setItems((listOf("ลงทะเบียน COSTUME MASTER") + entries.map { it.id + " • " + it.name + " • " +
                 (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }).toTypedArray()) { _, index ->
@@ -7013,9 +6959,7 @@ $context"""
         choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
             if(n==topics.size) socialShortHistory(false) else {
                 choiceMenu("เลือกความยาว",listOf("8 วินาที • 1 ซีน","16 วินาที • 2 ซีน","32 วินาที • 4 ซีน"),onCancel={ socialShortMenu() }) { t ->
-                    choiceMenu("เลือกโหมดคลิปสั้น",listOf("Kotlin","AI + Kotlin"),onCancel={ socialShortMenu() }) { mode ->
-                        socialShortCreate(SocialShortVideo.durations[t],topics[n],mode==1)
-                    }
+                    socialShortCreate(SocialShortVideo.durations[t],topics[n])
                 }
             }
         }
@@ -7024,9 +6968,9 @@ $context"""
         runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrNull()
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
     private val socialShortBusy=java.util.concurrent.atomic.AtomicBoolean(false)
-    private fun socialShortCreate(seconds:Int,topic:String,hybrid:Boolean) {
+    private fun socialShortCreate(seconds:Int,topic:String) {
         if(!socialShortBusy.compareAndSet(false,true)) return
-        socialShortHybrid(seconds,topic,hybrid)
+        socialShortHybrid(seconds,topic)
     }
     private fun socialShortSave(post:JSONObject):JSONObject {
             val master=piaSelectedMaster()
@@ -7042,7 +6986,7 @@ $context"""
 
         return post
     }
-    private fun socialShortHybrid(seconds:Int,topic:String,hybrid:Boolean) {
+    private fun socialShortHybrid(seconds:Int,topic:String) {
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
@@ -7066,10 +7010,7 @@ $context"""
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
-                val post=if(!hybrid) {
-                    engine.set("Kotlin")
-                    SocialShortVideo.procedural(seconds,category,seed,history)
-                } else try {
+                val post=try {
                     engine.set("AI • กำลังประมวลผล")
                     val candidate=brain.generateShortSketch(category,seconds,history.map { it.optString("title") },{ stopped.get() },active)
                     SocialShortVideo.validate(candidate)
@@ -7080,8 +7021,7 @@ $context"""
                     candidate
                 } catch(e:Exception) {
                     if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
-                    engine.set("Kotlin • Fallback")
-                    SocialShortVideo.procedural(seconds,category,seed,history).put("fallback",true)
+                    throw IllegalStateException("API + Kotlin ไม่สำเร็จ • ตรวจ API หรือทดลองใหม่: "+(e.message ?: "ไม่ทราบสาเหตุ"),e)
                 }
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 done.set(2)
@@ -7535,7 +7475,7 @@ $context"""
         }.getOrDefault(false)
         if(!recoverableFinal && brain.routes().isEmpty()) {
             AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
-                .setPositiveButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
+                .setPositiveButton("ตั้งค่า API") { _,_ -> socialBrainMenu() }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
             return
         }
@@ -7603,7 +7543,6 @@ $context"""
                     val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
                     AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
                         .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
-                        .setNeutralButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
                         .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
                 }
             }
@@ -7948,7 +7887,7 @@ $context"""
     }
 
     private fun flowApiSettings() {
-        val enabled=prefs.getBoolean("flow_api_assist_enabled",false)
+        val enabled=true
         val eligible=StoryProvider.eligible(this)
         val configured=flowProviders()
         val preferred=prefs.getString("flow_api_primary","").orEmpty().ifBlank { "อัตโนมัติ" }
@@ -7961,7 +7900,7 @@ $context"""
             }.getOrDefault(false)
         }
         choiceMenu("🎥 ตั้งค่า API ปรับปรุง Flow AI",
-            listOf(if(enabled) "⚙️ Kotlin + API • เปิด" else "⚙️ Kotlin เดิม • เปิด",
+            listOf("⚙️ API + Kotlin • ล็อกถาวร",
                 "🔑 API หลัก: $preferred",
                 "🔁 API สำรอง: $fallback",
                 "🩺 คีย์ ${configured.size}/${eligible.size} • ยังไม่ทดสอบ",
@@ -7969,8 +7908,8 @@ $context"""
                 "🔧 จัดการ API Key")) { index ->
             when(index) {
                 0 -> {
-                    prefs.edit().putBoolean("flow_api_assist_enabled",!enabled).apply()
-                    notice(if(!enabled) "เปิด Kotlin + API แล้ว • ยืนยันก่อนเรียก API" else "ใช้ Kotlin เดิมแล้ว • ไม่ลบข้อมูล")
+                    prefs.edit().putBoolean("flow_api_assist_enabled",true).apply()
+                    notice("API + Kotlin เป็นโหมดเดียว • ไม่ลบข้อมูล")
                 }
                 1,2 -> {
                     val choices=listOf("อัตโนมัติ")+configured.map { it.label }
@@ -10621,8 +10560,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             }
             val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
-            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nKotlin สร้างบทในเครื่องโดยไม่ใช้ API • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("3","สร้างบท • Kotlin",Color.rgb(157,101,26))
+            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nAPI + Kotlin เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
+            stepHeader("3","สร้างบท • API + Kotlin",Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusableInTouchMode = true
@@ -10638,7 +10577,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 content.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท API + Kotlin")
                 .setView(content).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             val nativeActions = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as android.view.ViewGroup
@@ -11364,10 +11303,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         if(!image(s).isFile) { notice("สร้างภาพฉากใน Gemini / Flow แล้วนำเข้าภาพก่อน จากนั้นเทียบ MASTER และยืนยันภาพ"); return }
         if(!sceneFrameApproved(s) || FlowScenePrompt.issues(flowSpec(s)).isNotEmpty()) { compareScene(s); return }
         val code=runCatching { ShortFlowPrompt.build(flowSpec(s),"Slow gentle pan.") }.getOrElse { notice(it.message ?: "ตรวจคำสั่ง Flow"); return }
-        if(!prefs.getBoolean("flow_api_assist_enabled",false)) {
-            if(copy) copyCommand(code) else showFlowCode("Flow Kotlin • ต้นฉบับ",code,"${key(s)}_VIDEO.txt")
-            return
-        }
+        
         val enhanced=flowEnhancedCommand(s,code)
         val saved=enhanced!=code
         val record=runCatching { readProductionPrompt(flowApiFile(s)) }.getOrNull()
@@ -11379,8 +11315,8 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             stale -> "🟠 Flow AI: ต้นฉบับเปลี่ยน • ต้อง Gen ใหม่"
             else -> "⚪ Flow AI: ยังไม่ Gen"
         }
-        val options=if(saved) arrayOf("✨ ใช้ Prompt ใหม่ (AI)", "🔄 Gen ใหม่ด้วย API", "⚙️ ใช้ Kotlin เดิม")
-            else arrayOf("✨ สร้าง Prompt ใหม่ด้วย AI", "⚙️ ใช้ Kotlin เดิม")
+        val options=if(saved) arrayOf("✨ ใช้ Prompt ใหม่ (AI)", "🔄 Gen ใหม่ด้วย API")
+            else arrayOf("✨ สร้าง Prompt ใหม่ด้วย AI")
         AlertDialog.Builder(this).setTitle("🎥 Flow • ${key(s)}")
             .setMessage("$status\n✓ Kotlin พร้อมใช้งาน • เลือกวิธี")
             .setItems(options) { _,choice ->
@@ -11394,10 +11330,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                             .setMessage("ปรับปรุงเฉพาะฉากนี้ • อาจใช้โควตา API\nไม่แก้ไขบทหรือ MASTER")
                             .setPositiveButton("เริ่ม Gen") { _,_ -> flowApiEnhance(s,code,copy) }
                             .setNegativeButton("ยกเลิก",null).showNavigationDirector()
-                    else -> {
-                        if(copy) copyCommand(code)
-                        else showFlowCode("Flow Kotlin • ต้นฉบับ",code,"${key(s)}_VIDEO.txt")
-                    }
+                    else -> Unit
                 }
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
