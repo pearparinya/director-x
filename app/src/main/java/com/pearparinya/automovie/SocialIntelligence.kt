@@ -30,7 +30,7 @@ internal class SocialIntelligence(private val context:Context,
     }
     fun modelChoice(role:String)=prefs.getString("model_"+role,"").orEmpty()
     fun chooseModel(role:String,model:String) { require(role in listOf("writer","reviewer")); require(model.isBlank() || routes().any { it.model==model }); prefs.edit().putString("model_"+role,model).apply() }
-    fun status():String = "Hybrid • Kotlin + Multi-AI\nGemini: ตั้งค่าแล้ว "+configuredSlots().size+"/5 (ยังไม่ยืนยันโควตา)\nผู้สร้าง: "+selection("writer")+" • ผู้ตรวจ: "+selection("reviewer")
+    fun status():String = "HYBRID • Multi-AI\nGemini: ตั้งค่าแล้ว "+configuredSlots().size+"/5 (ยังไม่ยืนยันโควตา)\nผู้สร้าง: "+selection("writer")+" • ผู้ตรวจ: "+selection("reviewer")
     private fun key(route:Route)=if(route.slot>0) GeminiSettings(context,route.provider,route.slot-1).key() else route.provider.key(context)
     private fun blocked(route:Route):Boolean {
         val until=prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)
@@ -587,7 +587,7 @@ internal class SocialPostJob(private val file:java.io.File) {
 
 internal enum class SocialJobState(val label:String) {
     PLANNED("วางแผน"), WRITER_RUNNING("กำลังสร้างเนื้อหา"), WRITER_COMPLETED("บันทึกผลผู้สร้าง"),
-    KOTLIN_VALIDATED("ตรวจรูปแบบด้วย Kotlin"), REPAIR_REQUIRED("กำลังแก้แคปชั่น"),
+    KOTLIN_VALIDATED("ตรวจรูปแบบและความถูกต้อง"), REPAIR_REQUIRED("กำลังแก้แคปชั่น"),
     REPAIR_COMPLETED("บันทึกผลแก้ไข"), REVIEWER_RUNNING("กำลังตรวจความหมาย"),
     REVIEWER_COMPLETED("บันทึกผลผู้ตรวจ"), FINAL_RESULT_READY("ผลสุดท้ายพร้อม"),
     POST_SAVED("บันทึกโพสต์แล้ว"), COMPLETED("สำเร็จ"), RECOVERY_REQUIRED("ต้องกู้คืน"), CANCELLED("ยกเลิก")
