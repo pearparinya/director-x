@@ -64,9 +64,10 @@ internal object MiniStoryProgress {
         val label=when(raw.lowercase()) {
             "" -> "AI"
             "cerebras" -> "API อัตโนมัติ"
+            "kotlin" -> "งานเดิม (ไม่ใช้ API)"
             else -> raw.replaceFirstChar { it.uppercaseChar() }
         }
-        return if(status?.optBoolean("hybrid")==true) "AI Hybrid • $label" else label
+        return if(raw.equals("kotlin",true)) label else if(status?.optBoolean("hybrid")==true) "HYBRID • $label" else label
     }
     fun stage(status: JSONObject?,alive: Boolean): String = when {
         status==null -> "พร้อมเขียนบท"
