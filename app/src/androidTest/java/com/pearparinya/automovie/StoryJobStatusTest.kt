@@ -790,7 +790,7 @@ class StoryJobStatusTest {
             assertTrue(StoryProvider.eligible(context).isEmpty())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
                 val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
-                click("สร้างเรื่องอัจฉริยะ")
+                click("สร้างเรื่องอัจฉริยะ",scroll=true)
                 click(ChannelCatalog.channel)
                 click(category.menuLabel)
                 click(ChannelCatalog.shortTopics(category.id).first())
