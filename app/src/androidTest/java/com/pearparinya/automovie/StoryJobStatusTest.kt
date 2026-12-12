@@ -350,7 +350,7 @@ class StoryJobStatusTest {
         val automation=ins.uiAutomation
         fun open(label:String) {
             var clicked=false
-            repeat(35) {
+            repeat(60) {
                 ins.waitForIdleSync()
                 ins.runOnMainSync {
                     fun find(view:android.view.View):android.view.View? {
@@ -369,7 +369,7 @@ class StoryJobStatusTest {
                             if(parent is android.widget.ScrollView) {
                                 val rect=android.graphics.Rect(0,0,row.width,row.height)
                                 parent.offsetDescendantRectToMyCoords(row,rect)
-                                parent.scrollTo(0,(rect.top+parent.scrollY-parent.height/3).coerceAtLeast(0))
+                                parent.scrollTo(0,(rect.top-parent.height/3).coerceAtLeast(0))
                             }
                             parent=parent.parent
                         }
