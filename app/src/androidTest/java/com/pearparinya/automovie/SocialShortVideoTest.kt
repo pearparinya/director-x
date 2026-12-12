@@ -46,12 +46,15 @@ class SocialShortVideoTest {
             assertEquals(seconds/8,scenes.length())
             for(i in 0 until scenes.length()) {
                 val scene=scenes.getJSONObject(i)
+                assertEquals(8,scene.getInt("duration_seconds"))
+                if(i>0) assertEquals(scenes.getJSONObject(i-1).getString("end_state"),scene.getString("start_state"))
                 assertTrue(scene.getString("image_prompt").contains("village shop"))
                 assertTrue(scene.getString("flow_prompt").contains("blue polo shirt"))
             }
         }
         answer.remove("start4")
         assertTrue(runCatching { SocialShortVideo.fromHybrid(32,"ตลก",answer) }.isFailure)
-        assertTrue(runCatching { SocialShortVideo.create(24,"ตลก",0) }.isFailure)
+        assertTrue(runCatching { SocialShortVideo.create(25,"ตลก",0) }.isFailure)
+        assertTrue(runCatching { SocialShortVideo.fromHybrid(25,"ตลก",answer.put("start4","start state 4")) }.isFailure)
     }
 }
