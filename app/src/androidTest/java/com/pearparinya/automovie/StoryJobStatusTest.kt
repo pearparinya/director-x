@@ -803,7 +803,7 @@ class StoryJobStatusTest {
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
                     instrumentation.waitForIdleSync()
                     val nodes=instrumentation.uiAutomation.rootInActiveWindow
-                        ?.findAccessibilityNodeInfosByText("Intelligent Hybrid ต้องมี API").orEmpty()
+                        ?.findAccessibilityNodeInfosByText("HYBRID ต้องมี API").orEmpty()
                     if(nodes.any { it.isVisibleToUser }) { blocked=true; break }
                     Thread.sleep(100)
                 }
