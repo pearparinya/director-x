@@ -136,17 +136,19 @@ internal object SocialShortVideo {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         val properties=JSONObject()
         fields.forEach { properties.put(it,string) }
-        return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
+        val audioFields=listOf("support","speech1","speech2","speech3","speech4")
+        audioFields.forEach { properties.put(it,string) }
+        return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields+audioFields))
     }
     fun hybridPrompt(topic:String,seconds:Int,previous:List<String>):String =
         "Create an original safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
-        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Include concise Thai dialogue or narration when appropriate, distinct supporting characters and timed audio directions. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
+        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         fields.forEach { require(answer.optString(it).isNotBlank() && answer.optString(it).length<=1500) { "ข้อมูล AI ไม่ครบ: "+it } }
         val sketch=Sketch(answer.getString("title"),answer.getString("location"),answer.getString("outfit"),(1..4).map { answer.getString("beat"+it) },answer.getString("caption"))
-        return build(seconds,topic,sketch,(1..4).map { answer.getString("start"+it) },"Hybrid")
+        return build(seconds,topic,sketch,(1..4).map { answer.getString("start"+it) },"Hybrid",answer)
     }
     fun create(seconds:Int,topic:String,seed:Int):JSONObject {
         require(seconds in durations)
@@ -159,11 +161,12 @@ internal object SocialShortVideo {
         }
         return build(seconds,topic,sketch,starts,"Kotlin")
     }
-    private fun build(seconds:Int,topic:String,sketch:Sketch,starts:List<String>,engine:String):JSONObject {
+    private fun build(seconds:Int,topic:String,sketch:Sketch,starts:List<String>,engine:String,answer:JSONObject?=null):JSONObject {
         require(seconds in durations)
         val groups=when(seconds) { 8 -> listOf(0..3); 16 -> listOf(0..1,2..3); else -> (0..3).map { it..it } }
         val scenes=JSONArray()
-        val audioPlan=ShortAudioDirector.plan(sketch.title,topic,sketch.caption,sketch.beats)
+        val baseAudio=ShortAudioDirector.plan(sketch.title,topic,sketch.caption,sketch.beats)
+        val audioPlan=if(answer!=null && answer.has("speech1")) ShortAudioDirector.fromHybrid(baseAudio,answer) else baseAudio
         groups.forEachIndexed { index, range ->
             val first=range.first
             val action=range.joinToString("; then ") { sketch.beats[it] }
