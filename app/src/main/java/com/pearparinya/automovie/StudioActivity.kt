@@ -7107,7 +7107,23 @@ $context"""
             when(n) {
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
-                    val report=(0 until scenes.length()).joinToString("\n\n") { i -> "SC%02d • 8 วินาที\n".format(i+1)+scenes.getJSONObject(i).optString("action") }
+                    val report="ตัวละคร: "+post.optString("cast","นายเปีย บ้านคลองขุด") +"\n\n"+(0 until scenes.length()).joinToString("\n\n") { i ->
+                        val scene=scenes.getJSONObject(i)
+                        val audio=scene.optJSONArray("audio_timeline")
+                        val audioText=if(audio==null) "งานเดิม: ไม่มีข้อมูลเสียง" else (0 until audio.length()).joinToString("\n") { j ->
+                            val e=audio.getJSONObject(j)
+                            val kind=when(e.optString("type")) {
+                                "dialogue" -> "บทพูด"
+                                "narration" -> "เสียงบรรยาย"
+                                "laughter" -> "เสียงหัวเราะ"
+                                "effect" -> "เสียงเอฟเฟกต์"
+                                "music" -> "ดนตรี"
+                                else -> "บรรยากาศ"
+                            }
+                            "%.2f–%.2f วิ".format(java.util.Locale.ROOT,e.optDouble("start"),e.optDouble("end"))+" • "+kind+" • "+e.optString("speaker")+": "+e.optString("text")
+                        }
+                        "SC%02d • 8 วินาที\n".format(i+1)+scene.optString("action")+"\n\nAUDIO TIMELINE\n"+audioText
+                    }
                     val quality=post.optJSONObject("quality")
                     val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
                         val criteria=quality.getJSONObject("criteria")
