@@ -60,7 +60,12 @@ internal object ShortViralStrategy {
             "ข้อมูลผลตอบรับที่บันทึกจริง "+count+" คลิป • แชร์ "+String.format(java.util.Locale.ROOT,"%.2f%%",strategy.optDouble("observedShareRate")*100)+" • ถูกใจ "+String.format(java.util.Locale.ROOT,"%.2f%%",strategy.optDouble("observedLikeRate")*100)
         } else "ข้อมูลผลตอบรับคลิปประเภทและความยาวเดียวกันยังไม่เพียงพอ ("+count+" คลิป)"
         val metrics=strategy.optJSONObject("observedMetrics")
-        val metricText=if(metrics==null) "" else ShortFeedback.keys.filter { metrics.has(it) }.joinToString("\n") { key -> key+": "+metrics.optString(key)+" ("+metrics.optInt(key+"SampleCount")+" คลิป)" }
+        val metricText=if(metrics==null) "" else ShortFeedback.keys.filter { metrics.has(it) }.joinToString("\n") { key ->
+            val label=ShortFeedback.labels[ShortFeedback.keys.indexOf(key)]
+            val mean=if(key in listOf("averageViewDurationSeconds","completionRate")) "" else
+                " • เฉลี่ย "+metrics.optString(key+"Mean","–")
+            label+" "+metrics.optString(key)+mean+" ("+metrics.optInt(key+"SampleCount")+" คลิป)"
+        }
         val advice=strategy.optJSONArray("editorialAdvice")
         return "กลยุทธ์คลิปสั้น V2\n"+strategy.optString("trendAdvice")+"\n"+audience+"\n"+metricText+"\n"+(if(advice==null) "" else (0 until advice.length()).joinToString("\n") { "• "+advice.getString(it) })+"\nไม่ใช่การพยากรณ์ยอดวิว"
     }

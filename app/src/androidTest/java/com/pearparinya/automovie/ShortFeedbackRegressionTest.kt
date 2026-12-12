@@ -145,4 +145,18 @@ class ShortFeedbackRegressionTest {
         rows.forEachIndexed { index,post -> post.put("createdAt",index+1) }
         assertNotEquals(topics[5],ShortStoryIdeas.resolveWithFeedback(auto,1,rows,8))
     }
+
+    @Test fun formNumbersKeepTheirPrecisionAndReportTheirOwnSampleSizes() {
+        for(input in listOf("1.1","9007199254740990.5","1e-400","Infinity","NaN","-1","")) {
+            assertTrue(input,runCatching { ShortFeedback.parse("views",input) }.isFailure)
+        }
+        assertEquals(0.25,ShortFeedback.parse("completionRate","0.25"),0.0)
+        assertTrue(runCatching { ShortFeedback.parse("completionRate","1.00000000000000001") }.isFailure)
+        val a=row("a",basic+("views" to 42.0)).put("topic","test").put("seconds",8)
+        val b=row("b",basic).put("topic","test").put("seconds",8)
+        val report=ShortViralStrategy.report(ShortViralStrategy.analyze(a,listOf(a,b)))
+        assertTrue(report.contains("ยอดวิว 42"))
+        assertTrue(report.lines().single { it.startsWith("ยอดวิว ") }.contains("(1 คลิป)"))
+        assertTrue(report.lines().single { it.startsWith("ยอดเข้าถึง ") }.contains("(2 คลิป)"))
+    }
 }

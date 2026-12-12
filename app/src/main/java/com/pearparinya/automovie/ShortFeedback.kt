@@ -5,11 +5,25 @@ import org.json.JSONObject
 /** Manually transcribed platform measurements; missing values remain absent. */
 internal object ShortFeedback {
     val keys=listOf("reach","shares","likes","comments","views","followers","revenueBaht","watchTimeSeconds","averageViewDurationSeconds","completionRate","rewatches")
+    val labels=listOf("ยอดเข้าถึง","ยอดแชร์","ยอดถูกใจ","ความคิดเห็น","ยอดวิว","ผู้ติดตามใหม่","รายได้ (บาท)","เวลารับชมรวม (วินาที)","เวลารับชมเฉลี่ย (วินาที)","อัตราดูจบ (0–1)","จำนวนดูซ้ำ")
     private val counts = setOf("reach","shares","likes","comments","views","followers","rewatches")
     fun valid(key:String, value:Double):Boolean =
         key in keys && value.isFinite() && value>=0 &&
         (key!="completionRate" || value<=1) &&
         (key !in counts || (value<=9007199254740991.0 && value%1.0==0.0))
+
+    fun parse(key:String,text:String):Double {
+        val number=text.trim().toBigDecimalOrNull() ?: error("กรุณากรอกตัวเลข")
+        val value=number.toDouble()
+        require(valid(key,value) && number.compareTo(java.math.BigDecimal.valueOf(value))==0) {
+            when(key) {
+                "completionRate" -> "กรอกอัตราส่วนตั้งแต่ 0 ถึง 1"
+                in counts -> "กรอกจำนวนเต็มตั้งแต่ 0 ถึง 9007199254740991"
+                else -> "กรอกค่าตั้งแต่ 0 โดยตรวจหน่วยและความละเอียดของตัวเลข"
+            }
+        }
+        return value
+    }
 
     fun measurement(e:JSONObject,key:String):Double? =
         (e.opt(key) as? Number)?.toDouble()?.takeIf { valid(key,it) }

@@ -7109,7 +7109,7 @@ $context"""
             JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
         }
         choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
-            listOf("ตรวจสอบบทคลิปสั้น","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่","บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortMenu() }) { n ->
+            listOf("ตรวจสอบบทคลิปสั้นและผลตอบรับ","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
@@ -7136,27 +7136,37 @@ $context"""
                         "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายคำและกลุ่มความหมายสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
                     }
                     val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
-                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n\n"+strategyText) { socialShortShow(post) }
+                    val details=report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n\n"+strategyText
+                    AlertDialog.Builder(this).setMessage(details)
+                        .setPositiveButton("คัดลอก") { _,_ -> copyCommand(details,false); socialShortShow(post) }
+                        .setNeutralButton("ผลตอบรับและกระแส") { _,_ ->
+                            choiceMenu("ข้อมูลของคลิป",listOf("บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortShow(post) }) {
+                                if(it==0) editShortFeedback(post) else editShortTrend(post)
+                            }
+                        }
+                        .setNegativeButton("ย้อนกลับ",null).showNavigationDirector { socialShortShow(post) }
                 }
                 1 -> socialShortScenes(post,"image")
                 2 -> socialShortScenes(post,"flow")
                 3 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
                 4 -> socialShortHistory(false)
-                6 -> editShortFeedback(post)
-                7 -> editShortTrend(post)
                 else -> socialShortMenu()
             }
         }
     }
     private fun editShortFeedback(post:JSONObject) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
-        val labels=listOf("ยอดเข้าถึง","ยอดแชร์","ยอดถูกใจ","ความคิดเห็น","ยอดวิว","ผู้ติดตามใหม่","รายได้ (บาท)","เวลารับชมรวม (วินาที)","เวลารับชมเฉลี่ย (วินาที)","อัตราดูจบ (0–1)","จำนวนดูซ้ำ")
+        val labels=ShortFeedback.labels
         val previous=post.optJSONObject("engagement")
         val fields=ShortFeedback.keys.mapIndexed { i,key ->
             panel.addView(TextView(this).apply { text=labels[i]+if(i<3) " (จำเป็น)" else " (ไม่บังคับ)" })
             EditText(this).apply {
                 inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                if(previous?.has(key)==true) setText(previous.optString(key))
+                contentDescription=labels[i]
+                if(previous!=null && !previous.isNull(key)) {
+                    val old=previous.optString(key)
+                    setText(old.toBigDecimalOrNull()?.let { if(it.scale() in -310..340) it.toPlainString() else old } ?: old)
+                }
                 panel.addView(this)
             }
         }
@@ -7167,8 +7177,20 @@ $context"""
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             runCatching {
                 val values=ShortFeedback.keys.mapIndexedNotNull { i,key ->
-                    fields[i].text.toString().trim().takeIf { it.isNotEmpty() }?.let { key to (it.toDoubleOrNull() ?: error("ตัวเลขไม่ถูกต้อง")) }
+                    val input=fields[i].text.toString().trim()
+                    if(input.isEmpty() && i>=3) return@mapIndexedNotNull null
+                    val value=runCatching { ShortFeedback.parse(key,input) }.getOrElse {
+                        fields[i].requestFocus()
+                        fields[i].error=it.message
+                        return@setOnClickListener
+                    }
+                    key to value
                 }.toMap()
+                if(values["reach"]==0.0 && (values["shares"]!=0.0 || values["likes"]!=0.0)) {
+                    fields.first().requestFocus()
+                    fields.first().error="ยอดเข้าถึงต้องมากกว่า 0 เมื่อมีการแชร์หรือถูกใจ"
+                    return@setOnClickListener
+                }
                 val id=UUID.fromString(post.getString("id")).toString()
                 val file=File(File(socialShortDir,id),"draft.json")
                 require(file.isFile)
