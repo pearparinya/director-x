@@ -360,7 +360,7 @@ class FlowProductionPackTest {
             ActivityScenario.launch(StudioActivity::class.java).use {
                 tap("โปรเจกต์ของฉัน")
                 tap("ส่งภาพไป ChatGPT")
-                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
+                awaitControl("HYBRID • อัตโนมัติ", false)
                 assertTrue(prefs.getBoolean("image_api_assist_$id",false))
                 tap("ดูคำสั่งภาพ • ตรวจอย่างเดียว")
                 awaitControl("EP.12 • ตอน 12", false)
@@ -401,7 +401,7 @@ class FlowProductionPackTest {
                 tap("ย้อนกลับ")
                 tap("โปรเจกต์ของฉัน")
                 tap("คำสั่ง Flow")
-                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
+                awaitControl("HYBRID • อัตโนมัติ", false)
                 assertTrue(prefs.getBoolean("flow_dashboard_mode_$id",false))
                 tap("📄 ดูคำสั่ง Flow สร้างวิดีโอ")
                 tap("EP.1")
