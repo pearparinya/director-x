@@ -4852,7 +4852,7 @@ $context"""
                 return
             }
             runCatching { file.readText(Charsets.UTF_8) }
-                .onSuccess { content -> showFlowScenes("Kotlin • EP.$ep", content, file.name) }
+                .onSuccess { content -> showFlowScenes("งานเดิม (ไม่ใช้ API) • EP.$ep", content, file.name) }
                 .onFailure { notice("เปิดคำสั่งไม่ได้: ${it.message}") }
         }
         fun moreTools() {
@@ -4892,8 +4892,8 @@ $context"""
         val completedFlowScenes=allFlowScenes.filter { verifiedFlowAi(it) }
         val flowAiProgress=PromptMenuStatus.flow(completedFlowScenes.size, allFlowScenes.size, flowAiBatchRunning && flowBatchProject==project.name, if(flowBatchProject==project.name) flowFailures else 0)
         fun viewKotlin() {
-            if (episodeNumbers.isEmpty()) notice("ยังไม่มีตอนสำหรับคำสั่ง Kotlin")
-            else choiceMenu("📋 คำสั่ง Kotlin • เลือกตอน", episodeNumbers.map { ep ->
+            if (episodeNumbers.isEmpty()) notice("ยังไม่มีตอนสำหรับคำสั่งงานเดิม")
+            else choiceMenu("📋 คำสั่งงานเดิม (ไม่ใช้ API) • เลือกตอน", episodeNumbers.map { ep ->
                 val episode=(0 until eps.length()).map { eps.getJSONObject(it) }.first { it.optInt("ep")==ep }
                 val episodeTitle=episode.optString("title").trim().ifBlank { "ยังไม่ระบุชื่อตอน" }
                 "EP.$ep • $episodeTitle\n" + if (ep in readyEpisodes) "พร้อมใช้งาน" else "ยังไม่มีคำสั่ง"
@@ -5983,7 +5983,7 @@ $context"""
             background = backdrop(Color.rgb(29,35,77), Color.rgb(24,31,66), Color.rgb(95,74,147))
         }
         val heading = TextView(this).apply {
-            text = "📋 คำสั่ง Kotlin"
+            text = "📋 คำสั่งงานเดิม (ไม่ใช้ API)"
             textSize = DirectorUiMetrics.MENU; setTypeface(null, Typeface.BOLD); setTextColor(gold)
             setPadding(dp(6), 0, dp(6), dp(5))
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -7098,7 +7098,7 @@ $context"""
             android.widget.Toast.makeText(this,"ปรับข้อมูลล่าสุดไม่ได้ กำลังแสดงฉบับที่อ่านได้",android.widget.Toast.LENGTH_LONG).show()
             JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
         }
-        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
+        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+(if(post.optString("engine").equals("Kotlin",true)) "งานเดิม (ไม่ใช้ API)" else if(post.optString("engine").equals("Hybrid",true)) "HYBRID" else "ไม่ระบุระบบ"),
             listOf("ตรวจสอบบทคลิปสั้นและผลตอบรับ","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่","รวมวิดีโอ MP4","ผลงานส่งออก"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
@@ -7537,12 +7537,12 @@ $context"""
             text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
             setPadding(0,dp(8),0,dp(8))
         }
-        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • Hybrid",20f,gold))
+        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • HYBRID",20f,gold))
         panel.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate=true
             indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
         },LinearLayout.LayoutParams(dp(48),dp(48)))
-        val stage=statusLabel("Kotlin กำลังวางแผน",16f,Color.WHITE)
+        val stage=statusLabel("HYBRID กำลังวางแผน",16f,Color.WHITE)
         panel.addView(stage)
         val elapsed=statusLabel("0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
@@ -7993,7 +7993,7 @@ $context"""
     private fun openFlowAiSceneDirect(scene: JSONObject) {
         val original=runCatching {
             ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
-        }.getOrElse { notice("สร้างคำสั่ง Kotlin ไม่สำเร็จ: ${it.message}"); return }
+        }.getOrElse { notice("เตรียมโครงสร้างคำสั่งไม่สำเร็จ: ${it.message}"); return }
         val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
         val valid=validFlowPrompt(record, promptHash(original), key(scene))
         val provider=if(valid) record?.optString("api_provider").orEmpty() else ""
@@ -8047,7 +8047,7 @@ $context"""
             runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
         }
         val validIndices=scenes.indices.filter { originals[it]!=null }
-        if(validIndices.isEmpty()) { notice("ไม่สามารถสร้างคำสั่ง Kotlin ของฉากได้"); return }
+        if(validIndices.isEmpty()) { notice("ไม่สามารถเตรียมโครงสร้างคำสั่งของฉากได้"); return }
         val pending=validIndices.filter { index ->
             val scene=scenes[index]
             val original=originals[index]!!
@@ -10006,7 +10006,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.minHeight=dp(52)
             }
             stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • AI เขียนบท และ Kotlin ตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • HYBRID เขียนบทและตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
@@ -10170,7 +10170,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 persistWorkflowDraft()
                                 automaticEquipmentUnresolved=false
                                 persistWorkflowDraft()
-                                castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
+                                castSummary.text="✓ ระบบเลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
                                 castSummary.setBackgroundColor(Color.rgb(19,112,72))
                                 if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
                                     automaticEquipmentUnresolved=true
@@ -10181,10 +10181,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             } else {
                                 castProposalPending=true
                                 persistWorkflowDraft()
-                                castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
+                                castSummary.text="ระบบเสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
-                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
+                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
@@ -10284,7 +10284,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
             }
             val startAutomatic=Button(this).apply {
-                text="✨ กดครั้งเดียว • Kotlin เริ่มก่อน แล้วสร้างบท"
+                text="✨ กดครั้งเดียว • HYBRID เตรียมข้อมูลและสร้างบท"
                 colorAction(this,Color.rgb(18,139,89))
                 setOnClickListener {
                     if(autoRunning) { notice("กำลังทำงานอยู่ • กรุณารอ"); return@setOnClickListener }
@@ -10381,10 +10381,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 automaticEquipmentUnresolved=false
                                 autoRunning=false
                                 persistWorkflowDraft()
-                                propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
+                                propSummary.text="ระบบเลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
                                 automaticCreate?.invoke()
                             } else {
-                                propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
+                                propSummary.text="ระบบเสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
                                 chooseProps.performClick()
                             }
                             return@setOnClickListener
@@ -10592,7 +10592,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             for(i in referenceControlsStart until panel.childCount) {
                 panel.getChildAt(i).let { it.visibility=android.view.View.GONE; advancedControls.add(it) }
             }
-            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
+            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
             panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nHYBRID เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
             stepHeader("3","สร้างบท • HYBRID",Color.rgb(157,101,26))
@@ -10714,7 +10714,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
                         require(!autoRunning) { "AI กำลังเลือกตัวละครและอุปกรณ์ • กรุณารอหรือยกเลิก" }
-                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย Kotlin หรือเลือกจาก MASTER ก่อนสร้างบท" }
+                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครอัตโนมัติ หรือเลือกจาก MASTER ก่อนสร้างบท" }
                         require(!automaticEquipmentUnresolved) { "การเลือกอุปกรณ์อัตโนมัติยังไม่เสร็จหรือจับคู่ไม่ได้ • ลองใหม่หรือเลือกอุปกรณ์ด้วยตนเอง" }
                         val allCatalog=storyCastingCatalog()
                         val catalog=CastingSelection.filter(allCatalog,selectedActors)
@@ -11352,7 +11352,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         val options=if(saved) arrayOf("✨ ใช้ Prompt ใหม่ (AI)", "🔄 Gen ใหม่ด้วย API")
             else arrayOf("✨ สร้าง Prompt ใหม่ด้วย AI")
         AlertDialog.Builder(this).setTitle("🎥 Flow • ${key(s)}")
-            .setMessage("$status\n✓ Kotlin พร้อมใช้งาน • เลือกวิธี")
+            .setMessage("$status\nตรวจโครงสร้างแล้ว • ใช้ HYBRID")
             .setItems(options) { _,choice ->
                 when {
                     saved && choice==0 -> {
