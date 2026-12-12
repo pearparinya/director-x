@@ -30,11 +30,19 @@ internal object ShortStoryIdeas {
         if(topic!=categories.last()) return resolve(topic,seed)
         val measured=IntelligenceAdaptiveLearning.latestPosts(posts).filter(IntelligenceAdaptiveLearning::validMeasurement)
         val eligible=measured.groupBy { it.optString("topic") }.filterKeys { it in categories.dropLast(1) }
-            .mapValues { SocialEngagementLearning.summary(it.value) }
-            .filterValues { IntelligenceAdaptiveLearning.eligibleTheme(it.count,it.reach) }
+            .filterValues { rows -> SocialEngagementLearning.summary(rows).let { IntelligenceAdaptiveLearning.eligibleTheme(it.count,it.reach) } }
         // Keep exploration even when a measured category has a higher observed share rate.
         if(eligible.isEmpty() || Math.floorMod(seed,3)==0) return resolve(topic,seed)
-        return eligible.entries.sortedWith(compareByDescending<Map.Entry<String,SocialEngagementLearning.Summary>> { it.value.shareRate ?: 0.0 }.thenBy { it.key }).first().key
+        return eligible.entries.sortedWith(compareByDescending<Map.Entry<String,List<org.json.JSONObject>>> { observedScore(it.value) }.thenBy { it.key }).first().key
+    }
+    /** Ranking of measured results, not a prediction. Missing optional measures do not become zero observations. */
+    fun observedScore(rows:List<org.json.JSONObject>):Double {
+        val valid=IntelligenceAdaptiveLearning.latestPosts(rows).filter(IntelligenceAdaptiveLearning::validMeasurement)
+        val summary=SocialEngagementLearning.summary(valid)
+        val reach=summary.reach
+        if(reach<=0) return 0.0
+        // Shares remain the primary signal; likes are a secondary signal.
+        return 0.8*(summary.shareRate ?: 0.0).coerceIn(0.0,1.0)+0.2*(summary.likeRate ?: 0.0).coerceIn(0.0,1.0)
     }
     fun candidate(topic:String,seed:Int):Pair<SocialShortVideo.Sketch,List<String>> {
         val n=Math.floorMod(seed,81)
