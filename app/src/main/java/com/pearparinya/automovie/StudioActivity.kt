@@ -7059,7 +7059,8 @@ $context"""
             val result=runCatching {
                 val history=socialShortDrafts()
                 val seed=kotlin.random.Random.nextInt()
-                val category=ShortStoryIdeas.resolveWithFeedback(topic,seed,history+SocialPostContract.read(socialHistory))
+                val feedback=history+SocialPostContract.read(socialHistory)
+                val category=ShortStoryIdeas.resolveWithFeedback(topic,seed,feedback)
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
@@ -7084,6 +7085,7 @@ $context"""
                 done.set(3)
                 phase.set("บันทึกงานและ MASTER")
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
+                post.put("viralStrategy",ShortViralStrategy.analyze(post,feedback))
                 socialShortSave(post).also { done.set(4) }
             }
             socialShortBusy.set(false)
@@ -7129,7 +7131,8 @@ $context"""
                         val criteria=quality.getJSONObject("criteria")
                         "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายคำและกลุ่มความหมายสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
                     }
-                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText) { socialShortShow(post) }
+                    val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
+                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n\n"+strategyText) { socialShortShow(post) }
                 }
                 1 -> socialShortScenes(post,"image")
                 2 -> socialShortScenes(post,"flow")
