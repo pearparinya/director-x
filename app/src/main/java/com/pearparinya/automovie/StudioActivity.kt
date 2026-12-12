@@ -7105,7 +7105,7 @@ $context"""
     }
     private fun socialShortShow(post:JSONObject) {
         choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
-            listOf("ตรวจสอบบทคลิปสั้น","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่"),onCancel={ socialShortMenu() }) { n ->
+            listOf("ตรวจสอบบทคลิปสั้น","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่","บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
@@ -7138,8 +7138,59 @@ $context"""
                 2 -> socialShortScenes(post,"flow")
                 3 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
                 4 -> socialShortHistory(false)
+                6 -> editShortFeedback(post)
+                7 -> editShortTrend(post)
                 else -> socialShortMenu()
             }
+        }
+    }
+    private fun editShortFeedback(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val labels=listOf("ยอดเข้าถึง","ยอดแชร์","ยอดถูกใจ","ความคิดเห็น","ยอดวิว","ผู้ติดตามใหม่","รายได้ (บาท)","เวลารับชมรวม (วินาที)","เวลารับชมเฉลี่ย (วินาที)","อัตราดูจบ (0–1)","จำนวนดูซ้ำ")
+        val previous=post.optJSONObject("engagement")
+        val fields=ShortFeedback.keys.mapIndexed { i,key ->
+            panel.addView(TextView(this).apply { text=labels[i]+if(i<3) " (จำเป็น)" else " (ไม่บังคับ)" })
+            EditText(this).apply {
+                inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                if(previous?.has(key)==true) setText(previous.optString(key))
+                panel.addView(this)
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("บันทึกผลตอบรับคลิปจริง")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
+            .showNavigationDirector { socialShortShow(post) }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val values=ShortFeedback.keys.mapIndexedNotNull { i,key ->
+                    fields[i].text.toString().trim().takeIf { it.isNotEmpty() }?.let { key to (it.toDoubleOrNull() ?: error("ตัวเลขไม่ถูกต้อง")) }
+                }.toMap()
+                val id=UUID.fromString(post.getString("id")).toString()
+                val file=File(File(socialShortDir,id),"draft.json")
+                require(file.isFile)
+                val updated=ShortFeedback.record(JSONObject(file.readText()),values,System.currentTimeMillis())
+                GeminiStoryFiles.write(file,updated)
+                updated
+            }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { fields.first().error=it.message ?: "ข้อมูลไม่ถูกต้อง" }
+        }
+    }
+    private fun editShortTrend(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val inputs=listOf("URL HTTPS ของแหล่งข้อมูล","วันที่ข้อมูล YYYY-MM-DD","สรุปสิ่งที่พบจริง").map { label ->
+            EditText(this).apply { hint=label; panel.addView(this) }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("แนบแหล่งอ้างอิงกระแส (ตรวจเอง)")
+            .setView(panel).setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
+            .showNavigationDirector { socialShortShow(post) }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val reference=ShortFeedback.trendReference(inputs[0].text.toString(),inputs[1].text.toString(),inputs[2].text.toString(),System.currentTimeMillis())
+                val file=File(File(socialShortDir,UUID.fromString(post.getString("id")).toString()),"draft.json")
+                require(file.isFile)
+                val updated=JSONObject(file.readText()).put("trendReference",reference)
+                GeminiStoryFiles.write(file,updated)
+                updated
+            }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { inputs.first().error=it.message ?: "ข้อมูลอ้างอิงไม่ถูกต้อง" }
         }
     }
     private fun socialShortScenes(post:JSONObject,kind:String) {
