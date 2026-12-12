@@ -7031,6 +7031,7 @@ $context"""
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
                 val previous=history.map { it.optString("title") }.toMutableList()
+                val apiBudget=SocialIntelligence.ShortApiBudget()
                 var repair=""
                 var accepted:JSONObject?=null
                 for(attempt in 1..3) {
@@ -7038,7 +7039,7 @@ $context"""
                     round.set(attempt)
                     phase.set(if(attempt==1) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
                     val candidate=try {
-                        brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair) { engine.set(it) }
+                        brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair,apiBudget) { engine.set(it) }
                     } catch(e:IllegalArgumentException) {
                         if(stopped.get()) throw java.util.concurrent.CancellationException()
                         repair="โครงสร้างไม่ผ่าน: "+(e.message ?: "ข้อมูลไม่ครบ")
