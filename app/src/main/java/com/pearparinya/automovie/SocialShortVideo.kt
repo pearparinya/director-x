@@ -6,7 +6,7 @@ import java.util.UUID
 
 /** Independent short-form social drafts; never modifies a drama project. */
 internal object SocialShortVideo {
-    val durations=listOf(8,16,32)
+    val durations=listOf(8,16,24,32)
     data class Sketch(val title:String,val location:String,val outfit:String,val beats:List<String>,val caption:String)
     private val sketches=listOf(
         Sketch("หลบฝนผิดที่","a village shop with a leaking wooden awning during rain","light blue polo shirt, dark trousers",listOf("runs from the rain toward the shop entrance","stops under the awning and relaxes","notices a drip landing on his hair","looks up at the leak and smiles wryly"),"หลบฝนทั้งที ดันได้อาบน้ำฟรี"),
@@ -168,7 +168,7 @@ internal object SocialShortVideo {
     }
     private fun build(seconds:Int,topic:String,sketch:Sketch,starts:List<String>,engine:String,answer:JSONObject?=null):JSONObject {
         require(seconds in durations)
-        val groups=when(seconds) { 8 -> listOf(0..3); 16 -> listOf(0..1,2..3); else -> (0..3).map { it..it } }
+        val groups=when(seconds) { 8 -> listOf(0..3); 16 -> listOf(0..1,2..3); 24 -> listOf(0..0,1..2,3..3); else -> (0..3).map { it..it } }
         val scenes=JSONArray()
         val direction=ShortStoryDirection.choose(topic,sketch.title,sketch.beats)
         val baseAudio=ShortAudioDirector.plan(sketch.title,topic,sketch.caption,sketch.beats)
