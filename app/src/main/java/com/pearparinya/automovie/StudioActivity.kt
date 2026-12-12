@@ -189,7 +189,7 @@ class StudioActivity : AppCompatActivity() {
         if(!pendingStoryWindowActive || isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
+        val live=progressLine(panel,14f).apply { text="HYBRID • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
             .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
@@ -1220,7 +1220,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val entries = com.pearparinya.automovie.stand.StandCatalog.all
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
         AlertDialog.Builder(this).setTitle(project.channel.title)
-            .setPositiveButton("สร้างบท API + Kotlin") { _, _ -> standAiEpisode(project, store) }
+            .setPositiveButton("สร้างบท HYBRID") { _, _ -> standAiEpisode(project, store) }
             .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
             .setItems((listOf("ลงทะเบียน COSTUME MASTER") + entries.map { it.id + " • " + it.name + " • " +
                 (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }).toTypedArray()) { _, index ->
@@ -1534,12 +1534,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val types = com.pearparinya.automovie.stand.StandStoryType.values()
-        AlertDialog.Builder(this).setTitle("AI + Kotlin • เลือกประเภทเรื่อง")
+        AlertDialog.Builder(this).setTitle("HYBRID • เลือกประเภทเรื่อง")
             .setItems(types.map { it.name }.toTypedArray()) { _, index ->
                 chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                 val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
                 val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
-                val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท AI + Kotlin")
+                val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท HYBRID")
                     .setNegativeButton("หยุด", null).showNavigationDirector()
                 progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
                 Thread {
@@ -4932,8 +4932,8 @@ $context"""
         fun current(): Boolean = !isFinishing && !isDestroyed && project.name == openedProject && plan === story
         if (!current()) return
         val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.2f
-        var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
-        if(hybridOnly) prefs.edit().putBoolean(modeKey,true).apply()
+        val useAi=true
+        prefs.edit().putBoolean(modeKey,true).apply()
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -4948,19 +4948,7 @@ $context"""
         }
         line(title,if(compact) 20f else 24f,gold).setTypeface(null,Typeface.BOLD)
         line("เรื่อง: "+story.optString("title").ifBlank { "ไม่ระบุชื่อ" }+"\nหมวด: "+category,15f,ice)
-        line(if(hybridOnly) "Intelligent Hybrid • อัตโนมัติ" else "⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
-        val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
-        fun modeCard(label: String, top: Int, bottom: Int): android.widget.RadioButton =
-            android.widget.RadioButton(this).apply {
-                id=android.view.View.generateViewId(); text=label; contentDescription="เลือกโหมด "+label.substringBefore("\n"); textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(ice)
-                buttonTintList=ColorStateList.valueOf(ice)
-                background=backdrop(top,bottom,cyan)
-                setPadding(dp(12),dp(8),dp(12),dp(8))
-                group.addView(this,android.widget.RadioGroup.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
-            }
-        val kotlinMode=modeCard("Kotlin\nสร้างคำสั่งรวดเร็ว ไม่ใช้ API",Color.rgb(0,111,173),Color.rgb(8,54,105))
-        val aiMode=modeCard("AI + Kotlin\nใช้ AI ปรับปรุงคำสั่ง",Color.rgb(114,46,171),Color.rgb(51,24,96))
-        if(!hybridOnly) panel.addView(group)
+        line("HYBRID • อัตโนมัติ",18f,gold).setTypeface(null,Typeface.BOLD)
         val status=line("",if(compact) 15f else 17f,Color.rgb(143,231,180)).apply { tag = "production_prompt_status" }
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=1
@@ -4975,15 +4963,9 @@ $context"""
             val label=when { total<=0 -> "ไม่มีรายการให้ประมวลผล"; running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
             val color=when { total<=0 -> Color.LTGRAY; running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
             status.setTextColor(color)
-            status.text="สถานะคำสั่ง ("+(if(useAi) "AI + Kotlin" else "Kotlin")+")\n"+label+" $count/$total รายการ"
+            status.text="สถานะคำสั่ง (HYBRID)\n"+label+" $count/$total รายการ"
             progress.max=total.coerceAtLeast(1); progress.progress=count.coerceIn(0,total.coerceAtLeast(0))
             progress.progressTintList=ColorStateList.valueOf(color)
-        }
-        group.check(if(useAi) aiMode.id else kotlinMode.id)
-        group.setOnCheckedChangeListener { _, checked ->
-            useAi=hybridOnly || checked==aiMode.id
-            prefs.edit().putBoolean(modeKey,useAi).apply()
-            refreshStatus()
         }
         val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { tag = "production_prompt_scroll"; isFillViewport = true; addView(panel) }).create()
         fun action(label: String, top: Int, bottom: Int, work: () -> Unit) {
@@ -6191,7 +6173,7 @@ $context"""
             setPadding(dp(12), dp(12), dp(12), dp(6))
             background = backdrop(Color.rgb(29,35,77), Color.rgb(24,31,66), Color.rgb(95,74,147))
         }
-        val mode = if(prefs.getBoolean("image_api_assist_${project.name}",false)) "AI + Kotlin" else "Kotlin"
+        val mode = "HYBRID"
         val files = task.references.count { masterFor(it).isFile }
         val heading = TextView(this).apply {
             text = "คำสั่งสร้างภาพ • $mode"
@@ -6894,7 +6876,7 @@ $context"""
                 { if(aiPromptRunning) "เรียกแล้ว $aiApiAttempts/$aiApiTotal • "+aiPromptApi else if(aiApiError.isNotBlank()) aiApiError else "งาน API ล่าสุด • "+aiPromptApi }
             )
             addLiveDiagnosticBar(
-                { "🌈 Kotlin • ตรวจสอบ Prompt" },
+                { "🌈 HYBRID • ตรวจสอบ Prompt" },
                 { val gate=imagePromptGate(current); gate.verified to gate.total },
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
@@ -6992,7 +6974,7 @@ $context"""
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
         val done=java.util.concurrent.atomic.AtomicInteger(0)
         val engine=java.util.concurrent.atomic.AtomicReference("กำลังเลือก")
-        val dialog=AlertDialog.Builder(this).setTitle("SMART AUTO • คลิปสั้น").setMessage("กำลังเริ่มงาน")
+        val dialog=AlertDialog.Builder(this).setTitle("HYBRID • คลิปสั้น").setMessage("กำลังเริ่มงาน")
             .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true); active.get()?.cancel(); socialShortMenu() }.setCancelable(false).showDirector()
         val started=android.os.SystemClock.elapsedRealtime()
         val timer=object:Runnable { override fun run() {
@@ -7017,11 +6999,11 @@ $context"""
                     SocialShortVideo.assess(candidate,history)
                     val quality=candidate.getJSONObject("quality")
                     require(quality.getDouble("maxActionTokenSimilarity")<0.6 && quality.getBoolean("targetMet")) { "บทไม่ผ่านเกณฑ์คุณภาพหรือคล้ายประวัติ" }
-                    engine.set(candidate.optString("writerProvider")+" • "+candidate.optString("writerModel")+" + Kotlin")
+                    engine.set("HYBRID • "+candidate.optString("writerProvider")+" • "+candidate.optString("writerModel"))
                     candidate
                 } catch(e:Exception) {
                     if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
-                    throw IllegalStateException("API + Kotlin ไม่สำเร็จ • ตรวจ API หรือทดลองใหม่: "+(e.message ?: "ไม่ทราบสาเหตุ"),e)
+                    throw IllegalStateException("HYBRID ไม่สำเร็จ • ตรวจ API หรือทดลองใหม่: "+(e.message ?: "ไม่ทราบสาเหตุ"),e)
                 }
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 done.set(2)
@@ -7548,15 +7530,6 @@ $context"""
             }
         }.start()
     }
-    private fun runSocialOfflineRecovery(topic:String,size:Int) {
-        runCatching {
-            SocialPostContract.dimensions(size)
-            val post=SocialPostContract.offlineRecovery(topic,SocialPostContract.read(socialHistory))
-                .put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
-            persistNewSocialPost(post)
-            post
-        }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
-    }
     private fun showSocialPost(source: JSONObject) {
         val post=JSONObject(source.toString())
         val fingerprint=SocialPostContract.contentFingerprint(post)
@@ -7887,7 +7860,6 @@ $context"""
     }
 
     private fun flowApiSettings() {
-        val enabled=true
         val eligible=StoryProvider.eligible(this)
         val configured=flowProviders()
         val preferred=prefs.getString("flow_api_primary","").orEmpty().ifBlank { "อัตโนมัติ" }
@@ -7900,7 +7872,7 @@ $context"""
             }.getOrDefault(false)
         }
         choiceMenu("🎥 ตั้งค่า API ปรับปรุง Flow AI",
-            listOf("⚙️ API + Kotlin • ล็อกถาวร",
+            listOf("⚙️ HYBRID • ล็อกถาวร",
                 "🔑 API หลัก: $preferred",
                 "🔁 API สำรอง: $fallback",
                 "🩺 คีย์ ${configured.size}/${eligible.size} • ยังไม่ทดสอบ",
@@ -7909,7 +7881,7 @@ $context"""
             when(index) {
                 0 -> {
                     prefs.edit().putBoolean("flow_api_assist_enabled",true).apply()
-                    notice("API + Kotlin เป็นโหมดเดียว • ไม่ลบข้อมูล")
+                    notice("HYBRID เป็นโหมดเดียว • ไม่ลบข้อมูล")
                 }
                 1,2 -> {
                     val choices=listOf("อัตโนมัติ")+configured.map { it.label }
@@ -7962,8 +7934,8 @@ $context"""
         val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
         val valid=validFlowPrompt(record, promptHash(original), key(scene))
         val provider=if(valid) record?.optString("api_provider").orEmpty() else ""
-        val current=if(valid) flowEnhancedCommand(scene,original) else original
-        val label=if(valid) "AI • $provider" else "Kotlin • AI ยังไม่ Gen"
+        val current=if(valid) flowEnhancedCommand(scene,original) else "ยังไม่มีคำสั่ง HYBRID ที่ผ่าน API • กรุณา Gen ก่อน"
+        val label=if(valid) "HYBRID • $provider" else "HYBRID • ยังไม่ผ่าน API"
         val preview=TextView(this).apply {
             text=current
             textSize=DirectorUiMetrics.DESCRIPTION
@@ -7980,9 +7952,9 @@ $context"""
         AlertDialog.Builder(this)
             .setTitle("🎥 ${key(scene)} • $label")
             .setMessage(if(valid) "คำสั่ง AI ที่บันทึกและตรวจสอบต้นฉบับแล้ว • คัดลอกไป Flow ได้" else
-                "กำลังแสดงโค้ด Kotlin ต้นฉบับ • หากต้องการคำสั่ง AI ให้กด Gen AI")
+                "ต้อง Gen ผ่าน API ก่อนจึงจะคัดลอกคำสั่ง HYBRID ได้")
             .setView(scroll)
-            .setPositiveButton("📋 คัดลอกโค้ด") { _,_ -> copyCommand(current) }
+            .setPositiveButton(if(valid) "📋 คัดลอกโค้ด" else "ปิด") { _,_ -> if(valid) copyCommand(current) }
             .setNeutralButton(if(valid) "🔄 Gen AI ใหม่" else "✨ Gen AI") { _,_ ->
                 AlertDialog.Builder(this).setTitle("ยืนยันการเรียก API Flow")
                     .setMessage("ปรับปรุงคำสั่งฉากนี้ด้วย API อาจใช้โควตาหรือมีค่าบริการ\\nไม่เปลี่ยน MASTER เสื้อผ้า บทพูด หรือการกระทำ")
@@ -8132,7 +8104,7 @@ $context"""
 
     private fun flowApiEnhance(scene: JSONObject, original: String, copy: Boolean) {
         val providers=orderedFlowProviders()
-        if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • ใช้ Kotlin เดิมได้"); return }
+        if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • กรุณาตั้งค่า API ก่อนใช้ HYBRID"); return }
         val batchFolder=project
         val batchStory=plan
         val context=ProductionBatchContext(batchFolder,batchStory,batchStory?.toString())
@@ -8166,7 +8138,7 @@ $context"""
                 if(!current()) {
                     notice("ข้อมูลฉากเปลี่ยน • ไม่บันทึกผล API")
                 } else if(addition.isBlank()) {
-                    notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nKotlin เดิมยังใช้งานได้")
+                    notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nกรุณาตรวจ API แล้วลองใหม่ • ไม่สร้างผลลัพธ์ทดแทน")
                 } else {
                     val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
                     runCatching {
@@ -8373,7 +8345,7 @@ $context"""
         if(spec?.optBoolean("kotlin_story")==true) { put("provider","kotlin"); put("hybrid",false) }
     }
     private fun geminiStatusText(status: JSONObject?,details: Boolean=false,folder: File=project): String {
-        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "Kotlin • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
+        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "HYBRID • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
         val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
         val outline=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/outline.json")) }.getOrNull()
         val saved=runCatching { GeminiStoryFiles.read(File(folder,"story.json")) }.getOrNull()
@@ -10560,8 +10532,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             }
             val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
-            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nAPI + Kotlin เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("3","สร้างบท • API + Kotlin",Color.rgb(157,101,26))
+            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nHYBRID เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
+            stepHeader("3","สร้างบท • HYBRID",Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusableInTouchMode = true
@@ -10577,7 +10549,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 content.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท API + Kotlin")
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท HYBRID")
                 .setView(content).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             val nativeActions = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as android.view.ViewGroup
@@ -10733,7 +10705,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
                         val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        require(storyProviders.isNotEmpty()) { "Intelligent Hybrid ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
+                        require(storyProviders.isNotEmpty()) { "HYBRID ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->
