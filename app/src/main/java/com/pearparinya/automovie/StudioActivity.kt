@@ -578,7 +578,7 @@ class StudioActivity : AppCompatActivity() {
             backRestored = true
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (!isFinishing && !isDestroyed) {
-                    if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+                    if (parentMenu != null) parentMenu.invoke() else onCancel?.invoke()
                 }
             }
         }
