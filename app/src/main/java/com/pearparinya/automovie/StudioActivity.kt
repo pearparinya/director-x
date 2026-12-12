@@ -6784,7 +6784,7 @@ $context"""
                 },LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(4) })
             },LinearLayout.LayoutParams(0,-2,1f))
             addView(TextView(this@StudioActivity).apply { text="›"; textSize=DirectorUiMetrics.CHEVRON; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
-            setOnClickListener { socialContentMenu() }
+            setOnClickListener { socialContentMenu(true) }
         },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
@@ -6995,8 +6995,8 @@ $context"""
             { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
     }
-    private fun socialContentMenu() {
-        choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด")) { i ->
+    private fun socialContentMenu(fromSeo:Boolean=false) {
+        choiceMenu(if(fromSeo) "SMART SOCIAL SEO" else "สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด")) { i ->
             when(i) {
                 0 -> { val story=plan; if(story==null) showMenuNotice("ยังไม่มีบท") { socialContentMenu() } else postDetails(story) }
                 1 -> socialPostMenu()
@@ -7301,6 +7301,7 @@ $context"""
                 val index=request.getInt("index")
                 val kind=request.getString("kind")
                 val target=socialShortMedia(post,index,kind)
+                val back:()->Unit={ if(kind=="image") socialShortScene(post,index) else socialShortScenes(post,"flow") }
                 AlertDialog.Builder(this).setTitle("ตรวจไฟล์ก่อนนำเข้า").setMessage(displayName(uri)+" → SC"+(index+1)+" • "+kind)
                     .setPositiveButton("นำเข้า") { _,_ ->
                         val progress=AlertDialog.Builder(this).setMessage("กำลังตรวจและบันทึกไฟล์…").setCancelable(false).showDirector()
@@ -7322,9 +7323,9 @@ $context"""
                                     check(temp.renameTo(target)) { "บันทึกไฟล์ไม่ได้" }
                                 } finally { temp.delete() }
                             }
-                            runOnUiThread { if(!isFinishing && !isDestroyed) { progress.dismiss(); result.onSuccess { socialShortScene(post,index) }.onFailure { showMenuNotice(it.message ?: "นำเข้าไม่สำเร็จ") { socialShortScene(post,index) } } } }
+                            runOnUiThread { if(!isFinishing && !isDestroyed) { progress.dismiss(); result.onSuccess { back() }.onFailure { showMenuNotice(it.message ?: "นำเข้าไม่สำเร็จ") { back() } } } }
                         }.start()
-                    }.setNegativeButton("ย้อนกลับ") { _,_ -> socialShortScene(post,index) }.showNavigationDirector { socialShortScene(post,index) }
+                    }.setNegativeButton("ย้อนกลับ") { _,_ -> back() }.showNavigationDirector { back() }
             }.onFailure { notice(it.message ?: "เปิดงานคลิปไม่ได้") }
         }
     }
