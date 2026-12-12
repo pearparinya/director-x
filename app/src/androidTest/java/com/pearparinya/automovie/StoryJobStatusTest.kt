@@ -794,7 +794,7 @@ class StoryJobStatusTest {
                 click(ChannelCatalog.channel)
                 click(category.menuLabel)
                 click(ChannelCatalog.shortTopics(category.id).first())
-                click("คลิปสั้น")
+                click("คลิปยาว")
                 click("แนะนำเริ่มต้น")
                 click("กดครั้งเดียว",scroll=true)
                 // Without an eligible provider, Hybrid must preserve the draft, not silently create a Kotlin story.
