@@ -105,7 +105,8 @@ class SocialPostContractTest {
         }
         val value=post()
         assertTrue(SocialPostContract.engineLabel(value).contains("ไม่ทราบ"))
-        assertTrue(SocialPostContract.engineLabel(value.put("engine","Kotlin")).contains("Kotlin"))
+        assertEquals("งานเดิม • ไม่ใช้ API",SocialPostContract.engineLabel(value.put("engine","Kotlin")))
+        assertEquals("Kotlin",value.getString("engine"))
         assertTrue(SocialPostContract.engineLabel(value.put("engine","AI")).contains("AI"))
     }
     private fun alternatives(vararg rows:JSONObject)=JSONObject().put("candidates",org.json.JSONArray(rows.toList()))
@@ -168,7 +169,7 @@ class SocialPostContractTest {
         assertEquals("Hybrid",result.getString("engine"))
         assertEquals(1,result.getInt("creativeCalls"))
         assertTrue(result.getBoolean("qualityValidated"))
-        assertTrue(SocialPostContract.engineLabel(result).contains("Hybrid"))
+        assertEquals("สร้างด้วย HYBRID",SocialPostContract.engineLabel(result))
     }
     @Test fun hybridCustomTopicAndFailureNeverSilentlyFallback() {
         var calls=0
