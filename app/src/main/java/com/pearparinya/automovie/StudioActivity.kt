@@ -6945,7 +6945,7 @@ $context"""
     private val socialShortDir get()=File(filesDir,"social_short_v1").apply { mkdirs() }
     private fun socialShortMenu() {
         val topics=ShortStoryIdeas.categories
-        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
+        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("คลังคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
             if(n==topics.size) socialShortHistory(false) else {
                 choiceMenu("เลือกความยาว",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" },onCancel={ socialShortMenu() }) { t ->
                     socialShortCreate(SocialShortVideo.durations[t],topics[n])
@@ -6961,8 +6961,16 @@ $context"""
         if(!socialShortBusy.compareAndSet(false,true)) return
         socialShortHybrid(seconds,topic)
     }
-    private fun socialShortSave(post:JSONObject):JSONObject {
-            val master=piaSelectedMaster()
+    private fun socialShortSave(post:JSONObject, original:JSONObject?=null):JSONObject {
+            val master=if(original==null) piaSelectedMaster() else {
+                val folder=socialShortFolder(original).canonicalFile
+                val name=original.getString("referenceFile")
+                val saved=File(folder,name).canonicalFile
+                require(saved.parentFile==folder && saved.isFile) { "ไม่พบ MASTER ต้นฉบับ" }
+                require(MasterLibrary.digest(saved.readBytes())==original.getString("referenceSha256")) { "MASTER ต้นฉบับไม่ตรงกับข้อมูลที่บันทึก" }
+                post.put("recoveryOf",original.getString("id"))
+                saved
+            }
             val hash=MasterLibrary.digest(master.readBytes())
             val id=post.getString("id")
             val folder=File(socialShortDir,id)
@@ -6975,7 +6983,7 @@ $context"""
 
         return post
     }
-    private fun socialShortHybrid(seconds:Int,topic:String) {
+    private fun socialShortHybrid(seconds:Int,topic:String,original:JSONObject?=null) {
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
@@ -7007,7 +7015,7 @@ $context"""
             backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
             setOnClickListener {
                 stopped.set(true); active.getAndSet(null)?.cancel()
-                dialog.dismiss(); socialShortMenu()
+                dialog.dismiss(); if(original==null) socialShortMenu() else socialShortShow(original)
             }
         },LinearLayout.LayoutParams(-1,-2))
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7026,13 +7034,13 @@ $context"""
                 val history=socialShortDrafts()
                 val seed=kotlin.random.Random.nextInt()
                 val feedback=history
-                val category=ShortStoryIdeas.resolveWithFeedback(topic,seed,feedback,seconds)
+                val category=if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,seed,feedback,seconds) else topic
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
                 val previous=history.map { it.optString("title") }.toMutableList()
                 val apiBudget=SocialIntelligence.ShortApiBudget()
-                var repair=""
+                var repair=if(original==null) "" else "Revise this existing story, preserving its title, core plot, cast and continuity. Original title: "+original.optString("title")+"; original scenes: "+original.getJSONArray("scenes").toString()
                 var accepted:JSONObject?=null
                 for(attempt in 1..3) {
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
@@ -7049,7 +7057,7 @@ $context"""
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     try {
                         SocialShortVideo.validate(candidate)
-                        SocialShortVideo.assess(candidate,history)
+                        SocialShortVideo.assess(candidate,if(original==null) history else history.filterNot { it.optString("id")==original.optString("id") })
                         val quality=candidate.getJSONObject("quality")
                         val score=quality.getInt("score")
                         val similarity=quality.getDouble("maxActionTokenSimilarity")
@@ -7076,20 +7084,20 @@ $context"""
                 phase.set("บันทึกงานและ MASTER")
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 post.put("viralStrategy",ShortViralStrategy.analyze(post,feedback))
-                socialShortSave(post).also { done.set(4) }
+                socialShortSave(post,original).also { done.set(4) }
             }
             socialShortBusy.set(false)
             runOnUiThread {
                 if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 dialog.dismiss()
-                result.onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { socialShortMenu() } }
+                result.onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { if(original==null) socialShortMenu() else socialShortShow(original) } }
             }
         }.start()
     }
     private fun socialShortHistory(latest:Boolean) {
         val posts=socialShortDrafts()
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีคลิปสั้น") { socialShortMenu() }
-        if(latest) socialShortShow(posts.first()) else choiceMenu("ประวัติคลิปสั้น",posts.map { it.optString("title")+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
+        if(latest) socialShortShow(posts.first()) else choiceMenu("คลังคลิปสั้น",posts.map { it.optString("title")+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
     }
     private fun socialShortShow(snapshot:JSONObject) {
         val post=runCatching {
@@ -7099,7 +7107,7 @@ $context"""
             JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
         }
         choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+(if(post.optString("engine").equals("Kotlin",true)) "งานเดิม (ไม่ใช้ API)" else if(post.optString("engine").equals("Hybrid",true)) "HYBRID" else "ไม่ระบุระบบ"),
-            listOf("ตรวจสอบบทคลิปสั้นและผลตอบรับ","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่","รวมวิดีโอ MP4","ผลงานส่งออก"),onCancel={ socialShortMenu() }) { n ->
+            listOf("ตรวจสอบและปรับปรุงบทคลิป","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","คลังคลิปสั้น","สร้างคลิปใหม่","ผลงานส่งออก","วิเคราะห์ผลตอบรับ"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
@@ -7129,10 +7137,9 @@ $context"""
                     val details=report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n\n"+strategyText
                     AlertDialog.Builder(this).setMessage(details)
                         .setPositiveButton("คัดลอก") { _,_ -> copyCommand(details,false); socialShortShow(post) }
-                        .setNeutralButton("ผลตอบรับและกระแส") { _,_ ->
-                            choiceMenu("ข้อมูลของคลิป",listOf("บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortShow(post) }) {
-                                if(it==0) editShortFeedback(post) else editShortTrend(post)
-                            }
+                        .setNeutralButton("ประมวลผลใหม่ด้วย HYBRID") { _,_ ->
+                            if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
+                            else showMenuNotice("มีงานกำลังประมวลผล") { socialShortShow(post) }
                         }
                         .setNegativeButton("ย้อนกลับ",null).showNavigationDirector { socialShortShow(post) }
                 }
@@ -7141,8 +7148,10 @@ $context"""
                 3 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
                 4 -> socialShortHistory(false)
                 5 -> socialShortMenu()
-                6 -> socialShortExport(post)
-                else -> socialShortExports(post)
+                6 -> socialShortExports(post)
+                else -> choiceMenu("วิเคราะห์ผลตอบรับ",listOf("บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortShow(post) }) {
+                    if(it==0) editShortFeedback(post) else editShortTrend(post)
+                }
             }
         }
     }
