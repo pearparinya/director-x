@@ -1477,7 +1477,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                             }.setNegativeButton("กลับ") { _, _ -> standScenePromptMenu(ownership, beats, episode) }.showNavigationDirector()
                     }
                 }.start()
-            }.setNeutralButton("รวมคลิป MP4") { _, _ -> standExportMovie(ownership,beats,episode) }
+            }
             .setNegativeButton("กลับ") { _, _ -> standOwnerMenu(ownership.project) }.showNavigationDirector()
     }
     private fun standSavedEpisodes(project: com.pearparinya.automovie.stand.StandProject) {
@@ -12051,13 +12051,11 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
             val ep=eps.getJSONObject(i)
             val scenes=rows(p).filter { it.getInt("ep")==ep.getInt("ep") }
             val count=scenes.count { video(it).isFile && video(it).length()>0 }
-            "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nคลิป $count/${scenes.size} • " + if(count==scenes.size && scenes.isNotEmpty()) "พร้อมตรวจและรวม EP" else "นำเข้า MP4 รายฉากก่อนรวม"
+            "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nคลิป $count/${scenes.size} • " + if(count==scenes.size && scenes.isNotEmpty()) "มีคลิปครบแล้ว • ตัดต่อภายนอก" else "คลิปที่นำเข้าไว้"
         }) { i -> movieEpisode(eps.getJSONObject(i)) }
     }
     private fun movieEpisode(ep: JSONObject) {
-        choiceMenu("EP ${ep.getInt("ep")} • ${ep.optString("title")}",listOf("🎬 ตรวจคลิปและรวม EP", "⏳ ดูความคืบหน้า / ยกเลิก", "▶ ดูหนังที่รวมแล้ว", "⬇ ดาวน์โหลด MP4", "↗ แชร์ MP4", "🗂️ หนังเวอร์ชันก่อนหน้า", "🎞️ จัดการคลิปฉาก", "↕ จัดลำดับคลิป")) { i -> when(i) {
-            0 -> prepareMovie(ep)
-            1 -> movieProgress(ep.getInt("ep"))
+        choiceMenu("EP ${ep.getInt("ep")} • ${ep.optString("title")}",listOf("▶ ดูหนังที่รวมแล้ว", "⬇ ดาวน์โหลด MP4", "↗ แชร์ MP4", "🗂️ หนังเวอร์ชันก่อนหน้า", "🎞️ จัดการคลิปฉาก")) { selection -> when(selection+2) {
             2 -> latestMovie(ep.getInt("ep"))?.let { playMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
             3 -> latestMovie(ep.getInt("ep"))?.let { downloadMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
             4 -> latestMovie(ep.getInt("ep"))?.let { shareMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
@@ -12067,7 +12065,6 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
                 }
             }
             6 -> episodesMenu()
-            7 -> reorderMovie(ep)
         } }
     }
     private fun orderedMovieScenes(ep: JSONObject): List<JSONObject> {
