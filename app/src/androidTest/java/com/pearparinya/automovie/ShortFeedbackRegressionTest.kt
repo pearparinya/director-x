@@ -57,4 +57,16 @@ class ShortFeedbackRegressionTest {
             assertTrue(runCatching { ShortFeedback.trendReference("https://example.org",date,"Test",now) }.isFailure)
         }
     }
+
+    @Test fun adaptiveLearningUsesRepeatedMeasuredRetentionWithoutInventingMissingValues() {
+        fun clip(id:String, completion:Double)=row(id,basic+("completionRate" to completion)).put("seconds",8)
+        val baseline=ShortStoryIdeas.observedScore(listOf(row("a",basic),row("b",basic)))
+        assertEquals(0.12,baseline,0.000001)
+        assertEquals(baseline,ShortStoryIdeas.observedScore(listOf(clip("a",0.9),row("b",basic))),0.000001)
+        val high=ShortStoryIdeas.observedScore(listOf(clip("a",0.9),clip("b",0.8)))
+        val low=ShortStoryIdeas.observedScore(listOf(clip("a",0.2),clip("b",0.1)))
+        assertTrue(high>low)
+        assertTrue(high in 0.0..1.0)
+        assertTrue(low in 0.0..1.0)
+    }
 }
