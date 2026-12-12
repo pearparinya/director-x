@@ -11,7 +11,7 @@ internal object ShortAudioDirector {
     private fun line(s:String,t:String)=Line(s,t)
     fun plan(title:String,topic:String,caption:String,beats:List<String>):Plan {
         val comedy=topic.startsWith("ตลก") || topic=="สัตว์เลี้ยงแสนฮา"
-        val all=beats.joinToString(" ").lowercase()
+        val all=beats.joinToString(" ").lowercase(java.util.Locale.ROOT)
         val role=when {
             "vendor" in all -> "fruit vendor, adult Thai woman, short black hair, beige apron, friendly clear female voice"
             "neighbor" in all -> "adult Thai male neighbor, short black hair, brown shirt, warm male voice distinct from PIA"
@@ -19,8 +19,8 @@ internal object ShortAudioDirector {
             else -> ""
         }
         val animal=when {
-            "cat" in all -> "; CAT: small orange domestic cat, same markings throughout"
-            "dog" in all -> "; DOG: small brown domestic dog, same markings throughout"
+            Regex("\\bcat\\b").containsMatchIn(all) -> "; CAT: small orange domestic cat, same markings throughout"
+            Regex("\\bdog\\b").containsMatchIn(all) -> "; DOG: small brown domestic dog, same markings throughout"
             else -> ""
         }
         val cast=pia+(if(role.isNotEmpty()) "; SUPPORT: "+role else "")+animal
@@ -37,6 +37,63 @@ internal object ShortAudioDirector {
             "แขกที่มาก่อน" -> listOf(null,null,null,line("PIA","เชิญครับเจ้าของบ้าน"))
             "รางวัลของคนขยัน" -> listOf(null,line("PIA","เสร็จแล้ว!"),null,line("PIA","เริ่มใหม่อีกแล้ว"))
             "เจ้าของเสียงเคาะ" -> listOf(line("PIA","ใครมา"),null,null,line("PIA","อ๋อ มู่ลี่"))
+            "ของข้างใน" -> listOf(line("PIA","นึกว่ากล่องเปล่า"),null,null,line("PIA","นี่ของเก่านี่นา"))
+            "ก่อนออกจากบ้าน" -> listOf(line("PIA","เช็กของก่อน"),null,null,line("PIA","ครบแล้ว ไปได้"))
+            "ขอพักก่อน" -> listOf(line("PIA","เหนื่อยจัง"),null,null,line("PIA","พักสักหน่อย"))
+            "ของที่ไม่มีใครเก็บ" -> listOf(line("PIA","ของใครนะ"),null,null,line("PIA","ฝากไว้จุดรับของหาย"))
+            "ความทรงจำยังอยู่" -> listOf(line("PIA","ยังเก็บไว้อยู่เลย"),null,null,line("PIA","คิดถึงวันนั้นจัง"))
+            "ค่อย ๆ ไป" -> listOf(line("PIA","วันนี้เหนื่อยหน่อย"),null,null,line("PIA","ค่อยเป็นค่อยไป"))
+            "เงาที่ขยับ" -> listOf(line("PIA","เงาอะไรนั่น"),null,null,line("PIA","ทำไมมาอีกแล้ว"))
+            "เสียงจากมุมเงียบ" -> listOf(line("PIA","เสียงอะไร"),null,null,line("PIA","กระดาษโดนลมนี่เอง"))
+            "มุมมองเปลี่ยน" -> listOf(line("PIA","ลองขยับดู"),null,null,line("PIA","เงาเปลี่ยนไปแล้ว"))
+            "หยุดก่อนกด" -> listOf(line("PIA","ใครส่งลิงก์มา"),null,null,line("PIA","ไม่รู้ที่มา ไม่กด"))
+            "แบ่งปันกัน" -> listOf(line("PIA","เอามาฝากชุมชน"),null,null,line("PIA","ใครต้องการหยิบได้"))
+            "ลมพาเรื่องมา" -> listOf(line("PIA","ใบไม้ปลิวมา"),null,null,line("PIA","ลงตะกร้าพอดี"))
+            "เตรียมตัวรับวันใหม่" -> listOf(line("PIA","โต๊ะมีฝุ่น"),null,null,line("PIA","สะอาดแล้ว"))
+            "เวลาของตัวเอง" -> listOf(line("PIA","พักจากมือถือบ้าง"),null,null,line("PIA","สบายใจขึ้นเยอะ"))
+            "เก้าอี้ตัวสุดท้าย" -> listOf(line("PIA","ขวางทางอยู่นี่"),null,null,line("PIA","ย้ายให้เดินสะดวก"))
+            "จดหมายที่ยังเก็บไว้" -> listOf(line("PIA","ลายมือนี้คุ้นจัง"),null,null,line("PIA","ยังคิดถึงเสมอ"))
+            "เริ่มใหม่อีกครั้ง" -> listOf(line("PIA","ไม่เป็นไร"),null,null,line("PIA","ลองเขียนใหม่"))
+            "ประตูที่ค่อย ๆ เปิด" -> listOf(line("PIA","ใครเปิดประตู"),null,null,line("PIA","มาอีกแล้วเหรอ"))
+            "รอยที่หายไป" -> listOf(line("PIA","รอยอะไรนะ"),null,null,line("PIA","น้ำจากแก้วนี่เอง"))
+            "ภาพในกระจก" -> listOf(line("PIA","ลองเอียงกระจก"),null,null,line("PIA","ภาพเปลี่ยนตามมุม"))
+            "ทางเดินเปียก" -> listOf(line("PIA","พื้นเปียกนะ"),null,null,line("PIA","เดินอ้อมดีกว่า"))
+            "มุมชุมชนที่น่าอยู่" -> listOf(line("PIA","ใบไม้หล่นเต็มเลย"),null,null,line("PIA","เก็บทิ้งให้เรียบร้อย"))
+            "เมล็ดที่งอก" -> listOf(line("PIA","โตขึ้นแล้วนี่"),null,null,line("PIA","มีใบใหม่ด้วย"))
+            "น้ำแก้วแรก" -> listOf(line("PIA","คอแห้งจัง"),null,null,line("PIA","สดชื่นจริง"))
+            "กลับถึงบ้านเสียที" -> listOf(line("PIA","ถึงบ้านแล้ว"),null,null,line("PIA","ได้พักเสียที"))
+            "ก๊อกที่ไม่มีใครปิด" -> listOf(line("PIA","น้ำไหลทิ้งอยู่"),null,null,line("PIA","ปิดก่อนดีกว่า"))
+            "ที่นั่งเดิมของพ่อ" -> listOf(line("PIA","เก้าอี้ตัวเดิม"),null,null,line("PIA","คิดถึงพ่อจัง"))
+            "ปมที่ค่อย ๆ คลาย" -> listOf(line("PIA","ปมแน่นจัง"),null,null,line("PIA","ค่อยแกะก็ออก"))
+            "เก้าอี้โยกกลางคืน" -> listOf(line("PIA","ใครนั่งอยู่"),null,null,line("PIA","ทำไมโยกอีกแล้ว"))
+            "กระดาษที่ขยับเอง" -> listOf(line("PIA","กระดาษขยับเองเหรอ"),null,null,line("PIA","พัดลมนี่เอง"))
+            "เสียงจากแก้วเปล่า" -> listOf(line("PIA","ลองเคาะเบา ๆ"),null,null,line("PIA","เสียงต่างกันนะ"))
+            "สายไฟขวางทาง" -> listOf(line("PIA","ระวังสะดุด"),null,null,line("PIA","ถอดปลั๊กแล้วเก็บสาย"))
+            "ม้านั่งสำหรับทุกคน" -> listOf(line("PIA","ฝุ่นเต็มเลย"),null,null,line("PIA","นั่งได้แล้วครับ"))
+            "แก้วที่เผื่อไว้" -> listOf(line("PIA","เอาน้ำไหม"),null,null,line("PIA","นี่แก้วของเธอ"))
+            "โทรกลับบ้าน" -> listOf(line("PIA","สายใครนะ"),null,null,line("PIA","ครับ ผมสบายดี"))
+            "แบ่งขนม" -> listOf(line("PIA","เหลือชิ้นเดียว"),null,null,line("PIA","แบ่งกันคนละครึ่ง"))
+            "คำแรกของวัน" -> listOf(line("PIA","ร้อนจัง"),null,null,line("PIA","อร่อยจริง"))
+            "กลิ่นหอมหน้าร้าน" -> listOf(line("PIA","หอมจัง"),null,null,line("PIA","ขอหนึ่งห่อครับ"))
+            "จัดจานใหม่" -> listOf(line("PIA","ลองจัดแบบนี้"),null,null,line("PIA","น่ากินขึ้นเยอะ"))
+            "คำขอโทษ" -> listOf(line("PIA","ผมทำแตกเอง"),null,null,line("PIA","ผมชดใช้ให้นะ"))
+            "คืนของสำคัญ" -> listOf(line("PIA","หาใบนี้อยู่ไหม"),null,null,line("PIA","รับคืนเลยครับ"))
+            "โอกาสอีกครั้ง" -> listOf(line("PIA","ตรงนี้ยังไม่เรียบ"),null,null,line("PIA","ผมแก้ให้แล้ว"))
+            "สมุดวันแรก" -> listOf(line("PIA","สมุดเล่มเก่า"),null,null,line("PIA","จำวันนั้นได้เลย"))
+            "เสียงวิทยุเก่า" -> listOf(line("PIA","ลองหมุนคลื่นดู"),null,null,line("PIA","เสียงนี้คุ้นจัง"))
+            "รองเท้าคู่เดิม" -> listOf(line("PIA","เก่ามากแล้ว"),null,null,line("PIA","ยังจำได้ทุกก้าว"))
+            "เก็บสายให้เรียบร้อย" -> listOf(line("PIA","ถอดปลั๊กก่อน"),null,null,line("PIA","ม้วนหลวม ๆ ไว้"))
+            "หาของง่ายขึ้น" -> listOf(line("PIA","กุญแจวางตรงนี้"),null,null,line("PIA","ทีนี้หาเจอง่าย"))
+            "พับถุงผ้า" -> listOf(line("PIA","พับด้านข้างเข้า"),null,null,line("PIA","เก็บง่ายขึ้นแล้ว"))
+            "หยุดก่อนส่ง" -> listOf(line("PIA","ผิดคนแล้ว"),null,null,line("PIA","เช็กผู้รับอีกที"))
+            "แจ้งเตือนเยอะ" -> listOf(line("PIA","เด้งไม่หยุดเลย"),null,null,line("PIA","ปิดเฉพาะที่ไม่จำเป็น"))
+            "ข้อมูลก่อนแชร์" -> listOf(line("PIA","จริงหรือเปล่า"),null,null,line("PIA","ยังไม่ชัวร์ ไม่แชร์"))
+            "กระดาษกับลม" -> listOf(line("PIA","ลองเปิดพัดลม"),null,null,line("PIA","ออกจากลมก็หยุด"))
+            "เงาสองมุม" -> listOf(line("PIA","ดูเงาตรงนี้"),null,null,line("PIA","หมุนแล้วรูปเปลี่ยน"))
+            "ตั้งของให้สมดุล" -> listOf(line("PIA","ค่อย ๆ วาง"),null,null,line("PIA","ตั้งได้แล้ว"))
+            "เปลี่ยนมุมมอง" -> listOf(line("PIA","โต๊ะรกจัง"),null,null,line("PIA","ดูใหม่สิ"))
+            "มุมกล้องหลอกตา" -> listOf(line("PIA","แก้วดูใหญ่จัง"),null,null,line("PIA","ใกล้กล้องเท่านั้นเอง"))
+            "ท่าประจำตัว" -> listOf(line("PIA","เริ่มกวาดได้"),null,null,line("PIA","กลับมาท่าเดิม"))
             else -> listOf(null,null,null,caption.substringBefore("\n").takeIf { it.length in 3..40 }?.let { line("NARRATOR",it) })
         }
         val effect=when {
