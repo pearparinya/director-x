@@ -63,29 +63,68 @@ internal class SocialIntelligence(private val context:Context,
         val available=routes()
         SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
     }
-    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",onRoute:(String)->Unit={}):JSONObject {
-        val route=route("writer")
-        requireReady(route,stopped)
-        val secret=key(route)
-        val client=debugClientFactory?.invoke(route,secret,stopped) ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
-        active.set(client)
-        try {
-            if(stopped()) { client.cancel(); throw CancellationException() }
-            onRoute(route.label())
-            val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+if(repair.isBlank()) "" else "\nREVISION REQUIRED: "+repair+"\nReturn a new original story that fixes these actual validation failures. Do not repeat rejected actions or titles."
-            val answer=client.generate(prompt,SocialShortVideo.hybridSchema())
+    // One budget per short job, shared across all quality revisions.
+    class ShortApiBudget {
+        var calls=0; private set
+        var retries=0; private set
+        fun takeCall() { check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }; calls++ }
+        fun takeRecovery():Boolean { if(retries>=2 || calls>=5) return false; retries++; return true }
+    }
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),onRoute:(String)->Unit={}):JSONObject {
+        var route=route("writer")
+        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+if(repair.isBlank()) "" else "\nREVISION REQUIRED: "+repair+"\nReturn a new original story that fixes these actual validation failures. Do not repeat rejected actions or titles."
+        while(true) {
+            requireReady(route,stopped)
+            budget.takeCall()
+            val secret=key(route)
+            val client=debugClientFactory?.invoke(route,secret,stopped) ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+            active.set(client)
+            var failure:Exception?=null
+            try {
+                if(stopped()) { client.cancel(); throw CancellationException() }
+                onRoute(route.label()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
+                val answer=client.generate(prompt,SocialShortVideo.hybridSchema())
+                if(stopped()) throw CancellationException()
+                require(previous.none { it.trim()==answer.optString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
+                return SocialShortVideo.fromHybrid(seconds,topic,answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
+            } catch(e:StoryHttpFailure) {
+                if(e.status==429) pause(route)
+                failure=e
+            } catch(e:java.net.SocketTimeoutException) { failure=e }
+              catch(e:java.io.IOException) { failure=e }
+            finally { active.compareAndSet(client,null) }
             if(stopped()) throw CancellationException()
-            require(previous.none { it.trim()==answer.optString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
-            return SocialShortVideo.fromHybrid(seconds,topic,answer).put("writerProvider",route.provider.id).put("writerModel",route.model)
-        } catch(e:StoryHttpFailure) {
-            if(e.status==429) {
-                val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(secret) else 0L)
-                val edit=prefs.edit().putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
-                if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
-                edit.apply()
+            val error=requireNotNull(failure)
+            val status=(error as? StoryHttpFailure)?.status
+            val reason=when(status) {
+                429 -> "HTTP 429 • จำกัดโควตา"
+                401,403 -> "HTTP $status • ตรวจ API Key และสิทธิ์"
+                404 -> "HTTP 404 • ตรวจชื่อโมเดล"
+                500,502,503,504 -> "HTTP $status • บริการขัดข้อง"
+                null -> if(error is java.net.SocketTimeoutException) "Timeout" else "การเชื่อมต่อ API ไม่สำเร็จ"
+                else -> "HTTP $status"
             }
-            throw e
-        } finally { active.compareAndSet(client,null) }
+            val retryable=status==null || status in setOf(429,500,502,503,504)
+            if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
+            val delay=if(error is StoryHttpFailure) SocialRecoveryBudget.delayMillis(error.retryAfter) else 1000L
+            if(delay==null && status!=429) error("HYBRID • "+reason+" • โปรดลองใหม่ตาม Retry-After")
+            val replacement=if(selection("writer")=="auto" && modelChoice("writer").isBlank()) runCatching {
+                if(status==429) route("writer",excludedProviders=setOf(route.provider))
+                else route("writer",exclude=route)
+            }.getOrNull() else null
+            if(status==429 && replacement==null) error("HYBRID • "+reason+" • API ถูกพักตามโควตา")
+            if(replacement!=null) {
+                route=replacement
+                onRoute(reason+" • เปลี่ยน API: "+route.label())
+            } else {
+                onRoute(reason+" • ลองใหม่: "+route.label())
+                val deadline=android.os.SystemClock.elapsedRealtime()+(delay ?: 1000L)
+                while(android.os.SystemClock.elapsedRealtime()<deadline) {
+                    if(stopped()) throw CancellationException()
+                    Thread.sleep(100)
+                }
+            }
+        }
     }
     fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
         requireReady(route,stopped)
