@@ -18,6 +18,12 @@ internal object ShortViralStrategy {
             result.put("observedShareRate",summary.shareRate ?: JSONObject.NULL)
             result.put("observedLikeRate",summary.likeRate ?: JSONObject.NULL)
         }
+        result.put("observedMetrics",ShortFeedback.aggregate(comparable))
+        val reference=post.optJSONObject("trendReference")
+        if(reference!=null) {
+            val valid=runCatching { ShortFeedback.trendReference(reference.getString("url"),reference.getString("date"),reference.getString("note"),System.currentTimeMillis()) }.getOrNull()
+            if(valid!=null) result.put("trendStatus","manual_reference_unverified").put("trendAdvice","แหล่งอ้างอิงที่ผู้ใช้บันทึกเอง ยังไม่ได้ตรวจเนื้อหาต้นทาง: "+valid.getString("url")+" • "+valid.getString("date")+" • "+valid.getString("note"))
+        }
         val criteria=post.optJSONObject("quality")?.optJSONObject("criteria")
         val advice=mutableListOf<String>()
         if(criteria!=null) {
@@ -37,7 +43,9 @@ internal object ShortViralStrategy {
         val audience=if(strategy.optBoolean("audienceEvidence")) {
             "ข้อมูลผลตอบรับที่บันทึกจริง "+count+" คลิป • แชร์ "+String.format(java.util.Locale.ROOT,"%.2f%%",strategy.optDouble("observedShareRate")*100)+" • ถูกใจ "+String.format(java.util.Locale.ROOT,"%.2f%%",strategy.optDouble("observedLikeRate")*100)
         } else "ข้อมูลผลตอบรับคลิปประเภทและความยาวเดียวกันยังไม่เพียงพอ ("+count+" คลิป)"
+        val metrics=strategy.optJSONObject("observedMetrics")
+        val metricText=if(metrics==null) "" else ShortFeedback.keys.filter { metrics.has(it) }.joinToString("\n") { key -> key+": "+metrics.optString(key)+" ("+metrics.optInt(key+"SampleCount")+" คลิป)" }
         val advice=strategy.optJSONArray("editorialAdvice")
-        return "กลยุทธ์คลิปสั้น V2\n"+strategy.optString("trendAdvice")+"\n"+audience+"\n"+(if(advice==null) "" else (0 until advice.length()).joinToString("\n") { "• "+advice.getString(it) })+"\nไม่ใช่การพยากรณ์ยอดวิว"
+        return "กลยุทธ์คลิปสั้น V2\n"+strategy.optString("trendAdvice")+"\n"+audience+"\n"+metricText+"\n"+(if(advice==null) "" else (0 until advice.length()).joinToString("\n") { "• "+advice.getString(it) })+"\nไม่ใช่การพยากรณ์ยอดวิว"
     }
 }
