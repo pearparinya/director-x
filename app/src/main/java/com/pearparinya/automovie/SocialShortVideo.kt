@@ -79,23 +79,28 @@ internal object SocialShortVideo {
         val actions=(0 until scenes.length()).map { scenes.getJSONObject(it).getString("action") }
         val first=actions.first().substringBefore(";")
         val last=actions.last().substringAfterLast(";")
-        val caption=post.optString("caption").substringBefore("\n")
         val similarity=history.maxOfOrNull { runCatching { similarity(post,it) }.getOrDefault(0.0) } ?: 0.0
         val score=JSONObject()
+        val timeline=(0 until scenes.length()).mapNotNull { scenes.getJSONObject(it).optJSONArray("audio_timeline") }
+        val events=timeline.flatMap { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+        val speech=events.filter { it.optString("type") in listOf("dialogue","narration") }
+        val validAudio=timeline.size==scenes.length() && timeline.all { runCatching { ShortAudioDirector.validate(it) }.isSuccess }
+        val beats=actions.flatMap { it.split(";") }.map { it.trim().removePrefix("then ") }
         fun add(key:String,value:Int) { score.put(key,value) }
-        add("hook", (if(first.length in 8..110) 10 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds").containsMatchIn(first)) 10 else 0))
-        add("creativity", (if(tokens(fingerprint(post)).size>=12) 8 else 3)+(if(actions.flatMap { it.split(";") }.map { it.trim() }.distinct().size>=4) 7 else 0))
-        add("retention", (if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
-        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction").containsMatchIn(last)) 10 else 3)
+        add("hook",(if(first.length in 8..110) 5 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares").containsMatchIn(first)) 10 else 0))
+        add("creativity",(if(tokens(fingerprint(post)).size>=12) 5 else 2)+(if(beats.distinct().size>=4) 5 else 0))
+        add("retention",(if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
+        add("payoff",(if(last.isNotBlank() && first.trim()!=last.trim()) 7 else 0)+(if(Regex("(?i)smil|laugh|surpris|relief|recogn|accept|return|settle|clear|finish|observ|compar|grin|disbelief|satisfaction").containsMatchIn(last)) 8 else 0))
+        add("dialogue",(if(speech.isNotEmpty()) 5 else 0)+(if(speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } }) 5 else 0))
+        add("audio",(if(validAudio) 5 else 0)+(if(events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" }) 5 else 0))
         add("originality",when { similarity>=0.85 -> 0; similarity>=0.6 -> 5; else -> 10 })
-        add("payoff",if(last.isNotBlank() && first.trim()!=last.trim()) 10 else 0)
-        add("timing",if(actions.all { it.split(";").size<=4 && it.split(Regex("\\s+")).size<=42 }) 10 else 0)
+        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction|relief|grin|disbelief").containsMatchIn(last)) 5 else 2)
+        add("timing",if(validAudio && actions.all { it.split(";").size<=4 }) 5 else 0)
         add("continuity",if(runCatching { validate(post) }.isSuccess) 5 else 0)
-        add("caption",if(caption.length in 8..150 && post.optString("caption").contains("#นายเปียบ้านคลองขุด")) 5 else 0)
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("score",total).put("criteria",score).put("maxActionTokenSimilarity",similarity)
             .put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
-            .put("targetMet",total>=85)
+            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
         post.put("quality",quality(post,history))
