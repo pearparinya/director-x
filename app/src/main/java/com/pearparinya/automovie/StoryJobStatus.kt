@@ -142,8 +142,12 @@ internal object StoryStatusText {
             else -> "หยุดเพราะข้อผิดพลาด • ตรวจรายละเอียด"
         }
         val rawProvider=status.optString("provider")
-        val visibleProvider=if(rawProvider.equals("cerebras",ignoreCase=true)) "API อัตโนมัติ" else rawProvider.replaceFirstChar { it.uppercaseChar() }
-        val provider=if(status.optBoolean("hybrid")) "Groq + Gemini (ขณะนี้ $visibleProvider)" else visibleProvider
+        val visibleProvider=when {
+            rawProvider.equals("kotlin",true) -> "งานเดิม (ไม่ใช้ API)"
+            rawProvider.equals("cerebras",true) -> "API อัตโนมัติ"
+            else -> rawProvider.replaceFirstChar { it.uppercaseChar() }
+        }
+        val provider=if(status.optBoolean("hybrid") && !rawProvider.equals("kotlin",true)) "HYBRID • $visibleProvider" else visibleProvider
         val time=duration(status.optLong("elapsed_ms"))
         val done=status.optInt("validated_scenes")
         val total=status.optInt("total_scenes")
