@@ -41,6 +41,7 @@ android {
 }
 
 dependencies {
+    implementation("org.jsoup:jsoup:1.18.3")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation("androidx.media3:media3-transformer:1.5.1")

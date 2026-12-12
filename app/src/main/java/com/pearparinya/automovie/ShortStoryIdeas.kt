@@ -26,14 +26,21 @@ internal object ShortStoryIdeas {
         return categories.first()
     }
     /** Opt-in recorded engagement only; sparse categories stay in the normal rotation. */
-    fun resolveWithFeedback(topic:String,seed:Int,posts:List<org.json.JSONObject>):String {
+    fun resolveWithFeedback(topic:String,seed:Int,posts:List<org.json.JSONObject>,seconds:Int?=null):String {
         if(topic!=categories.last()) return resolve(topic,seed)
-        val measured=IntelligenceAdaptiveLearning.latestPosts(posts).filter(IntelligenceAdaptiveLearning::validMeasurement)
+        val measured=IntelligenceAdaptiveLearning.latestPosts(posts).filter {
+            IntelligenceAdaptiveLearning.validMeasurement(it) && it.getJSONObject("engagement").optDouble("reach")>0 &&
+                (seconds==null || (it.optInt("seconds")==seconds && it.optString("id").isNotBlank()))
+        }
         val eligible=measured.groupBy { it.optString("topic") }.filterKeys { it in categories.dropLast(1) }
             .filterValues { rows -> SocialEngagementLearning.summary(rows).let { IntelligenceAdaptiveLearning.eligibleTheme(it.count,it.reach) } }
         // Keep exploration even when a measured category has a higher observed share rate.
         if(eligible.isEmpty() || Math.floorMod(seed,3)==0) return resolve(topic,seed)
-        return eligible.entries.sortedWith(compareByDescending<Map.Entry<String,List<org.json.JSONObject>>> { observedScore(it.value) }.thenBy { it.key }).first().key
+        val recent=posts.filter { it.optLong("createdAt")>0 }.sortedByDescending { it.optLong("createdAt") }.distinctBy { it.optString("id") }.take(2)
+        val repeated=recent.firstOrNull()?.optString("topic")?.takeIf { t -> recent.size==2 && recent.last().optString("topic")==t }
+        val ranked=eligible.entries.sortedWith(compareByDescending<Map.Entry<String,List<org.json.JSONObject>>> { observedScore(it.value) }.thenBy { it.key })
+        return ranked.firstOrNull { it.key!=repeated }?.key
+            ?: categories.dropLast(1).filter { it!=repeated }.let { it[Math.floorMod(seed,it.size)] }
     }
     /** Ranking of measured results, not a prediction. Missing optional measures do not become zero observations. */
     fun observedScore(rows:List<org.json.JSONObject>):Double {
@@ -53,8 +60,8 @@ internal object ShortStoryIdeas {
             if(samples.size>=2) { weighted+=w*samples.average(); weight+=w }
         }
         fun ratio(e:org.json.JSONObject,n:String,d:String):Double? {
-            val numerator=e.optDouble(n,Double.NaN)
-            val denominator=e.optDouble(d,Double.NaN)
+            val numerator=ShortFeedback.measurement(e,n) ?: return null
+            val denominator=ShortFeedback.measurement(e,d) ?: return null
             return if(numerator.isFinite() && numerator>=0 && denominator.isFinite() && denominator>0) numerator/denominator else null
         }
         addSignal(0.15) { _,e -> ratio(e,"comments","reach") }
@@ -62,8 +69,8 @@ internal object ShortStoryIdeas {
         addSignal(0.15) { _,e -> ratio(e,"followers","reach") }
         addSignal(0.10) { _,e -> ratio(e,"revenueBaht","reach")?.let { it/(1.0+it) } }
         addSignal(0.20) { p,e -> ratio(e,"watchTimeSeconds","views")?.let { if(p.optInt("seconds")>0) it/p.optInt("seconds") else null } }
-        addSignal(0.25) { p,e -> if(p.optInt("seconds")>0) e.optDouble("averageViewDurationSeconds",Double.NaN)/p.optInt("seconds") else null }
-        addSignal(0.30) { _,e -> e.optDouble("completionRate",Double.NaN).takeIf { it in 0.0..1.0 } }
+        addSignal(0.25) { p,e -> if(p.optInt("seconds")>0) ShortFeedback.measurement(e,"averageViewDurationSeconds")?.div(p.optInt("seconds")) else null }
+        addSignal(0.30) { _,e -> ShortFeedback.measurement(e,"completionRate") }
         addSignal(0.15) { _,e -> ratio(e,"rewatches","views") }
         return weighted/weight
     }

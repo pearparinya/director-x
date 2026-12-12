@@ -414,8 +414,16 @@ class StoryJobStatusTest {
                     }
                 }
                 assertTrue("Wrong destination: "+route.joinToString(" / "),found)
-                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-                ins.waitForIdleSync()
+                // Back is asynchronous. Do not close the scenario while its parent
+                // dialog is being restored or let Back land in the next route.
+                assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "20. ตั้งค่าสมอง AI"
+                val deadline=android.os.SystemClock.uptimeMillis()+8000
+                while(!visibleTitle(parentTitle) && android.os.SystemClock.uptimeMillis()<deadline) {
+                    ins.waitForIdleSync()
+                    android.os.SystemClock.sleep(100)
+                }
+                assertTrue("Back did not restore "+parentTitle,visibleTitle(parentTitle))
             }
         }
     }

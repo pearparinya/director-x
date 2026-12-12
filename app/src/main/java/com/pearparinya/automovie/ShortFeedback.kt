@@ -5,13 +5,22 @@ import org.json.JSONObject
 /** Manually transcribed platform measurements; missing values remain absent. */
 internal object ShortFeedback {
     val keys=listOf("reach","shares","likes","comments","views","followers","revenueBaht","watchTimeSeconds","averageViewDurationSeconds","completionRate","rewatches")
+    private val counts = setOf("reach","shares","likes","comments","views","followers","rewatches")
+    fun valid(key:String, value:Double):Boolean =
+        key in keys && value.isFinite() && value>=0 &&
+        (key!="completionRate" || value<=1) &&
+        (key !in counts || (value<=9007199254740991.0 && value%1.0==0.0))
+
+    fun measurement(e:JSONObject,key:String):Double? =
+        (e.opt(key) as? Number)?.toDouble()?.takeIf { valid(key,it) }
+
     fun record(post:JSONObject,values:Map<String,Double>,now:Long):JSONObject {
         require(values.keys.all { it in keys } && keys.take(3).all { it in values })
-        require(now>0 && values.values.all { it.isFinite() && it>=0 })
-        require(values["completionRate"]?.let { it<=1.0 }!=false)
-        require(values.filterKeys { it in listOf("reach","shares","likes","comments","views","followers","rewatches") }.values.all { it<=9007199254740991.0 && it%1.0==0.0 })
+        require(now>0 && values.all { (k,v) -> valid(k,v) })
         require(values.getValue("reach")>0 || (values.getValue("shares")==0.0 && values.getValue("likes")==0.0))
-        val e=JSONObject().put("source","manual").put("recordedAt",now)
+        val e=post.optJSONObject("engagement")?.let { JSONObject(it.toString()) } ?: JSONObject()
+        keys.forEach { e.remove(it) }
+        e.put("source","manual").put("recordedAt",now)
         values.forEach { (k,v) -> e.put(k,v) }
         return JSONObject(post.toString()).put("engagement",e)
     }
@@ -19,9 +28,12 @@ internal object ShortFeedback {
         val rows=IntelligenceAdaptiveLearning.latestPosts(posts).filter(IntelligenceAdaptiveLearning::validMeasurement).mapNotNull { it.optJSONObject("engagement") }
         val result=JSONObject()
         for(key in keys) {
-            val values=rows.map { it.optDouble(key,Double.NaN) }.filter { it.isFinite() && it>=0 && (key!="completionRate" || it<=1.0) }
+            val values=rows.mapNotNull { measurement(it,key) }
             if(values.isNotEmpty()) {
-                result.put(key,if(key in listOf("averageViewDurationSeconds","completionRate")) values.average() else values.sum())
+                val mean=values.foldIndexed(0.0) { i,avg,v -> avg+(v-avg)/(i+1) }
+                val value=if(key in listOf("averageViewDurationSeconds","completionRate")) mean else values.sum()
+                if(value.isFinite()) result.put(key,value)
+                result.put(key+"Mean",mean)
                 result.put(key+"SampleCount",values.size)
             }
         }
@@ -29,11 +41,12 @@ internal object ShortFeedback {
     }
     fun trendReference(url:String,date:String,note:String,now:Long):JSONObject {
         val uri=java.net.URI(url.trim())
-        require(uri.scheme=="https" && !uri.host.isNullOrBlank() && uri.userInfo==null)
+        require(uri.scheme=="https" && !uri.host.isNullOrBlank() && uri.userInfo==null && uri.port in listOf(-1,443))
+        require(now>0)
         val day=java.time.LocalDate.parse(date)
-        val today=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        val today=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of("Asia/Bangkok")).toLocalDate()
         require(!day.isAfter(today) && !day.isBefore(today.minusDays(30)))
         require(note.isNotBlank() && note.length<=500)
-        return JSONObject().put("url",uri.toString()).put("date",day.toString()).put("note",note.trim()).put("status","manual_reference_unverified")
+        return JSONObject().put("source",uri.host.lowercase()).put("url",uri.normalize().toString().substringBefore("#")).put("date",day.toString()).put("note",note.trim()).put("status","manual_reference_unverified")
     }
 }

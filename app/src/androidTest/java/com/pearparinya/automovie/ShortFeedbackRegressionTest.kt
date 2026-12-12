@@ -69,4 +69,80 @@ class ShortFeedbackRegressionTest {
         assertTrue(high in 0.0..1.0)
         assertTrue(low in 0.0..1.0)
     }
+
+    @Test fun malformedRestoredMetricsDoNotPolluteTheMeanOrResurrectOldValues() {
+        val damaged=row("a",basic,now+1)
+        damaged.getJSONObject("engagement").put("reach",1.5)
+        val b=row("b",basic)
+        b.getJSONObject("engagement").put("views",1.5).put("comments","invalid").put("completionRate",2)
+        val c=row("c",basic+mapOf("views" to 0.0,"reach" to 200.0))
+        val result=ShortFeedback.aggregate(listOf(row("a",basic),damaged,b,c,c))
+        assertEquals(150.0,result.getDouble("reachMean"),0.0)
+        assertEquals(2,result.getInt("reachSampleCount"))
+        assertEquals(1,result.getInt("viewsSampleCount"))
+        assertEquals(0.0,result.getDouble("viewsMean"),0.0)
+        assertFalse(result.has("comments"))
+        assertFalse(result.has("completionRate"))
+    }
+
+    @Test fun refreshSurvivesDiskReopenFeedbackAndTrendEditsWithoutReplacingMaster() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val folder=java.io.File(context.cacheDir,java.util.UUID.randomUUID().toString())
+        val file=java.io.File(folder,"draft.json")
+        try {
+            val legacy=row(folder.name,basic).put("seconds",8).put("topic","topic").put("referenceSha256","original")
+            legacy.getJSONObject("engagement").remove("recordedAt")
+            legacy.getJSONObject("engagement").put("publishedAt","legacy")
+            GeminiStoryFiles.write(file,legacy)
+            val other=row("other",basic).put("seconds",8).put("topic","topic")
+            val history=listOf(legacy,legacy,other)
+            for(shares in listOf(15.0,30.0)) {
+                ShortViralStrategy.refresh(file,history) { ShortFeedback.record(it,basic+("shares" to shares),now) }
+                val stored=GeminiStoryFiles.read(file)
+                assertEquals("legacy",stored.getJSONObject("engagement").getString("publishedAt"))
+                val strategy=stored.getJSONObject("viralStrategy")
+                assertEquals(2,strategy.getInt("audienceSampleCount"))
+                assertEquals((shares+10)/200,strategy.getDouble("observedShareRate"),0.000001)
+            }
+            val time=System.currentTimeMillis()
+            val today=java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.of("Asia/Bangkok")).toLocalDate()
+            for(note in listOf("first","edited")) {
+                val ref=ShortFeedback.trendReference("https://example.org/news#part",today.toString(),note,time)
+                assertEquals("https://example.org/news",ref.getString("url"))
+                ShortViralStrategy.refresh(file,history) { it.put("trendReference",ref) }
+                val reopened=ShortViralStrategy.refresh(file,emptyList())
+                val strategy=reopened.getJSONObject("viralStrategy")
+                assertEquals(1,strategy.getInt("audienceSampleCount"))
+                assertTrue(strategy.getString("trendAdvice").contains(note))
+                assertEquals("original",reopened.getString("referenceSha256"))
+                assertEquals("manual_reference_unverified",strategy.getString("trendStatus"))
+            }
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun articleEvidenceRequiresPublisherAccessMatchingDatesAndRelevantHeadline() {
+        val post=JSONObject().put("title","ข่าวการศึกษา")
+        val ref=ShortFeedback.trendReference("https://www.thaipbs.or.th/news/test","2026-01-01","การศึกษา",now)
+        assertFalse(ShortTrend.verified(ref,post,now))
+        ref.put("httpStatus",200).put("access","available").put("headline","การศึกษา")
+            .put("publishedAt","2026-01-01T00:00:00Z").put("fetchedAt",now)
+        assertTrue(ShortTrend.verified(ref,post,now))
+        assertFalse(ShortTrend.verified(ref,post,now+86400001L))
+        assertFalse(ShortTrend.verified(ref,JSONObject(),now))
+        for((key,value) in mapOf("source" to "example.org","httpStatus" to "403","date" to "2025-12-31",
+            "publishedAt" to "2026-01-01T01:00:00Z","access" to "unavailable","headline" to "unrelated")) {
+            assertFalse(key,ShortTrend.verified(JSONObject(ref.toString()).put(key,value),post,now))
+        }
+    }
+
+    @Test fun selectionRespectsDurationExplorationAndRecentRepetition() {
+        val topics=ShortStoryIdeas.categories
+        val auto=topics.last()
+        val rows=(1..2).map { row(it.toString(),basic).put("topic",topics[5]).put("seconds",8) }
+        assertEquals(topics[5],ShortStoryIdeas.resolveWithFeedback(auto,1,rows,8))
+        assertEquals(ShortStoryIdeas.resolve(auto,1),ShortStoryIdeas.resolveWithFeedback(auto,1,rows,16))
+        assertEquals(ShortStoryIdeas.resolve(auto,3),ShortStoryIdeas.resolveWithFeedback(auto,3,rows,8))
+        rows.forEachIndexed { index,post -> post.put("createdAt",index+1) }
+        assertNotEquals(topics[5],ShortStoryIdeas.resolveWithFeedback(auto,1,rows,8))
+    }
 }

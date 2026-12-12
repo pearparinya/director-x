@@ -4,6 +4,17 @@ import org.json.JSONObject
 
 /** Observed audience feedback and editorial advice, never a prediction of virality. */
 internal object ShortViralStrategy {
+    @Synchronized fun refresh(file:java.io.File,history:List<JSONObject>,edit:(JSONObject)->JSONObject={ it }):JSONObject {
+        val saved=GeminiStoryFiles.read(file)
+        val id=saved.getString("id")
+        require(id==file.parentFile?.name && id.isNotBlank())
+        val updated=edit(JSONObject(saved.toString()))
+        require(updated.getString("id")==id)
+        updated.put("viralStrategy",analyze(updated,history.filterNot { it.optString("id")==id }+updated))
+        if(updated.toString()!=saved.toString()) GeminiStoryFiles.write(file,updated)
+        return updated
+    }
+
     fun analyze(post:JSONObject,history:List<JSONObject>):JSONObject {
         val topic=post.optString("topic")
         val measured=IntelligenceAdaptiveLearning.measuredPosts(history,topic)
@@ -22,7 +33,12 @@ internal object ShortViralStrategy {
         val reference=post.optJSONObject("trendReference")
         if(reference!=null) {
             val valid=runCatching { ShortFeedback.trendReference(reference.getString("url"),reference.getString("date"),reference.getString("note"),System.currentTimeMillis()) }.getOrNull()
-            if(valid!=null) result.put("trendStatus","manual_reference_unverified").put("trendAdvice","แหล่งอ้างอิงที่ผู้ใช้บันทึกเอง ยังไม่ได้ตรวจเนื้อหาต้นทาง: "+valid.getString("url")+" • "+valid.getString("date")+" • "+valid.getString("note"))
+            if(valid!=null && reference.optString("status")=="verified_article" && ShortTrend.verified(reference,post,System.currentTimeMillis())) {
+                result.put("trendStatus","verified_article").put("trendAdvice",
+                    "VERIFIED • ตรวจพบหัวข้อและวันที่ในบทความ ไม่ยืนยันความนิยม\n"+
+                    reference.getString("headline")+"\n"+valid.getString("url")+" • "+valid.getString("date")+
+                    " • ตรวจเมื่อ "+java.time.Instant.ofEpochMilli(reference.getLong("fetchedAt")))
+            } else if(valid!=null) result.put("trendStatus","manual_reference_unverified").put("trendAdvice","UNVERIFIED • ไม่มีข้อมูลกระแสที่ตรวจสอบได้ • "+reference.optString("access","manual")+" • "+valid.getString("url")+" • "+valid.getString("date")+" • "+valid.getString("note"))
         }
         val criteria=post.optJSONObject("quality")?.optJSONObject("criteria")
         val advice=mutableListOf<String>()
