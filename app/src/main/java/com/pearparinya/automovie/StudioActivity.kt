@@ -310,17 +310,17 @@ class StudioActivity : AppCompatActivity() {
 
     // All navigable dialogs use one cancellation route. Never restore a parent
     // from a detached window or override a caller's dismissal cleanup.
-    private fun installDialogBackKey(dialog: AlertDialog) {
+    private fun installDialogBackKey(dialog: AlertDialog, navigateBack: () -> Unit = { dialog.cancel() }) {
         dialog.setOnKeyListener { _, keyCode, event ->
             if (keyCode != android.view.KeyEvent.KEYCODE_BACK) false
             else {
-                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && dialog.isShowing) dialog.cancel()
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && dialog.isShowing) navigateBack()
                 true
             }
         }
         // ComponentDialog also receives dispatcher-based Back on modern Android.
         dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
+            override fun handleOnBackPressed() { if (dialog.isShowing) navigateBack() }
         })
     }
 
@@ -602,7 +602,7 @@ class StudioActivity : AppCompatActivity() {
             })
         }
         dialog.setOnCancelListener { restoreParentMenu() }
-        if (cancelable) installDialogBackKey(dialog)
+        if (cancelable) installDialogBackKey(dialog, ::goBack)
         // Avoid initial child focus moving the viewport after restoring its saved offset.
         if (restoredScroll > 0) {
             scroll.isFocusableInTouchMode = true
@@ -7392,7 +7392,7 @@ $context"""
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
                     val providers=StoryProvider.activeProviders
-                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label },onCancel={ socialBrainMenu() }) { choice ->
+                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label }) { choice ->
                         brain.choose(role,if(choice==0) "auto" else providers[choice-1].id)
                         socialBrainMenu()
                     }
@@ -7402,7 +7402,7 @@ $context"""
                 4,5 -> {
                     val role=if(index==4) "writer" else "reviewer"
                     val models=brain.routes().filter { brain.selection(role)=="auto" || it.provider.id==brain.selection(role) }.map { it.model }.distinct()
-                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models,onCancel={ socialBrainMenu() }) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
+                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
                 }
                 6 -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
                 7,8 -> socialBrainTest(index==8)
