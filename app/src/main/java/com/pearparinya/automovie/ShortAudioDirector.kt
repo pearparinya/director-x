@@ -48,6 +48,7 @@ internal object ShortAudioDirector {
         }
         return Plan(cast,lines,effect,if(comedy) "light original comedy instrumental" else if(topic=="สยองขวัญ") "quiet suspense texture" else "subtle original instrumental",if(comedy) if("laugh" in all && role.isNotEmpty()) "character laughter" else "brief audience laughter" else "")
     }
+    fun speechSeconds(text:String):Double = maxOf(0.45, text.count { it.isLetterOrDigit() } / 12.0 + 0.2)
     fun timeline(plan:Plan,range:IntRange):JSONArray {
         val result=JSONArray()
         val step=8.0/range.count()
@@ -59,11 +60,15 @@ internal object ShortAudioDirector {
         range.forEachIndexed { i,beat ->
             val start=i*step
             val l=plan.lines.getOrNull(beat)
-            if(l!=null) event(if(l.speaker=="NARRATOR") "narration" else "dialogue",start,start+step-0.15,l.speaker,l.text,"foreground",l.speaker!="NARRATOR")
+            if(l!=null) {
+                val limit=start+step-(if(beat==3 && plan.laughter.isNotEmpty()) 0.9 else 0.15)
+                val duration=speechSeconds(l.text)
+                if(start+duration<=limit) event(if(l.speaker=="NARRATOR") "narration" else "dialogue",start,start+duration,l.speaker,l.text,"foreground",l.speaker!="NARRATOR")
+            }
         }
         if(range.last==3) {
-            event("effect",7.85,8.0,"SFX",plan.effect,"low",false)
-            if(plan.laughter.isNotEmpty()) event("laughter",7.85,8.0,if(plan.laughter=="character laughter") "SUPPORT" else "AUDIENCE",plan.laughter,"low",false)
+            event("effect",7.25,7.65,"SFX",plan.effect,"low",false)
+            if(plan.laughter.isNotEmpty()) event("laughter",7.25,8.0,if(plan.laughter=="character laughter") "SUPPORT" else "AUDIENCE",plan.laughter,"low",false)
         }
         return result
     }
@@ -75,10 +80,29 @@ internal object ShortAudioDirector {
             require(start>=0 && end<=8 && end>start)
             if(e.getString("type") in listOf("dialogue","narration")) {
                 require(start>=lastSpeechEnd && e.getString("text").isNotBlank())
+                require(end-start+0.00001>=speechSeconds(e.getString("text")))
+                require(e.getString("speaker") in if(e.getString("type")=="narration") listOf("NARRATOR") else listOf("PIA","SUPPORT"))
                 require(e.getBoolean("lipSync")== (e.getString("type")=="dialogue"))
                 lastSpeechEnd=end
             }
         }
+    }
+    fun fromHybrid(base:Plan,answer:JSONObject):Plan {
+        val lines=(1..4).map { i ->
+            val raw=answer.optString("speech"+i).trim()
+            if(raw.isEmpty()) null else {
+                val speaker=raw.substringBefore(":").trim()
+                val text=raw.substringAfter(":","").trim()
+                require(speaker in listOf("PIA","SUPPORT","NARRATOR") && text.any { it in '\u0E00'..'\u0E7F' })
+                require(text.length<=100)
+                Line(speaker,text)
+            }
+        }
+        val support=answer.optString("support").trim()
+        require(support.length<=300)
+        require(lines.none { it?.speaker=="SUPPORT" } || support.isNotEmpty())
+        val cast=pia+(if(support.isNotEmpty()) "; SUPPORT: "+support else "")
+        return base.copy(cast=cast,lines=lines)
     }
     fun prompt(events:JSONArray):String {
         validate(events)
