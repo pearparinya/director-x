@@ -11300,15 +11300,20 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     private fun episodesMenu() {
         val p = plan ?: return notice("ยังไม่มีบท • เริ่มเรื่องใหม่หรือรับ story.json")
         val episodes = p.getJSONArray("episodes")
-        choiceMenu("🎞️ ${p.optString("title")}",(0 until episodes.length()).map { i ->
+        choiceMenu("คลังละคร • ${p.optString("title")}",(0 until episodes.length()).map { i ->
             val ep = episodes.getJSONObject(i); val scenes = rows(p).filter { it.getInt("ep") == ep.getInt("ep") }
             "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nภาพ ${scenes.count { image(it).exists() }}/${scenes.size} • วิดีโอ ${scenes.count { video(it).exists() }}/${scenes.size}"
-        }) { index ->
+        } + "ตรวจสอบและปรับปรุงคำสั่ง FLOW ทั้งเรื่อง (HYBRID)") { index ->
+            if(index==episodes.length()) { startFlowAiBatch(rows(p)); return@choiceMenu }
             val ep = episodes.getJSONObject(index).getInt("ep")
             val scenes = rows(p).filter { it.getInt("ep") == ep }
-            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง") { i ->
-                if (i == scenes.size) { val issues=FlowProductionPack.issues(p); if(issues.isNotEmpty()) notice(issues.take(30).joinToString("\n")) else { starterFlowPack=false; flowPackPicker.launch(StoryFiles.zipName(plan?.optString("title").orEmpty())) } }
-                else sceneMenu(scenes[i])
+            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + listOf("ตรวจสอบและปรับปรุง FLOW เฉพาะ EP (HYBRID)", "SMART RETRY • เลือกฉาก FLOW", "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง")) { i ->
+                when(i) {
+                    scenes.size -> startFlowAiBatch(scenes)
+                    scenes.size+1 -> if(scenes.isEmpty()) notice("ยังไม่มีฉาก") else choiceMenu("SMART RETRY • FLOW",scenes.map { key(it) }) { selected -> startFlowAiBatch(listOf(scenes[selected])) }
+                    scenes.size+2 -> { val issues=FlowProductionPack.issues(p); if(issues.isNotEmpty()) notice(issues.take(30).joinToString("\n")) else { starterFlowPack=false; flowPackPicker.launch(StoryFiles.zipName(plan?.optString("title").orEmpty())) } }
+                    else -> sceneMenu(scenes[i])
+                }
             }
         }
     }
