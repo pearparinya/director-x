@@ -260,6 +260,39 @@ class StoryJobStatusTest {
                         android.util.Log.i("UI727","MEASURED_SOCIAL_MENU $width/$scale PASS")
                     }
                 }
+                // Exercise the actual feedback form at the same measured configuration.
+                // Never persist this UI fixture to the user's draft directory.
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                        assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                        StudioActivity::class.java.getDeclaredMethod("editShortFeedback",JSONObject::class.java)
+                            .apply { isAccessible=true }.invoke(activity,JSONObject())
+                    }
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        val fields=mutableListOf<android.widget.EditText>()
+                        fun collectFields(view:android.view.View) {
+                            if(view is android.widget.EditText && view.contentDescription?.toString().orEmpty() in ShortFeedback.labels) fields.add(view)
+                            if(view is android.view.ViewGroup) for(i in 0 until view.childCount) collectFields(view.getChildAt(i))
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collectFields(it) }
+                        assertEquals("feedback $width/$scale",ShortFeedback.labels,fields.map { it.contentDescription.toString() })
+                        for(field in fields) {
+                            val panel=field.parent as android.view.ViewGroup
+                            val label=panel.getChildAt(panel.indexOfChild(field)-1) as android.widget.TextView
+                            val layout=requireNotNull(label.layout)
+                            assertTrue(field.isEnabled && field.width>0 && field.height>0)
+                            assertTrue(label.text.toString().startsWith(field.contentDescription.toString()))
+                            assertTrue(layout.height<=label.height-label.compoundPaddingTop-label.compoundPaddingBottom+2)
+                            for(line in 0 until layout.lineCount) {
+                                assertEquals(0,layout.getEllipsisCount(line))
+                                assertTrue(layout.getLineMax(line)<=label.width-label.compoundPaddingLeft-label.compoundPaddingRight+1f)
+                            }
+                        }
+                        android.util.Log.i("UI735","MEASURED_SHORT_FEEDBACK $width/$scale PASS")
+                    }
+                }
             }
         } finally {
             shell("wm size "+(size ?: "reset"))
@@ -350,7 +383,7 @@ class StoryJobStatusTest {
         val automation=ins.uiAutomation
         fun open(label:String) {
             var clicked=false
-            repeat(35) {
+            repeat(60) {
                 ins.waitForIdleSync()
                 ins.runOnMainSync {
                     fun find(view:android.view.View):android.view.View? {
@@ -369,7 +402,7 @@ class StoryJobStatusTest {
                             if(parent is android.widget.ScrollView) {
                                 val rect=android.graphics.Rect(0,0,row.width,row.height)
                                 parent.offsetDescendantRectToMyCoords(row,rect)
-                                parent.scrollTo(0,(rect.top+parent.scrollY-parent.height/3).coerceAtLeast(0))
+                                parent.scrollTo(0,(rect.top-parent.height/3).coerceAtLeast(0))
                             }
                             parent=parent.parent
                         }
@@ -414,8 +447,16 @@ class StoryJobStatusTest {
                     }
                 }
                 assertTrue("Wrong destination: "+route.joinToString(" / "),found)
-                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-                ins.waitForIdleSync()
+                // Back is asynchronous. Do not close the scenario while its parent
+                // dialog is being restored or let Back land in the next route.
+                assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "20. ตั้งค่าสมอง AI"
+                val deadline=android.os.SystemClock.uptimeMillis()+8000
+                while(!visibleTitle(parentTitle) && android.os.SystemClock.uptimeMillis()<deadline) {
+                    ins.waitForIdleSync()
+                    android.os.SystemClock.sleep(100)
+                }
+                assertTrue("Back did not restore "+parentTitle,visibleTitle(parentTitle))
             }
         }
     }

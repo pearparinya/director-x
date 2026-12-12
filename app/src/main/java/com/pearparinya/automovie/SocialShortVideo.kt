@@ -79,23 +79,28 @@ internal object SocialShortVideo {
         val actions=(0 until scenes.length()).map { scenes.getJSONObject(it).getString("action") }
         val first=actions.first().substringBefore(";")
         val last=actions.last().substringAfterLast(";")
-        val caption=post.optString("caption").substringBefore("\n")
         val similarity=history.maxOfOrNull { runCatching { similarity(post,it) }.getOrDefault(0.0) } ?: 0.0
         val score=JSONObject()
+        val timeline=(0 until scenes.length()).mapNotNull { scenes.getJSONObject(it).optJSONArray("audio_timeline") }
+        val events=timeline.flatMap { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+        val speech=events.filter { it.optString("type") in listOf("dialogue","narration") }
+        val validAudio=timeline.size==scenes.length() && timeline.all { runCatching { ShortAudioDirector.validate(it) }.isSuccess }
+        val beats=actions.flatMap { it.split(";") }.map { it.trim().removePrefix("then ") }
         fun add(key:String,value:Int) { score.put(key,value) }
-        add("hook", (if(first.length in 8..110) 10 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds").containsMatchIn(first)) 10 else 0))
-        add("creativity", (if(tokens(fingerprint(post)).size>=12) 8 else 3)+(if(actions.flatMap { it.split(";") }.map { it.trim() }.distinct().size>=4) 7 else 0))
-        add("retention", (if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
-        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction").containsMatchIn(last)) 10 else 3)
+        add("hook",(if(first.length in 8..110) 5 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares").containsMatchIn(first)) 10 else 0))
+        add("creativity",(if(tokens(fingerprint(post)).size>=12) 5 else 2)+(if(beats.distinct().size>=4) 5 else 0))
+        add("retention",(if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
+        add("payoff",(if(last.isNotBlank() && first.trim()!=last.trim()) 7 else 0)+(if(Regex("(?i)smil|laugh|surpris|relief|recogn|accept|return|settle|clear|finish|observ|compar|grin|disbelief|satisfaction").containsMatchIn(last)) 8 else 0))
+        add("dialogue",(if(speech.isNotEmpty()) 5 else 0)+(if(speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } }) 5 else 0))
+        add("audio",(if(validAudio) 5 else 0)+(if(events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" }) 5 else 0))
         add("originality",when { similarity>=0.85 -> 0; similarity>=0.6 -> 5; else -> 10 })
-        add("payoff",if(last.isNotBlank() && first.trim()!=last.trim()) 10 else 0)
-        add("timing",if(actions.all { it.split(";").size<=4 && it.split(Regex("\\s+")).size<=42 }) 10 else 0)
+        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction|relief|grin|disbelief").containsMatchIn(last)) 5 else 2)
+        add("timing",if(validAudio && actions.all { it.split(";").size<=4 }) 5 else 0)
         add("continuity",if(runCatching { validate(post) }.isSuccess) 5 else 0)
-        add("caption",if(caption.length in 8..150 && post.optString("caption").contains("#นายเปียบ้านคลองขุด")) 5 else 0)
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("score",total).put("criteria",score).put("maxActionTokenSimilarity",similarity)
             .put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
-            .put("targetMet",total>=85)
+            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
         post.put("quality",quality(post,history))
@@ -126,6 +131,7 @@ internal object SocialShortVideo {
             require(scene.getInt("scene")==i+1 && scene.getInt("duration_seconds")==8)
             require(scene.optString("action").isNotBlank() && scene.optString("start_state").isNotBlank() && scene.optString("end_state").isNotBlank())
             require(scene.getString("image_prompt").contains("FACE-ONLY MASTER") && scene.getString("flow_prompt").contains("exactly 8 seconds"))
+            scene.optJSONArray("audio_timeline")?.let(ShortAudioDirector::validate)
             if(i>0) require(scenes.getJSONObject(i-1).getString("end_state")==scene.getString("start_state"))
         }
         return post.put("structuralValidation","PASS").put("storyFingerprint",fingerprint(post))
@@ -135,17 +141,19 @@ internal object SocialShortVideo {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         val properties=JSONObject()
         fields.forEach { properties.put(it,string) }
-        return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields))
+        val audioFields=listOf("support","speech1","speech2","speech3","speech4")
+        audioFields.forEach { properties.put(it,string) }
+        return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields+audioFields))
     }
     fun hybridPrompt(topic:String,seconds:Int,previous:List<String>):String =
         "Create an original safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
-        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout, natural ambient sound, no speech. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
+        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         fields.forEach { require(answer.optString(it).isNotBlank() && answer.optString(it).length<=1500) { "ข้อมูล AI ไม่ครบ: "+it } }
         val sketch=Sketch(answer.getString("title"),answer.getString("location"),answer.getString("outfit"),(1..4).map { answer.getString("beat"+it) },answer.getString("caption"))
-        return build(seconds,topic,sketch,(1..4).map { answer.getString("start"+it) },"Hybrid")
+        return build(seconds,topic,sketch,(1..4).map { answer.getString("start"+it) },"Hybrid",answer)
     }
     fun create(seconds:Int,topic:String,seed:Int):JSONObject {
         require(seconds in durations)
@@ -158,19 +166,23 @@ internal object SocialShortVideo {
         }
         return build(seconds,topic,sketch,starts,"Kotlin")
     }
-    private fun build(seconds:Int,topic:String,sketch:Sketch,starts:List<String>,engine:String):JSONObject {
+    private fun build(seconds:Int,topic:String,sketch:Sketch,starts:List<String>,engine:String,answer:JSONObject?=null):JSONObject {
         require(seconds in durations)
         val groups=when(seconds) { 8 -> listOf(0..3); 16 -> listOf(0..1,2..3); else -> (0..3).map { it..it } }
         val scenes=JSONArray()
+        val direction=ShortStoryDirection.choose(topic,sketch.title,sketch.beats)
+        val baseAudio=ShortAudioDirector.plan(sketch.title,topic,sketch.caption,sketch.beats)
+        val audioPlan=if(answer!=null && answer.has("speech1")) ShortAudioDirector.fromHybrid(baseAudio,answer) else baseAudio
         groups.forEachIndexed { index, range ->
             val first=range.first
             val action=range.joinToString("; then ") { sketch.beats[it] }
             val end=if(range.last<3) starts[range.last+1] else "immediately after "+sketch.beats.last()
             val context="นายเปีย บ้านคลองขุด, ${sketch.location}, ${sketch.outfit}"
-            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. ${starts[first]}. Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."
-            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. Action: $action. END STATE: $end. Maintain identity, clothing, location and continuity. Natural ambient sound only, no dialogue, no lip-sync, no subtitles. Keep the camera stable or use a gentle motivated movement. End on the specified state."
-            scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("start_state",starts[first]).put("end_state",end).put("image_prompt",image).put("flow_prompt",flow))
+            val audio=ShortAudioDirector.timeline(audioPlan,range)
+            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. CAST: ${audioPlan.cast}. Never transfer PIA MASTER to supporting characters. ${starts[first]}. Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."
+            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. Action: $action. END STATE: $end. Maintain identity, clothing, location and continuity. CAST: ${audioPlan.cast}. AUDIO TIMELINE: ${ShortAudioDirector.prompt(audio)}. Only the current speaking character moves lips; narration has no lip-sync. Preserve voice identities. No subtitles. ${ShortStoryDirection.scene(direction,index==0,index==groups.lastIndex)} End on the specified state."
+            scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("start_state",starts[first]).put("end_state",end).put("image_prompt",image).put("flow_prompt",flow).put("audio_timeline",audio))
         }
-        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด").put("scenes",scenes)
+        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("categoryId",ShortStoryIdeas.categoryId(topic)).put("cast",audioPlan.cast).put("storyMechanism",direction.id).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด").put("scenes",scenes)
     }
 }
