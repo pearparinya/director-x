@@ -41,8 +41,31 @@ internal object ShortStoryIdeas {
         val summary=SocialEngagementLearning.summary(valid)
         val reach=summary.reach
         if(reach<=0) return 0.0
-        // Shares remain the primary signal; likes are a secondary signal.
-        return 0.8*(summary.shareRate ?: 0.0).coerceIn(0.0,1.0)+0.2*(summary.likeRate ?: 0.0).coerceIn(0.0,1.0)
+        // Preserve the legacy score when only reach, shares and likes are recorded.
+        // Optional signals contribute only when a measured denominator is available.
+        var weighted=0.8*(summary.shareRate ?: 0.0).coerceIn(0.0,1.0)+0.2*(summary.likeRate ?: 0.0).coerceIn(0.0,1.0)
+        var weight=1.0
+        fun addSignal(w:Double, metric:(org.json.JSONObject,org.json.JSONObject)->Double?) {
+            val samples=valid.mapNotNull { post ->
+                val e=post.optJSONObject("engagement") ?: return@mapNotNull null
+                metric(post,e)?.takeIf { it.isFinite() && it>=0 }?.coerceIn(0.0,1.0)
+            }
+            if(samples.size>=2) { weighted+=w*samples.average(); weight+=w }
+        }
+        fun ratio(e:org.json.JSONObject,n:String,d:String):Double? {
+            val numerator=e.optDouble(n,Double.NaN)
+            val denominator=e.optDouble(d,Double.NaN)
+            return if(numerator.isFinite() && numerator>=0 && denominator.isFinite() && denominator>0) numerator/denominator else null
+        }
+        addSignal(0.15) { _,e -> ratio(e,"comments","reach") }
+        addSignal(0.10) { _,e -> ratio(e,"views","reach") }
+        addSignal(0.15) { _,e -> ratio(e,"followers","reach") }
+        addSignal(0.10) { _,e -> ratio(e,"revenueBaht","reach")?.let { it/(1.0+it) } }
+        addSignal(0.20) { p,e -> ratio(e,"watchTimeSeconds","views")?.let { if(p.optInt("seconds")>0) it/p.optInt("seconds") else null } }
+        addSignal(0.25) { p,e -> if(p.optInt("seconds")>0) e.optDouble("averageViewDurationSeconds",Double.NaN)/p.optInt("seconds") else null }
+        addSignal(0.30) { _,e -> e.optDouble("completionRate",Double.NaN).takeIf { it in 0.0..1.0 } }
+        addSignal(0.15) { _,e -> ratio(e,"rewatches","views") }
+        return weighted/weight
     }
     fun candidate(topic:String,seed:Int):Pair<SocialShortVideo.Sketch,List<String>> {
         val n=Math.floorMod(seed,81)
