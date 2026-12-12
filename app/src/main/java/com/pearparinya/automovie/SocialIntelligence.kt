@@ -63,7 +63,7 @@ internal class SocialIntelligence(private val context:Context,
         val available=routes()
         SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
     }
-    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):JSONObject {
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",onRoute:(String)->Unit={}):JSONObject {
         val route=route("writer")
         requireReady(route,stopped)
         val secret=key(route)
@@ -71,7 +71,9 @@ internal class SocialIntelligence(private val context:Context,
         active.set(client)
         try {
             if(stopped()) { client.cancel(); throw CancellationException() }
-            val answer=client.generate(SocialShortVideo.hybridPrompt(topic,seconds,previous),SocialShortVideo.hybridSchema())
+            onRoute(route.label())
+            val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+if(repair.isBlank()) "" else "\nREVISION REQUIRED: "+repair+"\nReturn a new original story that fixes these actual validation failures. Do not repeat rejected actions or titles."
+            val answer=client.generate(prompt,SocialShortVideo.hybridSchema())
             if(stopped()) throw CancellationException()
             require(previous.none { it.trim()==answer.optString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
             return SocialShortVideo.fromHybrid(seconds,topic,answer).put("writerProvider",route.provider.id).put("writerModel",route.model)
