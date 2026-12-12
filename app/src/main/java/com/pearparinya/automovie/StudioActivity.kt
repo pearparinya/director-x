@@ -411,6 +411,7 @@ class StudioActivity : AppCompatActivity() {
         // Reserve space for the heading and back actions during the first measurement.
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
+        var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
         choices.forEachIndexed { index, value ->
             val flowTools=title=="เครื่องมือเพิ่มเติม • Flow"
@@ -449,6 +450,7 @@ class StudioActivity : AppCompatActivity() {
                     if(index==0 && inlineImageProgress!=null && title.startsWith("สร้างภาพ •")) action(index)
                     else {
                         val position = scroll.scrollY
+                        explicitChoiceExit = true
                         dialog.dismiss()
                         pendingMenuBack = {
                             pendingMenuBack = parentMenu
@@ -598,11 +600,16 @@ class StudioActivity : AppCompatActivity() {
                 minHeight = dp(48); isFocusable = true
                 background = backdrop(Color.rgb(18,38,65),navy,Color.rgb(181,131,53))
                 layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) }
-                setOnClickListener { dialog.dismiss(); render() }
+                setOnClickListener { explicitChoiceExit = true; dialog.dismiss(); render() }
             })
         }
         dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog, ::goBack)
+        if (title == "เลือก AI" || title == "เลือกโมเดล") {
+            // Accessibility global Back may dismiss the window without delivering a key or cancel callback.
+            // Selection and Home are explicit exits; only an unhandled dismissal restores this parent.
+            dialog.setOnDismissListener { if (!explicitChoiceExit) restoreParentMenu() }
+        }
         // Avoid initial child focus moving the viewport after restoring its saved offset.
         if (restoredScroll > 0) {
             scroll.isFocusableInTouchMode = true
@@ -7326,7 +7333,7 @@ $context"""
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
                     val providers=StoryProvider.activeProviders
-                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label }) { choice ->
+                    choiceMenu("เลือก AI",listOf("อัตโนมัติ")+providers.map { it.label },onCancel={ socialBrainMenu() }) { choice ->
                         brain.choose(role,if(choice==0) "auto" else providers[choice-1].id)
                         socialBrainMenu()
                     }
@@ -7336,7 +7343,7 @@ $context"""
                 4,5 -> {
                     val role=if(index==4) "writer" else "reviewer"
                     val models=brain.routes().filter { brain.selection(role)=="auto" || it.provider.id==brain.selection(role) }.map { it.model }.distinct()
-                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
+                    choiceMenu("เลือกโมเดล",listOf("อัตโนมัติ")+models,onCancel={ socialBrainMenu() }) { n -> brain.chooseModel(role,if(n==0) "" else models[n-1]); socialBrainMenu() }
                 }
                 6 -> showMenuNotice(SocialEngagementLearning.report(SocialPostContract.read(socialHistory))) { socialBrainMenu() }
                 7,8 -> socialBrainTest(index==8)
