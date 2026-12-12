@@ -6752,7 +6752,7 @@ $context"""
         }
         card.addView(progress)
         root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
-        if(current!=null) root.addView(LinearLayout(this).apply {
+        root.addView(LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
             minimumHeight=dp(64)
@@ -6784,7 +6784,7 @@ $context"""
                 },LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(4) })
             },LinearLayout.LayoutParams(0,-2,1f))
             addView(TextView(this@StudioActivity).apply { text="›"; textSize=DirectorUiMetrics.CHEVRON; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
-            setOnClickListener { postDetails(current) }
+            setOnClickListener { socialContentMenu() }
         },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
@@ -7013,7 +7013,9 @@ $context"""
         choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
             if(n==topics.size) socialShortHistory(false) else {
                 choiceMenu("เลือกความยาว",listOf("8 วินาที • 1 ซีน","16 วินาที • 2 ซีน","32 วินาที • 4 ซีน"),onCancel={ socialShortMenu() }) { t ->
-                    socialShortCreate(SocialShortVideo.durations[t],topics[n])
+                    choiceMenu("เลือกโหมดคลิปสั้น",listOf("Kotlin","AI + Kotlin"),onCancel={ socialShortMenu() }) { mode ->
+                        socialShortCreate(SocialShortVideo.durations[t],topics[n],mode==1)
+                    }
                 }
             }
         }
@@ -7022,9 +7024,9 @@ $context"""
         runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrNull()
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
     private val socialShortBusy=java.util.concurrent.atomic.AtomicBoolean(false)
-    private fun socialShortCreate(seconds:Int,topic:String) {
+    private fun socialShortCreate(seconds:Int,topic:String,hybrid:Boolean) {
         if(!socialShortBusy.compareAndSet(false,true)) return
-        socialShortHybrid(seconds,topic)
+        socialShortHybrid(seconds,topic,hybrid)
     }
     private fun socialShortSave(post:JSONObject):JSONObject {
             val master=piaSelectedMaster()
@@ -7040,7 +7042,7 @@ $context"""
 
         return post
     }
-    private fun socialShortHybrid(seconds:Int,topic:String) {
+    private fun socialShortHybrid(seconds:Int,topic:String,hybrid:Boolean) {
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
@@ -7064,7 +7066,10 @@ $context"""
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
-                val post=try {
+                val post=if(!hybrid) {
+                    engine.set("Kotlin")
+                    SocialShortVideo.procedural(seconds,category,seed,history)
+                } else try {
                     engine.set("AI • กำลังประมวลผล")
                     val candidate=brain.generateShortSketch(category,seconds,history.map { it.optString("title") },{ stopped.get() },active)
                     SocialShortVideo.validate(candidate)
@@ -7109,7 +7114,7 @@ $context"""
             JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
         }
         choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
-            listOf("ตรวจสอบบทคลิปสั้นและผลตอบรับ","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่"),onCancel={ socialShortMenu() }) { n ->
+            listOf("ตรวจสอบบทคลิปสั้นและผลตอบรับ","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่","รวมวิดีโอ MP4","ผลงานส่งออก"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
                     val scenes=post.getJSONArray("scenes")
@@ -7150,7 +7155,9 @@ $context"""
                 2 -> socialShortScenes(post,"flow")
                 3 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
                 4 -> socialShortHistory(false)
-                else -> socialShortMenu()
+                5 -> socialShortMenu()
+                6 -> socialShortExport(post)
+                else -> socialShortExports(post)
             }
         }
     }
@@ -7254,14 +7261,18 @@ $context"""
     private fun socialShortScenes(post:JSONObject,kind:String) {
         val scenes=post.getJSONArray("scenes")
         choiceMenu(if(kind=="image") "คำสั่งสร้างภาพ IMAGE" else "คำสั่งสร้างวิดีโอ FLOW",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n ->
-            if(kind=="flow") socialShortPrompt(scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
+            if(kind=="flow") choiceMenu("SC%02d • FLOW".format(n+1),listOf("คัดลอกคำสั่ง FLOW","นำเข้า MP4"),onCancel={ socialShortScenes(post,kind) }) { action ->
+                if(action==0) socialShortPrompt(scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
+                else socialShortImport(post,n,"video")
+            }
             else socialShortScene(post,n)
         }
     }
     private fun socialShortScene(post:JSONObject,index:Int) {
         val scene=post.getJSONArray("scenes").getJSONObject(index)
-        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT"),onCancel={ socialShortScenes(post,"image") }) { n ->
+        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT","นำเข้าภาพฉาก"),onCancel={ socialShortScenes(post,"image") }) { n ->
             if(n==0) socialShortPrompt(scene.getString("image_prompt")) { socialShortScene(post,index) }
+            else if(n==2) socialShortImport(post,index,"image")
             else runCatching {
                 val id=UUID.fromString(post.getString("id")).toString()
                 val name=post.getString("referenceFile")
@@ -9978,9 +9989,9 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         }
     }
     private fun chooseClip(done: (String,Int) -> Unit) {
-        choiceMenu("เลือกรูปแบบ • ทุกแบบแนวตั้ง 9:16",listOf("คลิปสั้น","คลิปยาว")) { format ->
-            val times=if(format==0) ClipPlan.shortSeconds else ClipPlan.longSeconds
-            choiceMenu(if(format==0) "เวลาเนื้อหาคลิปสั้น • ไม่รวมปก" else "เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==if(format==0) 30 else 300) " • แนะนำเริ่มต้น" else "") }) { index -> done(if(format==0) "short" else "long",times[index]) }
+        choiceMenu("เลือกรูปแบบ • ทุกแบบแนวตั้ง 9:16",listOf("คลิปยาว")) {
+            val times=ClipPlan.longSeconds
+            choiceMenu("เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==300) " • แนะนำเริ่มต้น" else "") }) { index -> done("long",times[index]) }
         }
     }
     private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
@@ -10826,7 +10837,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 return@configure
             }
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
-            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
+            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format")=="long") openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
         if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
     }
