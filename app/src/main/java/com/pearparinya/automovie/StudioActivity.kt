@@ -6981,12 +6981,43 @@ $context"""
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
         val done=java.util.concurrent.atomic.AtomicInteger(0)
         val engine=java.util.concurrent.atomic.AtomicReference("กำลังเลือก")
-        val dialog=AlertDialog.Builder(this).setTitle("HYBRID • คลิปสั้น").setMessage("กำลังเริ่มงาน")
-            .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true); active.get()?.cancel(); socialShortMenu() }.setCancelable(false).showDirector()
+        val round=java.util.concurrent.atomic.AtomicInteger(0)
+        val qualityStatus=java.util.concurrent.atomic.AtomicReference("ยังไม่ประเมิน")
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(20),dp(20),dp(20),dp(16))
+            background=backdrop(Color.rgb(7,31,59),navy,cyan)
+        }
+        fun line(value:String,size:Float,color:Int)=TextView(this).apply {
+            text=value; textSize=size; setTextColor(color); setPadding(0,dp(6),0,dp(6))
+            panel.addView(this)
+        }
+        line("HYBRID • คลิปสั้น",DirectorUiMetrics.SECTION,gold).setTypeface(null,Typeface.BOLD)
+        line(topic+" • "+seconds+" วินาที • "+(seconds/8)+" ซีน",DirectorUiMetrics.CARD_TITLE,ice)
+        val provider=line("กำลังเลือก API",DirectorUiMetrics.DESCRIPTION,cyan)
+        val stage=line("กำลังเริ่มงาน",DirectorUiMetrics.DESCRIPTION,ice)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
+        val assessment=line("คะแนน: ยังไม่ประเมิน",DirectorUiMetrics.STATUS,Color.rgb(143,231,180))
+        val elapsed=line("0 วินาที",DirectorUiMetrics.STATUS,ice)
+        val dialog=AlertDialog.Builder(this).setView(panel).setCancelable(false).showDirector()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        panel.addView(Button(this).apply {
+            text="ยกเลิก"; isAllCaps=false; setTextColor(Color.WHITE)
+            backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
+            setOnClickListener {
+                stopped.set(true); active.getAndSet(null)?.cancel()
+                dialog.dismiss(); socialShortMenu()
+            }
+        },LinearLayout.LayoutParams(-1,-2))
         val started=android.os.SystemClock.elapsedRealtime()
         val timer=object:Runnable { override fun run() {
             if(!dialog.isShowing) return
-            dialog.setMessage(topic+" • "+seconds+" วินาที • "+(seconds/8)+" ซีน\n"+engine.get()+"\n"+phase.get()+" • "+(done.get()*25)+"%\n"+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+            provider.text=engine.get()
+            stage.text=phase.get()+" • "+(done.get()*25)+"% • รอบ "+round.get()+"/3"
+            bar.show(done.get()*25,done.get()<4)
+            assessment.text="คะแนน: "+qualityStatus.get()
+            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,250)
         } }
         storyUiHandler.post(timer)
@@ -6999,19 +7030,43 @@ $context"""
                 val brain=SocialIntelligence(this)
                 done.set(1)
                 phase.set("สร้างบทและคำสั่ง")
-                val post=try {
-                    engine.set("AI • กำลังประมวลผล")
-                    val candidate=brain.generateShortSketch(category,seconds,history.map { it.optString("title") },{ stopped.get() },active)
-                    SocialShortVideo.validate(candidate)
-                    SocialShortVideo.assess(candidate,history)
-                    val quality=candidate.getJSONObject("quality")
-                    require(quality.getDouble("maxActionTokenSimilarity")<0.6 && quality.getBoolean("targetMet")) { "บทไม่ผ่านเกณฑ์คุณภาพหรือคล้ายประวัติ" }
-                    engine.set("HYBRID • "+candidate.optString("writerProvider")+" • "+candidate.optString("writerModel"))
-                    candidate
-                } catch(e:Exception) {
-                    if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
-                    throw IllegalStateException("HYBRID ไม่สำเร็จ • ตรวจ API หรือทดลองใหม่: "+(e.message ?: "ไม่ทราบสาเหตุ"),e)
+                val previous=history.map { it.optString("title") }.toMutableList()
+                var repair=""
+                var accepted:JSONObject?=null
+                for(attempt in 1..3) {
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    round.set(attempt)
+                    phase.set(if(attempt==1) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
+                    val candidate=try {
+                        brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair) { engine.set(it) }
+                    } catch(e:IllegalArgumentException) {
+                        if(stopped.get()) throw java.util.concurrent.CancellationException()
+                        repair="โครงสร้างไม่ผ่าน: "+(e.message ?: "ข้อมูลไม่ครบ")
+                        qualityStatus.set(repair)
+                        continue
+                    }
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    try {
+                        SocialShortVideo.validate(candidate)
+                        SocialShortVideo.assess(candidate,history)
+                        val quality=candidate.getJSONObject("quality")
+                        val score=quality.getInt("score")
+                        val similarity=quality.getDouble("maxActionTokenSimilarity")
+                        qualityStatus.set("$score/100 • ความคล้าย "+String.format(java.util.Locale.ROOT,"%.1f%%",similarity*100))
+                        if(score>=90 && quality.getBoolean("targetMet") && similarity<0.6) {
+                            accepted=candidate.put("attempts",attempt)
+                            break
+                        }
+                        val scenes=candidate.getJSONArray("scenes")
+                        repair="Score $score/100; similarity $similarity (must be below 0.6); criteria "+quality.getJSONObject("criteria").toString()+
+                            "; rejected actions: "+(0 until scenes.length()).joinToString(" | ") { scenes.getJSONObject(it).optString("action") }
+                        previous.add(0,candidate.optString("title"))
+                    } catch(e:IllegalArgumentException) {
+                        repair="โครงสร้างไม่ผ่าน: "+(e.message ?: "ข้อมูลไม่ครบ")
+                        qualityStatus.set(repair)
+                    }
                 }
+                val post=accepted ?: error("HYBRID ไม่ผ่านเกณฑ์หลัง 3 รอบ • "+qualityStatus.get()+" • ไม่บันทึกบทที่ไม่ผ่าน")
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 done.set(2)
                 phase.set("ตรวจโครงสร้างและความต่อเนื่อง")
@@ -9847,7 +9902,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val entries=groups.take(1).map { it.first }+
                 listOf("🎵 เพลงและมิวสิกวิดีโอ")+
                 groups.drop(1).map { it.first }+
-                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "🖼️ ภาพโพสต์และแคปชั่น", "⚙️ ตั้งค่า MASTER ประจำช่อง")
+                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "⚙️ ตั้งค่า MASTER ประจำช่อง")
             choiceMenu("หมวดช่อง • นายเปีย บ้านคลองขุด",entries) { selected ->
                 if(selected==6) {
                     val index=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
@@ -9858,8 +9913,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     return@choiceMenu
                 }
-                if(selected==7) { socialPostMenu(); return@choiceMenu }
-                if(selected==8) { piaMasterSettings(); return@choiceMenu }
+                if(selected==7) { piaMasterSettings(); return@choiceMenu }
                 if(selected==1) { musicMvMenu(); return@choiceMenu }
                 val group=groups[if(selected==0) 0 else selected-1]
                 choiceMenu("ขั้นที่ 2 • เลือกแนวย่อย",group.third) { sub ->
