@@ -9,10 +9,10 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Use the alternate official Maven Central endpoint for jsoup to avoid shared-runner throttling.
+        // Use the canonical Maven Central endpoint for jsoup; repo1 returned persistent HTTP 429 in acceptance CI.
         exclusiveContent {
             forRepository {
-                maven { url = uri("https://repo1.maven.org/maven2/") }
+                maven { url = uri("https://repo.maven.apache.org/maven2/") }
             }
             filter { includeModule("org.jsoup", "jsoup") }
         }
