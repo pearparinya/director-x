@@ -70,9 +70,11 @@ internal class SocialIntelligence(private val context:Context,
         fun takeCall() { check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }; calls++ }
         fun takeRecovery():Boolean { if(retries>=2 || calls>=5) return false; retries++; return true }
     }
-    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),onRoute:(String)->Unit={}):JSONObject {
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,onRoute:(String)->Unit={}):JSONObject {
         var route=route("writer")
-        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+if(repair.isBlank()) "" else "\nREVISION REQUIRED: "+repair+"\nReturn a new original story that fixes these actual validation failures. Do not repeat rejected actions or titles."
+        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+
+            (if(base==null) "" else "\n"+ShortRecovery.prompt(base))+
+            (if(repair.isBlank()) "" else "\nCorrect the JSON structure: "+repair)
         while(true) {
             requireReady(route,stopped)
             budget.takeCall()
@@ -83,10 +85,12 @@ internal class SocialIntelligence(private val context:Context,
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 onRoute(route.label()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
-                val answer=client.generate(prompt,SocialShortVideo.hybridSchema())
+                val raw=client.generate(prompt,SocialShortVideo.hybridSchema())
                 if(stopped()) throw CancellationException()
-                require(previous.none { it.trim()==answer.optString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
-                return SocialShortVideo.fromHybrid(seconds,topic,answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
+                val answer=ShortRecovery.response(raw,base,previous,routes().map { key(it) }+secret)
+                val candidate=SocialShortVideo.fromHybrid(seconds,topic,answer)
+                require(base==null || base.optString("cast")==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
+                return candidate.put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
             } catch(e:StoryHttpFailure) {
                 if(e.status==429) pause(route)
                 failure=e

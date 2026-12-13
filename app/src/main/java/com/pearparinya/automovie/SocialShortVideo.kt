@@ -78,7 +78,7 @@ internal object SocialShortVideo {
         val scenes=post.getJSONArray("scenes")
         val actions=(0 until scenes.length()).map { scenes.getJSONObject(it).getString("action") }
         val first=actions.first().substringBefore(";")
-        val last=actions.last().substringAfterLast(";")
+        val last=actions.last().substringAfterLast(";").trim().removePrefix("then ")
         val similarity=history.maxOfOrNull { runCatching { similarity(post,it) }.getOrDefault(0.0) } ?: 0.0
         val score=JSONObject()
         val timeline=(0 until scenes.length()).mapNotNull { scenes.getJSONObject(it).optJSONArray("audio_timeline") }
@@ -86,21 +86,32 @@ internal object SocialShortVideo {
         val speech=events.filter { it.optString("type") in listOf("dialogue","narration") }
         val validAudio=timeline.size==scenes.length() && timeline.all { runCatching { ShortAudioDirector.validate(it) }.isSuccess }
         val beats=actions.flatMap { it.split(";") }.map { it.trim().removePrefix("then ") }
-        fun add(key:String,value:Int) { score.put(key,value) }
-        add("hook",(if(first.length in 8..110) 5 else 0)+(if(Regex("(?i)notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares").containsMatchIn(first)) 10 else 0))
-        add("creativity",(if(tokens(fingerprint(post)).size>=12) 5 else 2)+(if(beats.distinct().size>=4) 5 else 0))
-        add("retention",(if(actions.all { it.length<=240 }) 8 else 0)+(if(first.trim()!=last.trim()) 7 else 0))
-        add("payoff",(if(last.isNotBlank() && first.trim()!=last.trim()) 7 else 0)+(if(Regex("(?i)smil|laugh|surpris|relief|recogn|accept|return|settle|clear|finish|observ|compar|grin|disbelief|satisfaction").containsMatchIn(last)) 8 else 0))
-        add("dialogue",(if(speech.isNotEmpty()) 5 else 0)+(if(speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } }) 5 else 0))
-        add("audio",(if(validAudio) 5 else 0)+(if(events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" }) 5 else 0))
-        add("originality",when { similarity>=0.85 -> 0; similarity>=0.6 -> 5; else -> 10 })
-        add("emotionalImpact",if(Regex("(?i)smil|laugh|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction|relief|grin|disbelief").containsMatchIn(last)) 5 else 2)
-        add("timing",if(validAudio && actions.all { it.split(";").size<=4 }) 5 else 0)
-        add("continuity",if(runCatching { validate(post) }.isSuccess) 5 else 0)
+        val reasons=JSONObject()
+        fun rule(key:String,points:Int,ok:Boolean,fix:String,partial:Int=0) {
+            score.put(key,score.optInt(key)+(if(ok) points else partial))
+            if(!ok) reasons.put(key,listOf(reasons.optString(key),fix).filter { it.isNotEmpty() }.joinToString(" • "))
+        }
+        rule("hook",5,first.length in 8..110,"ความยาวช่วงเปิดอยู่นอกช่วง 8–110 ตัวอักษร ปรับความยาวจังหวะแรก")
+        rule("hook",10,Regex("(?i)\\b(notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares|spots|discovers|observes|inspects|pauses|halts)\\b").containsMatchIn(first),"ไม่พบคำเปิดเรื่องตามกฎ ระบุสิ่งที่ตัวละครสังเกตหรือเริ่มทำให้ชัด")
+        rule("creativity",5,tokens(fingerprint(post)).size>=12,"คำสำคัญต่างกันไม่ถึง 12 คำ เพิ่มรายละเอียดการกระทำ",2)
+        rule("creativity",5,beats.distinct().size>=4,"จังหวะต่างกันไม่ครบ 4 ช่วง แก้เฉพาะช่วงซ้ำ")
+        rule("retention",8,actions.all { it.length<=240 },"มีฉากยาวเกิน 240 ตัวอักษร ย่อการกระทำ")
+        val changed=first.trim()!=last.trim()
+        rule("retention",7,changed,"ต้นและท้ายซ้ำกัน ให้เหตุการณ์คืบหน้า")
+        rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
+        rule("payoff",8,Regex("(?i)smil|laugh|chuckl|surpris|relief|recogn|accept|return|settle|clear|finish|observ|compar|grin|disbelief|satisfaction|resolves|completes").containsMatchIn(last),"ไม่พบคำบอกผลลัพธ์ตามกฎ แสดงว่าปัญหาจบอย่างไร")
+        rule("dialogue",5,speech.isNotEmpty(),"ไม่มีบทพูดหรือบรรยาย เพิ่มประโยคสั้น")
+        rule("dialogue",5,speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
+        rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
+        rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
+        rule("originality",10,similarity<0.6,"ความคล้ายถึงเกณฑ์ซ้ำ เปลี่ยนการกระทำให้ต่ำกว่า 60%",if(similarity>=0.85) 0 else 5)
+        rule("emotionalImpact",5,Regex("(?i)smil|laugh|chuckl|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction|relief|grin|disbelief").containsMatchIn(last),"ไม่พบคำแสดงอารมณ์ตามกฎ ระบุสีหน้าหรือปฏิกิริยาท้ายเรื่อง",2)
+        rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
+        rule("continuity",5,runCatching { validate(post) }.isSuccess,"โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป")
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
-        return JSONObject().put("score",total).put("criteria",score).put("maxActionTokenSimilarity",similarity)
+        return JSONObject().put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
             .put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
-            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90)
+            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
         post.put("quality",quality(post,history))
@@ -172,7 +183,7 @@ internal object SocialShortVideo {
         val scenes=JSONArray()
         val direction=ShortStoryDirection.choose(topic,sketch.title,sketch.beats)
         val baseAudio=ShortAudioDirector.plan(sketch.title,topic,sketch.caption,sketch.beats)
-        val audioPlan=if(answer!=null && answer.has("speech1")) ShortAudioDirector.fromHybrid(baseAudio,answer) else baseAudio
+        val audioPlan=if(answer!=null) ShortAudioDirector.fromHybrid(baseAudio,answer) else baseAudio
         groups.forEachIndexed { index, range ->
             val first=range.first
             val action=range.joinToString("; then ") { sketch.beats[it] }

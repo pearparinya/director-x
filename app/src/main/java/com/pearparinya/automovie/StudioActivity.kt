@@ -411,6 +411,7 @@ class StudioActivity : AppCompatActivity() {
         // Reserve space for the heading and back actions during the first measurement.
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
+        if(title.startsWith("HYBRID • ") || title=="ร่างรอตรวจ HYBRID") dialog.window?.setDimAmount(1f)
         val aiSettingsPicker = title == "เลือก AI" || title == "เลือกโมเดล"
         var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
@@ -7161,8 +7162,8 @@ $context"""
     private val socialShortDir get()=File(filesDir,"social_short_v1").apply { mkdirs() }
     private fun socialShortMenu() {
         val topics=ShortStoryIdeas.categories
-        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("คลังคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
-            if(n==topics.size) socialShortHistory(false) else {
+        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("คลังคลิปสั้น","ร่างรอตรวจ HYBRID"),onCancel={ socialContentMenu() }) { n ->
+            if(n>topics.size) shortRecoveryList() else if(n==topics.size) socialShortHistory(false) else {
                 choiceMenu("เลือกความยาว",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" },onCancel={ socialShortMenu() }) { t ->
                     socialShortCreate(SocialShortVideo.durations[t],topics[n])
                 }
@@ -7177,17 +7178,63 @@ $context"""
         if(!socialShortBusy.compareAndSet(false,true)) return
         socialShortHybrid(seconds,topic)
     }
-    private fun socialShortSave(post:JSONObject, original:JSONObject?=null):JSONObject {
-            val master=if(original==null) piaSelectedMaster() else {
-                val folder=socialShortFolder(original).canonicalFile
-                val name=original.getString("referenceFile")
-                val saved=File(folder,name).canonicalFile
-                require(saved.parentFile==folder && saved.isFile) { "ไม่พบ MASTER ต้นฉบับ" }
-                require(MasterLibrary.digest(saved.readBytes())==original.getString("referenceSha256")) { "MASTER ต้นฉบับไม่ตรงกับข้อมูลที่บันทึก" }
-                post.put("recoveryOf",original.getString("id"))
-                saved
+    private val shortStore get()=ShortDraftStore(File(filesDir,"short_recovery_v1"))
+
+    private fun shortRecoveryList() {
+        val rows=shortStore.pending()
+        if(rows.isEmpty()) return showMenuNotice("ไม่มีร่างรอตรวจ") { socialShortMenu() }
+        choiceMenu("ร่างรอตรวจ HYBRID",rows.map { it.getJSONObject("candidate").getString("title")+" • "+it.getString("status") },
+            onCancel={ socialShortMenu() }) { shortReview(rows[it]) }
+    }
+
+    private fun shortReview(job:JSONObject) {
+        val post=job.getJSONObject("candidate")
+        val q=post.getJSONObject("quality")
+        val status=job.getString("status")
+        val detail="HYBRID • "+post.getString("title")+" • "+status+"\n"+ShortRecovery.summary(q)+
+            "\nรอบ "+job.optInt("attempt")+"/3 • API "+job.optInt("calls")+"/5 • "+job.optString("route")+
+            "\n"+job.optString("diagnostic")+" • "+job.optLong("elapsed")+" วินาที • 1/4 • 25%"
+        fun open(body:String) {
+            AlertDialog.Builder(this).setMessage(body).setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
+                .showDirector().apply { setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f) }
+        }
+        choiceMenu(detail,listOf("01 ตรวจสอบรายละเอียดคุณภาพ","02 ปรับปรุงเฉพาะจุดที่ไม่ผ่าน",
+            "03 ตรวจสอบบทฉบับร่าง","04 บันทึกร่างไว้ปรับปรุงต่อ","05 กลับเมนูก่อนหน้า"),onCancel={ socialShortMenu() }) { n ->
+            when(n) {
+                0 -> open(job.optString("trace")+"\nร่างที่เลือก รอบ "+post.optInt("attempts")+"\n"+ShortRecovery.report(q))
+                1 -> AlertDialog.Builder(this).setMessage("เริ่มงบใหม่ สูงสุด 3 รอบคุณภาพ • API 5 ครั้งรวมการกู้คืนไม่เกิน 2 ครั้ง")
+                    .setPositiveButton("ปรับปรุง") { _,_ ->
+                        val source=socialShortDrafts().find { it.optString("id")==job.optString("originalId") }
+                        if(source==null && job.optString("originalId").isNotBlank()) open("ไม่พบต้นฉบับ")
+                        else if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),source,job)
+                        else open("มีงานกำลังประมวลผล")
+                    }.setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }.showDirector().setOnCancelListener { shortReview(job) }
+                2 -> {
+                    val scenes=post.getJSONArray("scenes")
+                    open(post.getString("caption")+"\n"+post.optString("cast")+"\n"+(0 until scenes.length()).joinToString("\n\n") { i ->
+                        val scene=scenes.getJSONObject(i)
+                        "ฉาก ${i+1} • "+scene.getString("start_state")+"\n"+scene.getString("action")+"\n"+scene.getString("end_state")+"\n"+ShortAudioDirector.prompt(scene.getJSONArray("audio_timeline"))
+                    })
+                }
+                3 -> runCatching {
+                    job.put("status","QUALITY_REPAIR_REQUIRED")
+                    shortStore.save(job)
+                }.onSuccess { showMenuNotice("บันทึกแล้วในร่างรอตรวจ HYBRID") { socialShortMenu() } }
+                    .onFailure { open("บันทึกไม่ได้") }.let { Unit }
+                else -> socialShortMenu()
             }
-            val hash=MasterLibrary.digest(master.readBytes())
+        }
+    }
+
+    private fun shortMaster(original:JSONObject?):File {
+        if(original==null) return piaSelectedMaster()
+        val folder=socialShortFolder(original).canonicalFile
+        val saved=File(folder,original.getString("referenceFile")).canonicalFile
+        require(saved.parentFile==folder && saved.isFile && MasterLibrary.digest(saved.readBytes())==original.getString("referenceSha256")) { "ตรวจ MASTER ต้นฉบับไม่ผ่าน" }
+        return saved
+    }
+    private fun socialShortSave(post:JSONObject,original:JSONObject?,master:File,hash:String):JSONObject {
+            if(original!=null) post.put("recoveryOf",original.getString("id"))
             val id=post.getString("id")
             val folder=File(socialShortDir,id)
             check(folder.mkdirs())
@@ -7199,7 +7246,8 @@ $context"""
 
         return post
     }
-    private fun socialShortHybrid(seconds:Int,topic:String,original:JSONObject?=null) {
+    private fun socialShortHybrid(seconds:Int,topic:String,original:JSONObject?=null,resume:JSONObject?=null) {
+        val committing=java.util.concurrent.atomic.AtomicBoolean(false)
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
@@ -7224,12 +7272,14 @@ $context"""
         panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
         val assessment=line("คะแนน: ยังไม่ประเมิน",DirectorUiMetrics.STATUS,Color.rgb(143,231,180))
         val elapsed=line("0 วินาที",DirectorUiMetrics.STATUS,ice)
-        val dialog=AlertDialog.Builder(this).setView(panel).setCancelable(false).showDirector()
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
+        dialog.window?.setDimAmount(1f)
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         panel.addView(Button(this).apply {
             text="ยกเลิก"; isAllCaps=false; setTextColor(Color.WHITE)
             backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
             setOnClickListener {
+                if(!committing.compareAndSet(false,true)) return@setOnClickListener
                 stopped.set(true); active.getAndSet(null)?.cancel()
                 dialog.dismiss(); if(original==null) socialShortMenu() else socialShortShow(original)
             }
@@ -7238,75 +7288,105 @@ $context"""
         val timer=object:Runnable { override fun run() {
             if(!dialog.isShowing) return
             provider.text=engine.get()
-            stage.text=phase.get()+" • "+(done.get()*25)+"% • รอบ "+round.get()+"/3"
+            stage.text=phase.get()+" • "+done.get()+"/4 • "+(done.get()*25)+"% • รอบ "+round.get()+"/3"
             bar.show(done.get()*25,done.get()<4)
             assessment.text="คะแนน: "+qualityStatus.get()
             elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,250)
         } }
         storyUiHandler.post(timer)
+        val budget=SocialIntelligence.ShortApiBudget()
+        val jobId=UUID.randomUUID().toString()
+        val job=JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
+            .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
+        fun checkpoint(status:String,diagnostic:String) {
+            job.put("status",status).put("diagnostic",diagnostic).put("calls",budget.calls).put("attempt",round.get())
+                .put("timestamp",System.currentTimeMillis()).put("route",engine.get().substringBefore(" • API "))
+                .put("elapsed",(android.os.SystemClock.elapsedRealtime()-started)/1000)
+            shortStore.save(job)
+        }
         Thread {
             val result=runCatching {
-                val history=socialShortDrafts()
-                val seed=kotlin.random.Random.nextInt()
-                val feedback=history
-                val category=if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,seed,feedback,seconds) else topic
+                val history=ShortRecovery.history(socialShortDrafts(),original)
+                val category=if(original==null && resume==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
+                job.put("topic",category)
+                val source=if(resume==null) shortMaster(original) else File(shortStore.folder(resume.getString("jobId")),"master")
+                val hash=resume?.getString("masterHash") ?: MasterLibrary.digest(source.readBytes())
+                val master=File(shortStore.folder(jobId).apply { check(mkdirs()) },"master")
+                ReferenceSnapshot.copyVerified(source,master,hash)
+                job.put("masterHash",hash)
+                val previous=history.map { it.optString("title") }
                 val brain=SocialIntelligence(this)
+                var best=resume?.getJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                var base=best ?: original?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                if(best!=null) job.put("candidate",best)
+                if(base!=null) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
                 done.set(1)
-                phase.set("สร้างบทและคำสั่ง")
-                val previous=history.map { it.optString("title") }.toMutableList()
-                val apiBudget=SocialIntelligence.ShortApiBudget()
-                var repair=if(original==null) "" else "Revise this existing story, preserving its title, core plot, cast and continuity. Original title: "+original.optString("title")+"; original scenes: "+original.getJSONArray("scenes").toString()
+                var repair=""
                 var accepted:JSONObject?=null
                 for(attempt in 1..3) {
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     round.set(attempt)
-                    phase.set(if(attempt==1) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
+                    phase.set(if(base==null) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
                     val candidate=try {
-                        brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair,apiBudget) { engine.set(it) }
-                    } catch(e:IllegalArgumentException) {
-                        if(stopped.get()) throw java.util.concurrent.CancellationException()
-                        repair="โครงสร้างไม่ผ่าน: "+(e.message ?: "ข้อมูลไม่ครบ")
-                        qualityStatus.set(repair)
+                        val answer=brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair,budget,base) { engine.set(it) }
+                        SocialShortVideo.validate(answer)
+                        SocialShortVideo.assess(answer,history)
+                    } catch(e:Exception) {
+                        if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
+                        if(e !is IllegalArgumentException && e !is org.json.JSONException) {
+                            val reason=Regex("HTTP [0-9]{3}|Timeout|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
+                            checkpoint("QUALITY_FAILED","API ERROR • "+reason)
+                            error(job.getString("diagnostic"))
+                        }
+                        repair=if(e is org.json.JSONException) "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
+                            it.startsWith("ข้อมูล AI ไม่ครบ") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
+                        } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
+                        qualityStatus.set("STRUCTURAL ERROR • "+repair)
+                        checkpoint("QUALITY_FAILED",qualityStatus.get())
                         continue
                     }
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
-                    try {
-                        SocialShortVideo.validate(candidate)
-                        SocialShortVideo.assess(candidate,if(original==null) history else history.filterNot { it.optString("id")==original.optString("id") })
-                        val quality=candidate.getJSONObject("quality")
-                        val score=quality.getInt("score")
-                        val similarity=quality.getDouble("maxActionTokenSimilarity")
-                        qualityStatus.set("$score/100 • ความคล้าย "+String.format(java.util.Locale.ROOT,"%.1f%%",similarity*100))
-                        if(score>=90 && quality.getBoolean("targetMet") && similarity<0.6) {
-                            accepted=candidate.put("attempts",attempt)
-                            break
-                        }
-                        val scenes=candidate.getJSONArray("scenes")
-                        repair="Score $score/100; similarity $similarity (must be below 0.6); criteria "+quality.getJSONObject("criteria").toString()+
-                            "; rejected actions: "+(0 until scenes.length()).joinToString(" | ") { scenes.getJSONObject(it).optString("action") }
-                        previous.add(0,candidate.optString("title"))
-                    } catch(e:IllegalArgumentException) {
-                        repair="โครงสร้างไม่ผ่าน: "+(e.message ?: "ข้อมูลไม่ครบ")
-                        qualityStatus.set(repair)
+                    repair=""
+                    candidate.put("attempts",attempt).put("jobId",jobId).put("originalId",job.getString("originalId"))
+                    val quality=candidate.getJSONObject("quality")
+                    base?.getJSONObject("quality")?.let { quality.put("beforeScore",it.getInt("score")) }
+                    qualityStatus.set(ShortRecovery.summary(quality))
+                    job.put("trace",job.optString("trace")+"\nรอบ $attempt "+qualityStatus.get())
+                    if(ShortRecovery.better(candidate,best)) {
+                        best=candidate
+                        job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                    } else shortStore.archive(jobId,candidate)
+                    base=best
+                    if(ShortRecovery.passes(quality)) {
+                        accepted=candidate
+                        break
                     }
+                    checkpoint(if(attempt==3) "QUALITY_FAILED" else "QUALITY_PENDING","QUALITY ERROR • ไม่ผ่านเกณฑ์")
                 }
-                val post=accepted ?: error("HYBRID ไม่ผ่านเกณฑ์หลัง 3 รอบ • "+qualityStatus.get()+" • ไม่บันทึกบทที่ไม่ผ่าน")
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                val post=accepted ?: error(job.optString("diagnostic"))
                 done.set(2)
                 phase.set("ตรวจโครงสร้างและความต่อเนื่อง")
                 SocialShortVideo.validate(post)
+                check(ShortRecovery.passes(SocialShortVideo.quality(post,history)))
                 done.set(3)
                 phase.set("บันทึกงานและ MASTER")
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
-                post.put("viralStrategy",ShortViralStrategy.analyze(post,feedback))
-                socialShortSave(post,original).also { done.set(4) }
+                post.put("viralStrategy",ShortViralStrategy.analyze(post,history)).put("qualityStatus","QUALITY_PASSED")
+                if(!committing.compareAndSet(false,true) || stopped.get()) throw java.util.concurrent.CancellationException()
+                socialShortSave(post,original,master,hash).also {
+                    done.set(4)
+                    checkpoint("QUALITY_PASSED","ผ่าน")
+                }
             }
             socialShortBusy.set(false)
             runOnUiThread {
                 if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 dialog.dismiss()
-                result.onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { if(original==null) socialShortMenu() else socialShortShow(original) } }
+                result.onSuccess { socialShortShow(it) }.onFailure {
+                    if(job.has("candidate") && job.optString("status")!="QUALITY_PASSED") shortReview(job)
+                    else AlertDialog.Builder(this).setMessage("FAILED • HYBRID • $topic\n"+job.optString("diagnostic","ตรวจสอบ MASTER หรือพื้นที่จัดเก็บ")+"\nรอบ "+round.get()+"/3 • "+engine.get()+" • API "+budget.calls+"/5 • "+done.get()+"/4 • "+done.get()*25+"% • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+                        .setPositiveButton("ย้อนกลับ") { _,_-> if(original==null) socialShortMenu() else socialShortShow(original) }.showDirector().window?.setDimAmount(1f)
+                }
             }
         }.start()
     }
@@ -7346,8 +7426,7 @@ $context"""
                     }
                     val quality=post.optJSONObject("quality")
                     val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
-                        val criteria=quality.getJSONObject("criteria")
-                        "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายคำและกลุ่มความหมายสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
+                        (if(quality.has("beforeScore")) "ก่อนปรับ "+quality.getInt("beforeScore")+"/100 • หลังปรับ " else "")+ShortRecovery.report(quality)
                     }
                     val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
                     val details=report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n\n"+strategyText
