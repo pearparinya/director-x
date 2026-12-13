@@ -58,7 +58,21 @@ internal object ShortPropMotion {
             from.isNotEmpty() && to.isNotEmpty() && from!=to && !moved(input,i,prop)
         }.toSet()
     }
-    // A failed transfer cannot disappear through a ledger-only edit.
+    // A stale intermediate label can contradict both original boundary frames.
+    private fun confirmedBoundary(source:JSONObject,answer:JSONObject,i:Int,label:String):Boolean {
+        if(i>=4 || label.isBlank()) return false
+        val old=norm(source.optString("place$i"))
+        if(old.isBlank() || old==label) return false
+        val prop=word(norm(source.getString("prop")))
+        val original=word(old)
+        val corrected=word(label)
+        return listOf("end$i","start"+(i+1)).all { key ->
+            val frame=norm(source.optString(key))
+            frame==norm(answer.optString(key)) && prop.containsMatchIn(frame) &&
+                corrected.containsMatchIn(frame) && !original.containsMatchIn(frame) && !denied.containsMatchIn(frame)
+        }
+    }
+    // Never erase a transfer just to satisfy the gate.
     fun protect(source:JSONObject,answer:JSONObject) {
         for(i in missing(source)) {
             val incoming="place"+(i-1)
@@ -71,7 +85,7 @@ internal object ShortPropMotion {
             if(norm(answer.optString(outgoing))==norm(answer.optString(incoming))) {
                 val unchanged=(listOf("start$i","beat$i","end$i")).all { norm(source.optString(it))==norm(answer.optString(it)) }
                 val label=norm(answer.optString(outgoing))
-                if(unchanged || label.isBlank() || !word(label).containsMatchIn(norm(answer.optString("end$i")))) {
+                if((unchanged && !confirmedBoundary(source,answer,i,label)) || label.isBlank() || !word(label).containsMatchIn(norm(answer.optString("end$i")))) {
                     answer.put(incoming,source.getString(incoming))
                     answer.put(outgoing,source.getString(outgoing))
                 }

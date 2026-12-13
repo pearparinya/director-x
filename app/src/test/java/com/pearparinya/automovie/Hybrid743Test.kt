@@ -58,6 +58,13 @@ class Hybrid743Test {
         assertEquals("table",answer.getString("place3"))
         assertTrue(ShortTransitions.missingMoves(answer).isEmpty())
     }
+    @Test fun noRewriteWhenOldLocationStillVisible() {
+        val source=jar().put("place3","floor").put("end3","The fermented fish jar falls from the table to the floor.")
+        source.put("start4",source.getString("end3"))
+        val answer=JSONObject(source.toString()).put("place3","table")
+        ShortPropMotion.protect(source,answer)
+        assertEquals("floor",answer.getString("place3"))
+    }
     @Test fun repairContext() {
         val base=post(jar())
         val scope=ShortRecovery.editable(base,true)
