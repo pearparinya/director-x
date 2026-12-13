@@ -5371,7 +5371,8 @@ $context"""
         fun verified(index:Int):JSONObject? = runCatching {
             readProductionPrompt(record(index)).takeIf {
                 it.optString("source_sha256")==digest && it.optString("scene_id")==key(all[index]) &&
-                    it.optString("api_provider").isNotBlank() && it.optString("advice").trim().length in 20..12000
+                    it.optString("api_provider").isNotBlank() && it.optString("advice").trim().length in 20..12000 &&
+                    it.optInt("repair_schema")==1 && listOf("image_prompt","flow_prompt").all { field -> it.has(field) && it.optString(field).length<=14000 }
             }
         }.getOrNull()
         fun results() {
@@ -5385,7 +5386,28 @@ $context"""
                     val (index,result)=completed[chosen]
                     AlertDialog.Builder(this).setTitle(key(all[index])+" • HYBRID")
                         .setMessage(result.optString("api_provider")+"\n\n"+result.optString("advice"))
-                        .setPositiveButton("เปิดแก้บท") { _,_ -> if(current()) editScene(all[index]) }
+                        .setPositiveButton("ตรวจข้อเสนอและแก้บท") { _,_ ->
+                            if(current()) {
+                                val scene=all[index]
+                                val candidate=JSONObject(scene.toString())
+                                val fields=listOf("image_prompt","flow_prompt")
+                                fields.forEach { field -> result.optString(field).takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                                val draft=File(folder,"drafts/"+key(scene)+".json")
+                                if(draft.exists() || candidate.toString()==scene.toString()) editScene(scene)
+                                else AlertDialog.Builder(this).setTitle("ตรวจข้อเสนอ • "+key(scene))
+                                    .setMessage(fields.joinToString("\n\n") { field -> field+"\nเดิม: "+scene.optString(field)+"\nเสนอ: "+candidate.optString(field) })
+                                    .setPositiveButton("ใช้เป็นร่างแก้ไข") { _,_ ->
+                                        if(current()) {
+                                            val saved=runCatching {
+                                                check(draft.parentFile!!.isDirectory || draft.parentFile!!.mkdirs())
+                                                check(draft.createNewFile()) { "มีร่างเดิมอยู่แล้ว" }
+                                                try { writeProductionPrompt(draft,candidate) } catch(error:Throwable) { draft.delete(); throw error }
+                                            }.isSuccess
+                                            if(saved) editScene(scene) else notice("บันทึกร่างไม่สำเร็จ • คงบทเดิม")
+                                        }
+                                    }.setNegativeButton("กลับ") { _,_ -> results() }.showDirector()
+                            }
+                        }
                         .setNegativeButton("กลับ") { _,_ -> results() }.showDirector()
                 }
             }
@@ -5403,22 +5425,31 @@ $context"""
                     .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
                 Thread {
                     try {
-                        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("advice",JSONObject().put("type","string"))).put("required",JSONArray().put("advice"))
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().apply { listOf("advice","image_prompt","flow_prompt").forEach { put(it,JSONObject().put("type","string")) } }).put("required",JSONArray(listOf("advice","image_prompt","flow_prompt")))
                         for((position,index) in pending.withIndex()) {
                             if(stopped.get() || !current()) break
                             val id=key(all[index])
                             runOnUiThread { if(progress.isShowing) progress.setMessage("HYBRID • "+(position+1)+"/"+pending.size+" • "+id) }
                             val neighbors=all.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(all.size))
-                            val instruction="Review existing scene "+id+" in Thai. Return JSON advice only. Check continuity, dialogue, duration and visual instructions. Suggest minimal corrections without changing cast, MASTER, clothing, plot or scene count. Context: "+JSONArray(neighbors).toString()
+                            val instruction="Review existing scene "+id+" in Thai. Return JSON advice, image_prompt and flow_prompt. Clarify only existing visual instructions; return empty strings for unchanged prompts. Check continuity, dialogue, duration and visual instructions. Suggest minimal corrections without changing cast, MASTER, clothing, plot or scene count. Context: "+JSONArray(neighbors).toString()
                             for(provider in providers) {
                                 if(stopped.get() || !current()) break
-                                val advice=runCatching {
+                                val answer=runCatching {
                                     StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
-                                        { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema).optString("advice").trim()
-                                }.getOrDefault("")
+                                        { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema)
+                                }.getOrNull() ?: continue
+                                val advice=answer.optString("advice").trim()
                                 if(advice.length !in 20..12000) continue
+                                val fields=listOf("image_prompt","flow_prompt")
+                                if(fields.any { !answer.has(it) || answer.optString(it).length>14000 }) continue
+                                val scene=all[index]
+                                val candidate=JSONObject(scene.toString())
+                                fields.forEach { field -> answer.optString(field).trim().takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                                val before=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(scene,story)) }.getOrNull() ?: continue
+                                val after=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate,story)) }.getOrNull() ?: continue
+                                if(after.any { it !in before }) continue
                                 if(stopped.get() || !current()) break
-                                val saved=runCatching { writeProductionPrompt(record(index),JSONObject().put("source_sha256",digest).put("scene_id",id).put("api_provider",provider.label).put("advice",advice)) }.isSuccess
+                                val saved=runCatching { writeProductionPrompt(record(index),JSONObject().put("source_sha256",digest).put("scene_id",id).put("api_provider",provider.label).put("advice",advice).put("repair_schema",1).put("image_prompt",answer.optString("image_prompt").trim()).put("flow_prompt",answer.optString("flow_prompt").trim())) }.isSuccess
                                 if(saved && verified(index)!=null) break
                             }
                         }
