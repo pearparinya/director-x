@@ -411,6 +411,7 @@ class StudioActivity : AppCompatActivity() {
         // Reserve space for the heading and back actions during the first measurement.
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
+        val aiSettingsPicker = title == "เลือก AI" || title == "เลือกโมเดล"
         var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
         choices.forEachIndexed { index, value ->
@@ -610,9 +611,9 @@ class StudioActivity : AppCompatActivity() {
         }
         dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog, ::goBack)
-        if (title == "เลือก AI" || title == "เลือกโมเดล") {
-            // Accessibility global Back may dismiss the window without delivering a key or cancel callback.
-            // Selection and Home are explicit exits; only an unhandled dismissal restores this parent.
+        if (aiSettingsPicker) {
+            // The focused dialog window owns Back on Android 13+; do not depend solely
+            // on legacy key events or the activity's dispatcher on API 35.
             dialog.setOnDismissListener { if (!explicitChoiceExit) restoreParentMenu() }
         }
         // Avoid initial child focus moving the viewport after restoring its saved offset.
@@ -621,6 +622,17 @@ class StudioActivity : AppCompatActivity() {
             scroll.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         }
         dialog.show()
+        if (aiSettingsPicker && cancelable && android.os.Build.VERSION.SDK_INT >= 33) {
+            val dispatcher = dialog.window?.onBackInvokedDispatcher
+            if (dispatcher != null) {
+                val callback = android.window.OnBackInvokedCallback { if (dialog.isShowing) goBack() }
+                dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+                dialog.setOnDismissListener {
+                    dispatcher.unregisterOnBackInvokedCallback(callback)
+                    if (!explicitChoiceExit) restoreParentMenu()
+                }
+            }
+        }
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val visibleFrame = android.graphics.Rect()
         window.decorView.getWindowVisibleDisplayFrame(visibleFrame)
