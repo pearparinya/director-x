@@ -22,7 +22,10 @@ internal object ShortReviewText {
         return when {
             issues.isNotEmpty()->"ต้องแก้ไขก่อนผลิต\n"+issues.joinToString("\n")
             ShortRecovery.passes(q)->"ผ่านคะแนน รอตรวจการบันทึก"
-            else->"โครงสร้างผ่าน • รอปรับคุณภาพ"
+            else->{
+                val gaps=ShortRecovery.gaps(q)
+                "โครงสร้างผ่าน • รอปรับคุณภาพ"+(if(gaps.isBlank()) "" else "\n"+gaps)
+            }
         }
     }
     fun header(job:JSONObject):String {

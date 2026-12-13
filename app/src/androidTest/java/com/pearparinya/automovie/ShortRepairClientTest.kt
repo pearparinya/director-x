@@ -34,10 +34,18 @@ class ShortRepairClientTest {
                         4->throw StoryHttpFailure(401,null,"fixture")
                         5->stop=true
                     }
-                    return JSONObject().put("title",if(prompts.size==1) "บ้าน" else "เปลี่ยนชื่อ")
+                    val reply=JSONObject().put("title",if(prompts.size==1) "บ้าน" else "เปลี่ยนชื่อ")
                         .put("location","market").put("outfit","gray polo").put("caption","ถึงแล้ว").put("support","")
                         .apply { ShortTransitions.ledger.forEach { put(it,"") } }
                         .apply { for(i in 1..4) put("start$i","state $i").put("end$i","state "+(i+1)).put("beat$i","walking $i").put("speech$i","") }
+                    if(prompts.size==2) {
+                        val fields=schema.getJSONObject("properties")
+                        assertFalse(fields.has("title"))
+                        assertFalse(fields.has("start2"))
+                        assertTrue(fields.has("end1"))
+                        return JSONObject().apply { fields.keys().forEach { key -> put(key,reply.getString(key)) } }
+                    }
+                    return reply
                 }
             }
         }

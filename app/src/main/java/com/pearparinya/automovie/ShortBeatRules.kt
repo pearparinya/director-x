@@ -17,18 +17,23 @@ internal object ShortBeatRules {
     private val outcome=Regex("""\b(?:returns?|restores?|fix(?:es|ed)|resolves?|finishes|completes|settles|repairs?|clears|accepts|recognizes|adjusts|pulls .{1,45}(?:up|back)|puts .{1,45}back|reveals|unlocks|closes)\b|ส่งคืน|คืนให้|คืนที่|แก้ไข|แก้ปัญหา|ซ่อม|จัด.{0,25}เข้าที่|ดึง.{1,35}(?:ขึ้น|กลับ)|เก็บ.{1,35}เข้าที่|ทำ.{0,25}เสร็จ|ปิด.{1,25}ลง|เฉลย|ปลดล็อก""",RegexOption.IGNORE_CASE)
     private val feeling=Regex("""\b(?:smil(?:e|es|ing|ed)|laugh(?:s|ing|ed)?|chuckl(?:e|es|ing)|surprised|calm|tender|confused|flinches|determination|recognition|satisfaction|relie(?:f|ved)|grins?|disbelief|embarrassed|awkwardly|awkward|blush(?:es|ing)|ashamed|panicked|mortified|startled|shocked|gasps)\b|ยิ้ม|หัวเราะ|กลั้นขำ|ตกใจ|สะดุ้ง|ประหลาดใจ|เขิน|หน้าแดง|อาย|โล่งใจ|โล่งอก|ถอนหายใจ|ตื่นตระหนก|ช็อก|ผงะ""",RegexOption.IGNORE_CASE)
     private fun matches(text:String,pattern:Regex,needsObject:Boolean):Boolean {
-        var subject=false
-        return split.split(text).any { part ->
-            val who=actor.find(part)
-            if(who!=null) subject=true
-            val hit=pattern.find(part)
-            if(hit==null || !subject || negated.containsMatchIn(part) || (who!=null && who.range.first>hit.range.first)) false
-            else {
-                val tail=part.substring(hit.range.last+1).trim()
-                !needsObject || hit.value.endsWith("ขึ้น") || hit.value.endsWith("กลับ") ||
-                    hit.value.endsWith("เข้าที่") || hit.value.endsWith("เสร็จ") || hit.value.endsWith(" up") ||
-                    hit.value.endsWith(" back") || (tail.count { it.isLetter() }>=2 &&
-                    !opening.matches(tail) && !feeling.matches(tail) && !outcome.matches(tail))
+        return text.split('.', '!', '?', '。', '\n', ';').any { sentence ->
+            var subject=false
+            split.split(sentence).any { part ->
+                val who=actor.find(part)
+                val hit=pattern.find(part)
+                // In "PIA smiles and returns the key to the vendor", vendor is the
+                // recipient. It must not replace the subject of a coordinated verb.
+                val inherited=subject && hit!=null && part.substring(0,hit.range.first).isBlank()
+                if(who!=null && (hit==null || who.range.first<=hit.range.first)) subject=true
+                if(hit==null || !subject || negated.containsMatchIn(part) || (!inherited && who!=null && who.range.first>hit.range.first)) false
+                else {
+                    val tail=part.substring(hit.range.last+1).trim()
+                    !needsObject || hit.value.endsWith("ขึ้น") || hit.value.endsWith("กลับ") ||
+                        hit.value.endsWith("เข้าที่") || hit.value.endsWith("เสร็จ") || hit.value.endsWith(" up") ||
+                        hit.value.endsWith(" back") || (tail.count { it.isLetter() }>=2 &&
+                        !opening.matches(tail) && !feeling.matches(tail) && !outcome.matches(tail))
+                }
             }
         }
     }

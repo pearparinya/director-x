@@ -72,10 +72,7 @@ internal class SocialIntelligence(private val context:Context,
     }
     fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
         var route=route("writer")
-        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous,base!=null)+
-            (if(base==null) "" else "\n"+ShortRecovery.prompt(base,advice.isNotBlank()))+
-            (if(advice.isBlank()) "" else "\n"+advice)+
-            (if(repair.isBlank()) "" else "\nCorrect the JSON structure: "+repair)
+        val request=ShortWriterRequest(topic,seconds,previous,base,advice,repair)
         while(true) {
             requireReady(route,stopped)
             budget.takeCall()
@@ -86,8 +83,9 @@ internal class SocialIntelligence(private val context:Context,
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 onRoute(route.label()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
-                val raw=client.generate(prompt,SocialShortVideo.hybridSchema())
+                val result=client.generate(request.prompt,request.schema)
                 if(stopped()) throw CancellationException()
+                val raw=request.expand(result)
                 val answer=ShortRecovery.response(raw,base,previous,routes().map { key(it) }+secret,advice.isNotBlank(),explicitEnds=true)
                 val candidate=SocialShortVideo.fromHybrid(seconds,topic,answer)
                 require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }

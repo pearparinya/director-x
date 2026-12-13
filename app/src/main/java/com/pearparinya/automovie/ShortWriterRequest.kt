@@ -1,0 +1,64 @@
+package com.pearparinya.automovie
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Only AI-authored fields are used. Shared frame boundaries have one value on the wire. */
+internal class ShortWriterRequest(
+    topic:String, seconds:Int, previous:List<String>, private val base:JSONObject?, advice:String, repair:String
+) {
+    private val stalled=advice.isNotBlank()
+    private val original=base?.optJSONObject("writerInput")
+    private val full=SocialShortVideo.hybridSchema()
+    private val keys=full.getJSONObject("properties").keys().asSequence().toList()
+    private val allowed=base?.let { ShortRecovery.editable(it,stalled) }.orEmpty()
+    private val patch=original!=null && keys.all { original.opt(it) is String } && allowed.isNotEmpty()
+    private val boundaries=(1..3).filter { patch && "end$it" in allowed && "start"+(it+1) in allowed }
+    private val mirrored=boundaries.map { i->"start"+(i+1) }.toSet()
+    private val requested=keys.filter { key ->
+        key in allowed && key !in mirrored && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank())
+    }.sorted()
+    val schema=if(!patch) full else JSONObject().put("type","object")
+        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) } })
+        .put("required",JSONArray(requested))
+
+    val prompt=buildString {
+        if(!patch) append(SocialShortVideo.hybridPrompt(topic,seconds,previous,base!=null))
+        else {
+            append("Repair the supplied safe Thai short story for ").append(topic).append(", ").append(seconds).append(" seconds. ")
+            append("Return a JSON object with exactly these string fields: ").append(requested).append(". ")
+            append("Only these fields are writable. Keep other facts and unrelated actions unchanged. ")
+            append("Use English visual directions with an explicit subject and no semicolons. Keep one action per beat. ")
+            append("Use Thai speech in PIA: text, SUPPORT: text or NARRATOR: text format, or empty for silence. ")
+            append("Keep all end states consistent with the next action. Use the original prop name for any transfer, and reuse exact place labels unless the holder or location changes. ")
+            if(seconds==8) append("Keep each line under 12 Thai letters. ")
+            for(i in boundaries) append("end$i also sets start"+(i+1)+"; provide this shared frame only once. ")
+        }
+        append(" Keep each eight-second shot within 240 action characters including separators. ")
+        if(base!=null) {
+            val q=base.getJSONObject("quality").getJSONObject("criteria")
+            if(q.optInt("hook")<15) append("Rewrite beat1 in 8–110 characters. Show what PIA notices or tries to do and the concrete problem in the first two seconds. ")
+            if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. ")
+            if(q.optInt("emotionalImpact")<5) append("In beat4 show the actor's visible emotional reaction to the result, separately from the outcome. ")
+            if(q.optInt("dialogue")<10) append("Include an audible short Thai line. ")
+            append("\n").append(ShortRecovery.prompt(base,stalled,patch))
+        }
+        if(advice.isNotBlank()) append("\n").append(advice)
+        if(repair.isNotBlank()) append("\nCorrect the JSON structure: ").append(repair)
+    }
+
+    fun expand(raw:JSONObject):JSONObject {
+        if(!patch) return raw
+        val merged=JSONObject(requireNotNull(original).toString())
+        for(key in requested) {
+            require(raw.opt(key) is String) { "ข้อมูล AI ไม่ครบ: $key" }
+            merged.put(key,raw.getString(key))
+        }
+        for(i in boundaries) {
+            val next="start"+(i+1)
+            require(!raw.has(next) || raw.opt(next)==merged.getString("end$i")) { "สถานะไม่ตรงกัน end$i กับ $next" }
+            merged.put(next,merged.getString("end$i"))
+        }
+        return merged
+    }
+}

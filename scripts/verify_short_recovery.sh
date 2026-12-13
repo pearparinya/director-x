@@ -9,13 +9,13 @@ run_test() {
     echo "$output"
     grep -Fq 'OK (1 test)' <<< "$output"
 }
-adb install "$RUNNER_TEMP/v742/candidate.apk"
+adb install "$RUNNER_TEMP/v743/candidate.apk"
 adb install -t "$RUNNER_TEMP/upgrade-test.apk"
-run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1358 -e phase seed
+run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1359 -e phase seed
 run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
-run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1359 -e phase verify
+run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1360 -e phase verify
 output="$(adb shell am instrument -w -e fixture "$fixture" -e phase upgrade741 -e class "$package.Hybrid741UpgradeTest" "$runner")"
 echo "$output"
 grep -Fq 'OK (10 tests)' <<< "$output"
