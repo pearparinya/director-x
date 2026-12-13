@@ -5346,10 +5346,93 @@ $context"""
                 val scenes=rows(story)
                 choiceMenu("แก้เฉพาะซีน • ไม่เขียนเรื่องใหม่",scenes.map { key(it)+" • "+it.optString("action").take(50) }) { editScene(scenes[it]) }
             }.setNeutralButton("ปรับปรุงบทด้วย HYBRID") { _,_ ->
-                choiceMenu("ปรับปรุงบทละคร",listOf("วิเคราะห์บทเดิมด้วย API","แก้ข้อความปก"),onCancel={ productionCheckMenu(story) }) { index ->
-                    if(index==0) reviewHistoricalStoryHybrid(story) else editProductionCover(story)
+                choiceMenu("ปรับปรุงบทละคร",listOf("วิเคราะห์บทเดิมด้วย API","แก้ข้อความปก","ตรวจบททั้งเรื่อง (HYBRID)","ตรวจบทเฉพาะ EP (HYBRID)"),onCancel={ productionCheckMenu(story) }) { index ->
+                    when(index) {
+                        0 -> reviewHistoricalStoryHybrid(story)
+                        1 -> editProductionCover(story)
+                        2 -> reviewStoryBatch(story,null)
+                        3 -> { val episodes=rows(story).map { it.getInt("ep") }.distinct(); choiceMenu("เลือก EP",episodes.map { "EP.$it" }) { selected -> reviewStoryBatch(story,episodes[selected]) } }
+                    }
                 }
             }.setNegativeButton("ปิด",null).showNavigationDirector()
+    }
+    private val storyReviewBusy=java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun reviewStoryBatch(story: JSONObject, episode: Int?) {
+        val all=rows(story)
+        val selected=all.indices.filter { episode==null || all[it].optInt("ep")==episode }
+        if(selected.isEmpty()) return notice("ไม่พบฉากสำหรับตรวจบท")
+        val folder=project
+        val snapshot=story.toString()
+        val context=ProductionBatchContext(folder,story,snapshot)
+        fun current()=context.isCurrent(project,plan,story.toString(),!isFinishing && !isDestroyed)
+        val digest=promptHash(snapshot)
+        val records=File(folder,"story_hybrid_reviews/"+digest)
+        fun record(index:Int)=File(records,promptHash(key(all[index]))+".json")
+        fun verified(index:Int):JSONObject? = runCatching {
+            readProductionPrompt(record(index)).takeIf {
+                it.optString("source_sha256")==digest && it.optString("scene_id")==key(all[index]) &&
+                    it.optString("api_provider").isNotBlank() && it.optString("advice").trim().length in 20..12000
+            }
+        }.getOrNull()
+        fun results() {
+            if(!current()) return
+            val completed=selected.mapNotNull { index -> verified(index)?.let { index to it } }
+            choiceMenu("ผลตรวจบท • "+completed.size+"/"+selected.size,
+                completed.map { (index,_) -> key(all[index]) }+"SMART RETRY • เฉพาะรายการที่ยังไม่ผ่าน",
+                onCancel={ productionCheckMenu(story) }) { chosen ->
+                if(chosen==completed.size) reviewStoryBatch(story,episode)
+                else {
+                    val (index,result)=completed[chosen]
+                    AlertDialog.Builder(this).setTitle(key(all[index])+" • HYBRID")
+                        .setMessage(result.optString("api_provider")+"\n\n"+result.optString("advice"))
+                        .setPositiveButton("เปิดแก้บท") { _,_ -> if(current()) editScene(all[index]) }
+                        .setNegativeButton("กลับ") { _,_ -> results() }.showDirector()
+                }
+            }
+        }
+        val pending=selected.filter { verified(it)==null }
+        if(pending.isEmpty()) { results(); return }
+        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
+        if(providers.isEmpty()) return notice("กรุณาตั้งค่า API ก่อนตรวจบท")
+        AlertDialog.Builder(this).setTitle("ตรวจบท HYBRID "+(episode?.let { "EP.$it" } ?: "ทั้งเรื่อง"))
+            .setMessage("ตรวจใหม่ "+pending.size+" ฉาก • ใช้ผลเดิม "+(selected.size-pending.size)+" ฉาก • อาจใช้โควตา API • ไม่แก้บทต้นฉบับ")
+            .setPositiveButton("เริ่มตรวจ") { _,_ ->
+                if(!current() || !storyReviewBusy.compareAndSet(false,true)) return@setPositiveButton
+                val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+                val progress=AlertDialog.Builder(this).setMessage("HYBRID • 0/"+pending.size)
+                    .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
+                Thread {
+                    try {
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("advice",JSONObject().put("type","string"))).put("required",JSONArray().put("advice"))
+                        for((position,index) in pending.withIndex()) {
+                            if(stopped.get() || !current()) break
+                            val id=key(all[index])
+                            runOnUiThread { if(progress.isShowing) progress.setMessage("HYBRID • "+(position+1)+"/"+pending.size+" • "+id) }
+                            val neighbors=all.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(all.size))
+                            val instruction="Review existing scene "+id+" in Thai. Return JSON advice only. Check continuity, dialogue, duration and visual instructions. Suggest minimal corrections without changing cast, MASTER, clothing, plot or scene count. Context: "+JSONArray(neighbors).toString()
+                            for(provider in providers) {
+                                if(stopped.get() || !current()) break
+                                val advice=runCatching {
+                                    StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
+                                        { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema).optString("advice").trim()
+                                }.getOrDefault("")
+                                if(advice.length !in 20..12000) continue
+                                if(stopped.get() || !current()) break
+                                val saved=runCatching { writeProductionPrompt(record(index),JSONObject().put("source_sha256",digest).put("scene_id",id).put("api_provider",provider.label).put("advice",advice)) }.isSuccess
+                                if(saved && verified(index)!=null) break
+                            }
+                        }
+                    } finally {
+                        storyReviewBusy.set(false)
+                        runOnUiThread {
+                            if(!isFinishing && !isDestroyed) {
+                                progress.dismiss()
+                                if(current() && !stopped.get()) results()
+                            }
+                        }
+                    }
+                }.start()
+            }.setNegativeButton("กลับ",null).showNavigationDirector()
     }
     private fun reviewHistoricalStoryHybrid(story: JSONObject) {
         val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
