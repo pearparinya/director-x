@@ -5345,7 +5345,60 @@ $context"""
             .setPositiveButton("แก้ซีนที่เลือก") { _,_ ->
                 val scenes=rows(story)
                 choiceMenu("แก้เฉพาะซีน • ไม่เขียนเรื่องใหม่",scenes.map { key(it)+" • "+it.optString("action").take(50) }) { editScene(scenes[it]) }
-            }.setNeutralButton("แก้ข้อความปก") { _,_ -> editProductionCover(story) }.setNegativeButton("ปิด",null).showNavigationDirector()
+            }.setNeutralButton("ปรับปรุงบทด้วย HYBRID") { _,_ ->
+                choiceMenu("ปรับปรุงบทละคร",listOf("วิเคราะห์บทเดิมด้วย API","แก้ข้อความปก"),onCancel={ productionCheckMenu(story) }) { index ->
+                    if(index==0) reviewHistoricalStoryHybrid(story) else editProductionCover(story)
+                }
+            }.setNegativeButton("ปิด",null).showNavigationDirector()
+    }
+    private fun reviewHistoricalStoryHybrid(story: JSONObject) {
+        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
+        if(providers.isEmpty()) return notice("กรุณาตั้งค่า API ก่อนปรับปรุงบทด้วย HYBRID")
+        val folder=project
+        val snapshot=story.toString()
+        val context=ProductionBatchContext(folder,story,snapshot)
+        fun current()=context.isCurrent(project,plan,story.toString(),!isFinishing && !isDestroyed)
+        val scenes=rows(story)
+        if(scenes.isEmpty()) return notice("ไม่พบฉากสำหรับตรวจบท")
+        choiceMenu("เลือกฉากที่ต้องการวิเคราะห์",scenes.map { key(it)+" • "+it.optString("action").take(50) },onCancel={ productionCheckMenu(story) }) { selected ->
+            val scene=scenes[selected]
+            val sceneId=key(scene)
+            val index=selected
+            val neighbors=scenes.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(scenes.size))
+            val instruction="Review the existing scene in Thai. Return JSON advice only. Identify continuity, dialogue and timing issues and suggest minimal corrections. Preserve all characters, MASTER references, outfits, plot, locations, episode and scene counts and duration. Do not rewrite the story or invent facts. Target: "+sceneId+"; context: "+JSONArray(neighbors).toString()
+            AlertDialog.Builder(this).setTitle("ตรวจบท "+sceneId+" ด้วย HYBRID")
+                .setMessage("ส่งข้อมูลบทฉากและฉากข้างเคียงให้ API วิเคราะห์ • อาจใช้โควตา • ไม่เขียนทับบทหรือ MASTER")
+                .setPositiveButton("เริ่มวิเคราะห์") { _,_ ->
+                    if(!current()) return@setPositiveButton
+                    val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+                    val progress=AlertDialog.Builder(this).setMessage("HYBRID • กำลังตรวจบท "+sceneId)
+                        .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
+                    Thread {
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("advice",JSONObject().put("type","string"))).put("required",JSONArray().put("advice"))
+                        var advice=""
+                        var source=""
+                        for(provider in providers) {
+                            if(stopped.get() || !current()) break
+                            val result=runCatching {
+                                StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
+                                    { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema).optString("advice").trim()
+                            }.getOrDefault("")
+                            if(result.length in 20..12000) { advice=result; source=provider.label; break }
+                        }
+                        runOnUiThread {
+                            if(!isFinishing && !isDestroyed) progress.dismiss()
+                            if(!stopped.get() && current()) {
+                                if(advice.isBlank()) showMenuNotice("API ไม่ผ่าน • คงบทเดิม") { reviewHistoricalStoryHybrid(story) }
+                                else AlertDialog.Builder(this).setTitle("ผลวิเคราะห์ "+sceneId+" • HYBRID")
+                                    .setMessage(source+"\n\n"+advice)
+                                    .setPositiveButton("เปิดแก้บท") { _,_ -> if(current()) editScene(scene) }
+                                    .setNeutralButton("คัดลอกผลวิเคราะห์") { _,_ -> copyCommand(advice,false) }
+                                    .setNegativeButton("กลับ") { _,_ -> productionCheckMenu(story) }.showNavigationDirector()
+                            }
+                        }
+                    }.start()
+                }.setNegativeButton("กลับ",null).showNavigationDirector()
+        }
     }
     private fun editProductionCover(story: JSONObject) {
         val eps=story.getJSONArray("episodes")
