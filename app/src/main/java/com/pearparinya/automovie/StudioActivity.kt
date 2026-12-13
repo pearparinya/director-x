@@ -5365,7 +5365,7 @@ $context"""
             val sceneId=key(scene)
             val index=selected
             val neighbors=scenes.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(scenes.size))
-            val instruction="Review the existing scene in Thai. Return JSON advice only. Identify continuity, dialogue and timing issues and suggest minimal corrections. Preserve all characters, MASTER references, outfits, plot, locations, episode and scene counts and duration. Do not rewrite the story or invent facts. Target: "+sceneId+"; context: "+JSONArray(neighbors).toString()
+            val instruction="Review the existing scene in Thai. Return JSON advice and optional corrected image_prompt and flow_prompt. Only clarify existing visual instructions; never modify the scene action or dialogue. Return empty strings when no correction is required. Identify continuity, dialogue and timing issues and suggest minimal corrections. Preserve all characters, MASTER references, outfits, plot, locations, episode and scene counts and duration. Do not rewrite the story or invent facts. Target: "+sceneId+"; context: "+JSONArray(neighbors).toString()
             AlertDialog.Builder(this).setTitle("ตรวจบท "+sceneId+" ด้วย HYBRID")
                 .setMessage("ส่งข้อมูลบทฉากและฉากข้างเคียงให้ API วิเคราะห์ • อาจใช้โควตา • ไม่เขียนทับบทหรือ MASTER")
                 .setPositiveButton("เริ่มวิเคราะห์") { _,_ ->
@@ -5374,16 +5374,26 @@ $context"""
                     val progress=AlertDialog.Builder(this).setMessage("HYBRID • กำลังตรวจบท "+sceneId)
                         .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
                     Thread {
-                        val schema=JSONObject().put("type","object").put("properties",JSONObject().put("advice",JSONObject().put("type","string"))).put("required",JSONArray().put("advice"))
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().apply { listOf("advice","image_prompt","flow_prompt").forEach { put(it,JSONObject().put("type","string")) } }).put("required",JSONArray(listOf("advice","image_prompt","flow_prompt")))
                         var advice=""
                         var source=""
+                        var proposal: JSONObject?=null
                         for(provider in providers) {
                             if(stopped.get() || !current()) break
                             val result=runCatching {
                                 StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
-                                    { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema).optString("advice").trim()
-                            }.getOrDefault("")
-                            if(result.length in 20..12000) { advice=result; source=provider.label; break }
+                                    { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema)
+                            }.getOrNull() ?: continue
+                            val notes=result.optString("advice").trim()
+                            if(notes.length !in 20..12000) continue
+                            val candidate=JSONObject(scene.toString())
+                            val allowed=listOf("image_prompt","flow_prompt")
+                            if(allowed.any { result.optString(it).length>14000 }) continue
+                            allowed.forEach { field -> result.optString(field).trim().takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                            val before=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(scene,story)) }.getOrNull() ?: continue
+                            val after=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate,story)) }.getOrNull() ?: continue
+                            if(after.any { it !in before }) continue
+                            advice=notes; source=provider.label; proposal=candidate; break
                         }
                         runOnUiThread {
                             if(!isFinishing && !isDestroyed) progress.dismiss()
@@ -5391,7 +5401,25 @@ $context"""
                                 if(advice.isBlank()) showMenuNotice("API ไม่ผ่าน • คงบทเดิม") { reviewHistoricalStoryHybrid(story) }
                                 else AlertDialog.Builder(this).setTitle("ผลวิเคราะห์ "+sceneId+" • HYBRID")
                                     .setMessage(source+"\n\n"+advice)
-                                    .setPositiveButton("เปิดแก้บท") { _,_ -> if(current()) editScene(scene) }
+                                    .setPositiveButton("ตรวจข้อเสนอและแก้บท") { _,_ ->
+                                        if(current()) {
+                                            val candidate=proposal
+                                            val draft=File(folder,"drafts/$sceneId.json")
+                                            if(candidate==null || draft.exists() || candidate.toString()==scene.toString()) editScene(scene)
+                                            else AlertDialog.Builder(this).setTitle("ตรวจคำสั่งที่เสนอ • "+sceneId)
+                                                .setMessage(listOf("image_prompt","flow_prompt").joinToString("\n\n") { field -> field+"\nเดิม: "+scene.optString(field)+"\nเสนอ: "+candidate.optString(field) })
+                                                .setPositiveButton("ใช้เป็นร่างแก้ไข") { _,_ ->
+                                                    if(current()) {
+                                                        val saved=runCatching {
+                                                            check(draft.parentFile!!.isDirectory || draft.parentFile!!.mkdirs())
+                                                            check(draft.createNewFile()) { "มีร่างเดิมอยู่แล้ว" }
+                                                            draft.writeText(candidate.toString(2))
+                                                        }
+                                                        if(saved.isSuccess) editScene(scene) else notice("ไม่สามารถบันทึกร่างใหม่ • บทเดิมยังอยู่")
+                                                    }
+                                                }.setNegativeButton("กลับ",null).showNavigationDirector()
+                                        }
+                                    }
                                     .setNeutralButton("คัดลอกผลวิเคราะห์") { _,_ -> copyCommand(advice,false) }
                                     .setNegativeButton("กลับ") { _,_ -> productionCheckMenu(story) }.showNavigationDirector()
                             }
