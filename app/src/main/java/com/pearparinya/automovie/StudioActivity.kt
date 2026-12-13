@@ -580,12 +580,17 @@ class StudioActivity : AppCompatActivity() {
             backRestored = true
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (!isFinishing && !isDestroyed) {
-                    if (parentMenu != null) parentMenu.invoke() else onCancel?.invoke()
+                    // Explicit destination callbacks take precedence for AI settings.
+                    // Rebuild from current preferences instead of replaying stale menu closures.
+                    if ((title == "เลือก AI" || title == "เลือกโมเดล") && onCancel != null) onCancel.invoke()
+                    else if (parentMenu != null) parentMenu.invoke() else onCancel?.invoke()
                 }
             }
         }
         fun goBack() {
-            dialog.dismiss()
+            // Restore only once, after the child window has actually detached.
+            // cancel() delivers the same navigation path as system Back.
+            dialog.cancel()
             restoreParentMenu()
         }
         panel.addView(TextView(this).apply {
