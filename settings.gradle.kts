@@ -9,12 +9,15 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Limit the Google-hosted Maven Central mirror to the dependency affected by runner throttling.
-        // Do not use exclusiveContent: Central remains available if the mirror lacks metadata.
+        // Scope the Central mirror to modules with observed CI resolution failures.
+        // Keep Central available for missing mirror metadata; retain all dependency versions.
         maven {
-            name = "CentralMirrorJsoup"
+            name = "CentralMirrorCiDependencies"
             url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
-            content { includeModule("org.jsoup", "jsoup") }
+            content {
+                includeModule("org.jsoup", "jsoup")
+                includeModule("org.jetbrains.kotlin", "kotlin-stdlib-common")
+            }
         }
         mavenCentral()
     }
