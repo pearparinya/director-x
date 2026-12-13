@@ -63,6 +63,9 @@ jobs:
           result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid742Test.xml").getroot()
           print("HYBRID 742", result.attrib)
           assert len(result.findall("testcase")) >= 25 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid743Test.xml").getroot()
+          print("HYBRID 743", result.attrib)
+          assert len(result.findall("testcase")) >= 23 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           PYTEST
       - name: Sign and verify candidate
         shell: bash
@@ -130,24 +133,24 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           script: bash scripts/verify_navigation_upgrade.sh
-      - name: Verify pinned 7.41 candidate baseline for 1358
-        if: env.CANDIDATE_BUILD == '1358'
+      - name: Verify pinned 7.42 candidate baseline for 1359
+        if: env.CANDIDATE_BUILD == '1359'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/v741"
-          cd "$RUNNER_TEMP/v741"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16678544315/zip" > baseline.zip
-          echo "7eded8574b902b12f2b76e6bfd61ac23689c0db197911087a2b841e0f4d8cba9  baseline.zip" | sha256sum --check
+          mkdir "$RUNNER_TEMP/v742"
+          cd "$RUNNER_TEMP/v742"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16684133906/zip" > baseline.zip
+          echo "955989880df79c9b16c6d39bf5ecb7791d5027590f903dc71cc41e801499616f  baseline.zip" | sha256sum --check
           unzip baseline.zip candidate.apk candidate.apk.sha256
           sha256sum --check candidate.apk.sha256
           tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools/aapt" dump badging candidate.apk | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='1357' versionName='7.41'"
+          "$tools/aapt" dump badging candidate.apk | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='1358' versionName='7.42'"
           "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > old.cert
           diff old.cert "$RUNNER_TEMP/candidate.apk.cert"
-      - name: Verify 1357 to 1358 and recovery checkpoints
-        if: env.CANDIDATE_BUILD == '1358'
+      - name: Verify 1358 to 1359 and recovery checkpoints
+        if: env.CANDIDATE_BUILD == '1359'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}

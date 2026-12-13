@@ -20,18 +20,7 @@ internal object ShortTransitions {
 
     // A change of holder or location needs an explicit reference to the prop in the action.
     val ledger=listOf("prop","place0","place1","place2","place3","place4")
-    fun missingMoves(input:JSONObject):Set<Int> {
-        val prop=input.optString("prop").trim()
-        if(prop.isEmpty()) return emptySet()
-        val word=Regex("(?<![A-Za-z])"+Regex.escape(prop)+"(?![A-Za-z])",RegexOption.IGNORE_CASE)
-        return (1..4).filter { i ->
-            val before=normalized(input.optString("place"+(i-1)))
-            val after=normalized(input.optString("place$i"))
-            val move=input.optString("beat$i")
-            before.isNotEmpty() && after.isNotEmpty() && before!=after &&
-                (!word.containsMatchIn(move) || denied.containsMatchIn(move))
-        }.toSet()
-    }
+    fun missingMoves(input:JSONObject)=ShortPropMotion.missing(input)
 
     private val dog=Regex("""\b(?:dog|puppy|hound)\b|สุนัข|หมา(?!ย)""",RegexOption.IGNORE_CASE)
     private val cat=Regex("""\b(?:cat|kitten)\b|แมว""",RegexOption.IGNORE_CASE)

@@ -15,6 +15,8 @@ internal object ShortReviewText {
     fun decision(q:JSONObject):String {
         val issues=mutableListOf<String>()
         if(q.getJSONObject("criteria").getInt("continuity")<5)
+            issues.add("ความต่อเนื่อง "+q.getJSONObject("criteria").getInt("continuity")+"/5 • ต้องครบ 5/5 แม้คะแนนรวมถึง 90 แล้ว")
+        if(q.getJSONObject("criteria").getInt("continuity")<5)
             issues.add(q.optJSONObject("reasons")?.optString("continuity").orEmpty().ifBlank { "ตรวจความต่อเนื่อง" })
         if(q.getDouble("maxActionTokenSimilarity")>=0.6) issues.add("ความคล้ายต้องต่ำกว่า 60%")
         return when {
