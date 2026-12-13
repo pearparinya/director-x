@@ -9,12 +9,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Use the canonical Maven Central endpoint for jsoup; repo1 returned persistent HTTP 429 in acceptance CI.
-        exclusiveContent {
-            forRepository {
-                maven { url = uri("https://repo.maven.apache.org/maven2/") }
-            }
-            filter { includeModule("org.jsoup", "jsoup") }
+        // Limit the Google-hosted Maven Central mirror to the dependency affected by runner throttling.
+        // Do not use exclusiveContent: Central remains available if the mirror lacks metadata.
+        maven {
+            name = "CentralMirrorJsoup"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content { includeModule("org.jsoup", "jsoup") }
         }
         mavenCentral()
     }
