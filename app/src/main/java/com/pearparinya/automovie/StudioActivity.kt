@@ -11642,6 +11642,18 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                     val turnIssues=FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate)).filter { it.contains("บทสนทนา") || it.contains("ผู้พูดลำดับ") }
                     if(turnIssues.isNotEmpty()) { notice(turnIssues.joinToString("\n")); return@setPositiveButton }
                 }
+                // Preserve the complete pre-edit story before changing any live scene fields.
+                // A failed snapshot blocks the edit; existing media and MASTER are untouched.
+                val originalStory=plan ?: return@setPositiveButton notice("ไม่พบข้อมูลบทต้นฉบับ")
+                val backup=runCatching {
+                    val folder=File(project,"story_recovery_history")
+                    check(folder.isDirectory || folder.mkdirs()) { "สร้างคลังบทเดิมไม่ได้" }
+                    val file=File(folder,UUID.randomUUID().toString()+".json")
+                    val originalBytes=originalStory.toString(2).toByteArray(Charsets.UTF_8)
+                    file.outputStream().use { stream -> stream.write(originalBytes); stream.fd.sync() }
+                    check(file.readBytes().contentEquals(originalBytes)) { "ตรวจสอบสำเนาบทเดิมไม่ผ่าน" }
+                }
+                if(backup.isFailure) { notice("ไม่แก้บท เพราะเก็บสำเนาต้นฉบับไม่สำเร็จ: "+backup.exceptionOrNull()?.message); return@setPositiveButton }
                 inputs.forEach { (key,input) -> s.put(key,input.text.toString().trim()) }
                 if(turns.length()>0) {
                     s.put("dialogue_turns",turns)
