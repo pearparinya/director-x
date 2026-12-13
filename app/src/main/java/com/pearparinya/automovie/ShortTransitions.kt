@@ -46,7 +46,9 @@ internal object ShortTransitions {
         }
         // Drop only the generic descriptor injected by the previous audio planner.
         val generic=if(kind=="DOG") "small brown domestic dog" else "small orange domestic cat"
-        return value.removeSuffix("; $kind: $generic, same markings throughout")
+        val marker="; $kind:"
+        return if(value.substringAfterLast(marker,"").trim()=="$generic, same markings throughout")
+            value.substringBeforeLast(marker) else value
     }
 
     private val clothes=Regex("""\b(shorts|pants|trousers)\b|กางเกง""",RegexOption.IGNORE_CASE)

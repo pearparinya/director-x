@@ -81,6 +81,10 @@ class Hybrid742Test {
         val cast="PIA: actor; SUPPORT: a white cat"
         assertEquals(cast,ShortTransitions.canonicalCast("$cast; CAT: small orange domestic cat, same markings throughout"))
     }
+    @Test fun legacyDoubleSpace() {
+        val cast="PIA: actor; SUPPORT: A small brown stray dog"
+        assertEquals(cast,ShortTransitions.canonicalCast("$cast; DOG:  small brown domestic dog, same markings throughout"))
+    }
     @Test fun keepCustomAnimal() {
         val cast="PIA: actor; SUPPORT: a brown dog; DOG: a second black puppy"
         assertEquals(cast,ShortTransitions.canonicalCast(cast))

@@ -62,7 +62,7 @@ jobs:
           assert len(result.findall("testcase")) >= 61 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid742Test.xml").getroot()
           print("HYBRID 742", result.attrib)
-          assert len(result.findall("testcase")) >= 24 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          assert len(result.findall("testcase")) >= 25 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           PYTEST
       - name: Sign and verify candidate
         shell: bash
