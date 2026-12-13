@@ -1,0 +1,52 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import java.util.Locale
+
+internal object ShortReviewText {
+    fun status(code:String)=when(code) {
+        "QUALITY_FAILED" -> "คุณภาพยังไม่ผ่านเกณฑ์"
+        "QUALITY_REPAIR_REQUIRED" -> "บันทึกร่างแล้ว รอปรับปรุง"
+        "QUALITY_PASSED" -> "ผ่านเกณฑ์คุณภาพ"
+        else -> "รอตรวจสอบคุณภาพ"
+    }
+    fun menu(saved:Boolean)=listOf("ตรวจสอบรายละเอียดคุณภาพ","ปรับปรุงเฉพาะจุดที่ไม่ผ่าน",
+        "ตรวจสอบบทฉบับร่าง",if(saved) "บันทึกร่างแล้ว ✓" else "บันทึกร่างไว้ปรับปรุงต่อ","กลับเมนูก่อนหน้า")
+    fun header(job:JSONObject):String {
+        val post=job.getJSONObject("candidate")
+        val q=post.getJSONObject("quality")
+        val need=(90-q.getInt("score")).coerceAtLeast(0)
+        val diagnostic=job.optString("diagnostic").replace("QUALITY ERROR • ไม่ผ่านเกณฑ์","")
+            .replace("API ERROR","ติดต่อผู้ให้บริการไม่สำเร็จ").replace("STRUCTURAL ERROR","โครงสร้างไม่ผ่าน")
+        return post.getString("title")+" • "+status(job.optString("status"))+"\n"+ShortRecovery.summary(q)+
+            (if(need>0) "\nต้องเพิ่มอีก $need คะแนน" else "")+
+            "\nสิ้นสุดที่รอบ "+job.optInt("attempt")+"/3 • API "+job.optInt("calls")+"/5 • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
+            "\n"+job.optString("route")+if(diagnostic.isEmpty()) "" else "\n"+diagnostic
+    }
+    fun audio(scene:JSONObject):String {
+        val events=scene.optJSONArray("audio_timeline") ?: return "ไม่มีข้อมูลเสียง"
+        return (0 until events.length()).joinToString("\n") { i->
+            val e=events.getJSONObject(i)
+            val role=when(e.optString("type")) {
+                "dialogue"-> if(e.optString("speaker")=="PIA") "นายเปีย" else "ตัวละครสมทบ"
+                "narration"->"ผู้บรรยาย"
+                "ambient"->"เสียงบรรยากาศ"
+                "effect"->"เสียงประกอบ"
+                "music"->"ดนตรี"
+                "laughter"->"เสียงหัวเราะ"
+                else->e.optString("type")
+            }
+            "%.2f–%.2f วินาที • ".format(Locale.ROOT,e.optDouble("start"),e.optDouble("end"))+role+"  "+e.optString("text")
+        }
+    }
+    fun draft(post:JSONObject):String {
+        val scenes=post.getJSONArray("scenes")
+        return ShortBeatRules.caption(post.optString("caption"))+"\nตัวละคร  "+post.optString("cast")+
+            (0 until scenes.length()).joinToString("") { i->
+                val s=scenes.getJSONObject(i)
+                "\n\nฉาก "+(i+1)+" • "+s.optInt("duration_seconds",8)+" วินาที\nเริ่มฉาก\n"+s.optString("start_state")+
+                    "\n\nการแสดง\n"+s.optString("action").replace("; then ","\nจากนั้น ")+
+                    "\n\nบทพูดและเสียง\n"+audio(s)+"\n\nจบฉาก\n"+s.optString("end_state")
+            }
+    }
+}

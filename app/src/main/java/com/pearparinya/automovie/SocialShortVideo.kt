@@ -92,25 +92,27 @@ internal object SocialShortVideo {
             if(!ok) reasons.put(key,listOf(reasons.optString(key),fix).filter { it.isNotEmpty() }.joinToString(" • "))
         }
         rule("hook",5,first.length in 8..110,"ความยาวช่วงเปิดอยู่นอกช่วง 8–110 ตัวอักษร ปรับความยาวจังหวะแรก")
-        rule("hook",10,Regex("(?i)\\b(notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares|spots|discovers|observes|inspects|pauses|halts)\\b").containsMatchIn(first),"ไม่พบคำเปิดเรื่องตามกฎ ระบุสิ่งที่ตัวละครสังเกตหรือเริ่มทำให้ชัด")
+        rule("hook",10,ShortBeatRules.hook(first),"ไม่พบเหตุเปิดที่ชัด ระบุตัวละครและสิ่งที่สังเกตหรือกำลังพยายามทำ")
         rule("creativity",5,tokens(fingerprint(post)).size>=12,"คำสำคัญต่างกันไม่ถึง 12 คำ เพิ่มรายละเอียดการกระทำ",2)
         rule("creativity",5,beats.distinct().size>=4,"จังหวะต่างกันไม่ครบ 4 ช่วง แก้เฉพาะช่วงซ้ำ")
         rule("retention",8,actions.all { it.length<=240 },"มีฉากยาวเกิน 240 ตัวอักษร ย่อการกระทำ")
         val changed=first.trim()!=last.trim()
         rule("retention",7,changed,"ต้นและท้ายซ้ำกัน ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
-        rule("payoff",8,Regex("(?i)smil|laugh|chuckl|surpris|relief|recogn|accept|return|settle|clear|finish|observ|compar|grin|disbelief|satisfaction|resolves|completes").containsMatchIn(last),"ไม่พบคำบอกผลลัพธ์ตามกฎ แสดงว่าปัญหาจบอย่างไร")
+        rule("payoff",8,ShortBeatRules.payoff(last),"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
         rule("dialogue",5,speech.isNotEmpty(),"ไม่มีบทพูดหรือบรรยาย เพิ่มประโยคสั้น")
         rule("dialogue",5,speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
         rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
         rule("originality",10,similarity<0.6,"ความคล้ายถึงเกณฑ์ซ้ำ เปลี่ยนการกระทำให้ต่ำกว่า 60%",if(similarity>=0.85) 0 else 5)
-        rule("emotionalImpact",5,Regex("(?i)smil|laugh|chuckl|surpris|calm|tender|confus|flinch|determination|recognition|satisfaction|relief|grin|disbelief").containsMatchIn(last),"ไม่พบคำแสดงอารมณ์ตามกฎ ระบุสีหน้าหรือปฏิกิริยาท้ายเรื่อง",2)
+        rule("emotionalImpact",5,ShortBeatRules.emotion(last),"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
-        rule("continuity",5,runCatching { validate(post) }.isSuccess,"โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป")
+        val conflicts=ShortBeatRules.conflicts(scenes)
+        rule("continuity",5,conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
-            .put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
+            .put("opening",first).put("ending",last).put("language",ShortBeatRules.language(actions.joinToString(" ")))
+            .put("beatRules","bilingual-1").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
             .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
@@ -159,7 +161,7 @@ internal object SocialShortVideo {
     fun hybridPrompt(topic:String,seconds:Int,previous:List<String>,revision:Boolean=false):String =
         (if(revision) "Repair the supplied" else "Create an original")+" safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
-        " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
+        " shots of eight seconds. Plan the whole story silently before replying. Beat 1: show the actor noticing an unexpected problem or pursuing a concrete goal. Beat 2: show its cause. Beat 3: escalate or reverse it through a plausible action. Beat 4: show a visible consequence resolving the setup and a separate natural facial or physical response by the actor. Give each action an explicit subject. Keep props, free hands, travel time and wardrobe plausible, never begin a frame with its action already completed. Use English for visual directions and Thai only for title, caption and spoken words. No keyword lists. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         fields.forEach { require(answer.optString(it).isNotBlank() && answer.optString(it).length<=1500) { "ข้อมูล AI ไม่ครบ: "+it } }
@@ -194,6 +196,6 @@ internal object SocialShortVideo {
             val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. Action: $action. END STATE: $end. Maintain identity, clothing, location and continuity. CAST: ${audioPlan.cast}. AUDIO TIMELINE: ${ShortAudioDirector.prompt(audio)}. Only the current speaking character moves lips; narration has no lip-sync. Preserve voice identities. No subtitles. ${ShortStoryDirection.scene(direction,index==0,index==groups.lastIndex)} End on the specified state."
             scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("start_state",starts[first]).put("end_state",end).put("image_prompt",image).put("flow_prompt",flow).put("audio_timeline",audio))
         }
-        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("categoryId",ShortStoryIdeas.categoryId(topic)).put("cast",audioPlan.cast).put("storyMechanism",direction.id).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด").put("scenes",scenes)
+        return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("categoryId",ShortStoryIdeas.categoryId(topic)).put("cast",audioPlan.cast).put("storyMechanism",direction.id).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",ShortBeatRules.caption(sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด")).put("scenes",scenes)
     }
 }

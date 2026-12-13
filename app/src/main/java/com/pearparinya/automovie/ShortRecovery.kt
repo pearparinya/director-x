@@ -33,7 +33,8 @@ internal object ShortRecovery {
 
     fun report(q:JSONObject):String {
         val criteria=q.getJSONObject("criteria")
-        return summary(q)+"\nเกณฑ์ความคล้ายต่ำกว่า 60% • คะแนนจากกฎ ไม่ใช่ AI หรือการคาดการณ์ยอดวิว\n"+
+        val evidence=if(q.has("opening")) "\nภาษาบท "+q.optString("language")+"\nช่วงเปิด  "+q.optString("opening")+"\nช่วงจบ  "+q.optString("ending") else ""
+        return summary(q)+evidence+"\nเกณฑ์ความคล้ายต่ำกว่า 60% • คะแนนจากกฎ ไม่ใช่ AI หรือการคาดการณ์ยอดวิว\n"+
             rubric.entries.joinToString("\n") { (key,item) ->
                 val points=criteria.getInt(key)
                 val loss=item.second-points
@@ -54,8 +55,56 @@ internal object ShortRecovery {
             fields.addAll(listOf("beat2","beat3"))
             if(weak("retention")) fields.add("beat4")
         }
+        if(weak("continuity")) {
+            val scenes=post.getJSONArray("scenes")
+            val heads=when(scenes.length()) { 1->listOf(1); 2->listOf(1,3); 3->listOf(1,2,4); else->listOf(1,2,3,4) }
+            ShortBeatRules.conflicts(scenes).forEach { fields.add("beat"+heads[it]) }
+        }
         return fields
     }
+
+    fun compare(before:JSONObject?,after:JSONObject):String {
+        val q=after.getJSONObject("quality")
+        val old=before?.getJSONObject("quality")
+        val detail=rubric.entries.joinToString("\n") { (key,item)->
+            val value=q.getJSONObject("criteria").getInt(key)
+            val prior=old?.getJSONObject("criteria")?.getInt(key)
+            item.first+" "+(if(prior==null) "" else "$prior → ")+value+"/"+item.second
+        }
+        if(before==null) return detail
+        val a=before.getJSONArray("scenes")
+        val b=after.getJSONArray("scenes")
+        val changes=(0 until a.length()).mapNotNull { i->
+            val left=a.getJSONObject(i)
+            val right=b.getJSONObject(i)
+            val fields=listOf("start_state","action","end_state","audio_timeline").mapNotNull { key->
+                fun display(scene:JSONObject)=if(key=="audio_timeline") ShortReviewText.audio(scene) else scene.optString(key)
+                val x=display(left)
+                val y=display(right)
+                if(x==y) null else "ก่อน $x\nหลัง $y"
+            }
+            if(fields.isEmpty()) null else "ฉาก "+(i+1)+"\n"+fields.joinToString("\n")
+        }
+        return "เปลี่ยน "+changes.size+"/"+a.length()+" ฉาก\n"+changes.joinToString("\n")+"\n"+detail
+    }
+
+    fun nextAdvice(before:JSONObject?,after:JSONObject):String {
+        if(before==null || passes(after.getJSONObject("quality"))) return ""
+        val prev=before.getJSONObject("quality")
+        val now=after.getJSONObject("quality")
+        if(now.getInt("score")>prev.getInt("score")) return ""
+        val repeated=SocialShortVideo.fingerprint(before)==SocialShortVideo.fingerprint(after)
+        val attempted=after.optJSONObject("writerInput")
+        val sample=editable(before).sorted().joinToString { it+"="+attempted?.optString(it).orEmpty() }
+        return (if(repeated) "Actions repeated." else "Score stalled or fell.")+
+            " Do not repeat this unsuccessful edit: "+sample+
+            ". Previous criteria: "+prev.getJSONObject("criteria")+". Attempted criteria: "+now.getJSONObject("criteria")+
+            ". Use a different physical cause or consequence within the unlocked fields only. Show the actor, what changes and why. Do not just substitute synonyms."
+    }
+
+    fun allowsLocalResume(candidate:JSONObject,previous:List<String>):Boolean =
+        candidate.optString("engine")=="Hybrid" && candidate.optString("structuralValidation")=="PASS" &&
+        previous.none { it.trim()==candidate.getString("title").trim() } && passes(candidate.getJSONObject("quality"))
 
     fun prompt(post:JSONObject):String {
         val q=post.getJSONObject("quality")
@@ -79,6 +128,7 @@ internal object ShortRecovery {
             val value=raw.getString(key)
             require(secrets.none { it.isNotBlank() && value.contains(it) } &&
                 !Regex("(?i)AIza[\\w-]{30,}|sk-[\\w-]{16,}|bearer\\s+\\S+|api[_ -]?key\\s*[:=]").containsMatchIn(value)) { "พบข้อมูลลับ" }
+            if(key.startsWith("beat") || key.startsWith("start")) require(ShortBeatRules.language(value)!="ไม่พบข้อความ") { "ข้อมูล AI ไม่ครบ: $key" }
             answer.put(key,value)
         }
         if(base!=null) {

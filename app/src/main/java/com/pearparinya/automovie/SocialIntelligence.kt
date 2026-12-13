@@ -70,10 +70,11 @@ internal class SocialIntelligence(private val context:Context,
         fun takeCall() { check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }; calls++ }
         fun takeRecovery():Boolean { if(retries>=2 || calls>=5) return false; retries++; return true }
     }
-    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,onRoute:(String)->Unit={}):JSONObject {
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
         var route=route("writer")
         val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous,base!=null)+
             (if(base==null) "" else "\n"+ShortRecovery.prompt(base))+
+            (if(advice.isBlank()) "" else "\n"+advice)+
             (if(repair.isBlank()) "" else "\nCorrect the JSON structure: "+repair)
         while(true) {
             requireReady(route,stopped)
