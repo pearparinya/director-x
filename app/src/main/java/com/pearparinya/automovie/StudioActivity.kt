@@ -5575,7 +5575,11 @@ $context"""
     private fun showImageAnalysisProgress() { imageDisplay?.let { showBatch(it) } }
 
     private fun refineImagePromptsAll(story: JSONObject, onComplete: (() -> Unit)? = null) {
-        val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
+        refineImagePromptsScoped(story,onComplete,null,null)
+    }
+
+    private fun refineImagePromptsScoped(story: JSONObject, onComplete: (() -> Unit)?, episode: Int?, taskId: String?) {
+        val entries=runCatching { allImagePromptEntries(story).filter { (ep,task) -> (episode==null || ep==episode) && (taskId==null || task.id==taskId) } }.getOrElse {
             aiPromptKotlin="ตรวจข้อมูลไม่สำเร็จ: "+(it.message ?: "unknown")
             notice(aiPromptKotlin); return
         }
@@ -5613,7 +5617,7 @@ $context"""
         val failedItems = mutableListOf<String>()
         job.action = {
             if(!current()) Unit
-            else if(job.done < job.total) refineImagePromptsAll(story, onComplete)
+            else if(job.done < job.total) refineImagePromptsScoped(story,onComplete,episode,taskId)
             else if(onComplete != null) job.continueOnce(onComplete)
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
@@ -11303,15 +11307,24 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         choiceMenu("คลังละคร • ${p.optString("title")}",(0 until episodes.length()).map { i ->
             val ep = episodes.getJSONObject(i); val scenes = rows(p).filter { it.getInt("ep") == ep.getInt("ep") }
             "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nภาพ ${scenes.count { image(it).exists() }}/${scenes.size} • วิดีโอ ${scenes.count { video(it).exists() }}/${scenes.size}"
-        } + "ตรวจสอบและปรับปรุงคำสั่ง FLOW ทั้งเรื่อง (HYBRID)") { index ->
-            if(index==episodes.length()) { startFlowAiBatch(rows(p)); return@choiceMenu }
+        } + listOf("ตรวจสอบและปรับปรุงคำสั่ง FLOW ทั้งเรื่อง (HYBRID)", "ตรวจสอบและปรับปรุงคำสั่ง IMAGE ทั้งเรื่อง (HYBRID)", "ตรวจสอบและปรับปรุงบทละคร")) { index ->
+            when(index) {
+                episodes.length() -> { startFlowAiBatch(rows(p)); return@choiceMenu }
+                episodes.length()+1 -> { refineImagePromptsAll(p); return@choiceMenu }
+                episodes.length()+2 -> { productionCheckMenu(p); return@choiceMenu }
+            }
             val ep = episodes.getJSONObject(index).getInt("ep")
             val scenes = rows(p).filter { it.getInt("ep") == ep }
-            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + listOf("ตรวจสอบและปรับปรุง FLOW เฉพาะ EP (HYBRID)", "SMART RETRY • เลือกฉาก FLOW", "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง")) { i ->
+            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + listOf("ตรวจสอบและปรับปรุง FLOW เฉพาะ EP (HYBRID)", "SMART RETRY • เลือกฉาก FLOW", "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง", "ตรวจสอบและปรับปรุง IMAGE เฉพาะ EP (HYBRID)", "SMART RETRY • เลือกรายการ IMAGE")) { i ->
                 when(i) {
                     scenes.size -> startFlowAiBatch(scenes)
                     scenes.size+1 -> if(scenes.isEmpty()) notice("ยังไม่มีฉาก") else choiceMenu("SMART RETRY • FLOW",scenes.map { key(it) }) { selected -> startFlowAiBatch(listOf(scenes[selected])) }
                     scenes.size+2 -> { val issues=FlowProductionPack.issues(p); if(issues.isNotEmpty()) notice(issues.take(30).joinToString("\n")) else { starterFlowPack=false; flowPackPicker.launch(StoryFiles.zipName(plan?.optString("title").orEmpty())) } }
+                    scenes.size+3 -> refineImagePromptsScoped(p,null,ep,null)
+                    scenes.size+4 -> {
+                        val tasks=runCatching { allImagePromptEntries(p).filter { it.first==ep } }.getOrElse { notice(it.message ?: "อ่านรายการ IMAGE ไม่สำเร็จ"); return@choiceMenu }
+                        if(tasks.isEmpty()) notice("ยังไม่มีรายการ IMAGE") else choiceMenu("SMART RETRY • IMAGE",tasks.map { it.second.id }) { selected -> refineImagePromptsScoped(p,null,ep,tasks[selected].second.id) }
+                    }
                     else -> sceneMenu(scenes[i])
                 }
             }
