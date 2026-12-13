@@ -1,0 +1,59 @@
+package com.pearparinya.automovie
+
+import android.content.ContextWrapper
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicReference
+
+class ShortRepairClientTest {
+    @Test fun realWriterWithIsolatedClient() {
+        val base=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix="short-test-"+UUID.randomUUID()
+        val context=object:ContextWrapper(base) {
+            override fun getNoBackupFilesDir()=File(base.cacheDir,prefix).apply { mkdirs() }
+            override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences(prefix+name,mode)
+        }
+        StoryProvider.setAllowed(context,setOf("gemini"))
+        GeminiSettings(context,StoryProvider.GEMINI,0).save(prefix,"gemini-test-model")
+        val active=AtomicReference<StoryTextClient?>(null)
+        val budget=SocialIntelligence.ShortApiBudget()
+        val prompts=mutableListOf<String>()
+        var stop=false
+        val brain=SocialIntelligence(context) { _,_,_->
+            object:StoryTextClient {
+                override fun cancel() {}
+                override fun generate(prompt:String,schema:JSONObject):JSONObject {
+                    prompts.add(prompt)
+                    when(prompts.size) {
+                        3->return JSONObject()
+                        4->throw StoryHttpFailure(401,null,"fixture")
+                        5->stop=true
+                    }
+                    return JSONObject().put("title",if(prompts.size==1) "บ้าน" else "เปลี่ยนชื่อ")
+                        .put("location","market").put("outfit","gray polo").put("caption","ถึงแล้ว").put("support","")
+                        .apply { for(i in 1..4) put("start$i","state $i").put("beat$i","walking $i").put("speech$i","") }
+                }
+            }
+        }
+        fun write(original:JSONObject?)=brain.generateShortSketch("ตลก",16,emptyList(),{ stop },active,budget=budget,base=original)
+        val story=SocialShortVideo.assess(write(null),emptyList())
+        assertFalse(ShortRecovery.passes(story.getJSONObject("quality")))
+        val revised=write(story)
+        assertEquals("บ้าน",revised.getString("title"))
+        assertNotEquals(story.getString("id"),revised.getString("id"))
+        assertTrue(prompts.last().contains("walking 1") && prompts.last().contains("SC2"))
+        assertFalse(prompts.last().contains("Create an original"))
+        assertFalse(revised.toString().contains(prefix))
+        assertTrue(runCatching { write(story) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { write(story) }.exceptionOrNull()?.message.orEmpty().contains("HTTP 401"))
+        assertTrue(runCatching { write(story) }.exceptionOrNull() is CancellationException)
+        assertNull(active.get())
+        assertEquals(5,budget.calls)
+        assertEquals(0,budget.retries)
+    }
+}

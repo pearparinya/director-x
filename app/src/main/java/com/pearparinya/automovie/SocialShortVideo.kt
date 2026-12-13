@@ -156,8 +156,8 @@ internal object SocialShortVideo {
         audioFields.forEach { properties.put(it,string) }
         return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields+audioFields))
     }
-    fun hybridPrompt(topic:String,seconds:Int,previous:List<String>):String =
-        "Create an original safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
+    fun hybridPrompt(topic:String,seconds:Int,previous:List<String>,revision:Boolean=false):String =
+        (if(revision) "Repair the supplied" else "Create an original")+" safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
         " shots of eight seconds. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {

@@ -363,6 +363,7 @@ class StudioActivity : AppCompatActivity() {
         doneLabel: String = "สร้างรูป",
         inlineImageProgress: (() -> Pair<Int,Int>)? = null,
         compactImageMenu: Boolean = false,
+        recoveryDetails: String? = null,
         action: (Int) -> Unit) {
         val parentMenu = pendingMenuBack
         pendingMenuBack = null
@@ -411,7 +412,13 @@ class StudioActivity : AppCompatActivity() {
         // Reserve space for the heading and back actions during the first measurement.
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
-        if(title.startsWith("HYBRID • ") || title=="ร่างรอตรวจ HYBRID") dialog.window?.setDimAmount(1f)
+        if(recoveryDetails!=null || title=="ร่างรอตรวจ HYBRID") dialog.window?.setDimAmount(1f)
+        if(recoveryDetails!=null) list.addView(TextView(this).apply {
+            text=recoveryDetails
+            textSize=DirectorUiMetrics.DESCRIPTION
+            setTextColor(ice)
+            setPadding(dp(8),dp(6),dp(8),dp(12))
+        })
         val aiSettingsPicker = title == "เลือก AI" || title == "เลือกโมเดล"
         var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
@@ -458,7 +465,7 @@ class StudioActivity : AppCompatActivity() {
                             pendingMenuBack = parentMenu
                             pendingMenuScroll = position
                             choiceMenu(title, choices, cancel, cancelable, onCancel, imageDone,
-                                toggleImageDone, doneLabel, inlineImageProgress, compactImageMenu, action)
+                                toggleImageDone, doneLabel, inlineImageProgress, compactImageMenu, recoveryDetails, action)
                         }
                         try { action(index) } finally { pendingMenuBack = null }
                     }
@@ -7193,13 +7200,13 @@ $context"""
         val status=job.getString("status")
         val detail="HYBRID • "+post.getString("title")+" • "+status+"\n"+ShortRecovery.summary(q)+
             "\nรอบ "+job.optInt("attempt")+"/3 • API "+job.optInt("calls")+"/5 • "+job.optString("route")+
-            "\n"+job.optString("diagnostic")+" • "+job.optLong("elapsed")+" วินาที • 1/4 • 25%"
+            "\n"+job.optString("diagnostic")+" • "+job.optLong("elapsed")+" วินาที • "+job.optInt("done")+"/4 • "+job.optInt("done")*25+"%"
         fun open(body:String) {
             AlertDialog.Builder(this).setMessage(body).setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
                 .showDirector().apply { setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f) }
         }
-        choiceMenu(detail,listOf("01 ตรวจสอบรายละเอียดคุณภาพ","02 ปรับปรุงเฉพาะจุดที่ไม่ผ่าน",
-            "03 ตรวจสอบบทฉบับร่าง","04 บันทึกร่างไว้ปรับปรุงต่อ","05 กลับเมนูก่อนหน้า"),onCancel={ socialShortMenu() }) { n ->
+        choiceMenu("HYBRID • ร่างรอตรวจ",listOf("01 ตรวจสอบรายละเอียดคุณภาพ","02 ปรับปรุงเฉพาะจุดที่ไม่ผ่าน",
+            "03 ตรวจสอบบทฉบับร่าง","04 บันทึกร่างไว้ปรับปรุงต่อ","05 กลับเมนูก่อนหน้า"),recoveryDetails=detail,cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> open(job.optString("trace")+"\nร่างที่เลือก รอบ "+post.optInt("attempts")+"\n"+ShortRecovery.report(q))
                 1 -> AlertDialog.Builder(this).setMessage("เริ่มงบใหม่ สูงสุด 3 รอบคุณภาพ • API 5 ครั้งรวมการกู้คืนไม่เกิน 2 ครั้ง")
@@ -7300,7 +7307,7 @@ $context"""
         val job=JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
             .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
         fun checkpoint(status:String,diagnostic:String) {
-            job.put("status",status).put("diagnostic",diagnostic).put("calls",budget.calls).put("attempt",round.get())
+            job.put("status",status).put("done",done.get()).put("diagnostic",diagnostic).put("calls",budget.calls).put("attempt",round.get())
                 .put("timestamp",System.currentTimeMillis()).put("route",engine.get().substringBefore(" • API "))
                 .put("elapsed",(android.os.SystemClock.elapsedRealtime()-started)/1000)
             shortStore.save(job)
@@ -7319,7 +7326,7 @@ $context"""
                 val brain=SocialIntelligence(this)
                 var best=resume?.getJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
                 var base=best ?: original?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
-                if(best!=null) job.put("candidate",best)
+                if(best!=null) job.put("candidate",best).put("revisionId",best.getString("id"))
                 if(base!=null) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
                 done.set(1)
                 var repair=""
@@ -7359,6 +7366,8 @@ $context"""
                     } else shortStore.archive(jobId,candidate)
                     base=best
                     if(ShortRecovery.passes(quality)) {
+                        job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                        checkpoint("QUALITY_PENDING","รอตรวจขั้นสุดท้าย")
                         accepted=candidate
                         break
                     }
@@ -7383,7 +7392,11 @@ $context"""
                 if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 dialog.dismiss()
                 result.onSuccess { socialShortShow(it) }.onFailure {
-                    if(job.has("candidate") && job.optString("status")!="QUALITY_PASSED") shortReview(job)
+                    if(done.get()==4 && job.has("candidate")) socialShortShow(job.getJSONObject("candidate"))
+                    else if(job.has("candidate")) {
+                        if(job.optString("status")=="QUALITY_PENDING") job.put("diagnostic","ยังไม่บันทึกงานสำเร็จ ตรวจ MASTER หรือพื้นที่จัดเก็บ")
+                        shortReview(job)
+                    }
                     else AlertDialog.Builder(this).setMessage("FAILED • HYBRID • $topic\n"+job.optString("diagnostic","ตรวจสอบ MASTER หรือพื้นที่จัดเก็บ")+"\nรอบ "+round.get()+"/3 • "+engine.get()+" • API "+budget.calls+"/5 • "+done.get()+"/4 • "+done.get()*25+"% • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
                         .setPositiveButton("ย้อนกลับ") { _,_-> if(original==null) socialShortMenu() else socialShortShow(original) }.showDirector().window?.setDimAmount(1f)
                 }

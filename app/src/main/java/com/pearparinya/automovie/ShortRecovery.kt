@@ -93,12 +93,24 @@ internal object ShortRecovery {
                 for(i in 0 until scenes.length()) {
                     val scene=scenes.getJSONObject(i)
                     answer.put("start$beat",scene.getString("start_state"))
-                    for(action in scene.getString("action").split("; then ")) {
+                    val actions=scene.getString("action").split("; then ")
+                    val audio=scene.optJSONArray("audio_timeline")
+                    if(audio!=null && "speech1" !in allowed) {
+                        val lines=(0 until audio.length()).map { audio.getJSONObject(it) }
+                            .filter { it.optString("type") in listOf("dialogue","narration") }
+                        require(lines.size<=actions.size)
+                        actions.indices.forEach { offset ->
+                            val line=lines.getOrNull(offset)
+                            answer.put("speech"+(beat+offset),if(line==null) "" else line.getString("speaker")+": "+line.getString("text"))
+                        }
+                    }
+                    for(action in actions) {
                         if("beat$beat" !in allowed) answer.put("beat$beat",action)
                         beat++
                     }
                 }
                 require(beat==5) { "แยกจังหวะงานเดิมไม่ได้" }
+                answer.put("support",base.optString("cast").substringAfter("; SUPPORT: ","").substringBefore("; CAT:").substringBefore("; DOG:"))
                 val frame=scenes.getJSONObject(0).getString("image_prompt")
                 require(frame.contains("นายเปีย บ้านคลองขุด, "+answer.getString("location")+", "+answer.getString("outfit")+". CAST:")) { "สถานที่หรือชุดต่างจากต้นฉบับ" }
             }

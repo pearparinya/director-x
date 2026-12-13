@@ -72,7 +72,7 @@ internal class SocialIntelligence(private val context:Context,
     }
     fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,onRoute:(String)->Unit={}):JSONObject {
         var route=route("writer")
-        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous)+
+        val prompt=SocialShortVideo.hybridPrompt(topic,seconds,previous,base!=null)+
             (if(base==null) "" else "\n"+ShortRecovery.prompt(base))+
             (if(repair.isBlank()) "" else "\nCorrect the JSON structure: "+repair)
         while(true) {
