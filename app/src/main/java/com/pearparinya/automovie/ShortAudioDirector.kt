@@ -177,7 +177,7 @@ internal object ShortAudioDirector {
         require(support.length<=300)
         require(lines.none { it?.speaker=="SUPPORT" } || support.isNotEmpty())
         val cast=pia+(if(support.isNotEmpty()) "; SUPPORT: "+support else "")+base.cast.substringAfter("; CAT:","").let { if(it.isNotEmpty()) "; CAT: "+it else base.cast.substringAfter("; DOG:","").let { dog -> if(dog.isNotEmpty()) "; DOG: "+dog else "" } }
-        return base.copy(cast=cast,lines=lines)
+        return base.copy(cast=ShortTransitions.canonicalCast(cast),lines=lines)
     }
     fun prompt(events:JSONArray):String {
         validate(events)

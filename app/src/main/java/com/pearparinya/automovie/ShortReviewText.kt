@@ -12,13 +12,24 @@ internal object ShortReviewText {
     }
     fun menu(saved:Boolean)=listOf("ตรวจสอบรายละเอียดคุณภาพ","ปรับปรุงเฉพาะจุดที่ไม่ผ่าน",
         "ตรวจสอบบทฉบับร่าง",if(saved) "บันทึกร่างแล้ว ✓" else "บันทึกร่างไว้ปรับปรุงต่อ","กลับเมนูก่อนหน้า")
+    fun decision(q:JSONObject):String {
+        val issues=mutableListOf<String>()
+        if(q.getJSONObject("criteria").getInt("continuity")<5)
+            issues.add(q.optJSONObject("reasons")?.optString("continuity").orEmpty().ifBlank { "ตรวจความต่อเนื่อง" })
+        if(q.getDouble("maxActionTokenSimilarity")>=0.6) issues.add("ความคล้ายต้องต่ำกว่า 60%")
+        return when {
+            issues.isNotEmpty()->"ต้องแก้ไขก่อนผลิต\n"+issues.joinToString("\n")
+            ShortRecovery.passes(q)->"ผ่านคะแนน รอตรวจการบันทึก"
+            else->"โครงสร้างผ่าน • รอปรับคุณภาพ"
+        }
+    }
     fun header(job:JSONObject):String {
         val post=job.getJSONObject("candidate")
         val q=post.getJSONObject("quality")
         val need=(90-q.getInt("score")).coerceAtLeast(0)
         val diagnostic=job.optString("diagnostic").replace("QUALITY ERROR • ไม่ผ่านเกณฑ์","")
             .replace("API ERROR","ติดต่อผู้ให้บริการไม่สำเร็จ").replace("STRUCTURAL ERROR","โครงสร้างไม่ผ่าน")
-        return post.getString("title")+" • "+status(job.optString("status"))+"\n"+ShortRecovery.summary(q)+
+        return post.getString("title")+" • "+status(job.optString("status"))+"\n"+ShortRecovery.summary(q)+"\n"+decision(q)+
             (if(need>0) "\nต้องเพิ่มอีก $need คะแนน" else "")+
             "\nสิ้นสุดที่รอบ "+job.optInt("attempt")+"/3 • API "+job.optInt("calls")+"/5 • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
             "\n"+job.optString("route")+if(diagnostic.isEmpty()) "" else "\n"+diagnostic
@@ -41,7 +52,10 @@ internal object ShortReviewText {
     }
     fun draft(post:JSONObject):String {
         val scenes=post.getJSONArray("scenes")
-        return ShortBeatRules.caption(post.optString("caption"))+"\nตัวละคร  "+post.optString("cast")+
+        val input=post.optJSONObject("writerInput")
+        val ledger=if(input!=null && input.optString("prop").isNotBlank()) "\nสิ่งของหลัก  "+input.optString("prop")+"\n"+
+            (0..4).joinToString(" → ") { input.optString("place$it") } else ""
+        return ShortBeatRules.caption(post.optString("caption"))+ledger+"\nตัวละคร  "+post.optString("cast")+
             (0 until scenes.length()).joinToString("") { i->
                 val s=scenes.getJSONObject(i)
                 "\n\nฉาก "+(i+1)+" • "+s.optInt("duration_seconds",8)+" วินาที\nเริ่มฉาก\n"+s.optString("start_state")+

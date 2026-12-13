@@ -108,11 +108,12 @@ internal object SocialShortVideo {
         rule("emotionalImpact",5,ShortBeatRules.emotion(last),"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
         val conflicts=ShortBeatRules.conflicts(scenes)
-        rule("continuity",5,conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
+        val jumps=ShortTransitions.jumps(post)
+        rule("continuity",5,jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(jumps.isNotEmpty()) "ขาดการแสดงการเคลื่อนย้ายสิ่งของในจังหวะ "+jumps.joinToString()+" ระบุชื่อสิ่งของ ผู้กระทำ และการเคลื่อนย้าย" else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
             .put("opening",first).put("ending",last).put("language",ShortBeatRules.language(actions.joinToString(" ")))
-            .put("beatRules","bilingual-1").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
+            .put("beatRules","transitions-2").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
             .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
@@ -149,22 +150,23 @@ internal object SocialShortVideo {
         }
         return post.put("structuralValidation","PASS").put("storyFingerprint",fingerprint(post))
     }
-    fun hybridSchema():JSONObject {
+    fun hybridSchema(explicitEnds:Boolean=true):JSONObject {
         val string=JSONObject().put("type","string")
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         val properties=JSONObject()
         fields.forEach { properties.put(it,string) }
-        val audioFields=listOf("support","speech1","speech2","speech3","speech4")
+        val audioFields=listOf("support","speech1","speech2","speech3","speech4")+(if(explicitEnds) ShortTransitions.ends+ShortTransitions.ledger else emptyList())
         audioFields.forEach { properties.put(it,string) }
         return JSONObject().put("type","object").put("properties",properties).put("required",JSONArray(fields+audioFields))
     }
     fun hybridPrompt(topic:String,seconds:Int,previous:List<String>,revision:Boolean=false):String =
         (if(revision) "Repair the supplied" else "Create an original")+" safe Thai village short story suited to the selected genre starring นายเปีย บ้านคลองขุด. Topic: "+topic+
         ". Total "+seconds+" seconds, four concise chronological beats grouped into "+(seconds/8)+
-        " shots of eight seconds. Plan the whole story silently before replying. Beat 1: show the actor noticing an unexpected problem or pursuing a concrete goal. Beat 2: show its cause. Beat 3: escalate or reverse it through a plausible action. Beat 4: show a visible consequence resolving the setup and a separate natural facial or physical response by the actor. Give each action an explicit subject. Keep props, free hands, travel time and wardrobe plausible, never begin a frame with its action already completed. Use English for visual directions and Thai only for title, caption and spoken words. No keyword lists. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. Each next start must match previous end. Avoid previous titles: "+previous.take(20).joinToString(" | ")
+        " shots of eight seconds. Plan and self-check the entire causal chain silently before replying. Track each prop's location and holder throughout. If a prop changes hands or location, show the physical transfer in that beat, naming the prop. Never teleport a prop into the next frame. Set prop to the exact short noun of the principal moving object. place0 is its initial holder or location, place1..4 its holder or location after each beat. Reuse exactly the same label when unchanged. When it changes, the beat must name that exact prop and describe the transfer. If no moving object, use empty strings for all six fields. Register each supporting person or animal once only in support. Separate the setup, the trigger, what the actor does about it and the outcome. A smile alone is not a resolution. Beat 1: show the actor noticing an unexpected problem or pursuing a concrete goal. Beat 2: show its cause. Beat 3: escalate or reverse it through a plausible action. Beat 4: show a visible consequence resolving the setup and a separate natural facial or physical response by the actor. Give each action an explicit subject. Keep props, free hands, travel time and wardrobe plausible, never begin a frame with its action already completed. Use English for visual directions and Thai only for title, caption and spoken words. No keyword lists. Hook within the first two seconds, clear payoff, no misleading claims, use observable events for knowledge and caution categories, avoid spoilers in caption. Return JSON only. Thai title and Thai caption with hashtags, English location, outfit, start1..4 (first-frame physical state before corresponding beat), beat1..4 (short physical action). Same wardrobe and location throughout. Return support (English stable appearance, clothes and distinct voice or empty), speech1..4 (one short Thai utterance per beat, format PIA: text, SUPPORT: text, NARRATOR: text, or empty). Keep each utterance under 12 Thai letters for an 8-second total; never invent unsupported facts. For each beat i write end1..4, the short visible state actually produced by that action. Copy each of end1, end2 and end3 verbatim to start2, start3 and start4 respectively. Check all three pairs before replying. No semicolons inside a beat. End4 must name the final visible result. Avoid previous titles: "+previous.take(20).joinToString(" | ")
     fun fromHybrid(seconds:Int,topic:String,answer:JSONObject):JSONObject {
         val fields=listOf("title","location","outfit","caption","start1","start2","start3","start4","beat1","beat2","beat3","beat4")
         fields.forEach { require(answer.optString(it).isNotBlank() && answer.optString(it).length<=1500) { "ข้อมูล AI ไม่ครบ: "+it } }
+        if(ShortTransitions.ends.any { answer.has(it) }) ShortTransitions.validate(answer)
         val sketch=Sketch(answer.getString("title"),answer.getString("location"),answer.getString("outfit"),(1..4).map { answer.getString("beat"+it) },answer.getString("caption"))
         return build(seconds,topic,sketch,(1..4).map { answer.getString("start"+it) },"Hybrid",answer)
     }
@@ -189,7 +191,7 @@ internal object SocialShortVideo {
         groups.forEachIndexed { index, range ->
             val first=range.first
             val action=range.joinToString("; then ") { sketch.beats[it] }
-            val end=if(range.last<3) starts[range.last+1] else "immediately after "+sketch.beats.last()
+            val end=answer?.optString("end"+(range.last+1))?.takeIf { it.isNotBlank() } ?: if(range.last<3) starts[range.last+1] else "immediately after "+sketch.beats.last()
             val context="นายเปีย บ้านคลองขุด, ${sketch.location}, ${sketch.outfit}"
             val audio=ShortAudioDirector.timeline(audioPlan,range)
             val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. CAST: ${audioPlan.cast}. Never transfer PIA MASTER to supporting characters. ${starts[first]}. Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."

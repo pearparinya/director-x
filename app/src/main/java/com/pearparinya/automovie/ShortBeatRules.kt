@@ -32,7 +32,9 @@ internal object ShortBeatRules {
             }
         }
     }
-    fun hook(text:String)=matches(text,opening,true)
+    // Require both the physical event and its immediate reaction.
+    private val reactionEvent=Regex("""\b(?:drops|spills|knocks over)\s+(?:his |her |the |a |an )?[\p{L} -]{2,45}\s+in (?:shock|surprise|alarm)\b|ตกใจจนทำ.{1,25}(?:หล่น|หก|ตก)""",RegexOption.IGNORE_CASE)
+    fun hook(text:String)=matches(text,opening,true) || matches(text,reactionEvent,false)
     fun payoff(text:String)=matches(text,outcome,true)
     fun emotion(text:String)=matches(text,feeling,false)
 

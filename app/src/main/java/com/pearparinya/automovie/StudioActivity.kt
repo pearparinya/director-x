@@ -7353,9 +7353,10 @@ $context"""
                             error(job.getString("diagnostic"))
                         }
                         repair=if(e is org.json.JSONException) "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
-                            it.startsWith("ข้อมูล AI ไม่ครบ") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
+                            it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
                         } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
                         qualityStatus.set("STRUCTURAL ERROR • "+repair)
+                        job.put("trace",job.optString("trace")+"\nรอบ $attempt • API "+budget.calls+" • โครงสร้างไม่ผ่าน "+repair)
                         checkpoint("QUALITY_FAILED",qualityStatus.get())
                         continue
                     }
@@ -7367,7 +7368,7 @@ $context"""
                     qualityStatus.set(ShortRecovery.summary(quality))
                     advice=ShortRecovery.nextAdvice(base,candidate)
                     job.put("trace",job.optString("trace")+"\n\nรอบ $attempt • API "+budget.calls+" • "+qualityStatus.get()+
-                        "\n"+ShortRecovery.compare(base,candidate))
+                        "\n"+candidate.optString("repairChanges")+"\n"+ShortRecovery.compare(base,candidate))
                     if(ShortRecovery.better(candidate,best)) {
                         best=candidate
                         job.put("candidate",candidate).put("revisionId",candidate.getString("id"))

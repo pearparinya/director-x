@@ -36,7 +36,8 @@ class ShortRepairClientTest {
                     }
                     return JSONObject().put("title",if(prompts.size==1) "บ้าน" else "เปลี่ยนชื่อ")
                         .put("location","market").put("outfit","gray polo").put("caption","ถึงแล้ว").put("support","")
-                        .apply { for(i in 1..4) put("start$i","state $i").put("beat$i","walking $i").put("speech$i","") }
+                        .apply { ShortTransitions.ledger.forEach { put(it,"") } }
+                        .apply { for(i in 1..4) put("start$i","state $i").put("end$i","state "+(i+1)).put("beat$i","walking $i").put("speech$i","") }
                 }
             }
         }
