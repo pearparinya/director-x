@@ -31,6 +31,12 @@ internal object ShortPropMotion {
         return action.split(split).any { raw ->
             val clause=raw.trim()
             if(denied.containsMatchIn(clause)) return@any false
+            // Explicit ground placement of the same prop, including a visible condition adjective.
+            if(norm(input.optString("place$i")) in setOf("ground","floor","the ground","the floor") &&
+                Regex("""\b(?:hand|hands)\b""").containsMatchIn(norm(input.optString("place"+(i-1)))) &&
+                Regex("""^(?:pia|nai pia|he|she|the man|the woman)\b[^.!?;]*?\b(?:puts?|places?|sets?|placing|putting|setting)\s+(?:the |his |her |a )?(?:(?:bent|broken|wet|dirty|damaged|old) )?${Regex.escape(prop)}\s+(?:on (?:the )?(?:ground|floor)|beside (?:him|her)(?=[,.!?\s]|$))""").containsMatchIn(clause) &&
+                (Regex("""\bon (?:the )?(?:ground|floor)\b""").containsMatchIn(clause) ||
+                    Regex("""\b(?:sits|sitting|kneels|kneeling) on (?:the )?(?:ground|floor)\b""").containsMatchIn(clause))) return@any true
             val escaped=Regex.escape(prop)
             if(Regex("""^(?:nai pia|pia|he|she|นายเปีย) (?:accidentally )?(?:lets (?:the )?$escaped slip|fumbles (?:the )?$escaped onto)\b""").containsMatchIn(clause) ||
                 Regex("""^(?:นายเปีย|เขา|เธอ)ทำ$escaped(?:หล่น|ตก)""").containsMatchIn(clause)) return@any true
