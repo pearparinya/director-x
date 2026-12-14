@@ -6,6 +6,14 @@ import com.pearparinya.automovie.SocialIntelligence.Route
 /** Caller supplies only enabled, configured routes. Never treat another key as another model. */
 internal object ShortModelRouting {
     data class Signal(val failedProbe:Boolean=false,val merit:Int=0,val millis:Long=0)
+    fun fingerprint(route:Route,secret:String):String {
+        val hash=java.security.MessageDigest.getInstance("SHA-256")
+            .digest((secret+"\n"+route.model).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return "health_"+route.provider.id+"_"+route.slot+"_"+hash
+    }
+    fun failedProbe(result:String,lastProduction:Long,lastTest:Long)=
+        result.startsWith("ทดสอบไม่ผ่าน") && lastTest>=lastProduction
+
     fun modelId(model:String)=model.lowercase(Locale.ROOT).trim().removeSuffix(":free").substringAfterLast('/')
     fun choose(routes:List<Route>, review:Boolean, pinned:String, model:String, used:List<Route>,
                blocked:Set<StoryProvider>, cursor:Int, signals:Map<Route,Signal> = emptyMap(),

@@ -15,7 +15,7 @@ internal object ShortBeatRules {
     private val actor=Regex("""\b(?:pia|he|she|man|woman|boy|girl|vendor|child|father|mother|neighbor|support|cat|dog)\b|นายเปีย|เขา|เธอ|เด็ก|แม่ค้า|พ่อค้า|ตัวละคร|ชาย|หญิง|แมว|สุนัข""",RegexOption.IGNORE_CASE)
     private val opening=Regex("""\b(?:notices|hears|tries|looks|holds|sees|stops|opens|reaches|checks|finds|asks|points|searches|prepares|spots|discovers|observes|inspects|pauses|halts|realizes|catches|grabs|quickly grabs)\b|สังเกตเห็น|สังเกต|เห็น|ได้ยิน|พยายาม|มอง|หยุด|เปิด|เอื้อม|ตรวจดู|พบ|ถาม|ชี้|ค้นหา|เตรียม|ชะงัก|สะดุ้ง|รีบคว้า|รู้ตัวว่า""",RegexOption.IGNORE_CASE)
     private val outcome=Regex("""\b(?:returns?|restores?|fix(?:es|ed)|resolves?|finishes|completes|settles|repairs?|clears|accepts|recognizes|adjusts|pulls .{1,45}(?:up|back)|puts .{1,45}back|reveals|unlocks|closes)\b|ส่งคืน|คืนให้|คืนที่|แก้ไข|แก้ปัญหา|ซ่อม|จัด.{0,25}เข้าที่|ดึง.{1,35}(?:ขึ้น|กลับ)|เก็บ.{1,35}เข้าที่|ทำ.{0,25}เสร็จ|ปิด.{1,25}ลง|เฉลย|ปลดล็อก""",RegexOption.IGNORE_CASE)
-    private val feeling=Regex("""\b(?:smil(?:e|es|ing|ed)|laugh(?:s|ing|ed)?|chuckl(?:e|es|ing)|surprised|calm|tender|confused|flinches|determination|recognition|satisfaction|relie(?:f|ved)|grins?|disbelief|embarrassed|awkwardly|awkward|blush(?:es|ing)|ashamed|panicked|mortified|startled|shocked|gasps)\b|ยิ้ม|หัวเราะ|กลั้นขำ|ตกใจ|สะดุ้ง|ประหลาดใจ|เขิน|หน้าแดง|อาย|โล่งใจ|โล่งอก|ถอนหายใจ|ตื่นตระหนก|ช็อก|ผงะ""",RegexOption.IGNORE_CASE)
+    private val feeling=Regex("""\b(?:smil(?:e|es|ing|ed)|laugh(?:s|ing|ed)?|chuckl(?:e|es|ing)|surprised|calm|tender|confused|flinches|determination|recognition|satisfaction|relie(?:f|ved)|grins?|disbelief|embarrassed|awkwardly|awkward|blush(?:es|ing)|ashamed|panicked|mortified|startled|shocked|gasps|sighs|sighed|sighing)\b|ยิ้ม|หัวเราะ|กลั้นขำ|ตกใจ|สะดุ้ง|ประหลาดใจ|เขิน|หน้าแดง|อาย|โล่งใจ|โล่งอก|ถอนหายใจ|ตื่นตระหนก|ช็อก|ผงะ""",RegexOption.IGNORE_CASE)
     private fun matches(text:String,pattern:Regex,needsObject:Boolean):Boolean {
         return text.split('.', '!', '?', '。', '\n', ';').any { sentence ->
             var subject=false
@@ -41,6 +41,22 @@ internal object ShortBeatRules {
     private val reactionEvent=Regex("""\b(?:drops|spills|knocks over)\s+(?:his |her |the |a |an )?[\p{L} -]{2,45}\s+in (?:shock|surprise|alarm)\b|ตกใจจนทำ.{1,25}(?:หล่น|หก|ตก)""",RegexOption.IGNORE_CASE)
     fun hook(text:String)=matches(text,opening,true) || matches(text,reactionEvent,false)
     fun payoff(text:String)=matches(text,outcome,true)
+    // A discovery must resolve the contents of the same named prop in the setup.
+    fun payoff(first:String,last:String,prop:String):Boolean {
+        if(payoff(last)) return true
+        val name=prop.trim()
+        if(name.length !in 2..60 || !hook(first) || negated.containsMatchIn(first) ||
+            negated.containsMatchIn(last) || !actor.containsMatchIn(last)) return false
+        val noun=Regex.escape(name)
+        val ref=Regex("""(?<![a-z])$noun(?![a-z])""",RegexOption.IGNORE_CASE)
+        if(!ref.containsMatchIn(first)) return false
+        val discovery=Regex("""(?:\b(?:discovers|finds) (?:that )?(?:the $noun|it) is empty|พบว่า${noun}ว่างเปล่า)(?=$|[,!.]| and |แล้ว|และ)""",RegexOption.IGNORE_CASE)
+        val found=discovery.find(last) ?: return false
+        val before=last.take(found.range.first)
+        if(!actor.containsMatchIn(before) || Regex("""[.!?;]|\b(?:if|might|pretends|wonders|imagines)\b""",RegexOption.IGNORE_CASE).containsMatchIn(before)) return false
+        return ref.containsMatchIn(found.value) ||
+            Regex("""(?:the )?$noun(?: on the [a-z ]{1,35})?,\s*$""",RegexOption.IGNORE_CASE).containsMatchIn(before) && ref.containsMatchIn(before)
+    }
     fun emotion(text:String)=matches(text,feeling,false)
 
     // Narrow contradiction checks. State equality alone cannot establish physical continuity.

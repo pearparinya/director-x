@@ -34,9 +34,16 @@ internal class ShortWriterRequest(
             if(seconds==8) append("Keep each line under 12 Thai letters. ")
             for(i in boundaries) append("end$i also sets start"+(i+1)+"; provide this shared frame only once. ")
         }
+        append(" For beat i, place i is the location AFTER beat i. Reaching for or touching an object alone leaves it in place. Change the holder only on the beat that actually lifts or passes it. Name the prop and its resulting location in the end frame. ")
         append(" Keep each eight-second shot within 240 action characters including separators. ")
         if(base!=null) {
             append("Review the provided original and its measured gaps before editing. Verify the evidence in the actual action, not the title or caption. Never output a score, commentary or an unrelated replacement plot. ")
+            val source=base.optJSONObject("writerInput")
+            if(source!=null) for(i in ShortPropMotion.missing(source)) {
+                append(" Check transfer at beat $i: ").append(source.optString("beat$i"))
+                if(i<4) append(" versus beat "+(i+1)+": ").append(source.optString("beat"+(i+1)))
+                append(". Align the shared frame and location with the actual transfer. Keep a valid later lift in its original beat. ")
+            }
             val q=base.getJSONObject("quality").getJSONObject("criteria")
             if(q.optInt("hook")<15 && q.optInt("payoff")<15)
                 append("Link the opening problem and final result to the same specific object or goal. Retain the middle beats unless unlocked and necessary. ")

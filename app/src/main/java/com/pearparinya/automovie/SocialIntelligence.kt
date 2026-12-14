@@ -50,9 +50,13 @@ internal class SocialIntelligence(private val context:Context,
         prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
         return picked
     }
-    private fun healthKey(route:Route):String {
-        val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest((key(route)+"\n"+route.model).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-        return "health_"+route.provider.id+"_"+route.slot+"_"+fingerprint
+    private fun healthKey(route:Route)=ShortModelRouting.fingerprint(route,key(route))
+    fun recordProbe(route:Route,secret:String,passed:Boolean) {
+        if(secret.isBlank() || route !in routes() || key(route)!=secret) return
+        val id=ShortModelRouting.fingerprint(route,secret)
+        val now=System.currentTimeMillis()
+        val label=if(passed) "ทดสอบผ่าน " else "ทดสอบไม่ผ่าน "
+        prefs.edit().putString(id,label+DisplayText.thaiDateTime(now)).putLong(id+"_tested",now).apply()
     }
     fun health(route:Route):String {
         if(blocked(route)) return "พักตามโควตา"
@@ -70,7 +74,8 @@ internal class SocialIntelligence(private val context:Context,
         val signals=available.associateWith { r ->
             val id=healthKey(r)
             val metric="short_"+role+"_"+id
-            ShortModelRouting.Signal(prefs.getString(id,"").orEmpty().startsWith("ทดสอบไม่ผ่าน"),
+            ShortModelRouting.Signal(ShortModelRouting.failedProbe(prefs.getString(id,"").orEmpty(),
+                prefs.getLong(id+"_responded",0L),prefs.getLong(id+"_tested",0L)),
                 prefs.getInt(metric,0),prefs.getLong(metric+"_ms",0L))
         }
         val chosen=ShortModelRouting.choose(available,role=="reviewer",selection(role),modelChoice(role),
@@ -96,6 +101,7 @@ internal class SocialIntelligence(private val context:Context,
         val used=mutableListOf<Route>()
         var metric:String?=null
         var started=0L
+        val failures=mutableListOf<String>()
         var stage=""
         fun trace()=stage+" • "+used.lastOrNull()?.label().orEmpty()
 
@@ -126,13 +132,22 @@ internal class SocialIntelligence(private val context:Context,
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 onRoute(budget.trace()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
-                val result=client.generate(request.prompt,request.schema)
+                val result=try { client.generate(request.prompt,request.schema) }
+                catch(e:IllegalArgumentException) {
+                    // A provider rejection must never trigger a rewrite of the request.
+                    if(e.message.orEmpty().contains("ปฏิเสธคำขอ") || e.message.orEmpty().contains("ไม่รับคำขอ") ||
+                        e.message.orEmpty().contains("หยุดคำขอ")) throw ProviderDeclined()
+                    throw e
+                }
                 if(stopped()) throw CancellationException()
                 val raw=request.expand(result)
                 val answer=ShortRecovery.response(raw,base,previous,routes().map { key(it) }+secret,advice.isNotBlank(),explicitEnds=true)
                 val candidate=SocialShortVideo.fromHybrid(seconds,topic,answer)
                 require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
+                prefs.edit().putLong(ShortModelRouting.fingerprint(route,secret)+"_responded",System.currentTimeMillis()).apply()
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
+            } catch(e:InvalidStoryResponse) {
+                throw IllegalArgumentException("JSON ไม่ครบ")
             } catch(e:StoryHttpFailure) {
                 if(e.status==429) pause(route)
                 failure=e
@@ -148,9 +163,14 @@ internal class SocialIntelligence(private val context:Context,
                 401,403 -> "HTTP $status • ตรวจ API Key และสิทธิ์"
                 404 -> "HTTP 404 • ตรวจชื่อโมเดล"
                 500,502,503,504 -> "HTTP $status • บริการขัดข้อง"
-                null -> if(error is java.net.SocketTimeoutException) "Timeout" else "การเชื่อมต่อ API ไม่สำเร็จ"
+                null -> when(error) {
+                    is EmptyProviderResponse -> "คำตอบ API ว่าง"
+                    is java.net.SocketTimeoutException -> "Timeout"
+                    else -> "การเชื่อมต่อ API ไม่สำเร็จ"
+                }
                 else -> "HTTP $status"
             }
+            budget.failures.add("API "+budget.calls+" • "+route.label()+" • "+reason)
             val retryable=ShortModelRouting.retryable(status)
             if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
             val delay=if(error is StoryHttpFailure) SocialRecoveryBudget.delayMillis(error.retryAfter) else 1000L
@@ -174,7 +194,8 @@ internal class SocialIntelligence(private val context:Context,
     }
     fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
         requireReady(route,stopped)
-        val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+        val testedKey=key(route)
+        val client=StoryClientFactory.create(route.provider,testedKey,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
         active.set(client)
         try {
             if(stopped()) { client.cancel(); throw CancellationException() }
@@ -182,7 +203,7 @@ internal class SocialIntelligence(private val context:Context,
             val answer=client.generate("ตอบ JSON answer เป็นคำว่า พร้อม เท่านั้น",schema)
             if(stopped()) throw CancellationException()
             require(answer.optString("answer").trim()=="พร้อม") { "คำตอบทดสอบไม่ตรง" }
-            prefs.edit().putString(healthKey(route),"ทดสอบผ่าน "+DisplayText.thaiDateTime(System.currentTimeMillis())).apply()
+            recordProbe(route,testedKey,true)
             return health(route)
         } catch(e:Exception) {
             if(e is CancellationException || stopped()) throw CancellationException()
@@ -193,7 +214,7 @@ internal class SocialIntelligence(private val context:Context,
                 else edit.putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
                 edit.apply()
             }
-            prefs.edit().putString(healthKey(route),"ทดสอบไม่ผ่าน "+DisplayText.thaiDateTime(System.currentTimeMillis())).apply()
+            recordProbe(route,testedKey,false)
             return health(route)
         } finally { active.compareAndSet(client,null) }
     }

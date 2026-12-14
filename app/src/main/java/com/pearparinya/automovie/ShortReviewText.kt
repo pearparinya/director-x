@@ -34,10 +34,13 @@ internal object ShortReviewText {
         val need=(90-q.getInt("score")).coerceAtLeast(0)
         val diagnostic=job.optString("diagnostic").replace("QUALITY ERROR • ไม่ผ่านเกณฑ์","")
             .replace("API ERROR","ติดต่อผู้ให้บริการไม่สำเร็จ").replace("STRUCTURAL ERROR","โครงสร้างไม่ผ่าน")
+        val selected=StoryProvider.activeProviders.firstOrNull { it.id==post.optString("writerProvider") }
+            ?.let { SocialIntelligence.Route(it,post.optInt("writerSlot"),post.optString("writerModel")).label() }
         return post.getString("title")+" • "+status(job.optString("status"))+"\n"+ShortRecovery.summary(q)+"\n"+decision(q)+
             (if(need>0) "\nต้องเพิ่มอีก $need คะแนน" else "")+
-            "\nสิ้นสุดที่รอบ "+job.optInt("attempt")+"/3 • API "+job.optInt("calls")+"/5 • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
-            "\n"+job.optString("route")+if(diagnostic.isEmpty()) "" else "\n"+diagnostic
+            (if(selected==null) "" else "\nผู้เขียนร่างที่เลือก • "+selected)+
+            "\nประเมินแล้ว "+job.optInt("assessed",job.optInt("attempt"))+"/3 • API "+job.optInt("calls")+"/5 • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
+            "\nล่าสุด • "+job.optString("route")+" • กู้คืน "+job.optInt("recoveries")+"/2"+if(diagnostic.isEmpty()) "" else "\n"+diagnostic
     }
     fun audio(scene:JSONObject):String {
         val events=scene.optJSONArray("audio_timeline") ?: return "ไม่มีข้อมูลเสียง"

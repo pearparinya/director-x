@@ -397,7 +397,7 @@ class StudioActivity : AppCompatActivity() {
             setPadding(0,0,0,dp(14))
         })
         if(choices.size>1) panel.addView(TextView(this).apply {
-            text = "✦ เลือกเมนูเพื่อดำเนินการ • กดย้อนกลับได้ทุกเมื่อ"
+            text = if(title=="⚙️ ตั้งค่าและจัดการ AI") "จัดการผู้ให้บริการและตรวจสอบความพร้อมของระบบ" else "✦ เลือกเมนูเพื่อดำเนินการ • กดย้อนกลับได้ทุกเมื่อ"
             textSize = DirectorUiMetrics.STATUS; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(10))
         })
         }
@@ -477,7 +477,7 @@ class StudioActivity : AppCompatActivity() {
                 background=backdrop(palette[2],palette[0])
                 importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },LinearLayout.LayoutParams(dp(if(compactImageMenu) 32 else 38),dp(if(compactImageMenu) 32 else 38)).apply { marginEnd=dp(if(compactImageMenu) 8 else 12) })
-            if((title=="ตั้งค่าคีย์ API • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
+            if((title=="AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 labels.addView(TextView(this).apply { text=parts[0]; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); })
@@ -5051,7 +5051,7 @@ $context"""
                 }),
                 Triple("ดูคำสั่งภาพ • ตรวจอย่างเดียว",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ openReady() }),
                 Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
-                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่า API","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
+                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่าและจัดการ AI","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
                         when(i) {
                             0 -> characterQualityMenu(story)
                             1 -> characterStudioMenu(story)
@@ -7303,7 +7303,13 @@ $context"""
         val jobId=UUID.randomUUID().toString()
         val job=JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
             .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
+        var assessed=0
         fun checkpoint(status:String,diagnostic:String) {
+            job.put("assessed",assessed).put("recoveries",budget.retries)
+            if(budget.failures.isNotEmpty()) {
+                job.put("trace",job.optString("trace")+"\n"+budget.failures.joinToString("\n"))
+                budget.failures.clear()
+            }
             job.put("status",status).put("done",done.get()).put("diagnostic",diagnostic).put("calls",budget.calls).put("attempt",round.get())
                 .put("timestamp",System.currentTimeMillis()).put("route",engine.get().substringBefore(" • API "))
                 .put("elapsed",(android.os.SystemClock.elapsedRealtime()-started)/1000)
@@ -7348,12 +7354,12 @@ $context"""
                     } catch(e:Exception) {
                         if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
                         if(e !is IllegalArgumentException && e !is org.json.JSONException) {
-                            val reason=Regex("HTTP [0-9]{3}|Timeout|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
+                            val reason=Regex("HTTP [0-9]{3}|Timeout|คำตอบ API ว่าง|ผู้ให้บริการปฏิเสธคำขอ|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
                             checkpoint("QUALITY_FAILED","API ERROR • "+reason)
                             error(job.getString("diagnostic"))
                         }
                         brain.recordShortResult(budget,base,null)
-                        repair=if(e is org.json.JSONException) "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
+                        repair=if(e is org.json.JSONException || e.message=="JSON ไม่ครบ") "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
                             it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
                         } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
                         qualityStatus.set("STRUCTURAL ERROR • "+repair)
@@ -7363,6 +7369,7 @@ $context"""
                     }
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                     repair=""
+                    assessed++
                     candidate.put("attempts",attempt).put("jobId",jobId).put("originalId",job.getString("originalId"))
                     val quality=candidate.getJSONObject("quality")
                     base?.getJSONObject("quality")?.let { quality.put("beforeScore",it.getInt("score")) }
@@ -8192,7 +8199,7 @@ $context"""
         choiceMenu("ประวัติภาพโพสต์",posts.map { SocialPostContract.historyLabel(it) }) { showSocialPost(posts[it]) }
     }
     private fun flowSettings() {
-        choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่า API")) { i -> when(i) {
+        choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่าและจัดการ AI")) { i -> when(i) {
             0 -> updater.check()
             1 -> { starterFlowPack=true; flowPackPicker.launch("DIRECTOR_FLOW_STARTER.zip") }
             2 -> if(plan==null) notice("ยังไม่มีเรื่องให้สำรอง") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) }
@@ -8221,7 +8228,7 @@ $context"""
         )
         val message=checks.joinToString("\n\n")+
             "\n\nผลตรวจนี้อ่านจากข้อมูลในเครื่องเท่านั้น ไม่เรียก API ไม่เสียเครดิต และไม่รับรองว่าบริการภายนอกพร้อมใช้งาน"
-        AlertDialog.Builder(this).setTitle("🩺 ตรวจสอบ API / Kotlin")
+        AlertDialog.Builder(this).setTitle("🩺 ศูนย์ตรวจสอบ AI และระบบ")
             .setMessage(message)
             .setPositiveButton("ปิด",null)
             .setNeutralButton("คัดลอกผล") { _,_ -> copyCommand(message) }
@@ -8246,7 +8253,7 @@ $context"""
                 r.optString("source_sha256").length==64 && r.optString("enhancement").length in 25..900
             }.getOrDefault(false)
         }
-        choiceMenu("🎥 ตั้งค่า API ปรับปรุง Flow AI",
+        choiceMenu("🎥 AI กำกับวิดีโอและ FLOW",
             listOf("⚙️ HYBRID • ล็อกถาวร",
                 "🔑 API หลัก: $preferred",
                 "🔁 API สำรอง: $fallback",
@@ -8531,7 +8538,7 @@ $context"""
     }
 
     private fun apiSettingsCenter() {
-        choiceMenu("⚙️ ตั้งค่า API", listOf("🎬 API เขียนบท", "🛒 API โหมดรีวิวและแนะนำสินค้า", "🖼️ API สร้างภาพ AI", "🎥 API ปรับปรุง Flow AI", "🩺 ตรวจสอบ API / Kotlin")) { index ->
+        choiceMenu("⚙️ ตั้งค่าและจัดการ AI", listOf("🎬 AI เขียนบทและพัฒนาเรื่อง", "🛒 AI รีวิวและแนะนำสินค้า", "🖼️ AI สร้างภาพและกำกับฉาก", "🎥 AI กำกับวิดีโอและ FLOW", "🩺 ศูนย์ตรวจสอบ AI และระบบ")) { index ->
             when (index) {
                 0 -> geminiSettings()
                 1 -> shoppingApiSettings()
@@ -8546,7 +8553,7 @@ $context"""
         val options = (1..9).map { slot ->
             "API สร้างภาพเว็บที่ $slot • " + if (store.hasKey(slot)) "มีคีย์แล้ว • รอเชื่อมต่อ" else "ยังไม่มีคีย์ • รอตั้งค่า"
         }
-        choiceMenu("🖼️ API สร้างภาพ AI • ตั้งค่าคีย์", options) { selected ->
+        choiceMenu("🖼️ AI สร้างภาพและกำกับฉาก • ตั้งค่าคีย์", options) { selected ->
             val slot = selected + 1
             val input = EditText(this).apply {
                 hint = if (store.hasKey(slot)) "มีคีย์แล้ว • กรอกเพื่อเปลี่ยนคีย์" else "วาง API Key"
@@ -8610,7 +8617,7 @@ $context"""
             val keyState = if (store.key(id).isBlank()) "ไม่พบ API" else if (id=="longsearch") "รอ Endpoint" else store.status(id)
             "$name • $keyState" + if (!store.enabled(id)) " • ปิดใช้งาน" else ""
         } + listOf("🧪 ตรวจ API ที่เลือก", "🔎 ตรวจ API ทั้งหมด", "🛡 API สำรอง: " + if(store.fallbackEnabled()) "เปิด" else "ปิด", "📊 สรุปการใช้งาน")
-        choiceMenu("🛒 API โหมดรีวิวและแนะนำสินค้า", entries) { selected ->
+        choiceMenu("🛒 AI รีวิวและแนะนำสินค้า", entries) { selected ->
             when(selected) {
                 services.size -> shoppingApiTest()
                 services.size+1 -> shoppingApiTestAll()
@@ -8734,8 +8741,8 @@ $context"""
     private fun geminiSettings(afterSave: (() -> Unit)?=null) {
         val providers=StoryProvider.activeProviders
         val choices=providers.map { it.label+"\n"+StoryProvider.lastTest(this,it) }+
-            listOf("☑️ เลือก API ที่อนุญาต", "🔍 ตรวจ API ที่เลือก", "🛡️ อนุญาต API สำรอง (ยังไม่เปิดสลับอัตโนมัติ)")
-        choiceMenu("ตั้งค่าคีย์ API • ใช้อัตโนมัติ",choices) { index ->
+            listOf("☑️ เลือก API ที่อนุญาต", "🔍 ตรวจ API ที่เลือก", "🛡️ อนุญาต API สำรอง (แยกจากคลิปสั้น HYBRID)")
+        choiceMenu("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ",choices) { index ->
             if(index==providers.size) selectStoryApiProviders(afterSave)
             else if(index==providers.size+1) { val selected=StoryProvider.eligible(this); if(selected.isEmpty()) notice("ยังไม่มี API ที่เลือกในโหมดปัจจุบัน") else testStoryApis(selected, takeMenuBack() ?: { geminiSettings(afterSave) }) }
             else if(index==providers.size+2) selectStoryFallbackConsent()
@@ -8753,7 +8760,7 @@ $context"""
         }.toTypedArray()
         val dialog=AlertDialog.Builder(this)
             .setTitle("อนุญาต API สำรอง")
-            .setMessage("เลือกเฉพาะ API ที่คุณยอมรับเงื่อนไขและค่าบริการแล้ว • ยังไม่เปิดการสลับ API อัตโนมัติในเวอร์ชันนี้ • ไม่มีการทดสอบหรือเรียก API จากหน้านี้")
+            .setMessage("เลือกเฉพาะ API ที่คุณยอมรับเงื่อนไขและค่าบริการแล้ว • รายการสำรองนี้แยกจากการเลือก AI อัตโนมัติของคลิปสั้น HYBRID • ไม่มีการทดสอบหรือเรียก API จากหน้านี้")
             .setMultiChoiceItems(labels,checks) { _,index,checked -> checks[index]=checked }
             .setPositiveButton("บันทึก",null)
             .setNeutralButton("ปิดการอนุญาตทั้งหมด",null)
@@ -8868,10 +8875,11 @@ $context"""
                     var passed=0
                     var tested=0
                     var lastFailure=""
-                    val model=target.model(this)
                     for(index in 0 until 5) {
                         if(stopped.get()) break
                         val settings=GeminiSettings(this,StoryProvider.GEMINI,index)
+                        val model=settings.model()
+                        var testedKey=""
                         var reason=""
                         val result=try {
                             if(!settings.hasSaved()) "Gemini คีย์ ${index+1}: ยังไม่ได้ตั้งค่า"
@@ -8880,6 +8888,7 @@ $context"""
                                 require(key.isNotBlank()) { "อ่านคีย์ไม่ได้" }
                                 val client=GeminiClient(key,model,{ stopped.get() },automaticRetry=false)
                                 active.set(client)
+                                testedKey=key
                                 tested++
                                 StoryApiProbe.check(client)
                                 passed++
@@ -8889,6 +8898,9 @@ $context"""
                             reason=StoryApiProbe.error(e); lastFailure=reason
                             "Gemini คีย์ ${index+1}: $reason"
                         } finally { active.set(null) }
+                        if(!stopped.get() && testedKey.isNotBlank()) runCatching {
+                            SocialIntelligence(this).recordProbe(SocialIntelligence.Route(target,index+1,model),testedKey,reason.isEmpty())
+                        }
                         results.add(result)
                         val text=results.joinToString("\n\n")+"\n\nทดสอบทีละคีย์ • พักเฉพาะช่องที่ได้รับ 429 (แต่ละช่องต้องอยู่คนละโปรเจกต์)"
                         runOnUiThread { if(!stopped.get() && !isFinishing && !isDestroyed) view.text=text }
@@ -8902,11 +8914,18 @@ $context"""
                     if(!target.hasKey(this)) "${target.label}: ยังไม่ได้ตั้งคีย์"
                     else {
                         val model=target.model(this)
-                        val client=StoryClientFactory.create(target,target.key(this),model,{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                        val testedKey=target.key(this)
+                        val client=StoryClientFactory.create(target,testedKey,model,{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                         active.set(client)
                         if(stopped.get()) throw java.util.concurrent.CancellationException()
-                        StoryApiProbe.check(client)
-                        passed=true
+                        try {
+                            StoryApiProbe.check(client)
+                            passed=true
+                        } finally {
+                            if(!stopped.get()) runCatching {
+                                SocialIntelligence(this).recordProbe(SocialIntelligence.Route(target,0,model),testedKey,passed)
+                            }
+                        }
                         "${target.label}: ผ่าน • $model • รับคำตอบ JSON สำเร็จ"
                     }
                 } catch(e: Exception) { failureReason=StoryApiProbe.error(e); "${target.label}: "+failureReason }

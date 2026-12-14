@@ -295,6 +295,24 @@ class FlowProductionPackTest {
         }
     }
 
+    @Test fun aiCenterLabelsAndParent() {
+        ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                StudioActivity::class.java.getDeclaredMethod("apiSettingsCenter").apply {
+                    isAccessible=true
+                    invoke(activity)
+                }
+            }
+            awaitControl("จัดการผู้ให้บริการและตรวจสอบความพร้อมของระบบ",false)
+            listOf("AI เขียนบทและพัฒนาเรื่อง","AI รีวิวและแนะนำสินค้า","AI สร้างภาพและกำกับฉาก",
+                "AI กำกับวิดีโอและ FLOW","ศูนย์ตรวจสอบ AI และระบบ").forEach { awaitControl(it,false) }
+            awaitControl("AI เขียนบทและพัฒนาเรื่อง",true)
+            awaitControl("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ",false)
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitControl("ตั้งค่าและจัดการ AI",false)
+        }
+    }
+
     @Test fun providerProbeReturnsToItsSettingsAfterBothBackControls() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
@@ -308,7 +326,7 @@ class FlowProductionPackTest {
                 awaitControl("ทดสอบ API •", false)
                 if (pass == 0) awaitControl("ย้อนกลับ", true)
                 else instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                awaitControl("ตั้งค่าคีย์ API • ใช้อัตโนมัติ", false)
+                awaitControl("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ", false)
             }
         }
     }
