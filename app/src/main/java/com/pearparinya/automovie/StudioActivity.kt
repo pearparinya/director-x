@@ -593,10 +593,11 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         fun goBack() {
-            // Restore only once, after the child window has actually detached.
-            // cancel() delivers the same navigation path as system Back.
+            if (!dialog.isShowing || explicitChoiceExit) return
+            // AI pickers restore exclusively on dismissal, after window removal.
+            // Other menus retain their existing cancellation behavior.
             dialog.cancel()
-            restoreParentMenu()
+            if (!aiSettingsPicker) restoreParentMenu()
         }
         panel.addView(TextView(this).apply {
             text = if (parentMenu != null && onCancel == null) "◀ ย้อนกลับ" else cancel
@@ -613,12 +614,17 @@ class StudioActivity : AppCompatActivity() {
                 setOnClickListener { explicitChoiceExit = true; dialog.dismiss(); render() }
             })
         }
-        dialog.setOnCancelListener { restoreParentMenu() }
+        var removeWindowBack: (() -> Unit)? = null
+        dialog.setOnCancelListener { if (!aiSettingsPicker) restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog, ::goBack)
         if (aiSettingsPicker) {
-            // The focused dialog window owns Back on Android 13+; do not depend solely
-            // on legacy key events or the activity's dispatcher on API 35.
-            dialog.setOnDismissListener { if (!explicitChoiceExit) restoreParentMenu() }
+            // One dismissal listener owns restoration and callback cleanup.
+            // Do not reopen the parent while the child is still being cancelled.
+            dialog.setOnDismissListener {
+                removeWindowBack?.invoke()
+                removeWindowBack = null
+                if (!explicitChoiceExit) restoreParentMenu()
+            }
         }
         // Avoid initial child focus moving the viewport after restoring its saved offset.
         if (restoredScroll > 0) {
@@ -631,10 +637,7 @@ class StudioActivity : AppCompatActivity() {
             if (dispatcher != null) {
                 val callback = android.window.OnBackInvokedCallback { if (dialog.isShowing) goBack() }
                 dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
-                dialog.setOnDismissListener {
-                    dispatcher.unregisterOnBackInvokedCallback(callback)
-                    if (!explicitChoiceExit) restoreParentMenu()
-                }
+                removeWindowBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
             }
         }
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
