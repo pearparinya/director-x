@@ -63,26 +63,69 @@ internal class SocialIntelligence(private val context:Context,
         val available=routes()
         SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
     }
+    private fun shortRoute(role:String,budget:ShortApiBudget,exclude:Route?=null):Route {
+        val available=routes()
+        val paused=available.filter { blocked(it) }.map { it.provider }.toSet()
+        val cursor=prefs.getInt("cursor_"+role,0)
+        val signals=available.associateWith { r ->
+            val id=healthKey(r)
+            val metric="short_"+role+"_"+id
+            ShortModelRouting.Signal(prefs.getString(id,"").orEmpty().startsWith("ทดสอบไม่ผ่าน"),
+                prefs.getInt(metric,0),prefs.getLong(metric+"_ms",0L))
+        }
+        val chosen=ShortModelRouting.choose(available,role=="reviewer",selection(role),modelChoice(role),
+            budget.used,paused,cursor,signals,exclude) ?: error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
+        prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
+        return chosen
+    }
+
+    // Store only aggregate measurements keyed by existing route fingerprint.
+    fun recordShortResult(budget:ShortApiBudget,previous:JSONObject?,quality:JSONObject?) {
+        val metric=budget.metric ?: return
+        budget.metric=null
+        val elapsed=(android.os.SystemClock.elapsedRealtime()-budget.started).coerceAtLeast(1L)
+        val sample=if(quality==null) -50 else ShortModelRouting.evidence(
+            previous?.optJSONObject("quality")?.optInt("score"),quality.getInt("score"),ShortRecovery.passes(quality))
+        val value=(prefs.getInt(metric,sample)*3+sample)/4
+        val ms=(prefs.getLong(metric+"_ms",elapsed)*3+elapsed)/4
+        prefs.edit().putInt(metric,value).putLong(metric+"_ms",ms).apply()
+    }
+
     // One budget per short job, shared across all quality revisions.
     class ShortApiBudget {
+        val used=mutableListOf<Route>()
+        var metric:String?=null
+        var started=0L
+        var stage=""
+        fun trace()=stage+" • "+used.lastOrNull()?.label().orEmpty()
+
         var calls=0; private set
         var retries=0; private set
         fun takeCall() { check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }; calls++ }
         fun takeRecovery():Boolean { if(retries>=2 || calls>=5) return false; retries++; return true }
     }
     fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
-        var route=route("writer")
+        val role=if(base==null) "writer" else "reviewer"
+        if(base!=null && budget.used.isEmpty()) {
+            val previousProvider=StoryProvider.activeProviders.firstOrNull { it.id==base.optString("writerProvider") }
+            if(previousProvider!=null) budget.used.add(Route(previousProvider,base.optInt("writerSlot"),base.optString("writerModel")))
+        }
+        budget.stage=when { base==null -> "เขียนบท"; advice.isNotBlank() || budget.used.size>=2 -> "ตรวจและแก้รอบถัดไป"; else -> "ตรวจและซ่อม" }
+        var route=shortRoute(role,budget)
         val request=ShortWriterRequest(topic,seconds,previous,base,advice,repair)
         while(true) {
             requireReady(route,stopped)
             budget.takeCall()
+            budget.used.add(route)
+            budget.started=android.os.SystemClock.elapsedRealtime()
+            budget.metric="short_"+role+"_"+healthKey(route)
             val secret=key(route)
             val client=debugClientFactory?.invoke(route,secret,stopped) ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
             active.set(client)
             var failure:Exception?=null
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
-                onRoute(route.label()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
+                onRoute(budget.trace()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
                 val result=client.generate(request.prompt,request.schema)
                 if(stopped()) throw CancellationException()
                 val raw=request.expand(result)
@@ -97,6 +140,7 @@ internal class SocialIntelligence(private val context:Context,
               catch(e:java.io.IOException) { failure=e }
             finally { active.compareAndSet(client,null) }
             if(stopped()) throw CancellationException()
+            recordShortResult(budget,base,null)
             val error=requireNotNull(failure)
             val status=(error as? StoryHttpFailure)?.status
             val reason=when(status) {
@@ -107,13 +151,12 @@ internal class SocialIntelligence(private val context:Context,
                 null -> if(error is java.net.SocketTimeoutException) "Timeout" else "การเชื่อมต่อ API ไม่สำเร็จ"
                 else -> "HTTP $status"
             }
-            val retryable=status==null || status in setOf(429,500,502,503,504)
+            val retryable=ShortModelRouting.retryable(status)
             if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
             val delay=if(error is StoryHttpFailure) SocialRecoveryBudget.delayMillis(error.retryAfter) else 1000L
             if(delay==null && status!=429) error("HYBRID • "+reason+" • โปรดลองใหม่ตาม Retry-After")
-            val replacement=if(selection("writer")=="auto" && modelChoice("writer").isBlank()) runCatching {
-                if(status==429) route("writer",excludedProviders=setOf(route.provider))
-                else route("writer",exclude=route)
+            val replacement=if(selection(role)=="auto" && modelChoice(role).isBlank()) runCatching {
+                shortRoute(role,budget,route)
             }.getOrNull() else null
             if(status==429 && replacement==null) error("HYBRID • "+reason+" • API ถูกพักตามโควตา")
             if(replacement!=null) {

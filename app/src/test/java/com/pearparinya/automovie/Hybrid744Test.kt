@@ -123,7 +123,9 @@ class Hybrid744Test {
     @Test fun legacyFullResponse() {
         val old=data().apply { ShortTransitions.ends.forEach { remove(it) }; ShortTransitions.ledger.forEach { remove(it) } }
         assertTrue(request(story(old)).schema.getJSONObject("properties").has("title"))
-        assertTrue(request(null).schema.getJSONObject("properties").has("start2"))
+        val initial=request(null)
+        assertFalse(initial.schema.getJSONObject("properties").has("start2"))
+        assertEquals(data().getString("end1"),initial.expand(subset(initial,data())).getString("start2"))
     }
     @Test fun scoreEvidence() {
         val q=story(data()).getJSONObject("quality")

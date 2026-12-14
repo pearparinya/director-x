@@ -81,6 +81,8 @@ internal object ShortRecovery {
         if(stalled && (weak("payoff") || weak("emotionalImpact"))) ShortTransitions.links(fields,3)
         if(weak("dialogue") || weak("audio") || weak("timing")) (1..4).forEach { fields.add("speech$it") }
         fields.filter { it.startsWith("beat") }.forEach { ShortTransitions.links(fields,it.last().digitToInt()) }
+        if(jumps.isEmpty() && !weak("continuity") && !weak("dialogue") && !weak("audio") && !weak("timing"))
+            fields.removeAll { it.startsWith("speech") }
         return fields
     }
 

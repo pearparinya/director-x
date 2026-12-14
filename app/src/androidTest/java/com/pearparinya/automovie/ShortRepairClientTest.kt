@@ -18,8 +18,9 @@ class ShortRepairClientTest {
             override fun getNoBackupFilesDir()=File(base.cacheDir,prefix).apply { mkdirs() }
             override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences(prefix+name,mode)
         }
-        StoryProvider.setAllowed(context,setOf("gemini"))
+        StoryProvider.setAllowed(context,setOf("gemini","groq"))
         GeminiSettings(context,StoryProvider.GEMINI,0).save(prefix,"gemini-test-model")
+        GeminiSettings(context,StoryProvider.GROQ).save(prefix+"groq",GroqClient.MODELS.first())
         val active=AtomicReference<StoryTextClient?>(null)
         val budget=SocialIntelligence.ShortApiBudget()
         val prompts=mutableListOf<String>()
@@ -38,6 +39,11 @@ class ShortRepairClientTest {
                         .put("location","market").put("outfit","gray polo").put("caption","ถึงแล้ว").put("support","")
                         .apply { ShortTransitions.ledger.forEach { put(it,"") } }
                         .apply { for(i in 1..4) put("start$i","state $i").put("end$i","state "+(i+1)).put("beat$i","walking $i").put("speech$i","") }
+                    if(prompts.size==1) {
+                        val fields=schema.getJSONObject("properties")
+                        assertFalse(fields.has("start2"))
+                        return JSONObject().apply { fields.keys().forEach { key -> put(key,reply.getString(key)) } }
+                    }
                     if(prompts.size==2) {
                         val fields=schema.getJSONObject("properties")
                         assertFalse(fields.has("title"))
@@ -52,7 +58,10 @@ class ShortRepairClientTest {
         fun write(original:JSONObject?)=brain.generateShortSketch("ตลก",16,emptyList(),{ stop },active,budget=budget,base=original)
         val story=SocialShortVideo.assess(write(null),emptyList())
         assertFalse(ShortRecovery.passes(story.getJSONObject("quality")))
+        assertEquals("gemini",story.getString("writerProvider"))
         val revised=write(story)
+        assertEquals("groq",revised.getString("writerProvider"))
+        assertEquals(2,budget.calls)
         assertEquals("บ้าน",revised.getString("title"))
         assertNotEquals(story.getString("id"),revised.getString("id"))
         assertTrue(prompts.last().contains("walking 1") && prompts.last().contains("SC2"))

@@ -13,12 +13,12 @@ internal class ShortWriterRequest(
     private val keys=full.getJSONObject("properties").keys().asSequence().toList()
     private val allowed=base?.let { ShortRecovery.editable(it,stalled) }.orEmpty()
     private val patch=original!=null && keys.all { original.opt(it) is String } && allowed.isNotEmpty()
-    private val boundaries=(1..3).filter { patch && "end$it" in allowed && "start"+(it+1) in allowed }
+    private val boundaries=(1..3).filter { !patch || "end$it" in allowed && "start"+(it+1) in allowed }
     private val mirrored=boundaries.map { i->"start"+(i+1) }.toSet()
     private val requested=keys.filter { key ->
-        key in allowed && key !in mirrored && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank())
+        key !in mirrored && (!patch || key in allowed && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank()))
     }.sorted()
-    val schema=if(!patch) full else JSONObject().put("type","object")
+    val schema=JSONObject().put("type","object")
         .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) } })
         .put("required",JSONArray(requested))
 
@@ -36,7 +36,10 @@ internal class ShortWriterRequest(
         }
         append(" Keep each eight-second shot within 240 action characters including separators. ")
         if(base!=null) {
+            append("Review the provided original and its measured gaps before editing. Verify the evidence in the actual action, not the title or caption. Never output a score, commentary or an unrelated replacement plot. ")
             val q=base.getJSONObject("quality").getJSONObject("criteria")
+            if(q.optInt("hook")<15 && q.optInt("payoff")<15)
+                append("Link the opening problem and final result to the same specific object or goal. Retain the middle beats unless unlocked and necessary. ")
             if(q.optInt("hook")<15) append("Rewrite beat1 in 8–110 characters. Show what PIA notices or tries to do and the concrete problem in the first two seconds. ")
             if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. ")
             if(q.optInt("emotionalImpact")<5) append("In beat4 show the actor's visible emotional reaction to the result, separately from the outcome. ")
@@ -48,8 +51,7 @@ internal class ShortWriterRequest(
     }
 
     fun expand(raw:JSONObject):JSONObject {
-        if(!patch) return raw
-        val merged=JSONObject(requireNotNull(original).toString())
+        val merged=if(patch) JSONObject(requireNotNull(original).toString()) else JSONObject()
         for(key in requested) {
             require(raw.opt(key) is String) { "ข้อมูล AI ไม่ครบ: $key" }
             merged.put(key,raw.getString(key))
