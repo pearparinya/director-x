@@ -57,6 +57,16 @@ internal object ShortBeatRules {
         return ref.containsMatchIn(found.value) ||
             Regex("""(?:the )?$noun(?: on the [a-z ]{1,35})?,\s*$""",RegexOption.IGNORE_CASE).containsMatchIn(before) && ref.containsMatchIn(before)
     }
+    /** The last frame may show a completed result, but never credit an unrelated prop. */
+    fun ending(first:String,last:String,end:String,prop:String):Boolean {
+        if(payoff(first,last,prop)) return true
+        val name=prop.trim()
+        if(name.length !in 2..60 || !hook(first) || negated.containsMatchIn(end)) return false
+        val ref=Regex("(?<![a-z])"+Regex.escape(name)+"(?![a-z])",RegexOption.IGNORE_CASE)
+        if(!ref.containsMatchIn(first) || !ref.containsMatchIn(last) || !ref.containsMatchIn(end)) return false
+        // The end frame supplements the final action, not an unrelated invented event.
+        return payoff(first,end,prop) && !negated.containsMatchIn(last)
+    }
     fun emotion(text:String)=matches(text,feeling,false)
 
     // Narrow contradiction checks. State equality alone cannot establish physical continuity.
