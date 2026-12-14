@@ -13,14 +13,16 @@ internal object ShortLocalSemantic {
         for(i in 1..4) {
             val key="beat$i"
             if(allowed!=null && key !in allowed) continue
+            if(!input.has(key)) continue
             val action=input.optString(key)
             if(uncertain.containsMatchIn(action)) continue
             // Expand a coordinated participle into an explicit subject, preserving the object,
             // condition, destination and every other action exactly.
             val pattern=Regex("""\b(PIA) (sits|kneels) on the (ground|floor), placing (the (?:bent |wet |dirty |damaged )?PROP_TOKEN beside him)\b""".replace("PROP_TOKEN",noun(prop)),flags)
-            input.put(key,pattern.replace(action) { m ->
+            val normalized=pattern.replace(action) { m ->
                 m.groupValues[1]+" "+m.groupValues[2]+" on the "+m.groupValues[3]+" and "+m.groupValues[1]+" places "+m.groupValues[4]
-            })
+            }
+            if(normalized!=action) input.put(key,normalized)
         }
     }
     fun resolvedPlacement(first:String,last:String,end:String,prop:String):Boolean {
