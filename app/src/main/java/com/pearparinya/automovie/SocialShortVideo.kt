@@ -148,7 +148,7 @@ internal object SocialShortVideo {
         val changed=first.trim()!=last.trim()
         rule("retention",7,changed && !evidence.repeated,"ต้นและท้ายซ้ำกันหรือทำสิ่งของตกซ้ำ ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
-        rule("payoff",8,ShortBeatRules.payoff(first,last,post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
+        rule("payoff",8,ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
         rule("dialogue",5,(0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="SPECIES_MISMATCH" } && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
         rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
