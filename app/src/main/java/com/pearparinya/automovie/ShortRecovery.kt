@@ -209,6 +209,7 @@ internal object ShortRecovery {
         }
         if(explicitEnds) {
             ShortCausal.separate(answer)
+            ShortLocalSemantic.normalize(answer,if(base==null) null else editable(base,stalled))
             ShortTransitions.validate(answer)
             val source=base?.optJSONObject("writerInput")
             if(source!=null) ShortPropMotion.protect(source,answer)

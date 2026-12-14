@@ -60,6 +60,7 @@ internal object ShortBeatRules {
     /** The last frame may show a completed result, but never credit an unrelated prop. */
     fun ending(first:String,last:String,end:String,prop:String):Boolean {
         if(payoff(first,last,prop)) return true
+        if(ShortLocalSemantic.resolvedPlacement(first,last,end,prop)) return true
         val name=prop.trim()
         if(name.length !in 2..60 || !hook(first) || negated.containsMatchIn(end)) return false
         val ref=Regex("(?<![a-z])"+Regex.escape(name)+"(?![a-z])",RegexOption.IGNORE_CASE)

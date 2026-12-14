@@ -302,6 +302,7 @@ class StudioActivity : AppCompatActivity() {
     private fun menuIcon(index: Int) = listOf("🎭", "🎨", "📚", "🎬", "💡")[index % 5]
     private var pendingMenuBack: (() -> Unit)? = null
     private var pendingMenuScroll: Int = 0
+    private var activeChoiceBack: (() -> Unit)? = null
     private fun takeMenuBack(): (() -> Unit)? {
         val back = pendingMenuBack
         pendingMenuBack = null
@@ -614,9 +615,12 @@ class StudioActivity : AppCompatActivity() {
         }
         dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog, ::goBack)
+        // Activity-level fallback if platform Back is delivered during dialog focus transfer.
+        if(aiSettingsPicker) activeChoiceBack = { if(dialog.isShowing && !explicitChoiceExit) goBack() else if(!explicitChoiceExit) restoreParentMenu() }
         if (aiSettingsPicker) {
             // Fallback for a platform-driven dismissal; restoration is idempotent.
             dialog.setOnDismissListener {
+                activeChoiceBack = null
                 if (!explicitChoiceExit) restoreParentMenu()
             }
         }
@@ -11431,7 +11435,11 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
     }
     @Deprecated("Android legacy back callback")
-    override fun onBackPressed() { if (!importing) super.onBackPressed() }
+    override fun onBackPressed() {
+        if(importing) return
+        val back=activeChoiceBack
+        if(back!=null) back() else super.onBackPressed()
+    }
     private fun displayName(uri: Uri): String = if (uri.scheme == "file") File(uri.path!!).name else contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null,null,null)?.use { if (it.moveToFirst()) it.getString(0) else "" } ?: ""
     private fun importOriginalReferences(pictures: List<Uri>, folder: File, story: JSONObject) {
         if(story.optString("character_mode","original")!="original") return
