@@ -88,23 +88,28 @@ internal object SocialShortVideo {
         val beats=actions.flatMap { it.split(";") }.map { it.trim().removePrefix("then ") }
         val evidence=ShortCausal.inspect(post.optJSONObject("writerInput"))
         val lines=speech.map { it.optString("text") }
-        val visualResolution=evidence.result && validAudio && ShortBeatRules.emotion(last)
+        val finalReaction=ShortBeatRules.emotion(last) || ShortBeatRules.emotion(scenes.getJSONObject(scenes.length()-1).optString("end_state"))
+        val visualResolution=evidence.result && validAudio && finalReaction
         val variety=tokens(fingerprint(post)).filterNot { word->word.any { it in 'ก'..'๙' } }.toSet()+
             ShortCausal.thaiWords(actions.joinToString(" "))
         val semanticIssues=JSONArray()
         val input=post.optJSONObject("writerInput")
-        // Narrow bilingual animal-name mismatch; ambiguous multi-species stories are not rejected.
+        // Only flag unambiguous isolated animal addresses. Multi-species and ordinary Thai verbs are not errors.
         if(input!=null) {
             val visual=(1..4).joinToString(" ") { i -> input.optString("beat$i")+" "+input.optString("start$i")+" "+input.optString("end$i") }
-            val species=listOf("goat" to "แพะ","sheep" to "แกะ","dog" to "สุนัข","cat" to "แมว")
-            val present=species.filter { (en,th) -> Regex("\\b"+en+"s?\\b",RegexOption.IGNORE_CASE).containsMatchIn(visual) || visual.contains(th) }
-            if(present.size==1 && present.single().first in listOf("goat","sheep")) {
+            val species=listOf("goat" to "แพะ","sheep" to "แกะ","dog" to "สุนัข","cat" to "แมว",
+                "chicken" to "ไก่","duck" to "เป็ด","buffalo" to "ควาย","cow" to "วัว")
+            val present=species.filter { (en,_) ->
+                Regex("\\b"+en+(if(en=="sheep" || en=="buffalo") "" else "s?")+"\\b",RegexOption.IGNORE_CASE).containsMatchIn(visual) || (en!="sheep" && visual.contains(species.first { it.first==en }.second))
+            }
+            if(present.size==1) {
                 val expected=present.single()
-                val other=species.first { it.first==(if(expected.first=="goat") "sheep" else "goat") }
                 for(i in 1..4) {
-                    val line=input.optString("speech$i").substringAfter(":").trim().trimEnd('!','?','…','.')
-                    // Only an isolated animal address or interjection, not arbitrary Thai substrings.
-                    if(Regex("^(?:(?:โอ้|เฮ้ย|อ้าว|อุ๊ย|นี่)[! ,]*|เจ้า)?"+other.second+"$").matches(line))
+                    val line=input.optString("speech$i").substringAfter(":").trim().trimEnd('!','?','…','.').trim()
+                    val addressed=species.firstOrNull { (_,th) ->
+                        Regex("^(?:(?:โอ้|เฮ้ย|อ้าว|อุ๊ย|นี่)[! ,]*|เจ้า)?"+th+"$").matches(line)
+                    }
+                    if(addressed!=null && addressed!=expected)
                         semanticIssues.put(JSONObject().put("code","SPECIES_MISMATCH").put("severity","CRITICAL")
                             .put("field","speech$i").put("beat",i).put("evidence",line)
                             .put("correction","Use the correct animal name: "+expected.second))
@@ -130,7 +135,7 @@ internal object SocialShortVideo {
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
         rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
         rule("originality",10,similarity<0.6,"ความคล้ายถึงเกณฑ์ซ้ำ เปลี่ยนการกระทำให้ต่ำกว่า 60%",if(similarity>=0.85) 0 else 5)
-        rule("emotionalImpact",5,ShortBeatRules.emotion(last) || ShortBeatRules.emotion(scenes.getJSONObject(scenes.length()-1).optString("end_state")),"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
+        rule("emotionalImpact",5,finalReaction,"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
         val conflicts=ShortBeatRules.conflicts(scenes)
         val jumps=ShortTransitions.jumps(post)
