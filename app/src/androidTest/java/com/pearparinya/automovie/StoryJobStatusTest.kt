@@ -456,7 +456,16 @@ class StoryJobStatusTest {
                     ins.waitForIdleSync()
                     android.os.SystemClock.sleep(100)
                 }
-                assertTrue("Back did not restore "+parentTitle,visibleTitle(parentTitle))
+                val actualWindow=automation.rootInActiveWindow?.let { root ->
+                    val texts=mutableListOf<String>()
+                    fun collect(node:android.view.accessibility.AccessibilityNodeInfo) {
+                        if(node.isVisibleToUser) node.text?.toString()?.let { texts.add(it) }
+                        for(i in 0 until node.childCount) node.getChild(i)?.let { collect(it) }
+                    }
+                    collect(root)
+                    texts.take(20).joinToString(" | ")
+                }.orEmpty()
+                assertTrue("Back did not restore "+parentTitle+" after "+route.joinToString(" / ")+"; visible="+actualWindow,visibleTitle(parentTitle))
             }
         }
     }
