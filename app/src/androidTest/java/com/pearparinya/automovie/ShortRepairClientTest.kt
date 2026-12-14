@@ -67,11 +67,18 @@ class ShortRepairClientTest {
         assertTrue(prompts.last().contains("walking 1") && prompts.last().contains("SC2"))
         assertFalse(prompts.last().contains("Create an original"))
         assertFalse(revised.toString().contains(prefix))
-        assertTrue(runCatching { write(story) }.exceptionOrNull() is IllegalArgumentException)
-        assertTrue(runCatching { write(story) }.exceptionOrNull()?.message.orEmpty().contains("HTTP 401"))
+        // Missing required fields must consume one bounded recovery and switch routes.
+        val failed=runCatching { write(story) }.exceptionOrNull()
+        assertTrue("Alternate route must stop on HTTP 401: "+failed,failed?.message.orEmpty().contains("HTTP 401"))
+        assertEquals(4,budget.calls)
+        assertEquals(1,budget.retries)
+        assertNotEquals(budget.used[2],budget.used[3])
+        assertTrue(budget.failures.any { it.contains("JSON ไม่ครบ") })
+        assertEquals(prompts[2],prompts[3])
+        assertNull(active.get())
         assertTrue(runCatching { write(story) }.exceptionOrNull() is CancellationException)
         assertNull(active.get())
         assertEquals(5,budget.calls)
-        assertEquals(0,budget.retries)
+        assertEquals(1,budget.retries)
     }
 }
