@@ -16,7 +16,7 @@ internal object ShortRecovery {
         if(original==null) rows else rows.filterNot { it.optString("id")==original.getString("id") }
 
     fun passes(q:JSONObject)=q.getInt("score")>=90 && q.getBoolean("targetMet") &&
-        q.getDouble("maxActionTokenSimilarity")<0.6 && q.getJSONObject("criteria").getInt("continuity")==5
+        q.getDouble("maxActionTokenSimilarity")<0.6 && q.getJSONObject("criteria").getInt("continuity")==5 && q.optInt("criticalSemanticErrors",0)==0
 
     fun better(next:JSONObject,best:JSONObject?):Boolean {
         if(next.optString("structuralValidation")!="PASS") return false
@@ -83,6 +83,14 @@ internal object ShortRecovery {
         fields.filter { it.startsWith("beat") }.forEach { ShortTransitions.links(fields,it.last().digitToInt()) }
         if(jumps.isEmpty() && !weak("continuity") && !weak("dialogue") && !weak("audio") && !weak("timing"))
             fields.removeAll { it.startsWith("speech") }
+        // Semantic issues are independent of numeric quality gaps.
+        val issues=post.getJSONObject("quality").optJSONArray("semanticIssues")
+        if(issues!=null) for(i in 0 until issues.length()) {
+            val issue=issues.optJSONObject(i) ?: continue
+            val field=issue.optString("field")
+            if(Regex("speech[1-4]").matches(field)) fields.add(field)
+            if(Regex("beat[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
+        }
         return fields
     }
 
