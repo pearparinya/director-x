@@ -88,13 +88,15 @@ internal class SocialIntelligence(private val context:Context,
     fun recordShortResult(budget:ShortApiBudget,previous:JSONObject?,quality:JSONObject?) {
         val metric=budget.metric ?: return
         budget.metric=null
-        val elapsed=(android.os.SystemClock.elapsedRealtime()-budget.started).coerceAtLeast(1L)
+        val elapsed=(budget.responseMs ?: (android.os.SystemClock.elapsedRealtime()-budget.started)).coerceAtLeast(1L)
         val sample=if(quality==null) -50 else ShortModelRouting.evidence(
             previous?.optJSONObject("quality")?.optInt("score"),quality.getInt("score"),ShortRecovery.passes(quality))
         val value=(prefs.getInt(metric,sample)*3+sample)/4
         val ms=(prefs.getLong(metric+"_ms",elapsed)*3+elapsed)/4
         prefs.edit().putInt(metric,value).putLong(metric+"_ms",ms).apply()
     }
+
+    private class ShortSchemaFailure(message:String): IllegalArgumentException(message)
 
     // One budget per short job, shared across all quality revisions.
     class ShortApiBudget {
@@ -147,13 +149,21 @@ internal class SocialIntelligence(private val context:Context,
                     budget.responseMs=(android.os.SystemClock.elapsedRealtime()-budget.started).coerceAtLeast(0)
                 }
                 if(stopped()) throw CancellationException()
-                val raw=request.expand(result)
+                val raw=try { request.expand(result) } catch(e:IllegalArgumentException) {
+                    // Schema violations follow the same bounded recovery as incomplete JSON.
+                    throw ShortSchemaFailure(e.message.orEmpty())
+                }
                 val answer=ShortRecovery.response(raw,base,previous,routes().map { key(it) }+secret,advice.isNotBlank(),explicitEnds=true)
                 val candidate=SocialShortVideo.fromHybrid(seconds,topic,answer)
                 require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
                 prefs.edit().putLong(ShortModelRouting.fingerprint(route,secret)+"_responded",System.currentTimeMillis()).apply()
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
-            } catch(e:InvalidStoryResponse) {
+            } catch(e:Exception) {
+                if(e !is InvalidStoryResponse && e !is ShortSchemaFailure) {
+                    if(e is StoryHttpFailure) { if(e.status==429) pause(route); failure=e }
+                    else if(e is java.io.IOException) failure=e
+                    else throw e
+                } else {
                 // Recover only through another configured route, never invent missing JSON fields.
                 if(stopped()) throw CancellationException()
                 recordShortResult(budget,base,null)
@@ -165,11 +175,8 @@ internal class SocialIntelligence(private val context:Context,
                 route=replacement
                 onRoute("JSON ไม่ครบ • เปลี่ยน API: "+route.label())
                 continue
-            } catch(e:StoryHttpFailure) {
-                if(e.status==429) pause(route)
-                failure=e
-            } catch(e:java.net.SocketTimeoutException) { failure=e }
-              catch(e:java.io.IOException) { failure=e }
+                }
+            }
             finally { active.compareAndSet(client,null) }
             if(stopped()) throw CancellationException()
             recordShortResult(budget,base,null)
