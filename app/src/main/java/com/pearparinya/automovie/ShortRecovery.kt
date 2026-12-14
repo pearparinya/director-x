@@ -25,7 +25,11 @@ internal object ShortRecovery {
             return (if(passes(q)) 1000 else 0)+(if(q.getJSONObject("criteria").getInt("continuity")==5) 400 else 0)+
                 (if(q.getDouble("maxActionTokenSimilarity")<0.6) 200 else 0)+q.getInt("score")
         }
-        return best==null || rank(next)>rank(best)
+        if(best==null) return true
+        val nextErrors=next.getJSONObject("quality").optInt("criticalSemanticErrors",0)
+        val bestErrors=best.getJSONObject("quality").optInt("criticalSemanticErrors",0)
+        if(nextErrors!=bestErrors) return nextErrors<bestErrors
+        return rank(next)>rank(best)
     }
 
     fun summary(q:JSONObject)="${q.getInt("score")}/100 • เป้าหมาย 90 • ความคล้าย "+
@@ -42,7 +46,11 @@ internal object ShortRecovery {
     fun report(q:JSONObject):String {
         val criteria=q.getJSONObject("criteria")
         val evidence=if(q.has("opening")) "\nภาษาบท "+q.optString("language")+"\nช่วงเปิด  "+q.optString("opening")+"\nช่วงจบ  "+q.optString("ending") else ""
-        return summary(q)+evidence+"\nเกณฑ์ความคล้ายต่ำกว่า 60% • คะแนนจากกฎ ไม่ใช่ AI หรือการคาดการณ์ยอดวิว\n"+
+        val issues=q.optJSONArray("semanticIssues")
+        val semantic=if(issues==null || issues.length()==0) "" else (0 until issues.length()).mapNotNull { issues.optJSONObject(it) }.joinToString("\n",prefix="\nข้อผิดพลาดทางความหมาย:\n") { issue ->
+            issue.optString("code")+" • "+issue.optString("field")+" • "+issue.optString("evidence")+" • "+issue.optString("correction")
+        }
+        return summary(q)+evidence+semantic+"\nเกณฑ์ความคล้ายต่ำกว่า 60% • คะแนนจากกฎ ไม่ใช่ AI หรือการคาดการณ์ยอดวิว\n"+
             rubric.entries.joinToString("\n") { (key,item) ->
                 val points=criteria.getInt(key)
                 val loss=item.second-points
