@@ -12,7 +12,8 @@ internal object GeminiPacing {
     private fun now()=android.os.SystemClock.elapsedRealtime()
     fun keyCooldownMillis(key: String): Long = synchronized(lock) { maxOf(0L,(blockedUntil[fingerprint(key)] ?: 0L)-now()) }
     fun delayMillis(key: String): Long = synchronized(lock) { maxOf(0L,(blockedUntil[fingerprint(key)] ?: 0L)-now(),nextStart-now(),if(active) 1000L else 0L) }
-    fun acquire(key: String,cancelled: () -> Boolean,deadlineMillis:Long=Long.MAX_VALUE) {
+    fun acquire(key: String,cancelled: () -> Boolean) = acquire(key,cancelled,Long.MAX_VALUE)
+    fun acquire(key: String,cancelled: () -> Boolean,deadlineMillis:Long) {
         synchronized(lock) {
             while(true) {
                 if(cancelled() || Thread.currentThread().isInterrupted) throw CancellationException()
