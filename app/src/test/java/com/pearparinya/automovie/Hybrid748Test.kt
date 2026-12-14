@@ -69,4 +69,26 @@ class Hybrid748Test {
     @Test fun ordinarySentence()=assertEquals(0,draft("goat","แกะกล่องก่อน").getJSONObject("quality").getInt("criticalSemanticErrors"))
     @Test fun noAnimal()=assertEquals(0,draft("chair","แกะ").getJSONObject("quality").getInt("criticalSemanticErrors"))
     @Test fun silence()=assertEquals(0,draft("goat","").getJSONObject("quality").getInt("criticalSemanticErrors"))
+    private fun physicalIssue(action:String):Boolean {
+        val post=draft(speech="")
+        post.getJSONObject("writerInput").put("beat1",action)
+        val issues=SocialShortVideo.quality(post,emptyList()).getJSONArray("semanticIssues")
+        return (0 until issues.length()).any { issues.getJSONObject(it).getString("code")=="ANIMAL_HAND_ACTION" }
+    }
+    @Test fun goatHumanHands()=assertEquals(true,physicalIssue("The goat grabs the melon with its hands"))
+    @Test fun sheepHumanHands()=assertEquals(true,physicalIssue("A sheep holds the melon in its hands"))
+    @Test fun cowHumanHands()=assertEquals(true,physicalIssue("The cow lifts a jar using its hands"))
+    @Test fun buffaloHumanHands()=assertEquals(true,physicalIssue("The buffalo carries a basket with its hands"))
+    @Test fun chickenHumanHands()=assertEquals(true,physicalIssue("The chicken picks up a melon with its hands"))
+    @Test fun duckHumanHands()=assertEquals(true,physicalIssue("The duck holds a cup in its hands"))
+    @Test fun dogHumanHands()=assertEquals(true,physicalIssue("The dog grabs a ball with its hands"))
+    @Test fun catHumanHands()=assertEquals(true,physicalIssue("The cat carries a cup with its hands"))
+    @Test fun goatNudges()=assertEquals(false,physicalIssue("The goat nudges the melon with its head"))
+    @Test fun dogMouth()=assertEquals(false,physicalIssue("The dog grabs a ball with its mouth"))
+    @Test fun catPaws()=assertEquals(false,physicalIssue("The cat holds a toy with its paws"))
+    @Test fun humanHands()=assertEquals(false,physicalIssue("PIA holds a melon with his hands"))
+    @Test fun anthropomorphicException()=assertEquals(false,physicalIssue("The anthropomorphic goat holds a melon with its hands"))
+    @Test fun magicException()=assertEquals(false,physicalIssue("The magical goat grabs a melon with its hands"))
+    @Test fun robotException()=assertEquals(false,physicalIssue("The robot dog holds a melon with its hands"))
+    @Test fun costumeException()=assertEquals(false,physicalIssue("A goat costume performer holds a melon with his hands"))
 }
