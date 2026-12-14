@@ -91,6 +91,26 @@ internal object SocialShortVideo {
         val visualResolution=evidence.result && validAudio && ShortBeatRules.emotion(last)
         val variety=tokens(fingerprint(post)).filterNot { word->word.any { it in 'ก'..'๙' } }.toSet()+
             ShortCausal.thaiWords(actions.joinToString(" "))
+        val semanticIssues=JSONArray()
+        val input=post.optJSONObject("writerInput")
+        // Narrow bilingual animal-name mismatch; ambiguous multi-species stories are not rejected.
+        if(input!=null) {
+            val visual=(1..4).joinToString(" ") { i -> input.optString("beat$i")+" "+input.optString("start$i")+" "+input.optString("end$i") }
+            val species=listOf("goat" to "แพะ","sheep" to "แกะ","dog" to "สุนัข","cat" to "แมว")
+            val present=species.filter { (en,th) -> Regex("\\b"+en+"s?\\b",RegexOption.IGNORE_CASE).containsMatchIn(visual) || visual.contains(th) }
+            if(present.size==1 && present.single().first in listOf("goat","sheep")) {
+                val expected=present.single()
+                val other=species.first { it.first==(if(expected.first=="goat") "sheep" else "goat") }
+                for(i in 1..4) {
+                    val line=input.optString("speech$i").substringAfter(":").trim().trimEnd('!','?','…','.')
+                    // Only an isolated animal address or interjection, not arbitrary Thai substrings.
+                    if(Regex("^(?:(?:โอ้|เฮ้ย|อ้าว|อุ๊ย|นี่)[! ,]*|เจ้า)?"+other.second+"$").matches(line))
+                        semanticIssues.put(JSONObject().put("code","SPECIES_MISMATCH").put("severity","CRITICAL")
+                            .put("field","speech$i").put("beat",i).put("evidence",line)
+                            .put("correction","Use the correct animal name: "+expected.second))
+                }
+            }
+        }
         val reasons=JSONObject()
         fun rule(key:String,points:Int,ok:Boolean,fix:String,partial:Int=0) {
             score.put(key,score.optInt(key)+(if(ok) points else partial))
@@ -105,21 +125,21 @@ internal object SocialShortVideo {
         rule("retention",7,changed && !evidence.repeated,"ต้นและท้ายซ้ำกันหรือทำสิ่งของตกซ้ำ ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
         rule("payoff",8,ShortBeatRules.payoff(first,last,post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
-        rule("dialogue",5,(speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution,"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
+        rule("dialogue",5,semanticIssues.length()==0 && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
         rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
         rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
         rule("originality",10,similarity<0.6,"ความคล้ายถึงเกณฑ์ซ้ำ เปลี่ยนการกระทำให้ต่ำกว่า 60%",if(similarity>=0.85) 0 else 5)
-        rule("emotionalImpact",5,ShortBeatRules.emotion(last),"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
+        rule("emotionalImpact",5,ShortBeatRules.emotion(last) || ShortBeatRules.emotion(scenes.getJSONObject(scenes.length()-1).optString("end_state")),"ไม่พบปฏิกิริยาท้ายเรื่อง แสดงอารมณ์ผ่านสีหน้าหรือท่าทาง",2)
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
         val conflicts=ShortBeatRules.conflicts(scenes)
         val jumps=ShortTransitions.jumps(post)
         rule("continuity",5,jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(evidence.conflicts.isNotEmpty()) evidence.conflicts.entries.joinToString(" • ") { "จังหวะ "+it.key+" "+it.value } else if(jumps.isNotEmpty()) "กฎยังยืนยันการเคลื่อนย้ายไม่ได้ในจังหวะ "+jumps.joinToString()+" ระบุผู้กระทำ วิธีเคลื่อนย้าย และสิ่งของ"+ShortPropMotion.detail(post,jumps) else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
-        return JSONObject().put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
+        return JSONObject().put("semanticIssues",semanticIssues).put("criticalSemanticErrors",semanticIssues.length()).put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
             .put("opening",first).put("ending",last).put("language",ShortBeatRules.language(actions.joinToString(" ")))
             .put("beatRules","transitions-4").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
-            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5)
+            .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5 && semanticIssues.length()==0)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
         post.put("quality",quality(post,history))
