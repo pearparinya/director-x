@@ -1,0 +1,54 @@
+package com.pearparinya.automovie
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class Hybrid748Test {
+    private fun draft(animal:String="goat",speech:String="โอ้! แกะ!",reaction:String="PIA holds the melon, smiling"):JSONObject {
+        val post=SocialShortVideo.create(16,"ตลกหักมุม",0)
+        val input=JSONObject().put("beat1","PIA notices a $animal beside the melon")
+            .put("speech1","PIA: $speech")
+        post.put("writerInput",input)
+        val scenes=post.getJSONArray("scenes")
+        scenes.getJSONObject(scenes.length()-1).put("action","PIA holds the melon").put("end_state",reaction)
+        return SocialShortVideo.assess(post,emptyList())
+    }
+    private fun quality(errors:Int,score:Int=95):JSONObject {
+        val criteria=JSONObject()
+        ShortRecovery.rubric.forEach { (key,value)->criteria.put(key,value.second) }
+        return JSONObject().put("criteria",criteria).put("score",score).put("targetMet",true)
+            .put("maxActionTokenSimilarity",0.05).put("criticalSemanticErrors",errors)
+    }
+    private fun candidate(errors:Int,score:Int)=JSONObject().put("structuralValidation","PASS").put("quality",quality(errors,score))
+    @Test fun wrongAnimalAddressIsCritical() {
+        val q=draft().getJSONObject("quality")
+        assertEquals(1,q.getInt("criticalSemanticErrors"))
+        assertFalse(q.getBoolean("targetMet"))
+        assertTrue(q.getJSONObject("criteria").getInt("dialogue")<10)
+        assertEquals("speech1",q.getJSONArray("semanticIssues").getJSONObject(0).getString("field"))
+    }
+    @Test fun correctAnimalAddress()=assertEquals(0,draft(speech="โอ้! แพะ!").getJSONObject("quality").getInt("criticalSemanticErrors"))
+    @Test fun reverseMismatch()=assertEquals(1,draft("sheep","แพะ").getJSONObject("quality").getInt("criticalSemanticErrors"))
+    @Test fun ambiguousSpeciesNotRejected()=assertEquals(0,draft("goat and sheep").getJSONObject("quality").getInt("criticalSemanticErrors"))
+    @Test fun ordinaryThaiVerbNotAnimalAddress()=assertEquals(0,draft(speech="แกะกล่องก่อน").getJSONObject("quality").getInt("criticalSemanticErrors"))
+    @Test fun finalFrameReactionCounts()=assertEquals(5,draft().getJSONObject("quality").getJSONObject("criteria").getInt("emotionalImpact"))
+    @Test fun missingReactionNotFull()=assertTrue(draft(reaction="PIA holds the melon").getJSONObject("quality").getJSONObject("criteria").getInt("emotionalImpact")<5)
+    @Test fun criticalGateOverridesScore()=assertFalse(ShortRecovery.passes(quality(1,100)))
+    @Test fun cleanGatePasses()=assertTrue(ShortRecovery.passes(quality(0)))
+    @Test fun cleanCandidateBeatsHigherScore()=assertTrue(ShortRecovery.better(candidate(0,85),candidate(1,99)))
+    @Test fun regressionCannotReplaceCleanCandidate()=assertFalse(ShortRecovery.better(candidate(1,99),candidate(0,85)))
+    @Test fun invalidStructureNeverWins()=assertFalse(ShortRecovery.better(candidate(0,100).put("structuralValidation","FAIL"),candidate(1,85)))
+    @Test fun semanticFieldUnlockAtFullScore() {
+        val post=SocialShortVideo.create(16,"ตลกหักมุม",0)
+        val issue=JSONObject().put("field","speech3").put("code","SPECIES_MISMATCH")
+        post.put("quality",quality(1).put("semanticIssues",JSONArray().put(issue)))
+        assertTrue("speech3" in ShortRecovery.editable(post))
+    }
+    @Test fun reportIncludesEvidence() {
+        val q=draft().getJSONObject("quality")
+        assertTrue(ShortRecovery.report(q).contains("SPECIES_MISMATCH"))
+        assertTrue(ShortRecovery.report(q).contains("speech1"))
+    }
+}
