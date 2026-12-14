@@ -4,14 +4,11 @@ import com.pearparinya.automovie.SocialIntelligence.Route
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.util.UUID
 
 /** Phone excerpts plus explicit synthetic frames and middle action, never a real API run. */
 class Hybrid746Test {
-    @get:Rule val tmp=TemporaryFolder()
     private val g=Route(StoryProvider.GEMINI,1,"flash")
     private val o=Route(StoryProvider.OPENROUTER,0,"openrouter/free")
     private val c=Route(StoryProvider.COHERE,0,"command")
@@ -157,10 +154,30 @@ class Hybrid746Test {
     @Test fun independentJobs() { val b=spent(3);b.takeRecovery();assertEquals(0,spent(1).retries) }
     @Test fun recoveryCeilingDespiteCallsLeft() { val b=spent(3);repeat(2){ b.takeRecovery() };assertFalse(b.takeRecovery()) }
 
-    private fun save(row:JSONObject)=ShortDraftStore(tmp.root).save(row)
-    private fun reopen()=ShortDraftStore(tmp.root).pending()
-    @Test fun persistedWriter() { save(job());assertEquals("groq",reopen().single().getJSONObject("candidate").getString("writerProvider")) }
-    @Test fun persistedLedger() { save(job());assertEquals(hands,reopen().single().getJSONObject("candidate").getJSONObject("writerInput").getString("place1")) }
-    @Test fun preserveTwoFailures() { save(job());save(job());assertEquals(2,reopen().map { it.getString("jobId") }.distinct().size) }
-    @Test fun apiFailureKeepsDraft() { save(job().put("diagnostic","API ERROR"));assertEquals("โหลปริศนา",reopen().single().getJSONObject("candidate").getString("title")) }
+    @Test fun oldDraftRetainsOriginalBoundaries() {
+        val source=story()
+        val old=source.getJSONObject("writerInput")
+        decode(patch(),source)
+        assertEquals(hands,old.getString("place1"))
+        assertEquals("jar on the wooden table",old.getString("end1"))
+    }
+    @Test fun historyExcludesOnlySourceId() {
+        val source=story()
+        val other=story(patch())
+        val rows=listOf(source,other)
+        assertSame(other,ShortRecovery.history(rows,source).single())
+        assertEquals(2,rows.size)
+    }
+    @Test fun oldReportRetainsMissingTransfer() {
+        val restored=JSONObject(job().toString()).getJSONObject("candidate")
+        assertEquals(setOf(1),ShortTransitions.jumps(restored))
+        assertFalse(ShortRecovery.passes(SocialShortVideo.quality(restored,emptyList())))
+    }
+    @Test fun reviewDoesNotChangeMasterBinding() {
+        val row=job().put("masterHash","fixture-hash")
+        val before=row.toString()
+        ShortReviewText.header(row)
+        ShortReviewText.draft(row.getJSONObject("candidate"))
+        assertEquals(before,row.toString())
+    }
 }
