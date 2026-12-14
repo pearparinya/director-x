@@ -16,7 +16,12 @@ internal object ShortRevision {
         if(best===attempt || !compatible(attempt,best)) return best
         val q=attempt.getJSONObject("quality")
         if(q.getDouble("maxActionTokenSimilarity")>=0.6 || ShortRecovery.passes(best.getJSONObject("quality"))) return best
-        val a=best.getJSONObject("quality").getJSONObject("criteria")
+        val oldQuality=best.getJSONObject("quality")
+        val oldErrors=oldQuality.optInt("criticalSemanticErrors",0)
+        val newErrors=q.optInt("criticalSemanticErrors",0)
+        if(newErrors>oldErrors) return best
+        if(newErrors<oldErrors) return attempt
+        val a=oldQuality.getJSONObject("criteria")
         val b=q.getJSONObject("criteria")
         val delta=ShortRecovery.rubric.keys.filter { it!="continuity" }.sumOf { b.getInt(it)-a.getInt(it) }
         return if(delta>0 && ShortRecovery.editable(attempt).isNotEmpty()) attempt else best
