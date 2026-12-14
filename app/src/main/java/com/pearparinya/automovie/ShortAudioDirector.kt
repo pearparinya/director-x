@@ -23,7 +23,10 @@ internal object ShortAudioDirector {
             Regex("\\bdog\\b").containsMatchIn(all) -> "; DOG: small brown domestic dog, same markings throughout"
             else -> ""
         }
-        val cast=pia+(if(role.isNotEmpty()) "; SUPPORT: "+role else "")+animal
+        val additionalAnimals=listOf("GOAT" to "goat", "SHEEP" to "sheep", "CHICKEN" to "chicken", "DUCK" to "duck", "BUFFALO" to "buffalo", "COW" to "cow").filter { (_,name) ->
+            Regex("\\b"+name+"\\b").containsMatchIn(all)
+        }.joinToString("") { (id,name) -> "; $id: $name, consistent appearance throughout" }
+        val cast=pia+(if(role.isNotEmpty()) "; SUPPORT: "+role else "")+animal+additionalAnimals
         val lines=when(title.substringBefore(" • ").substringBefore(" ยาม")) {
             "ลดราคา" -> listOf(line("PIA","ลดหน่อยได้ไหมครับ"),null,line("SUPPORT","ได้ค่ะ ลดไปหนึ่งลูก"),line("PIA","อ้าว!"))
             "เงินเดือนสามวินาที" -> listOf(line("SUPPORT","เงินเดือนออก รวยไหม"),line("PIA","รวยอยู่สามวิ"),null,null)
@@ -177,7 +180,13 @@ internal object ShortAudioDirector {
         require(support.length<=300)
         require(lines.none { it?.speaker=="SUPPORT" } || support.isNotEmpty())
         val cast=pia+(if(support.isNotEmpty()) "; SUPPORT: "+support else "")+base.cast.substringAfter("; CAT:","").let { if(it.isNotEmpty()) "; CAT: "+it.trimStart() else base.cast.substringAfter("; DOG:","").let { dog -> if(dog.isNotEmpty()) "; DOG: "+dog.trimStart() else "" } }
-        return base.copy(cast=ShortTransitions.canonicalCast(cast),lines=lines)
+        val extra=base.cast.split("; ").filter { entry ->
+            val id=entry.substringBefore(":")
+            id in setOf("GOAT","SHEEP","CHICKEN","DUCK","BUFFALO","COW") &&
+                !cast.contains("; $id:") &&
+                !Regex("\\b"+Regex.escape(id)+"\\b",RegexOption.IGNORE_CASE).containsMatchIn(support)
+        }
+        return base.copy(cast=ShortTransitions.canonicalCast(cast)+extra.joinToString("") { "; $it" },lines=lines)
     }
     fun prompt(events:JSONArray):String {
         validate(events)
