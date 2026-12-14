@@ -28,15 +28,20 @@ internal object ShortPropMotion {
                 s=="$prop is on "+norm(input.optString("place"+(i-1)))
         }
         val refs=listOfNotNull(name,if(alias) head else null,if(pronoun) word("it") else null)
+        // Keep coordinated placement in its original sentence: splitting on "and"
+        // otherwise loses the actor and the preceding seated position.
+        if(norm(input.optString("place$i")) in setOf("ground","floor","the ground","the floor") &&
+            Regex("""\b(?:hand|hands)\b""").containsMatchIn(norm(input.optString("place"+(i-1)))) &&
+            anchored && action.split(Regex("""[.!?;]""")).any { sentence ->
+                val clause=sentence.trim()
+                !denied.containsMatchIn(clause) &&
+                    Regex("""^(?:pia|nai pia|he|she|the man|the woman)\s+(?:(?:gives up and )?(?:sits|kneels) on (?:the )?(?:ground|floor)(?:,\s*|\s+and\s+))?(?:puts?|places?|sets?|placing|putting|setting)\s+(?:the |his |her |a )?(?:(?:bent|broken|wet|dirty|damaged|old) )?${Regex.escape(prop)}\s+(?:on (?:the )?(?:ground|floor)|beside (?:him|her))\s*$""").matches(clause) &&
+                    (Regex("""\bon (?:the )?(?:ground|floor)$""").containsMatchIn(clause) ||
+                        Regex("""\b(?:sits|kneels) on (?:the )?(?:ground|floor)\b""").containsMatchIn(clause))
+            }) return true
         return action.split(split).any { raw ->
             val clause=raw.trim()
             if(denied.containsMatchIn(clause)) return@any false
-            // Explicit ground placement of the same prop, including a visible condition adjective.
-            if(norm(input.optString("place$i")) in setOf("ground","floor","the ground","the floor") &&
-                Regex("""\b(?:hand|hands)\b""").containsMatchIn(norm(input.optString("place"+(i-1)))) &&
-                Regex("""^(?:pia|nai pia|he|she|the man|the woman)\b[^.!?;]*?\b(?:puts?|places?|sets?|placing|putting|setting)\s+(?:the |his |her |a )?(?:(?:bent|broken|wet|dirty|damaged|old) )?${Regex.escape(prop)}\s+(?:on (?:the )?(?:ground|floor)|beside (?:him|her)(?=[,.!?\s]|$))""").containsMatchIn(clause) &&
-                (Regex("""\bon (?:the )?(?:ground|floor)\b""").containsMatchIn(clause) ||
-                    Regex("""\b(?:sits|sitting|kneels|kneeling) on (?:the )?(?:ground|floor)\b""").containsMatchIn(clause))) return@any true
             val escaped=Regex.escape(prop)
             if(Regex("""^(?:nai pia|pia|he|she|นายเปีย) (?:accidentally )?(?:lets (?:the )?$escaped slip|fumbles (?:the )?$escaped onto)\b""").containsMatchIn(clause) ||
                 Regex("""^(?:นายเปีย|เขา|เธอ)ทำ$escaped(?:หล่น|ตก)""").containsMatchIn(clause)) return@any true

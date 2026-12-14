@@ -12,9 +12,11 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
     override fun cancel() { connection?.disconnect() }
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=180000
-    override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
+    private var shortTimeoutMillis:Int?=null
+    override fun useProposalTimeouts() { shortTimeoutMillis=null; connectTimeoutMillis=10000; readTimeoutMillis=25000 }
     override fun useShortTimeouts(totalMillis:Int) {
         require(totalMillis>=2)
+        shortTimeoutMillis=totalMillis
         connectTimeoutMillis=minOf(2000,totalMillis/4).coerceAtLeast(1)
         readTimeoutMillis=totalMillis-connectTimeoutMillis
     }
@@ -27,6 +29,7 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
     }
     private fun generateOnce(prompt: String,schema: JSONObject,images: List<Pair<String,java.io.File>> = emptyList()): JSONObject {
         if(cancelled()) throw CancellationException()
+        val shortDeadline=shortTimeoutMillis?.let { android.os.SystemClock.elapsedRealtime()+it } ?: Long.MAX_VALUE
         require(Regex("gemini-[a-zA-Z0-9.-]+").matches(model))
         val parts=JSONArray().put(JSONObject().put("text",prompt))
         val digests=if(images.isEmpty()) emptyMap() else ReferenceSnapshot.capture(images)
@@ -47,14 +50,19 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
         val body=JSONObject().put("contents",JSONArray().put(JSONObject().put("role","user").put("parts",parts)))
             .put("generationConfig",JSONObject().put("responseMimeType","application/json").put("responseJsonSchema",schema)
                 .put("maxOutputTokens",16384))
-        GeminiPacing.acquire(apiKey,cancelled)
+        GeminiPacing.acquire(apiKey,cancelled,shortDeadline)
         var conn: HttpURLConnection?=null
         var deadline: StoryConnectionDeadline?=null
         try {
             conn=openConnection()
             connection=conn
-            deadline=StoryConnectionDeadline(conn,connectTimeoutMillis+readTimeoutMillis)
-            conn.requestMethod="POST"; conn.connectTimeout=connectTimeoutMillis; conn.readTimeout=readTimeoutMillis; conn.instanceFollowRedirects=false
+            val remaining=if(shortDeadline==Long.MAX_VALUE) (connectTimeoutMillis+readTimeoutMillis).toLong()
+                else shortDeadline-android.os.SystemClock.elapsedRealtime()
+            if(remaining<2) throw java.net.SocketTimeoutException("Gemini request deadline exceeded")
+            val connect=minOf(connectTimeoutMillis,(remaining-1).toInt())
+            val read=minOf(readTimeoutMillis,(remaining-connect).toInt())
+            deadline=StoryConnectionDeadline(conn,connect+read)
+            conn.requestMethod="POST"; conn.connectTimeout=connect; conn.readTimeout=read; conn.instanceFollowRedirects=false
             conn.setRequestProperty("x-goog-api-key",apiKey); conn.setRequestProperty("Content-Type","application/json; charset=utf-8")
             conn.doOutput=true
             StoryHttpAttempts.record("Gemini")
