@@ -86,22 +86,27 @@ internal object SocialShortVideo {
         val speech=events.filter { it.optString("type") in listOf("dialogue","narration") }
         val validAudio=timeline.size==scenes.length() && timeline.all { runCatching { ShortAudioDirector.validate(it) }.isSuccess }
         val beats=actions.flatMap { it.split(";") }.map { it.trim().removePrefix("then ") }
+        val evidence=ShortCausal.inspect(post.optJSONObject("writerInput"))
+        val lines=speech.map { it.optString("text") }
+        val visualResolution=evidence.result && validAudio && ShortBeatRules.emotion(last)
+        val variety=tokens(fingerprint(post)).filterNot { word->word.any { it in 'ก'..'๙' } }.toSet()+
+            ShortCausal.thaiWords(actions.joinToString(" "))
         val reasons=JSONObject()
         fun rule(key:String,points:Int,ok:Boolean,fix:String,partial:Int=0) {
             score.put(key,score.optInt(key)+(if(ok) points else partial))
             if(!ok) reasons.put(key,listOf(reasons.optString(key),fix).filter { it.isNotEmpty() }.joinToString(" • "))
         }
         rule("hook",5,first.length in 8..110,"ความยาวช่วงเปิดอยู่นอกช่วง 8–110 ตัวอักษร ปรับความยาวจังหวะแรก")
-        rule("hook",10,ShortBeatRules.hook(first),"ไม่พบเหตุเปิดที่ชัด ระบุตัวละครและสิ่งที่สังเกตหรือกำลังพยายามทำ")
-        rule("creativity",5,tokens(fingerprint(post)).size>=12,"คำสำคัญต่างกันไม่ถึง 12 คำ เพิ่มรายละเอียดการกระทำ",2)
+        rule("hook",10,ShortBeatRules.hook(first) || evidence.accident,"ไม่พบเหตุเปิดที่ชัด ระบุตัวละครและสิ่งที่สังเกตหรือกำลังพยายามทำ")
+        rule("creativity",5,variety.size>=12,"คำสำคัญต่างกันไม่ถึง 12 คำ เพิ่มรายละเอียดการกระทำ",2)
         rule("creativity",5,beats.distinct().size>=4,"จังหวะต่างกันไม่ครบ 4 ช่วง แก้เฉพาะช่วงซ้ำ")
         rule("retention",8,actions.all { it.length<=240 },"มีฉากยาวเกิน 240 ตัวอักษร ย่อการกระทำ")
         val changed=first.trim()!=last.trim()
-        rule("retention",7,changed,"ต้นและท้ายซ้ำกัน ให้เหตุการณ์คืบหน้า")
+        rule("retention",7,changed && !evidence.repeated,"ต้นและท้ายซ้ำกันหรือทำสิ่งของตกซ้ำ ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
-        rule("payoff",8,ShortBeatRules.payoff(first,last,post.optJSONObject("writerInput")?.optString("prop").orEmpty()),"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
-        rule("dialogue",5,speech.isNotEmpty(),"ไม่มีบทพูดหรือบรรยาย เพิ่มประโยคสั้น")
-        rule("dialogue",5,speech.isNotEmpty() && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
+        rule("payoff",8,ShortBeatRules.payoff(first,last,post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
+        rule("dialogue",5,(speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution,"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
+        rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
         rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
         rule("originality",10,similarity<0.6,"ความคล้ายถึงเกณฑ์ซ้ำ เปลี่ยนการกระทำให้ต่ำกว่า 60%",if(similarity>=0.85) 0 else 5)
@@ -109,11 +114,11 @@ internal object SocialShortVideo {
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
         val conflicts=ShortBeatRules.conflicts(scenes)
         val jumps=ShortTransitions.jumps(post)
-        rule("continuity",5,jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(jumps.isNotEmpty()) "กฎยังยืนยันการเคลื่อนย้ายไม่ได้ในจังหวะ "+jumps.joinToString()+" ระบุผู้กระทำ วิธีเคลื่อนย้าย และสิ่งของ"+ShortPropMotion.detail(post,jumps) else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
+        rule("continuity",5,jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(evidence.conflicts.isNotEmpty()) evidence.conflicts.entries.joinToString(" • ") { "จังหวะ "+it.key+" "+it.value } else if(jumps.isNotEmpty()) "กฎยังยืนยันการเคลื่อนย้ายไม่ได้ในจังหวะ "+jumps.joinToString()+" ระบุผู้กระทำ วิธีเคลื่อนย้าย และสิ่งของ"+ShortPropMotion.detail(post,jumps) else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
             .put("opening",first).put("ending",last).put("language",ShortBeatRules.language(actions.joinToString(" ")))
-            .put("beatRules","transitions-3").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
+            .put("beatRules","transitions-4").put("method","heuristic structural, lexical and synonym-concept assessment; not predicted views or semantic AI rating")
             .put("rubricVersion",2).put("target",90).put("targetMet",total>=90 && similarity<0.6 && score.getInt("continuity")==5)
     }
     fun assess(post:JSONObject,history:List<JSONObject>):JSONObject =
@@ -142,6 +147,9 @@ internal object SocialShortVideo {
         require(post.optString("title").isNotBlank() && post.optString("caption").isNotBlank())
         for(i in 0 until scenes.length()) {
             val scene=scenes.getJSONObject(i)
+            if(post.optString("engine")=="Hybrid") require(listOf("action","start_state","end_state").all {
+                ShortCausal.visualOnly(scene.optString(it))
+            }) { "แยกบทพูดออกจากภาพ" }
             require(scene.getInt("scene")==i+1 && scene.getInt("duration_seconds")==8)
             require(scene.optString("action").isNotBlank() && scene.optString("start_state").isNotBlank() && scene.optString("end_state").isNotBlank())
             require(scene.getString("image_prompt").contains("FACE-ONLY MASTER") && scene.getString("flow_prompt").contains("exactly 8 seconds"))

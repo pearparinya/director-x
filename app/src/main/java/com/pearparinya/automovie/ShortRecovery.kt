@@ -5,7 +5,7 @@ import java.io.File
 import java.util.UUID
 
 internal object ShortRecovery {
-    private val rubric=linkedMapOf(
+    val rubric:Map<String,Pair<String,Int>> = linkedMapOf(
         "hook" to ("การเปิดเรื่อง" to 15), "creativity" to ("ความสร้างสรรค์" to 10),
         "retention" to ("การรักษาความสนใจ" to 15), "payoff" to ("บทสรุป" to 15),
         "dialogue" to ("บทพูด" to 10), "audio" to ("ระบบเสียง" to 10),
@@ -192,6 +192,7 @@ internal object ShortRecovery {
             }
         }
         if(explicitEnds) {
+            ShortCausal.separate(answer)
             ShortTransitions.validate(answer)
             val source=base?.optJSONObject("writerInput")
             if(source!=null) ShortPropMotion.protect(source,answer)

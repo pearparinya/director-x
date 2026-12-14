@@ -31,6 +31,9 @@ internal object ShortPropMotion {
         return action.split(split).any { raw ->
             val clause=raw.trim()
             if(denied.containsMatchIn(clause)) return@any false
+            val escaped=Regex.escape(prop)
+            if(Regex("""^(?:nai pia|pia|he|she|นายเปีย) (?:accidentally )?(?:lets (?:the )?$escaped slip|fumbles (?:the )?$escaped onto)\b""").containsMatchIn(clause) ||
+                Regex("""^(?:นายเปีย|เขา|เธอ)ทำ$escaped(?:หล่น|ตก)""").containsMatchIn(clause)) return@any true
             if(prop.any { it in '\u0E00'..'\u0E7F' } && !clause.contains("ไม่") && !clause.contains("ไม่ได้")) {
                 val at=clause.indexOf(prop)
                 if(at>0 && thai.findAll(clause.substring(0,at)).any { it.range.first>0 && it.range.last==at-1 }) return@any true

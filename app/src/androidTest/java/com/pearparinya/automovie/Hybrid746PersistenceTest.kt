@@ -40,4 +40,14 @@ class Hybrid746PersistenceTest {
     @Test fun persistedLedger() { save(job());assertEquals(hands,reopen().single().getJSONObject("candidate").getJSONObject("writerInput").getString("place1")) }
     @Test fun preserveTwoFailures() { save(job());save(job());assertEquals(2,reopen().map { it.getString("jobId") }.distinct().size) }
     @Test fun apiFailureKeepsDraft() { save(job().put("diagnostic","API ERROR"));assertEquals("โหลปริศนา",reopen().single().getJSONObject("candidate").getString("title")) }
+    @Test fun reopenBothCandidatesAfterNetworkFailure() {
+        val row=job()
+        val best=row.getJSONObject("candidate")
+        val other=story().put("writerProvider","openrouter")
+        save(row.put("repairCandidate",other).put("origin",best).put("diagnostic","API ERROR"))
+        val restored=reopen().single()
+        assertEquals(best.getString("id"),restored.getJSONObject("candidate").getString("id"))
+        assertEquals(other.getString("id"),restored.getJSONObject("repairCandidate").getString("id"))
+        assertEquals(best.getString("id"),restored.getJSONObject("origin").getString("id"))
+    }
 }

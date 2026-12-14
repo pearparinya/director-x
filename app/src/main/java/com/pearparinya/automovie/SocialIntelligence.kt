@@ -103,7 +103,11 @@ internal class SocialIntelligence(private val context:Context,
         var started=0L
         val failures=mutableListOf<String>()
         var stage=""
-        fun trace()=stage+" • "+used.lastOrNull()?.label().orEmpty()
+        var revisionContext=""
+        var responseMs:Long?=null
+        fun trace()=stage+" • "+used.lastOrNull()?.label().orEmpty()+
+            (responseMs?.let { " • "+it+" ms" } ?: "")
+
 
         var calls=0; private set
         var retries=0; private set
@@ -122,6 +126,7 @@ internal class SocialIntelligence(private val context:Context,
         while(true) {
             requireReady(route,stopped)
             budget.takeCall()
+            budget.responseMs=null
             budget.used.add(route)
             budget.started=android.os.SystemClock.elapsedRealtime()
             budget.metric="short_"+role+"_"+healthKey(route)
@@ -132,12 +137,14 @@ internal class SocialIntelligence(private val context:Context,
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 onRoute(budget.trace()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
-                val result=try { client.generate(request.prompt,request.schema) }
+                val result=try { client.generate(request.prompt+budget.revisionContext,request.schema) }
                 catch(e:IllegalArgumentException) {
                     // A provider rejection must never trigger a rewrite of the request.
                     if(e.message.orEmpty().contains("ปฏิเสธคำขอ") || e.message.orEmpty().contains("ไม่รับคำขอ") ||
                         e.message.orEmpty().contains("หยุดคำขอ")) throw ProviderDeclined()
                     throw e
+                } finally {
+                    budget.responseMs=(android.os.SystemClock.elapsedRealtime()-budget.started).coerceAtLeast(0)
                 }
                 if(stopped()) throw CancellationException()
                 val raw=request.expand(result)
@@ -170,7 +177,7 @@ internal class SocialIntelligence(private val context:Context,
                 }
                 else -> "HTTP $status"
             }
-            budget.failures.add("API "+budget.calls+" • "+route.label()+" • "+reason)
+            budget.failures.add("API "+budget.calls+" • "+budget.trace()+" • "+reason)
             val retryable=ShortModelRouting.retryable(status)
             if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
             val delay=if(error is StoryHttpFailure) SocialRecoveryBudget.delayMillis(error.retryAfter) else 1000L

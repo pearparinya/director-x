@@ -440,11 +440,7 @@ class StudioActivity : AppCompatActivity() {
                 2 -> menuColors[3] // Analyze: rose
                 3 -> menuColors[4] // API: teal
                 else -> menuColors[1] // Review: amber
-            } else when(MenuChoiceStyle.role(value)) {
-                MenuChoiceStyle.AI -> menuColors[2]
-                MenuChoiceStyle.EDIT -> menuColors[1]
-                else -> menuColors[index % menuColors.size]
-            }
+            } else menuColors[MenuChoiceStyle.palette(title,value,index) % menuColors.size]
             val row=LinearLayout(this).apply {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 minimumHeight=dp(if(compactImageMenu) 54 else if(flowTools) 76 else 72); setPadding(dp(12),dp(if(compactImageMenu) 6 else 10),dp(12),dp(if(compactImageMenu) 6 else 10))
@@ -7329,6 +7325,15 @@ $context"""
                 val brain=SocialIntelligence(this)
                 var best=resume?.getJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
                 var base=best ?: original?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                val origin=resume?.optJSONObject("origin") ?: base
+                if(origin!=null && origin.has("quality")) job.put("origin",origin)
+                val restored=resume?.optJSONObject("repairCandidate")
+                if(restored!=null && best!=null) {
+                    val saved=requireNotNull(best)
+                    base=runCatching { ShortRevision.next(saved,SocialShortVideo.assess(JSONObject(restored.toString()),history)) }.getOrDefault(saved)
+                    if(base!==best) job.put("repairCandidate",base)
+                }
+                budget.revisionContext=ShortRevision.context(origin,best,base,null)
                 if(best!=null) job.put("candidate",best).put("revisionId",best.getString("id"))
                 if(base!=null) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
                 done.set(1)
@@ -7360,7 +7365,7 @@ $context"""
                         }
                         brain.recordShortResult(budget,base,null)
                         repair=if(e is org.json.JSONException || e.message=="JSON ไม่ครบ") "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
-                            it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
+                            it.startsWith("แยกบทพูดออกจากภาพ") || it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
                         } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
                         qualityStatus.set("STRUCTURAL ERROR • "+repair)
                         job.put("trace",job.optString("trace")+"\nรอบ $attempt • API "+budget.calls+" • "+budget.trace()+" • โครงสร้างไม่ผ่าน "+repair)
@@ -7382,7 +7387,12 @@ $context"""
                         best=candidate
                         job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
                     } else shortStore.archive(jobId,candidate)
-                    base=best
+                    if(!job.has("origin")) job.put("origin",candidate)
+                    val checkpointDraft=requireNotNull(best)
+                    base=ShortRevision.next(checkpointDraft,candidate)
+                    if(base!==checkpointDraft) job.put("repairCandidate",base) else job.remove("repairCandidate")
+                    budget.revisionContext=ShortRevision.context(job.optJSONObject("origin"),checkpointDraft,base,candidate)
+                    if(base!==checkpointDraft) job.put("trace",job.optString("trace")+"\nเก็บร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" • ร่างสำหรับซ่อมรอบ "+candidate.optInt("attempts"))
                     if(ShortRecovery.passes(quality)) {
                         job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
                         checkpoint("QUALITY_PENDING","รอตรวจขั้นสุดท้าย")

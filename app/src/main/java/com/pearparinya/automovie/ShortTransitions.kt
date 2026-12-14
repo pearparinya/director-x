@@ -51,7 +51,10 @@ internal object ShortTransitions {
         val input=post.optJSONObject("writerInput")
         val scenes=post.getJSONArray("scenes")
         val result=mutableSetOf<Int>()
-        if(input!=null) result.addAll(missingMoves(input))
+        if(input!=null) {
+            result.addAll(missingMoves(input))
+            result.addAll(ShortCausal.inspect(input).conflicts.keys)
+        }
         var restingAt:Int?=null
         fun step(index:Int,start:String,action:String,end:String) {
             if(clothes.containsMatchIn(start) && resting.containsMatchIn(start) && !wearing.containsMatchIn(start)) restingAt=index

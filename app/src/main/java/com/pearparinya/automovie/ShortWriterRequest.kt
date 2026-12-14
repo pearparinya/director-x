@@ -34,6 +34,8 @@ internal class ShortWriterRequest(
             if(seconds==8) append("Keep each line under 12 Thai letters. ")
             for(i in boundaries) append("end$i also sets start"+(i+1)+"; provide this shared frame only once. ")
         }
+        append(" Before writing, silently plan goal, obstacle, cause, physical response, consequence, payoff and reaction. Check every beat against the previous result. For a comic reversal establish an expectation, then visibly overturn it. No repeated drop after placement without a new cause. Track damage separately from location. ")
+        append(" Put speaker labels and utterances ONLY in speech fields. Never copy them into actions or frames. Keep dialogue in character and timed to the action. Use silence for a clear visual gag instead of filler. ")
         append(" For beat i, place i is the location AFTER beat i. Reaching for or touching an object alone leaves it in place. Change the holder only on the beat that actually lifts or passes it. Name the prop and its resulting location in the end frame. ")
         append(" Keep each eight-second shot within 240 action characters including separators. ")
         if(base!=null) {
@@ -50,7 +52,7 @@ internal class ShortWriterRequest(
             if(q.optInt("hook")<15) append("Rewrite beat1 in 8–110 characters. Show what PIA notices or tries to do and the concrete problem in the first two seconds. ")
             if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. ")
             if(q.optInt("emotionalImpact")<5) append("In beat4 show the actor's visible emotional reaction to the result, separately from the outcome. ")
-            if(q.optInt("dialogue")<10) append("Include an audible short Thai line. ")
+            if(q.optInt("dialogue")<10) append("Use a brief Thai line revealing stakes or surprise unless the physical setup, reversal and reaction alone tell the story. ")
             append("\n").append(ShortRecovery.prompt(base,stalled,patch))
         }
         if(advice.isNotBlank()) append("\n").append(advice)
