@@ -52,6 +52,11 @@ internal class ShortWriterRequest(
             if(q.optInt("hook")<15) append("Rewrite beat1 in 8–110 characters. Show what PIA notices or tries to do and the concrete problem in the first two seconds. ")
             if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. ")
             if(q.optInt("emotionalImpact")<5) append("In beat4 show the actor's visible emotional reaction to the result, separately from the outcome. ")
+            val issues=base.getJSONObject("quality").optJSONArray("semanticIssues")
+            if(issues!=null) for(i in 0 until issues.length()) {
+                val issue=issues.optJSONObject(i) ?: continue
+                append("\nSemantic correction in ").append(issue.optString("field")).append(": ").append(issue.optString("correction"))
+            }
             if(q.optInt("dialogue")<10) append("Use a brief Thai line revealing stakes or surprise unless the physical setup, reversal and reaction alone tell the story. ")
             append("\n").append(ShortRecovery.prompt(base,stalled,patch))
         }
