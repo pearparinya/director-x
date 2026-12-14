@@ -69,7 +69,7 @@ internal class SocialIntelligence(private val context:Context,
     }
     private fun shortRoute(role:String,budget:ShortApiBudget,exclude:Route?=null):Route {
         val available=routes()
-        val paused=available.filter { blocked(it) }.map { it.provider }.toSet()
+        val paused=available.filter { blocked(it) || prefs.getLong("short_circuit_"+it.provider.id,0L)>System.currentTimeMillis() }.map { it.provider }.toSet()
         val cursor=prefs.getInt("cursor_"+role,0)
         val signals=available.associateWith { r ->
             val id=healthKey(r)
@@ -99,7 +99,15 @@ internal class SocialIntelligence(private val context:Context,
     private class ShortSchemaFailure(message:String): IllegalArgumentException(message)
 
     // One budget per short job, shared across all quality revisions.
-    class ShortApiBudget {
+    class ShortApiBudget(private val clock:()->Long={android.os.SystemClock.elapsedRealtime()}) {
+        private var jobStart:Long?=null
+        fun remainingMillis():Long=jobStart?.let { (30_000L-(clock()-it)).coerceIn(0L,30_000L) } ?: 30_000L
+        fun timeoutMillis(provider:StoryProvider):Int {
+            if(jobStart==null) jobStart=clock()
+            val left=remainingMillis()
+            check(left>=500L) { "ครบเวลารอ API 30 วินาที • เก็บร่างที่ดีที่สุดไว้" }
+            return minOf(left,ShortModelRouting.timeoutCap(provider)).toInt()
+        }
         val used=mutableListOf<Route>()
         var metric:String?=null
         var started=0L
@@ -127,6 +135,7 @@ internal class SocialIntelligence(private val context:Context,
         val request=ShortWriterRequest(topic,seconds,previous,base,advice,repair)
         while(true) {
             requireReady(route,stopped)
+            val timeout=budget.timeoutMillis(route.provider)
             budget.takeCall()
             budget.responseMs=null
             budget.used.add(route)
@@ -134,6 +143,7 @@ internal class SocialIntelligence(private val context:Context,
             budget.metric="short_"+role+"_"+healthKey(route)
             val secret=key(route)
             val client=debugClientFactory?.invoke(route,secret,stopped) ?: StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+            client.useShortTimeouts(timeout)
             active.set(client)
             var failure:Exception?=null
             try {
@@ -195,6 +205,9 @@ internal class SocialIntelligence(private val context:Context,
                 else -> "HTTP $status"
             }
             budget.failures.add("API "+budget.calls+" • "+budget.trace()+" • "+reason)
+            if(status in setOf(500,502,503,504) || error is java.net.SocketTimeoutException) {
+                prefs.edit().putLong("short_circuit_"+route.provider.id,System.currentTimeMillis()+60_000L).apply()
+            }
             val retryable=ShortModelRouting.retryable(status)
             if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
             val delay=if(error is StoryHttpFailure) SocialRecoveryBudget.delayMillis(error.retryAfter) else 1000L
@@ -202,12 +215,14 @@ internal class SocialIntelligence(private val context:Context,
             val replacement=if(selection(role)=="auto" && modelChoice(role).isBlank()) runCatching {
                 shortRoute(role,budget,route)
             }.getOrNull() else null
+            if(replacement==null && (status in setOf(500,502,503,504) || error is java.net.SocketTimeoutException)) error("HYBRID • "+reason+" • API ถูกพักชั่วคราว")
             if(status==429 && replacement==null) error("HYBRID • "+reason+" • API ถูกพักตามโควตา")
             if(replacement!=null) {
                 route=replacement
                 onRoute(reason+" • เปลี่ยน API: "+route.label())
             } else {
                 onRoute(reason+" • ลองใหม่: "+route.label())
+                check((delay ?: 1000L)<budget.remainingMillis()) { "ครบเวลารอ API 30 วินาที" }
                 val deadline=android.os.SystemClock.elapsedRealtime()+(delay ?: 1000L)
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
                     if(stopped()) throw CancellationException()

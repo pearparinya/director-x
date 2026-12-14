@@ -50,7 +50,7 @@ internal class ShortWriterRequest(
             if(q.optInt("hook")<15 && q.optInt("payoff")<15)
                 append("Link the opening problem and final result to the same specific object or goal. Retain the middle beats unless unlocked and necessary. ")
             if(q.optInt("hook")<15) append("Rewrite beat1 in 8–110 characters. Show what PIA notices or tries to do and the concrete problem in the first two seconds. ")
-            if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. ")
+            if(q.optInt("payoff")<15) append("In beat4 show exactly how the actor resolves or reveals the original problem, naming the affected object. A reaction alone cannot resolve it. Show the causal event itself (for example the coconut visibly detaches and falls after an established cause), not merely that it has already fallen. Name the original prop without inserting descriptive adjectives between the transfer verb and prop name; describe its condition separately. Preserve the other high-scoring beats. ")
             if(q.optInt("emotionalImpact")<5) append("In beat4 show the actor's visible emotional reaction to the result, separately from the outcome. ")
             val issues=base.getJSONObject("quality").optJSONArray("semanticIssues")
             if(issues!=null) for(i in 0 until issues.length()) {

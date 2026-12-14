@@ -27,6 +27,7 @@ internal object ShortModelRouting {
         val seenProviders=used.map { it.provider }.toSet()
         val last=used.lastOrNull()
         val ranked=compareBy<Route> { signals[it]?.failedProbe==true }
+            .thenBy { (signals[it]?.millis ?: 0L)>timeoutCap(it.provider) }
             .thenBy { modelId(it.model) in seenModels }
             .thenBy { last!=null && modelId(it.model)==modelId(last.model) }
             .thenBy { it.provider in seenProviders }
@@ -39,6 +40,11 @@ internal object ShortModelRouting {
         return tied[Math.floorMod(cursor,tied.size)]
     }
 
+    fun timeoutCap(provider:StoryProvider):Long=when(provider) {
+        StoryProvider.OPENROUTER -> 8_000L
+        StoryProvider.GROQ -> 8_000L
+        else -> 12_000L
+    }
     fun retryable(status:Int?)=status==null || status in setOf(429,500,502,503,504)
     fun evidence(previous:Int?,score:Int,passed:Boolean)=when {
         passed -> 100

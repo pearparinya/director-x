@@ -13,6 +13,11 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=180000
     override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
+    override fun useShortTimeouts(totalMillis:Int) {
+        require(totalMillis>=2)
+        connectTimeoutMillis=minOf(2000,totalMillis/4).coerceAtLeast(1)
+        readTimeoutMillis=totalMillis-connectTimeoutMillis
+    }
     override fun availableDelayMillis(): Long = GeminiPacing.delayMillis(apiKey)
     override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) StoryRequestRetry().execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
     fun generateWithImages(prompt: String, schema: JSONObject, images: List<Pair<String,java.io.File>>): JSONObject {

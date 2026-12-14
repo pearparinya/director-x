@@ -36,6 +36,11 @@ internal class CompatibleStoryClient(
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=180000
     override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
+    override fun useShortTimeouts(totalMillis:Int) {
+        require(totalMillis>=2)
+        connectTimeoutMillis=minOf(2000,totalMillis/4).coerceAtLeast(1)
+        readTimeoutMillis=totalMillis-connectTimeoutMillis
+    }
     override fun generate(prompt: String, schema: JSONObject): JSONObject =
         if (automaticRetry) StoryRequestRetry().execute(cancelled, onRetry) { request(prompt, schema) }
         else request(prompt, schema)
