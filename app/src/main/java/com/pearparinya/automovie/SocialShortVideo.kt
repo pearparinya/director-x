@@ -116,6 +116,25 @@ internal object SocialShortVideo {
                 }
             }
         }
+        // Surface deterministic causal defects as repairable semantic evidence, not just a score deduction.
+        for((beat,reason) in evidence.conflicts) {
+            semanticIssues.put(JSONObject().put("code","CAUSAL_STATE_CONFLICT").put("severity","CRITICAL")
+                .put("field","beat$beat").put("beat",beat).put("evidence",input?.optString("beat$beat").orEmpty())
+                .put("correction",reason))
+        }
+        // Explicit hand anatomy is a narrow high-confidence check; avoid guessing about implied motion.
+        if(input!=null) {
+            val context=(listOf(post.optString("topic"),input.optString("title"),input.optString("support"))+
+                (1..4).map { input.optString("beat$it")+" "+input.optString("start$it")+" "+input.optString("end$it") }).joinToString(" ")
+            val fantasy=Regex("(?i)\\b(?:anthropomorphic|humanoid|magical|magic|enchanted|cartoon|costume|robot|prosthetic|fantasy)\\b|แฟนตาซี|เวทมนตร์|การ์ตูน").containsMatchIn(context)
+            val impossible=Regex("(?i)\\b(?:goat|sheep|cow|buffalo|chicken|duck|dog|cat)\\s+(?:grabs?|picks? up|holds?|lifts?|carries?)\\b[^.!?;]{0,100}\\b(?:with|in|using)\\s+(?:its|his|her)\\s+(?:human\\s+)?hands?\\b")
+            if(!fantasy) for(i in 1..4) {
+                val action=input.optString("beat$i")
+                if(impossible.containsMatchIn(action)) semanticIssues.put(JSONObject().put("code","ANIMAL_HAND_ACTION")
+                    .put("severity","CRITICAL").put("field","beat$i").put("beat",i).put("evidence",action)
+                    .put("correction","Use a species-appropriate action such as nudging or carrying with its mouth, and align the resulting prop state."))
+            }
+        }
         val reasons=JSONObject()
         fun rule(key:String,points:Int,ok:Boolean,fix:String,partial:Int=0) {
             score.put(key,score.optInt(key)+(if(ok) points else partial))
@@ -130,7 +149,7 @@ internal object SocialShortVideo {
         rule("retention",7,changed && !evidence.repeated,"ต้นและท้ายซ้ำกันหรือทำสิ่งของตกซ้ำ ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
         rule("payoff",8,ShortBeatRules.payoff(first,last,post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
-        rule("dialogue",5,semanticIssues.length()==0 && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
+        rule("dialogue",5,(0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="SPECIES_MISMATCH" } && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
         rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")
         rule("audio",5,events.any { it.optString("type")=="effect" } && events.any { it.optString("type")=="music" },"เสียงประกอบหรือดนตรีไม่ครบ ตรวจทั้งสองประเภท")
@@ -139,7 +158,7 @@ internal object SocialShortVideo {
         rule("timing",5,validAudio && actions.all { it.split(";").size<=4 },"เสียงผิดเวลาหรือเกิน 4 จังหวะต่อฉาก ลดจำนวนจังหวะและตรวจเสียง")
         val conflicts=ShortBeatRules.conflicts(scenes)
         val jumps=ShortTransitions.jumps(post)
-        rule("continuity",5,jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(evidence.conflicts.isNotEmpty()) evidence.conflicts.entries.joinToString(" • ") { "จังหวะ "+it.key+" "+it.value } else if(jumps.isNotEmpty()) "กฎยังยืนยันการเคลื่อนย้ายไม่ได้ในจังหวะ "+jumps.joinToString()+" ระบุผู้กระทำ วิธีเคลื่อนย้าย และสิ่งของ"+ShortPropMotion.detail(post,jumps) else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
+        rule("continuity",5,evidence.conflicts.isEmpty() && (0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="ANIMAL_HAND_ACTION" } && jumps.isEmpty() && conflicts.isEmpty() && runCatching { validate(post) }.isSuccess,if(evidence.conflicts.isNotEmpty()) evidence.conflicts.entries.joinToString(" • ") { "จังหวะ "+it.key+" "+it.value } else if(jumps.isNotEmpty()) "กฎยังยืนยันการเคลื่อนย้ายไม่ได้ในจังหวะ "+jumps.joinToString()+" ระบุผู้กระทำ วิธีเคลื่อนย้าย และสิ่งของ"+ShortPropMotion.detail(post,jumps) else if(conflicts.isEmpty()) "โครงสร้างไม่ผ่าน ตรวจสถานะจบและเริ่มฉากถัดไป" else "การใช้มือขัดกับสถานะต้นฉาก "+conflicts.joinToString { (it+1).toString() })
         val total=score.keys().asSequence().sumOf { score.getInt(it) }
         return JSONObject().put("semanticIssues",semanticIssues).put("criticalSemanticErrors",semanticIssues.length()).put("score",total).put("criteria",score).put("reasons",reasons).put("maxActionTokenSimilarity",similarity)
             .put("opening",first).put("ending",last).put("language",ShortBeatRules.language(actions.joinToString(" ")))
