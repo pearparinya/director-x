@@ -154,7 +154,17 @@ internal class SocialIntelligence(private val context:Context,
                 prefs.edit().putLong(ShortModelRouting.fingerprint(route,secret)+"_responded",System.currentTimeMillis()).apply()
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
             } catch(e:InvalidStoryResponse) {
-                throw IllegalArgumentException("JSON ไม่ครบ")
+                // Recover only through another configured route, never invent missing JSON fields.
+                if(stopped()) throw CancellationException()
+                recordShortResult(budget,base,null)
+                budget.failures.add("API "+budget.calls+" • "+budget.trace()+" • JSON ไม่ครบ")
+                val replacement=if(selection(role)=="auto" && modelChoice(role).isBlank()) runCatching {
+                    shortRoute(role,budget,route)
+                }.getOrNull() else null
+                if(replacement==null || !budget.takeRecovery()) throw IllegalArgumentException("JSON ไม่ครบ")
+                route=replacement
+                onRoute("JSON ไม่ครบ • เปลี่ยน API: "+route.label())
+                continue
             } catch(e:StoryHttpFailure) {
                 if(e.status==429) pause(route)
                 failure=e
