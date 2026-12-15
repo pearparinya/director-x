@@ -9,9 +9,9 @@ internal object ShortStoryEvidence {
     private val hand=Regex("""^(?:pia|hands?|his hands?|นายเปีย|มือ|ในมือ)$""")
     private val ground=Regex("""^(?:the )?(?:floor|ground|พื้น|บนพื้น)$""")
     private val negative=Regex("""\b(?:never|not|pretends to|might|imagines|tries to)\b|ไม่ได้|แกล้ง""")
-    private val failure=Regex("""\b(?:misses|fails|spills|leaks|breaks|collapses|gets stuck)\b|พลาด|หก|รั่ว|แตก""")
+    private val failure=Regex("""\b(?:misses|fails|spill(?:s|ing|ed)|leak(?:s|ing|ed)|breaks|collapses|gets stuck)\b|พลาด|หก|รั่ว|แตก""")
     private val explicitCause=Regex("""\b(?:because|due to|through|from|caused by|so that)\b|เพราะ|เนื่องจาก|ผ่าน""")
-    private val successSpeech=setOf("สำเร็จ","สำเร็จแล้ว","เรียบร้อยแล้ว","ทำได้แล้ว")
+    private val successSpeech=setOf("สำเร็จ","สำเร็จแล้ว","เรียบร้อยแล้ว","เรียบร้อย","ทำได้แล้ว")
     private fun ref(prop:String)=Regex("(?<![a-z])"+Regex.escape(prop)+"(?![a-z])")
     private fun complete(x:JSONObject)=(1..4).all { get(x,"beat$it").isNotBlank() }
     fun negativePayoff(x:JSONObject):Boolean {
@@ -66,7 +66,7 @@ internal object ShortStoryEvidence {
                 if(!release.containsMatchIn(action) && Regex("""\b(?:tips?|pours?|tilts?)\b|เท""").containsMatchIn(action))
                     add("UNSHOWN_PROP_RELEASE","beat$i",i,action,"Pouring or tipping does not establish that the container reached the ground. Show its release or preserve its holder in the final frame.")
             }
-            if(speech in successSpeech && failure.containsMatchIn(action) &&
+            if(speech.removeSuffix("ครับ").removeSuffix("ค่ะ").trim() in successSpeech && failure.containsMatchIn(action) &&
                 !Regex("""\b(?:finally|successfully|then (?:fixes|repairs|fills))\b|จนสำเร็จ""").containsMatchIn(action))
                 add("DIALOGUE_OUTCOME_CONFLICT","speech$i",i,speech,"Match the spoken claim to the actual result; if intended as irony, explicitly show that delivery and reaction.")
         }

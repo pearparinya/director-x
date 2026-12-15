@@ -83,6 +83,8 @@ jobs:
           assert len(result.findall("testcase")) >= 26 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortReclaimedPropTest.xml").getroot()
           assert len(result.findall("testcase")) >= 10 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortContentChangeTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 14 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           PYTEST
       - name: Sign and verify candidate
         shell: bash
@@ -174,6 +176,14 @@ jobs:
           echo "d714c8f9a3c26489228d2ee808e56ac3b59ac08d9116c3a4aae92a501bdb657f  candidate.apk" | sha256sum --check
           "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > first.cert
           diff first.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/second1364"
+          cd "$RUNNER_TEMP/second1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16914798014/zip" > baseline.zip
+          echo "d066a4a17c8250df008e405603d1296e39362d1b422f37554f5e70115a3ba7a3  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "95292184f3b213b6f3281f94bcbe6feb1850537b319e417e677c9fdc4378825a  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > second.cert
+          diff second.cert "$RUNNER_TEMP/candidate.apk.cert"
       - name: Verify 1363 to 1364 and recovery checkpoints
         if: env.CANDIDATE_BUILD == '1364'
         uses: reactivecircus/android-emulator-runner@v2

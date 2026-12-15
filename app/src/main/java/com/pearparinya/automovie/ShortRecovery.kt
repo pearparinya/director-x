@@ -126,6 +126,7 @@ internal object ShortRecovery {
             ShortTransitions.links(fields,3)
             ShortTransitions.links(fields,4)
             val chain=ShortStructuredEvidence.parse(input)
+            if(ShortContentChange.needsGoal(input)) ShortTransitions.links(fields,1)
             if(stalled || chain==null || chain.obstacleBeat==1 || weak("hook") || ShortReclaimedProp.needsSetup(input)) {
                 ShortTransitions.links(fields,1)
                 fields.add("start1"); fields.add("place0")

@@ -18,7 +18,7 @@ internal object ShortPropMotion {
         val action=norm(input.optString("beat$i"))
         // Perception verbs take a bare infinitive ("watches ... snatch").
         // Bind actor, exact direct object and source before accepting that construction.
-        if(ShortReclaimedProp.witnessed(input,i)) return true
+        if(ShortReclaimedProp.witnessed(input,i) || ShortContentChange.placement(input,i)) return true
         val name=word(prop)
         val noun=prop.substringAfterLast(' ')
         val head=word(noun)

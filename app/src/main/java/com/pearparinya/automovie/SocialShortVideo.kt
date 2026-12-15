@@ -160,7 +160,7 @@ internal object SocialShortVideo {
         val grounded=input!=null && beats==(1..4).map { input.optString("beat$it").trim() } &&
             scenes.getJSONObject(scenes.length()-1).optString("end_state")==input.optString("end4")
         val observed=grounded && input!=null && ((chain!=null && ShortOutcome.changed(input,chain)) ||
-            ShortReclaimedProp.resolved(input))
+            ShortReclaimedProp.resolved(input) || ShortContentChange.resolved(input))
         val direct=ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty())
         val resolvedEnding=frameErrors.isEmpty() && (observed || (direct && chain==null) || evidence.result || (input!=null && (ShortStoryEvidence.negativePayoff(input) || ShortStructuredEvidence.repairPayoff(input) || ShortStructuredEvidence.causalPayoff(input))))
         rule("payoff",8,resolvedEnding,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")

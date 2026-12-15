@@ -91,11 +91,13 @@ internal object ShortOutcome {
                             errors[row.number]="$id remains $old in the frame despite the action. Align the result."
                         continue
                     }
+                    if(id==norm(x.optString("prop")) && movement && next==norm(row.to).removePrefix("the ") &&
+                        ShortContentChange.placement(x,row.number)) continue
                     val shown=action.split(Regex("""[.,;]|\b(?:and|then|but)\b""")).any { clause ->
                         named(id).containsMatchIn(clause) && !denied.containsMatchIn(clause) &&
                             if(movement) motion.containsMatchIn(clause) && named(next).containsMatchIn(clause)
                             else state(id,clause)==next || (!observation.containsMatchIn(clause) &&
-                                Regex("""\b(?:fills?|drains?|empties|spills?|breaks?|opens?|shuts?|cleans?|dries|wipes?|splits?|tears?|lights?|uncovers?|cuts?|slices?)\b""").containsMatchIn(clause))
+                                Regex("""\b(?:(?:re)?fills?|drains?|empties|spills?|breaks?|opens?|shuts?|cleans?|dries|wipes?|splits?|tears?|lights?|uncovers?|cuts?|slices?)\b""").containsMatchIn(clause))
                     }
                     if(!shown) errors[row.number]="$id: $old → $next. Show this change for the same object or restore the prior frame."
                 }
