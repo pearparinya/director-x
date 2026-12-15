@@ -41,7 +41,11 @@ class ShortContentChangeTest {
         val req=ShortWriterRequest("ชีวิตและชุมชน",16,emptyList(),base,"","",true)
         val raw=JSONObject().apply { req.schema.getJSONObject("properties").keys().forEach { put(it,x.getString(it)) } }
         val input=ShortRecovery.response(req.expand(raw),base,emptyList(),emptyList(),explicitEnds=true)
-        assertNotNull(ShortStructuredEvidence.parse(input))
+        if(id=="other") {
+            // A claim about the tracked vessel quoting only another object is stale.
+            assertNull(ShortStructuredEvidence.parse(input))
+            assertFalse(input.has(ShortStructuredEvidence.key))
+        } else assertNotNull(ShortStructuredEvidence.parse(input))
         val post=SocialShortVideo.assess(SocialShortVideo.fromHybrid(16,"ชีวิตและชุมชน",input).put("writerInput",input),emptyList())
         SocialShortVideo.validate(post)
         for(i in 0..1) {
@@ -99,6 +103,9 @@ class ShortContentChangeTest {
     @Test fun ambiguousPronoun() { runCase(draft().put("beat4","PIA fills the bucket and grabs a towel, then places it on the ground."),"ambiguous",false) }
     @Test fun unrelatedGoal() { runCase(draft().put("beat1","PIA notices the empty bucket and wants to wash the dog."),"goal",false) }
     @Test fun conflictingFinalContents()=assertFalse(ShortContentChange.resolved(draft().put("end4","bucket full of sand on ground, PIA smiles.")))
+    @Test fun contradictoryVesselWithNamedEvidence() {
+        runCase(draft().put("beat4","PIA fills the cup with water and sets the bucket on the ground."),"wrongTarget",false)
+    }
     @Test fun noTransferOnSpill()=assertTrue(4 in ShortPropMotion.missing(draft(3)))
     @Test fun wrongFrame()=assertFalse(ShortContentChange.placement(draft().put("end4","full bucket on shelf"),4))
     @Test fun negatedMove()=assertFalse(ShortContentChange.placement(draft().put("beat4",refill.replace("then","but never")),4))

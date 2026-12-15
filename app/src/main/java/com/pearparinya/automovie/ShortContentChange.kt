@@ -29,8 +29,14 @@ internal object ShortContentChange {
             !Regex(p).containsMatchIn(get("start$i")) || !at(p,d).containsMatchIn(get("end$i"))) return false
         val direct="""(?:re)?fills?|washes|cleans|rinses|checks|inspects|carries|lifts|holds|dries|polishes|examines"""
         val source="""(?: from $article[a-z-]+)?"""
+        // After "with X", require the object to be named again to avoid an ambiguous pronoun.
+        val complement="""(?: with $article[a-z-]+)?$source"""
         val joint="""(?:,? (?:and then|then|and) |, )"""
-        return Regex("""^(?:pia|he) (?:$direct) $article$p$source$joint(?:pia |he )?(?:places|puts|sets|lowers) it (?:back |down |gently )?(?:onto|on|in|at) $article$d(?:[.!]|$| and (?:smiles|sighs|laughs)[.!]?$)""").matches(a)
+        val prefix="""^(?:pia|he) (?:$direct) $article$p"""
+        val place="""$joint(?:pia |he )?(?:places|puts|sets|lowers) """
+        val where=""" (?:back |down |gently )?(?:onto|on|in|at) $article$d(?:[.!]|$| and (?:smiles|sighs|laughs)[.!]?$)"""
+        return Regex(prefix+source+place+"it"+where).matches(a) ||
+            Regex(prefix+complement+place+article+p+where).matches(a)
     }
 
     fun needsGoal(x:JSONObject):Boolean {
