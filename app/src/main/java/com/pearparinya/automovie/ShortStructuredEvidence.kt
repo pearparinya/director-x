@@ -40,6 +40,9 @@ internal object ShortStructuredEvidence {
         val c=parse(input) ?: return false
         val parts=listOf(c.obstacle,c.response,c.outcome,c.before,c.after).map(::norm)
         if(parts.any { hypothetical.containsMatchIn(it) }) return false
+        // Negated intervention cannot establish a successful repair. Do not reject valid
+        // negative outcome descriptions such as no longer leaks in the result fields.
+        if(Regex("""\b(?:not|doesn.t|didn.t|fails? to|without)\b|ไม่|มิได้""").containsMatchIn(parts[1])) return false
         if(!defect.containsMatchIn(parts[0]) || !defect.containsMatchIn(parts[3]) ||
             !intervention.containsMatchIn(parts[1]) || !verified.containsMatchIn(parts[2]) ||
             !verified.containsMatchIn(parts[4])) return false

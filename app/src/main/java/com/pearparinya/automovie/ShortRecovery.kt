@@ -114,6 +114,17 @@ internal object ShortRecovery {
             }
         }
         val input=post.optJSONObject("writerInput")
+        if(structuredWire && input!=null && weak("payoff")) {
+            // An unresolved setup can originate before the final action. Unlock the causal chain,
+            // while keeping identity, title, wardrobe, location and unrelated cast fixed.
+            ShortTransitions.links(fields,2)
+            ShortTransitions.links(fields,3)
+            ShortTransitions.links(fields,4)
+            if(stalled) {
+                ShortTransitions.links(fields,1)
+                fields.add("start1"); fields.add("place0")
+            }
+        }
         return if(structuredWire && input!=null) ShortStateTimeline.closure(fields,input) else fields
     }
 
@@ -147,7 +158,8 @@ internal object ShortRecovery {
         val prev=before.getJSONObject("quality")
         val now=after.getJSONObject("quality")
         val continuityLost=now.getJSONObject("criteria").getInt("continuity")<prev.getJSONObject("criteria").getInt("continuity")
-        if(now.getInt("score")>prev.getInt("score") && !continuityLost && now.optInt("criticalSemanticErrors",0)<=prev.optInt("criticalSemanticErrors",0)) return ""
+        val unresolved=now.getJSONObject("criteria").getInt("payoff")<15 && prev.getJSONObject("criteria").getInt("payoff")<15
+        if(now.getInt("score")>prev.getInt("score") && !continuityLost && !unresolved && now.optInt("criticalSemanticErrors",0)<=prev.optInt("criticalSemanticErrors",0)) return ""
         val repeated=SocialShortVideo.fingerprint(before)==SocialShortVideo.fingerprint(after)
         val attempted=after.optJSONObject("writerInput")
         val sample=editable(before).sorted().joinToString { it+"="+attempted?.optString(it).orEmpty() }
