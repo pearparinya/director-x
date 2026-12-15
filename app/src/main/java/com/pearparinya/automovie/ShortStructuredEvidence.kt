@@ -36,6 +36,35 @@ internal object ShortStructuredEvidence {
     private val intervention=Regex("""\b(?:plugs?|seals?|patches|covers?|tightens?|repairs?|unblocks?|clears?|untangles?|replaces?)\b|อุด|ปิดรู|ซ่อม|ขันให้แน่น|แก้ปม""")
     private val verified=Regex("""\b(?:stays inside|stops leaking|no longer leaks|holds water|works again|moves freely|opens freely|stays closed|stays tight|remains dry)\b|น้ำไม่รั่ว|น้ำอยู่ภายใน|หยุดรั่ว|เปิดได้|เคลื่อนได้|กลับมาใช้งานได้""")
     private val hypothetical=Regex("""\b(?:might|would|could|pretends|imagines|tries to|hopes|if|never)\b|แกล้ง|จินตนาการ|หวังว่า|พยายาม""")
+    /**
+     * A separate conservative route for explicit causal revelations, not just repairs.
+     * The final action must explicitly refer to the established cause and the result
+     * must be independently visible in the final frame. Unsupported claims abstain.
+     */
+    fun causalPayoff(input:JSONObject):Boolean {
+        val c=parse(input) ?: return false
+        val parts=listOf(c.obstacle,c.response,c.outcome,c.before,c.after).map(::norm)
+        val cause=Regex("""\b(?:because|due to|caused by|as a result of)\b|เพราะ|เนื่องจาก""")
+        val uncertain=Regex("""\b(?:not|never|might|would|could|pretends|imagines|tries to|hopes|if|fails? to)\b|ไม่|แกล้ง|จินตนาการ|หวังว่า|พยายาม""")
+        if(parts.any { uncertain.containsMatchIn(it) }) return false
+        val link=cause.find(parts[2]) ?: return false
+        val result=parts[2].substring(0,link.range.first).trim().trimEnd(',')
+        val reason=parts[2].substring(link.range.last+1).trim().trimEnd('.')
+        if(result.length<12 || reason.length<12) return false
+        // Require the explicit cause clause in a previous visible action, not a
+        // newly invented explanation, and the result clause in the final frame.
+        if(!contains(input.optString("beat"+c.responseBeat),reason) ||
+            !contains(c.after,result) || contains(c.before,result)) return false
+        if(!norm(input.optString("beat1")).contains(norm(c.entity))) return false
+        if(!ShortBeatRules.hook(input.optString("beat1"))) return false
+        // A reaction by itself is not an observable change in the affected entity.
+        if(ShortBeatRules.emotion(result) && !ShortBeatRules.payoff(result)) return false
+        // Do not turn quoted self-grading or generic completion into semantic proof.
+        if(!ShortBeatRules.payoff(result)) return false
+        return ShortStateTimeline.boundaryErrors(input).isEmpty() &&
+            ShortPropMotion.missing(input).isEmpty() && ShortCausal.inspect(input).conflicts.isEmpty() &&
+            ShortGroundedReview.issues(input).isEmpty() && ShortStoryEvidence.issues(input).isEmpty()
+    }
     fun repairPayoff(input:JSONObject):Boolean {
         val c=parse(input) ?: return false
         val parts=listOf(c.obstacle,c.response,c.outcome,c.before,c.after).map(::norm)

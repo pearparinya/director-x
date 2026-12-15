@@ -65,7 +65,7 @@ internal class ShortWriterRequest(
             if(q.optInt("dialogue")<10) append("Use a brief Thai line revealing stakes or surprise unless the physical setup, reversal and reaction alone tell the story. ")
             append("\n").append(ShortRecovery.prompt(base,stalled,patch))
         }
-        if(structuredWire) append(" Include causalEvidence (empty string if no supported chain) as a JSON-encoded string with entity, obstacleBeat, responseBeat, resultBeat, obstacle, response, outcome, before, after. Quote exact visible action excerpts and end-frame excerpts; each must name the same affected entity. Use chronological beat numbers. Do not invent evidence or supply scores. Recompute evidence after every edit, or omit it. ")
+        if(structuredWire) append(" Include causalEvidence (empty string if no supported chain) as a JSON-encoded string with entity, obstacleBeat, responseBeat, resultBeat, obstacle, response, outcome, before, after. Quote exact visible action excerpts and end-frame excerpts; each must name the same affected entity. Use chronological beat numbers. Do not invent evidence or supply scores. For a causal revelation, explicitly state the established cause in the final action using because, and repeat the observable result in the final frame; the cause must quote an earlier visible action, not invent an explanation. Recompute evidence after every edit, or omit it. ")
         if(advice.isNotBlank()) append("\n").append(advice)
         if(repair.isNotBlank()) append("\nCorrect the JSON structure: ").append(repair)
     }

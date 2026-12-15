@@ -24,6 +24,18 @@ class ShortStructuredEvidenceTest {
     @Test fun grounded4() { assertTrue(ShortStructuredEvidence.repairPayoff(fixture("box","box is broken","PIA repairs the box","box stays closed"))) }
     @Test fun stale4() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("box","box is broken","PIA repairs the box","box stays closed").put("end4","PIA smiles"))) }
     @Test fun negatedIntervention() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("door","door is stuck","PIA does not clear the door","door opens freely"))) }
+    @Test fun explicitCausalReveal() {
+        val x=fixture("letter","letter is missing","PIA opens the letter drawer","PIA reveals the letter because PIA opens the letter drawer")
+        assertTrue(ShortStructuredEvidence.causalPayoff(x))
+    }
+    @Test fun inventedCauseRejected() {
+        val x=fixture("letter","letter is missing","PIA opens the letter drawer","PIA reveals the letter because PIA opens the letter box")
+        assertFalse(ShortStructuredEvidence.causalPayoff(x))
+    }
+    @Test fun reactionNotCausalResult() {
+        val x=fixture("letter","letter is missing","PIA opens the letter drawer","PIA smiles at the letter because PIA opens the letter drawer")
+        assertFalse(ShortStructuredEvidence.causalPayoff(x))
+    }
     @Test fun missingEvidence() { assertFalse(ShortStructuredEvidence.repairPayoff(JSONObject())) }
     @Test fun imaginedResult() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("bucket","bucket has a hole","PIA plugs the bucket","bucket might hold water"))) }
 }
