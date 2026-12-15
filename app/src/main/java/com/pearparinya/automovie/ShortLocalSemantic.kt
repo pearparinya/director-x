@@ -10,9 +10,8 @@ internal object ShortLocalSemantic {
     fun normalize(input:JSONObject,allowed:Set<String>?=null) {
         // Remove only an explicitly registered but visually absent animal and its isolated call.
         val support=input.optString("support").trim()
-        val animal=Regex("^(?:a |the )?(dog|cat|chicken|duck|goat|sheep|cow|buffalo)(?:[ ,:.].*)?$",flags).matchEntire(support)?.groupValues?.get(1)
         val visual=(1..4).joinToString(" ") { input.optString("beat$it")+" "+input.optString("start$it")+" "+input.optString("end$it") }
-        if(animal!=null && !Regex("\\b"+animal+"s?\\b",flags).containsMatchIn(visual) && (allowed==null || "support" in allowed)) {
+        if(ShortGroundedReview.absentAnimal(support,visual) && (allowed==null || "support" in allowed)) {
             val spoken=(1..4).filter { input.optString("speech$it").startsWith("SUPPORT:",true) }
             val call=Regex("""^(?:โฮ่ง|เหมียว|เมี้ยว|กุ๊ก|กุ๊กไก่|เอ้กอีเอ้ก|แบะ|มอ)[!?.\sๆ]*$""")
             if(spoken.all { (allowed==null || "speech$it" in allowed) && call.matches(input.optString("speech$it").substringAfter(":").trim()) }) {

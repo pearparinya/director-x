@@ -20,6 +20,14 @@ internal object ShortGroundedReview {
         if(prop.isBlank() || place.isBlank()) return ""
         return "Principal prop: "+prop+"; recorded location or holder: "+place+"."
     }
+    private val speciesAliases=listOf("cat" to "แมว","dog" to "สุนัข|หมา","chicken" to "ไก่","duck" to "เป็ด","goat" to "แพะ","sheep" to "แกะ","cow" to "วัว","buffalo" to "ควาย")
+    fun absentAnimal(support:String,visual:String):Boolean {
+        val entry=speciesAliases.firstOrNull { (en,th) ->
+            Regex("^(?:a |the )?"+en+"(?:[ ,:.].*)?$",RegexOption.IGNORE_CASE).matches(support.trim()) ||
+                Regex("^(?:"+th+")(?:สี[ก-๙]+|ตัว[ก-๙]+)?$").matches(support.trim())
+        } ?: return false
+        return !Regex("\\b"+entry.first+"s?\\b|"+entry.second,RegexOption.IGNORE_CASE).containsMatchIn(visual)
+    }
     fun issues(input:JSONObject):List<JSONObject> {
         val result=mutableListOf<JSONObject>()
         fun add(code:String,field:String,i:Int,evidence:String,correction:String) {
@@ -54,8 +62,7 @@ internal object ShortGroundedReview {
         }
         val visuals=(1..4).joinToString(" ") { text(input,"beat$it")+" "+text(input,"start$it")+" "+text(input,"end$it") }
         val support=text(input,"support")
-        val animal=Regex("""^(?:a |the )?(dog|cat|chicken|duck|goat|sheep|cow|buffalo)(?:[ ,:.].*)?$""").matchEntire(support)?.groupValues?.get(1)
-        if(animal!=null && !Regex("\\b"+animal+"s?\\b").containsMatchIn(visuals)) {
+        if(absentAnimal(support,visuals)) {
             add("UNUSED_ANIMAL_CAST","support",1,support,"Remove the unsupported animal and its unrelated audio, or establish its visible role.")
         }
         val fantasy=Regex("""\b(?:magic|magical|anthropomorphic|humanoid|fantasy|robot|cartoon)\b""").containsMatchIn(visuals+" "+support)
@@ -70,6 +77,23 @@ internal object ShortGroundedReview {
             }
             if(line.startsWith("support:") && vocal.matches(line.substringAfter(":").trim())) {
                 add("ANIMAL_VOICE_AS_DIALOGUE","speech$i",i,line,"Animal calls are environmental or synchronized effects, not lip-synced human dialogue. Remove this line or use an actual supported human utterance.")
+            }
+        }
+        if(prop.isNotBlank()) {
+            val initial=text(input,"start1")
+            val holder=Regex("""(?:\bpia (?:stands |is )?(?:holding|holds) (?:the |a |an )?(?:empty )?|นายเปีย(?:ยืน)?ถือ(?:[ ]*)?)"""+Regex.escape(prop))
+            val held=holder.containsMatchIn(initial)
+            val owner=Regex("""^(?:pia|นายเปีย|(?:his )?hands?|ในมือ|มือ)$""")
+            if(held && text(input,"place0").isNotBlank() && !owner.matches(text(input,"place0"))) {
+                add("INITIAL_HOLDER_CONFLICT","start1",1,initial,"Align initial holder with the explicit opening frame, or show the actual pickup before holding the prop.")
+            }
+            val empty=Regex("""(?:empty (?:the )?"""+Regex.escape(prop)+"""|"""+Regex.escape(prop)+"""(?: is)? empty|"""+Regex.escape(prop)+"""เปล่า)""")
+            val full=Regex("""(?:water fills (?:the )?"""+Regex.escape(prop)+"""|"""+Regex.escape(prop)+"""(?: is)? full of water|น้ำไหลเต็ม"""+Regex.escape(prop)+""")""")
+            for(i in 1..4) {
+                val action=text(input,"beat$i")
+                if(full.containsMatchIn(action) && empty.containsMatchIn(text(input,"end$i")) &&
+                    !Regex("""\b(?:drains|empties|leaks|spills)\b|ไหลออก|รั่ว|เทออก|หก""").containsMatchIn(action))
+                    add("CONTENT_STATE_CONFLICT","beat$i",i,action,"Show the actual change from full to empty or make the end frame match the visible action.")
             }
         }
         return result

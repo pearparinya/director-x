@@ -104,6 +104,7 @@ internal object ShortRecovery {
                 if(issue.optString("code")=="UNRESOLVED_PAYOFF" && !speechWasEditable) fields.remove("speech"+field.last())
             }
             if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
+            if(issue.optString("code")=="INITIAL_HOLDER_CONFLICT") { fields.add("start1"); fields.add("place0") }
         }
         return fields
     }

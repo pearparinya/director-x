@@ -7194,8 +7194,14 @@ $context"""
                 background=backdrop(Color.rgb(7,31,59),navy,cyan)
             }
             AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(content) })
+                .setPositiveButton("คัดลอกทั้งหมด",null)
                 .setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
-                .showDirector().apply { setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f) }
+                .showDirector().apply {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if(copyCommand(body,false)) android.widget.Toast.makeText(this@StudioActivity,"คัดลอกข้อมูลเรียบร้อยแล้ว",android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f)
+                }
         }
         choiceMenu("HYBRID • ร่างรอตรวจ",ShortReviewText.menu(saved),recoveryDetails=ShortReviewText.header(job),cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
             when(n) {
