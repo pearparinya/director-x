@@ -7392,6 +7392,7 @@ $context"""
                     if(base!==checkpointDraft) job.put("repairCandidate",base) else job.remove("repairCandidate")
                     budget.revisionContext=ShortRevision.context(job.optJSONObject("origin"),checkpointDraft,base,candidate)
                     if(base!==checkpointDraft) job.put("trace",job.optString("trace")+"\nเก็บร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" • ร่างสำหรับซ่อมรอบ "+candidate.optInt("attempts"))
+                    else if(candidate!==checkpointDraft) job.put("trace",job.optString("trace")+"\nROLLBACK • ใช้ร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" เป็นฐานซ่อม ไม่ใช้ร่างทดลองรอบ "+candidate.optInt("attempts"))
                     if(ShortRecovery.passes(quality)) {
                         job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
                         checkpoint("QUALITY_PENDING","รอตรวจขั้นสุดท้าย")

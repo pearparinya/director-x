@@ -28,6 +28,7 @@ internal object ShortRecovery {
         if(best==null) return true
         val nextErrors=next.getJSONObject("quality").optInt("criticalSemanticErrors",0)
         val bestErrors=best.getJSONObject("quality").optInt("criticalSemanticErrors",0)
+        if(next.getJSONObject("quality").getJSONObject("criteria").getInt("continuity") < best.getJSONObject("quality").getJSONObject("criteria").getInt("continuity")) return false
         if(nextErrors!=bestErrors) return nextErrors<bestErrors
         return rank(next)>rank(best)
     }
@@ -86,6 +87,7 @@ internal object ShortRecovery {
             }
         }
         if(stalled && weak("hook")) ShortTransitions.links(fields,2)
+        if(weak("hook") && post.optJSONObject("writerInput")?.optString("place0")?.isNotBlank()==true) fields.add("start1")
         if(stalled && (weak("payoff") || weak("emotionalImpact"))) ShortTransitions.links(fields,3)
         if(weak("dialogue") || weak("audio") || weak("timing")) (1..4).forEach { fields.add("speech$it") }
         fields.filter { it.startsWith("beat") }.forEach { ShortTransitions.links(fields,it.last().digitToInt()) }

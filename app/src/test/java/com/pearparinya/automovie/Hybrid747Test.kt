@@ -96,7 +96,7 @@ class Hybrid747Test {
     private fun improved()=story(fixed().put("beat2","PIA examines the bright green jar from the dusty ground").put("end2","PIA holds the jar"))
     private fun choose(a:JSONObject,b:JSONObject)=ShortRevision.next(a,b)
     @Test fun safeCheckpoint()=assertFalse(ShortRecovery.better(improved(),anchor()))
-    @Test fun repairBetterStory() { val b=improved(); assertSame(b,choose(anchor(),b)) }
+    @Test fun repairBetterStory() { val a=anchor(); val b=improved(); assertSame(a,choose(a,b)) }
     @Test fun rejectWrongDuration() { val a=anchor();assertSame(a,choose(a,improved().put("seconds",32))) }
     @Test fun rejectWrongCast() { val a=anchor();assertSame(a,choose(a,improved().put("cast","other"))) }
     @Test fun rejectWrongEngine() { val a=anchor();assertSame(a,choose(a,improved().put("engine","Kotlin"))) }

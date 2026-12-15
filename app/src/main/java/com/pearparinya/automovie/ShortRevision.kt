@@ -19,6 +19,7 @@ internal object ShortRevision {
         val oldQuality=best.getJSONObject("quality")
         val oldErrors=oldQuality.optInt("criticalSemanticErrors",0)
         val newErrors=q.optInt("criticalSemanticErrors",0)
+        if(q.getJSONObject("criteria").getInt("continuity")<oldQuality.getJSONObject("criteria").getInt("continuity")) return best
         if(newErrors>oldErrors) return best
         if(newErrors<oldErrors) return attempt
         val a=oldQuality.getJSONObject("criteria")
