@@ -96,6 +96,7 @@ internal object ShortRecovery {
         if(issues!=null) for(i in 0 until issues.length()) {
             val issue=issues.optJSONObject(i) ?: continue
             val field=issue.optString("field")
+            if(field=="support") { fields.add("support"); (1..4).forEach { fields.add("speech$it") } }
             if(Regex("speech[1-4]").matches(field)) fields.add(field)
             if(Regex("beat[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
             if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())

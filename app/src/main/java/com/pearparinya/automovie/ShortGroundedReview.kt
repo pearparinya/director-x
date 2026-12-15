@@ -52,6 +52,26 @@ internal object ShortGroundedReview {
                 add("UNOBSERVED_TASTE","speech"+i,i,speech,"Use a line supported by the visible action, or establish tasting before reporting flavor.")
             }
         }
+        val visuals=(1..4).joinToString(" ") { text(input,"beat$it")+" "+text(input,"start$it")+" "+text(input,"end$it") }
+        val support=text(input,"support")
+        val animal=Regex("""^(?:a |the )?(dog|cat|chicken|duck|goat|sheep|cow|buffalo)(?:[ ,:.].*)?$""").matchEntire(support)?.groupValues?.get(1)
+        if(animal!=null && !Regex("\\b"+animal+"s?\\b").containsMatchIn(visuals)) {
+            add("UNUSED_ANIMAL_CAST","support",1,support,"Remove the unsupported animal and its unrelated audio, or establish its visible role.")
+        }
+        val fantasy=Regex("""\b(?:magic|magical|anthropomorphic|humanoid|fantasy|robot|cartoon)\b""").containsMatchIn(visuals+" "+support)
+        val birdCarry=Regex("""\b(?:chicken|duck|bird|hen|rooster)\s+(?:grabs?|holds?|carries|picks? up|runs?[^.;]{0,40} with)\b""")
+        val method=Regex("""\b(?:beak|bill|claws?|talons?|mouth)\b""")
+        val vocal=Regex("""^(?:โฮ่ง|เหมียว|เมี้ยว|กุ๊ก|กุ๊กไก่|เอ้กอีเอ้ก|แบะ|มอ)[!?.\sๆ]*$""")
+        for(i in 1..4) {
+            val action=text(input,"beat$i")
+            val line=text(input,"speech$i")
+            if(!fantasy && birdCarry.containsMatchIn(action) && !method.containsMatchIn(action)) {
+                add("UNSPECIFIED_ANIMAL_TRANSFER","beat$i",i,action,"Show an anatomically plausible transfer using the animal's actual anatomy and an object of plausible size; otherwise revise the action.")
+            }
+            if(line.startsWith("support:") && vocal.matches(line.substringAfter(":").trim())) {
+                add("ANIMAL_VOICE_AS_DIALOGUE","speech$i",i,line,"Animal calls are environmental or synchronized effects, not lip-synced human dialogue. Remove this line or use an actual supported human utterance.")
+            }
+        }
         return result
     }
 }

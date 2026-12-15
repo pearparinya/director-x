@@ -133,7 +133,7 @@ internal object ShortAudioDirector {
         var cursor=0.0
         utterances.forEachIndexed { i,(beat,l) ->
             val remaining=utterances.drop(i).sumOf { speechSeconds(it.second.text) }+gap*(utterances.size-i-1)
-            val preferred=(beat-range.first)*step
+            val preferred=(beat-range.first)*step + if(l.text.trim().trimEnd('!','?','.') in setOf("จับได้","หาแล้ว","เจอแล้ว","เสร็จแล้ว")) minOf(0.8,step/3) else 0.0
             val start=maxOf(cursor,minOf(preferred,speechLimit-remaining))
             val end=start+speechSeconds(l.text)
             require(l.speaker!="SUPPORT" || plan.cast.contains("; SUPPORT:"))
