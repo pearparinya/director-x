@@ -54,10 +54,9 @@ internal object ShortStoryEvidence {
             val speech=get(x,"speech$i").substringAfter(":").trim().trimEnd('!','?','.')
             val second=secondary
             if(second!=null) {
-                val other=ref(second)
                 val release=Regex("""\b(?:puts?|sets?|places?|drops?|releases?)\b[^.;]{0,35}"""+Regex.escape(second)+"""\b""")
                 if(release.containsMatchIn(action) && !negative.containsMatchIn(action)) secondary=null
-                else if(name.containsMatchIn(action) && other.containsMatchIn(action) &&
+                else if(name.containsMatchIn(action) &&
                     Regex("""\b(?:with both hands|using both hands|in both hands)\b""").containsMatchIn(action))
                     add("SECONDARY_HAND_CONFLICT","beat$i",i,action,"Show how the previously held object is released before using both hands for another object.")
             }

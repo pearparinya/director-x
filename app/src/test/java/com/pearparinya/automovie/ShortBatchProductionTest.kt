@@ -24,6 +24,7 @@ class ShortBatchProductionTest {
         val input=ShortRecovery.response(request.expand(raw),null,emptyList(),emptyList(),explicitEnds=true)
         val post=SocialShortVideo.assess(SocialShortVideo.fromHybrid(16,topic,input).put("writerInput",input),emptyList())
         SocialShortVideo.validate(post)
+        println("BATCH_QUALITY "+topic+" "+post.getJSONObject("quality").toString())
         assertEquals(2,post.getJSONArray("scenes").length())
         val scenes=post.getJSONArray("scenes")
         for(i in 0 until scenes.length()) {

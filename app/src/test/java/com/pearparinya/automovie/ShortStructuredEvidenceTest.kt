@@ -23,6 +23,7 @@ class ShortStructuredEvidenceTest {
     @Test fun stale3() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("lid","lid is loose","PIA tightens the lid","lid stays tight").put("end4","PIA smiles"))) }
     @Test fun grounded4() { assertTrue(ShortStructuredEvidence.repairPayoff(fixture("box","box is broken","PIA repairs the box","box stays closed"))) }
     @Test fun stale4() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("box","box is broken","PIA repairs the box","box stays closed").put("end4","PIA smiles"))) }
+    @Test fun negatedIntervention() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("door","door is stuck","PIA does not clear the door","door opens freely"))) }
     @Test fun missingEvidence() { assertFalse(ShortStructuredEvidence.repairPayoff(JSONObject())) }
     @Test fun imaginedResult() { assertFalse(ShortStructuredEvidence.repairPayoff(fixture("bucket","bucket has a hole","PIA plugs the bucket","bucket might hold water"))) }
 }

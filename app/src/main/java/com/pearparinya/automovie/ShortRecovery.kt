@@ -162,7 +162,7 @@ internal object ShortRecovery {
         if(now.getInt("score")>prev.getInt("score") && !continuityLost && !unresolved && now.optInt("criticalSemanticErrors",0)<=prev.optInt("criticalSemanticErrors",0)) return ""
         val repeated=SocialShortVideo.fingerprint(before)==SocialShortVideo.fingerprint(after)
         val attempted=after.optJSONObject("writerInput")
-        val sample=editable(before).sorted().joinToString { it+"="+attempted?.optString(it).orEmpty() }
+        val sample=editable(before,true,attempted?.has(ShortStructuredEvidence.key)==true).sorted().joinToString { it+"="+attempted?.optString(it).orEmpty() }
         return (if(repeated) "Actions repeated." else "Score stalled or fell.")+
             " Do not repeat this unsuccessful edit: "+sample+
             ". Previous criteria: "+prev.getJSONObject("criteria")+". Attempted criteria: "+now.getJSONObject("criteria")+
