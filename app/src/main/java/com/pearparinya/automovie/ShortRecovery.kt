@@ -105,6 +105,11 @@ internal object ShortRecovery {
             }
             if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
             if(issue.optString("code")=="INITIAL_HOLDER_CONFLICT") { fields.add("start1"); fields.add("place0") }
+            if(issue.optString("code") in setOf("UNSHOWN_PROP_RELEASE","SECONDARY_HAND_CONFLICT")) {
+                val beat=issue.optInt("beat",4)
+                ShortTransitions.links(fields,beat-1)
+                ShortTransitions.links(fields,beat)
+            }
         }
         return fields
     }
