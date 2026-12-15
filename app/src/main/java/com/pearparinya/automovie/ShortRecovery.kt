@@ -98,6 +98,7 @@ internal object ShortRecovery {
             val field=issue.optString("field")
             if(Regex("speech[1-4]").matches(field)) fields.add(field)
             if(Regex("beat[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
+            if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
         }
         return fields
     }

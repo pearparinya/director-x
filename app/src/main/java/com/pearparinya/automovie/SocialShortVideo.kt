@@ -135,6 +135,7 @@ internal object SocialShortVideo {
                     .put("correction","Use a species-appropriate action such as nudging or carrying with its mouth, and align the resulting prop state."))
             }
         }
+        if(input!=null) ShortGroundedReview.issues(input).forEach { semanticIssues.put(it) }
         val reasons=JSONObject()
         fun rule(key:String,points:Int,ok:Boolean,fix:String,partial:Int=0) {
             score.put(key,score.optInt(key)+(if(ok) points else partial))
@@ -245,9 +246,11 @@ internal object SocialShortVideo {
             val action=range.joinToString("; then ") { sketch.beats[it] }
             val end=answer?.optString("end"+(range.last+1))?.takeIf { it.isNotBlank() } ?: if(range.last<3) starts[range.last+1] else "immediately after "+sketch.beats.last()
             val context="นายเปีย บ้านคลองขุด, ${sketch.location}, ${sketch.outfit}"
+            val initialProp=ShortGroundedReview.propState(answer,first)
+            val finalProp=ShortGroundedReview.propState(answer,range.last+1)
             val audio=ShortAudioDirector.timeline(audioPlan,range)
-            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. CAST: ${audioPlan.cast}. Never transfer PIA MASTER to supporting characters. ${starts[first]}. Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."
-            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. Action: $action. END STATE: $end. Maintain identity, clothing, location and continuity. CAST: ${audioPlan.cast}. AUDIO TIMELINE: ${ShortAudioDirector.prompt(audio)}. Only the current speaking character moves lips; narration has no lip-sync. Preserve voice identities. No subtitles. ${ShortStoryDirection.scene(direction,index==0,index==groups.lastIndex)} End on the specified state."
+            val image="Generate ONE photorealistic vertical 9:16 image, 1080 x 1920. START STATE only. FACE-ONLY MASTER: preserve the attached original face, hairstyle and natural skin tone. $context. CAST: ${audioPlan.cast}. Never transfer PIA MASTER to supporting characters. ${starts[first]}. $initialProp Eye-level cinematic framing, consistent natural lighting, clothing and location. No text or watermark. Do not depict the completed action."
+            val flow="Use the attached first frame. Vertical 9:16, exactly 8 seconds, one continuous shot. $context. START STATE: ${starts[first]}. $initialProp Action: $action. END STATE: $end. $finalProp Maintain identity, clothing, location and continuity. CAST: ${audioPlan.cast}. AUDIO TIMELINE: ${ShortAudioDirector.prompt(audio)}. Only the current speaking character moves lips; narration has no lip-sync. Preserve voice identities. No subtitles. ${ShortStoryDirection.scene(direction,index==0,index==groups.lastIndex)} End on the specified state."
             scenes.put(JSONObject().put("scene",index+1).put("duration_seconds",8).put("action",action).put("start_state",starts[first]).put("end_state",end).put("image_prompt",image).put("flow_prompt",flow).put("audio_timeline",audio))
         }
         return JSONObject().put("id",UUID.randomUUID().toString()).put("createdAt",System.currentTimeMillis()).put("topic",topic).put("categoryId",ShortStoryIdeas.categoryId(topic)).put("cast",audioPlan.cast).put("storyMechanism",direction.id).put("title",sketch.title).put("seconds",seconds).put("engine",engine).put("aspect_ratio","9:16").put("caption",ShortBeatRules.caption(sketch.caption+"\n\n#"+topic.replace(Regex("\\s+"),"")+" #คลิปสั้น #นายเปียบ้านคลองขุด")).put("scenes",scenes)

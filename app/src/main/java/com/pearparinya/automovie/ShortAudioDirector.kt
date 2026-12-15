@@ -192,7 +192,7 @@ internal object ShortAudioDirector {
         validate(events)
         return (0 until events.length()).joinToString("; ") { i ->
             val e=events.getJSONObject(i)
-            "${e.getDouble("start")}-${e.getDouble("end")}s ${e.getString("type")} ${e.getString("speaker")}: ${e.getString("text")} [${e.getString("level")}, lip-sync=${e.getBoolean("lipSync")}]"
+            "${String.format(java.util.Locale.ROOT,"%.2f",e.getDouble("start"))}-${String.format(java.util.Locale.ROOT,"%.2f",e.getDouble("end"))}s ${e.getString("type")} ${e.getString("speaker")}: ${e.getString("text")} [${e.getString("level")}, lip-sync=${e.getBoolean("lipSync")}]"
         }
     }
 }
