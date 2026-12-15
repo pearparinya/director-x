@@ -29,6 +29,8 @@ internal object ShortStateTimeline {
         for(i in 1..3) if("end$i" in result || "start"+(i+1) in result) {
             result.add("end$i");result.add("start"+(i+1))
         }
+        // A newly unlocked action needs its own speech and outgoing frame too.
+        for(i in 1..4) if("beat$i" in result) ShortTransitions.links(result,i)
         return result
     }
     fun boundaryErrors(input:JSONObject):Set<Int> {

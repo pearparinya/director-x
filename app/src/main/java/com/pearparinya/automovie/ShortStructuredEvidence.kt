@@ -26,7 +26,7 @@ internal object ShortStructuredEvidence {
             require(contains(input.optString("end4"),c.after))
             require(norm(c.before)!=norm(c.after))
             val entity=norm(c.entity)
-            require(listOf(c.obstacle,c.response,c.outcome,c.before,c.after).all { norm(it).contains(entity) })
+            require(listOf(c.obstacle,c.response,c.outcome,c.before,c.after).all { Regex("(?<![a-z])"+Regex.escape(entity)+"(?![a-z])").containsMatchIn(norm(it)) })
             c
         }.getOrNull()
     }

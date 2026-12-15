@@ -106,6 +106,11 @@ internal object ShortRecovery {
                 if(issue.optString("code")=="UNRESOLVED_PAYOFF" && !speechWasEditable) fields.remove("speech"+field.last())
             }
             if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
+            if(structuredWire && issue.optString("code") in setOf("UNSHOWN_STATE_CHANGE","CAUSAL_STATE_CONFLICT","CONTENT_STATE_CONFLICT","SECONDARY_HAND_CONFLICT","UNSHOWN_PROP_RELEASE")) {
+                val root=issue.optInt("beat",4)
+                for(i in (root-1)..(root+1)) ShortTransitions.links(fields,i)
+                if(root==1) { fields.add("start1"); fields.add("place0") }
+            }
             if(issue.optString("code")=="INITIAL_HOLDER_CONFLICT") { fields.add("start1"); fields.add("place0") }
             if(issue.optString("code") in setOf("UNSHOWN_PROP_RELEASE","SECONDARY_HAND_CONFLICT")) {
                 val beat=issue.optInt("beat",4)
@@ -120,7 +125,8 @@ internal object ShortRecovery {
             ShortTransitions.links(fields,2)
             ShortTransitions.links(fields,3)
             ShortTransitions.links(fields,4)
-            if(stalled) {
+            val chain=ShortStructuredEvidence.parse(input)
+            if(stalled || chain==null || chain.obstacleBeat==1 || weak("hook")) {
                 ShortTransitions.links(fields,1)
                 fields.add("start1"); fields.add("place0")
             }
