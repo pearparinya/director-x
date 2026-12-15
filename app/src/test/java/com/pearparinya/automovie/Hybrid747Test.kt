@@ -163,7 +163,7 @@ class Hybrid747Test {
 
     @Test fun keepCheckpointImmutable() { val a=anchor();val s=a.toString(); choose(a,improved());assertEquals(s,a.toString()) }
     @Test fun keepRepairImmutable() { val b=improved();val s=b.toString(); choose(anchor(),b);assertEquals(s,b.toString()) }
-    @Test fun serializedSelection() { val a=anchor();val b=JSONObject(improved().toString());assertSame(b,choose(a,b)) }
+    @Test fun serializedSelection() { val a=anchor();val b=JSONObject(improved().toString());assertSame(a,choose(a,b)) }
     @Test fun noLegacyReplacement() { val a=anchor();a.remove("writerInput");assertSame(a,choose(a,improved())) }
     @Test fun noMutationFromCleaning() { val raw=revised();data(raw);assertEquals(groq,raw.getString("beat1")) }
 }

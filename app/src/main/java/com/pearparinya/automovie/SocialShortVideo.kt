@@ -152,7 +152,7 @@ internal object SocialShortVideo {
         val changed=first.trim()!=last.trim()
         rule("retention",7,changed && !evidence.repeated,"ต้นและท้ายซ้ำกันหรือทำสิ่งของตกซ้ำ ให้เหตุการณ์คืบหน้า")
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
-        val resolvedEnding=ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result || (input!=null && ShortStoryEvidence.negativePayoff(input))
+        val resolvedEnding=ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result || (input!=null && (ShortStoryEvidence.negativePayoff(input) || ShortStructuredEvidence.repairPayoff(input)))
         rule("payoff",8,resolvedEnding,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
         if(input!=null && post.optString("engine")=="Hybrid" && (1..4).all { input.optString("beat$it").isNotBlank() } && !resolvedEnding) semanticIssues.put(JSONObject().put("code","UNRESOLVED_PAYOFF").put("severity","CRITICAL").put("field","beat4").put("beat",4).put("evidence",last).put("correction","Show an observable consequence answering the original setup; do not substitute an unrelated action or a reaction alone."))
         rule("dialogue",5,(0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="SPECIES_MISMATCH" } && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")

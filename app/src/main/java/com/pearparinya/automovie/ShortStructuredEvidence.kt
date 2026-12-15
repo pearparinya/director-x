@@ -1,0 +1,49 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import java.util.Locale
+
+/** Ordered action/frame evidence. A writer's assertion is not itself a verified result. */
+internal object ShortStructuredEvidence {
+    const val key="causalEvidence"
+    data class Chain(val entity:String,val obstacleBeat:Int,val responseBeat:Int,val resultBeat:Int,
+        val obstacle:String,val response:String,val outcome:String,val before:String,val after:String)
+    private fun norm(s:String)=s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+")," ")
+    private fun contains(text:String,quote:String)=quote.length>=8 && norm(text).contains(norm(quote))
+    fun parse(input:JSONObject):Chain? {
+        val raw=input.optString(key)
+        if(raw.isBlank() || raw.length>2500) return null
+        return runCatching {
+            val e=JSONObject(raw)
+            val c=Chain(e.getString("entity"),e.getInt("obstacleBeat"),e.getInt("responseBeat"),e.getInt("resultBeat"),
+                e.getString("obstacle"),e.getString("response"),e.getString("outcome"),e.getString("before"),e.getString("after"))
+            require(c.obstacleBeat in 1..2 && c.responseBeat in 2..3 && c.resultBeat==4 && c.obstacleBeat<c.responseBeat)
+            require(c.entity.isNotBlank() && c.entity.length<=60)
+            require(contains(input.optString("beat"+c.obstacleBeat),c.obstacle))
+            require(contains(input.optString("beat"+c.responseBeat),c.response))
+            require(contains(input.optString("beat4"),c.outcome))
+            require(contains(input.optString("end"+c.obstacleBeat),c.before))
+            require(contains(input.optString("end4"),c.after))
+            require(norm(c.before)!=norm(c.after))
+            val entity=norm(c.entity)
+            require(listOf(c.obstacle,c.response,c.outcome,c.before,c.after).all { norm(it).contains(entity) })
+            c
+        }.getOrNull()
+    }
+    // Narrow independent verification for repair outcomes. Other story classes
+    // continue through the existing validators rather than trusting AI self-grades.
+    private val defect=Regex("""\b(?:hole|crack|leak(?:s|ing)?|loose|broken|stuck|blocked|torn)\b|รูรั่ว|รอยแตก|ชำรุด|ติดขัด""")
+    private val intervention=Regex("""\b(?:plugs?|seals?|patches|covers?|tightens?|repairs?|unblocks?|clears?|untangles?|replaces?)\b|อุด|ปิดรู|ซ่อม|ขันให้แน่น|แก้ปม""")
+    private val verified=Regex("""\b(?:stays inside|stops leaking|no longer leaks|holds water|works again|moves freely|opens freely|stays closed|stays tight|remains dry)\b|น้ำไม่รั่ว|น้ำอยู่ภายใน|หยุดรั่ว|เปิดได้|เคลื่อนได้|กลับมาใช้งานได้""")
+    private val hypothetical=Regex("""\b(?:might|would|could|pretends|imagines|tries to|hopes|if|never)\b|แกล้ง|จินตนาการ|หวังว่า|พยายาม""")
+    fun repairPayoff(input:JSONObject):Boolean {
+        val c=parse(input) ?: return false
+        val parts=listOf(c.obstacle,c.response,c.outcome,c.before,c.after).map(::norm)
+        if(parts.any { hypothetical.containsMatchIn(it) }) return false
+        if(!defect.containsMatchIn(parts[0]) || !defect.containsMatchIn(parts[3]) ||
+            !intervention.containsMatchIn(parts[1]) || !verified.containsMatchIn(parts[2]) ||
+            !verified.containsMatchIn(parts[4])) return false
+        return ShortPropMotion.missing(input).isEmpty() && ShortCausal.inspect(input).conflicts.isEmpty() &&
+            ShortGroundedReview.issues(input).isEmpty() && ShortStoryEvidence.issues(input).isEmpty()
+    }
+}

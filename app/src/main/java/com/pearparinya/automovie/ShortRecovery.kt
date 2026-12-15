@@ -233,6 +233,12 @@ internal object ShortRecovery {
                 require(value.length<=160 && value.isBlank()==answer.getString("prop").isBlank()) { "ข้อมูล AI ไม่ครบ: $key" }
             }
         }
+        val structured=raw.optString(ShortStructuredEvidence.key)
+        if(structured.length in 1..2500 && secrets.none { it.isNotBlank() && structured.contains(it) } &&
+            !Regex("(?i)AIza[\\w-]{30,}|sk-[\\w-]{16,}|bearer\\s+\\S+|api[_ -]?key\\s*[:=]").containsMatchIn(structured)) {
+            answer.put(ShortStructuredEvidence.key,structured)
+            if(ShortStructuredEvidence.parse(answer)==null) answer.remove(ShortStructuredEvidence.key)
+        }
         require(previous.none { it.trim()==answer.getString("title").trim() }) { "ชื่อคลิปซ้ำกับประวัติ" }
         return answer
     }

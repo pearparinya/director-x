@@ -19,7 +19,7 @@ internal class ShortWriterRequest(
         key !in mirrored && (!patch || key in allowed && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank()))
     }.sorted()
     val schema=JSONObject().put("type","object")
-        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) } })
+        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) }; put(ShortStructuredEvidence.key,JSONObject().put("type","string")) })
         .put("required",JSONArray(requested))
 
     val prompt=buildString {
@@ -63,6 +63,7 @@ internal class ShortWriterRequest(
             if(q.optInt("dialogue")<10) append("Use a brief Thai line revealing stakes or surprise unless the physical setup, reversal and reaction alone tell the story. ")
             append("\n").append(ShortRecovery.prompt(base,stalled,patch))
         }
+        append(" Optionally include causalEvidence as a JSON-encoded string with entity, obstacleBeat, responseBeat, resultBeat, obstacle, response, outcome, before, after. Quote exact visible action excerpts and end-frame excerpts; each must name the same affected entity. Use chronological beat numbers. Do not invent evidence or supply scores. Recompute evidence after every edit, or omit it. ")
         if(advice.isNotBlank()) append("\n").append(advice)
         if(repair.isNotBlank()) append("\nCorrect the JSON structure: ").append(repair)
     }
@@ -73,6 +74,8 @@ internal class ShortWriterRequest(
             require(raw.opt(key) is String) { "ข้อมูล AI ไม่ครบ: $key" }
             merged.put(key,raw.getString(key))
         }
+        merged.remove(ShortStructuredEvidence.key)
+        if(raw.opt(ShortStructuredEvidence.key) is String) merged.put(ShortStructuredEvidence.key,raw.getString(ShortStructuredEvidence.key))
         for(i in boundaries) {
             val next="start"+(i+1)
             require(!raw.has(next) || raw.opt(next)==merged.getString("end$i")) { "สถานะไม่ตรงกัน end$i กับ $next" }
