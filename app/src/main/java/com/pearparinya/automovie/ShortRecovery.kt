@@ -145,7 +145,8 @@ internal object ShortRecovery {
         if(before==null || passes(after.getJSONObject("quality"))) return ""
         val prev=before.getJSONObject("quality")
         val now=after.getJSONObject("quality")
-        if(now.getInt("score")>prev.getInt("score")) return ""
+        val continuityLost=now.getJSONObject("criteria").getInt("continuity")<prev.getJSONObject("criteria").getInt("continuity")
+        if(now.getInt("score")>prev.getInt("score") && !continuityLost && now.optInt("criticalSemanticErrors",0)<=prev.optInt("criticalSemanticErrors",0)) return ""
         val repeated=SocialShortVideo.fingerprint(before)==SocialShortVideo.fingerprint(after)
         val attempted=after.optJSONObject("writerInput")
         val sample=editable(before).sorted().joinToString { it+"="+attempted?.optString(it).orEmpty() }

@@ -132,7 +132,7 @@ internal class SocialIntelligence(private val context:Context,
         }
         budget.stage=when { base==null -> "เขียนบท"; advice.isNotBlank() || budget.used.size>=2 -> "ตรวจและแก้รอบถัดไป"; else -> "ตรวจและซ่อม" }
         var route=shortRoute(role,budget)
-        val request=ShortWriterRequest(topic,seconds,previous,base,advice,repair)
+        val request=ShortWriterRequest(topic,seconds,previous,base,advice,repair,structuredWire=true)
         while(true) {
             requireReady(route,stopped)
             val timeout=budget.timeoutMillis(route.provider)

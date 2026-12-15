@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /** Only AI-authored fields are used. Shared frame boundaries have one value on the wire. */
 internal class ShortWriterRequest(
-    topic:String, seconds:Int, previous:List<String>, private val base:JSONObject?, advice:String, repair:String
+    topic:String, seconds:Int, previous:List<String>, private val base:JSONObject?, advice:String, repair:String, private val structuredWire:Boolean=false
 ) {
     private val stalled=advice.isNotBlank()
     private val original=base?.optJSONObject("writerInput")
@@ -19,8 +19,8 @@ internal class ShortWriterRequest(
         key !in mirrored && (!patch || key in allowed && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank()))
     }.sorted()
     val schema=JSONObject().put("type","object")
-        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) } })
-        .put("required",JSONArray(requested))
+        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) }; if(structuredWire) put(ShortStructuredEvidence.key,JSONObject().put("type","string")) })
+        .put("required",JSONArray(if(structuredWire) requested+ShortStructuredEvidence.key else requested))
 
     val prompt=buildString {
         if(!patch) append(SocialShortVideo.hybridPrompt(topic,seconds,previous,base!=null))
@@ -63,7 +63,7 @@ internal class ShortWriterRequest(
             if(q.optInt("dialogue")<10) append("Use a brief Thai line revealing stakes or surprise unless the physical setup, reversal and reaction alone tell the story. ")
             append("\n").append(ShortRecovery.prompt(base,stalled,patch))
         }
-        append(" Optionally include causalEvidence as a JSON-encoded string with entity, obstacleBeat, responseBeat, resultBeat, obstacle, response, outcome, before, after. Quote exact visible action excerpts and end-frame excerpts; each must name the same affected entity. Use chronological beat numbers. Do not invent evidence or supply scores. Recompute evidence after every edit, or omit it. ")
+        if(structuredWire) append(" Include causalEvidence (empty string if no supported chain) as a JSON-encoded string with entity, obstacleBeat, responseBeat, resultBeat, obstacle, response, outcome, before, after. Quote exact visible action excerpts and end-frame excerpts; each must name the same affected entity. Use chronological beat numbers. Do not invent evidence or supply scores. Recompute evidence after every edit, or omit it. ")
         if(advice.isNotBlank()) append("\n").append(advice)
         if(repair.isNotBlank()) append("\nCorrect the JSON structure: ").append(repair)
     }
