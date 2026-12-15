@@ -87,7 +87,7 @@ internal object ShortRecovery {
             }
         }
         if(stalled && weak("hook")) ShortTransitions.links(fields,2)
-        if(weak("hook") && post.optJSONObject("writerInput")?.optString("place0")?.isNotBlank()==true) fields.add("start1")
+        if(stalled && weak("hook") && post.optJSONObject("writerInput")?.optString("place0")?.isNotBlank()==true) { fields.add("start1"); fields.add("place0") }
         if(stalled && (weak("payoff") || weak("emotionalImpact"))) ShortTransitions.links(fields,3)
         if(weak("dialogue") || weak("audio") || weak("timing")) (1..4).forEach { fields.add("speech$it") }
         fields.filter { it.startsWith("beat") }.forEach { ShortTransitions.links(fields,it.last().digitToInt()) }

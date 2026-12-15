@@ -19,7 +19,7 @@ internal class ShortWriterRequest(
         key !in mirrored && (!patch || key in allowed && !(key.startsWith("place") && original?.optString("prop").isNullOrBlank()))
     }.sorted()
     val schema=JSONObject().put("type","object")
-        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) }; put(ShortStructuredEvidence.key,JSONObject().put("type","string")) })
+        .put("properties",JSONObject().apply { requested.forEach { put(it,JSONObject().put("type","string")) } })
         .put("required",JSONArray(requested))
 
     val prompt=buildString {
