@@ -151,7 +151,7 @@ internal object SocialShortVideo {
         rule("payoff",7,last.isNotBlank() && changed,"ขาดตอนจบที่ต่างจากตอนเปิด ระบุผลของเหตุการณ์")
         val resolvedEnding=ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty()) || evidence.result
         rule("payoff",8,resolvedEnding,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
-        if(input!=null && !resolvedEnding) semanticIssues.put(JSONObject().put("code","UNRESOLVED_PAYOFF").put("severity","CRITICAL").put("field","beat4").put("beat",4).put("evidence",last).put("correction","Show an observable consequence answering the original setup; do not substitute an unrelated action or a reaction alone."))
+        if(input!=null && post.optString("engine")=="Hybrid" && (1..4).all { input.optString("beat$it").isNotBlank() } && !resolvedEnding) semanticIssues.put(JSONObject().put("code","UNRESOLVED_PAYOFF").put("severity","CRITICAL").put("field","beat4").put("beat",4).put("evidence",last).put("correction","Show an observable consequence answering the original setup; do not substitute an unrelated action or a reaction alone."))
         rule("dialogue",5,(0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="SPECIES_MISMATCH" } && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
         rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")

@@ -98,7 +98,11 @@ internal object ShortRecovery {
             val field=issue.optString("field")
             if(field=="support") { fields.add("support"); (1..4).forEach { fields.add("speech$it") } }
             if(Regex("speech[1-4]").matches(field)) fields.add(field)
-            if(Regex("beat[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
+            if(Regex("beat[1-4]").matches(field)) {
+                val speechWasEditable="speech"+field.last() in fields
+                ShortTransitions.links(fields,field.last().digitToInt())
+                if(issue.optString("code")=="UNRESOLVED_PAYOFF" && !speechWasEditable) fields.remove("speech"+field.last())
+            }
             if(Regex("start[1-4]").matches(field)) ShortTransitions.links(fields,field.last().digitToInt())
         }
         return fields
