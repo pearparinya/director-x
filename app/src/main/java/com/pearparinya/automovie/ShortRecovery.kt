@@ -61,7 +61,7 @@ internal object ShortRecovery {
             }
     }
 
-    internal fun editable(post:JSONObject,stalled:Boolean=false):Set<String> {
+    internal fun editable(post:JSONObject,stalled:Boolean=false,structuredWire:Boolean=false):Set<String> {
         val c=post.getJSONObject("quality").getJSONObject("criteria")
         fun weak(key:String)=c.getInt(key)<rubric.getValue(key).second
         val fields=mutableSetOf<String>()
@@ -113,7 +113,8 @@ internal object ShortRecovery {
                 ShortTransitions.links(fields,beat)
             }
         }
-        return fields
+        val input=post.optJSONObject("writerInput")
+        return if(structuredWire && input!=null) ShortStateTimeline.closure(fields,input) else fields
     }
 
     fun compare(before:JSONObject?,after:JSONObject):String {
@@ -189,7 +190,7 @@ internal object ShortRecovery {
             answer.put(key,value)
         }
         if(base!=null) {
-            val allowed=editable(base,stalled)
+            val allowed=editable(base,stalled,raw.has(ShortStructuredEvidence.key))
             val input=base.optJSONObject("writerInput")
             if(input!=null) input.keys().forEach { if(it !in allowed && answer.has(it)) answer.put(it,input.getString(it)) }
             else {
@@ -224,7 +225,7 @@ internal object ShortRecovery {
         }
         if(explicitEnds) {
             ShortCausal.separate(answer)
-            ShortLocalSemantic.normalize(answer,if(base==null) null else editable(base,stalled))
+            ShortLocalSemantic.normalize(answer,if(base==null) null else editable(base,stalled,raw.has(ShortStructuredEvidence.key)))
             ShortTransitions.validate(answer)
             val source=base?.optJSONObject("writerInput")
             if(source!=null) ShortPropMotion.protect(source,answer)

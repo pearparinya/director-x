@@ -7,6 +7,8 @@ class ShortStructuredEvidenceTest {
         val x=JSONObject().put("prop",entity).put("beat1","PIA notices the "+entity)
             .put("beat2",obstacle).put("beat3",response).put("beat4",outcome)
             .put("end2",obstacle).put("end4",outcome)
+            .put("end1","PIA near "+entity).put("start2","PIA near "+entity)
+            .put("start3",obstacle).put("end3",response).put("start4",response)
         val evidence=JSONObject().put("entity",entity).put("obstacleBeat",2).put("responseBeat",3).put("resultBeat",4)
             .put("obstacle",obstacle).put("response",response).put("outcome",outcome).put("before",obstacle).put("after",outcome)
         return x.put(ShortStructuredEvidence.key,evidence.toString())

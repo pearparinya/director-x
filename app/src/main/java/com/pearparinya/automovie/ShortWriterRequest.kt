@@ -11,7 +11,7 @@ internal class ShortWriterRequest(
     private val original=base?.optJSONObject("writerInput")
     private val full=SocialShortVideo.hybridSchema()
     private val keys=full.getJSONObject("properties").keys().asSequence().toList()
-    private val allowed=base?.let { ShortRecovery.editable(it,stalled) }.orEmpty()
+    private val allowed=base?.let { ShortRecovery.editable(it,stalled,structuredWire) }.orEmpty()
     private val patch=original!=null && keys.all { original.opt(it) is String } && allowed.isNotEmpty()
     private val boundaries=(1..3).filter { !patch || "end$it" in allowed && "start"+(it+1) in allowed }
     private val mirrored=boundaries.map { i->"start"+(i+1) }.toSet()

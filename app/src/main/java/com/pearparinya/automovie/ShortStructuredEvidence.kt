@@ -43,7 +43,7 @@ internal object ShortStructuredEvidence {
         if(!defect.containsMatchIn(parts[0]) || !defect.containsMatchIn(parts[3]) ||
             !intervention.containsMatchIn(parts[1]) || !verified.containsMatchIn(parts[2]) ||
             !verified.containsMatchIn(parts[4])) return false
-        return ShortPropMotion.missing(input).isEmpty() && ShortCausal.inspect(input).conflicts.isEmpty() &&
+        return ShortStateTimeline.boundaryErrors(input).isEmpty() && ShortPropMotion.missing(input).isEmpty() && ShortCausal.inspect(input).conflicts.isEmpty() &&
             ShortGroundedReview.issues(input).isEmpty() && ShortStoryEvidence.issues(input).isEmpty()
     }
 }
