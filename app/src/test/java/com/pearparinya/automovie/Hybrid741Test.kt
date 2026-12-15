@@ -56,7 +56,15 @@ class Hybrid741Test {
     @Test fun r02()=assertTrue(recovery.prompt(story()).contains("beat4"))
     @Test fun r03()=assertTrue(recovery.nextAdvice(story(),story()).contains("Actions repeated"))
     @Test fun r04()=assertTrue(recovery.nextAdvice(story(),story { put("beat4","PIA walks along another empty road") }).contains("stalled"))
-    @Test fun r05()=assertEquals("",recovery.nextAdvice(story(),story { put("beat1","นายเปียเห็นรอยเปื้อน") }))
+    @Test fun r05() {
+        val before=story()
+        val after=story { put("beat1","นายเปียเห็นรอยเปื้อน") }
+        assertTrue(q(after).getInt("score")>q(before).getInt("score"))
+        assertEquals(7,score(after,"payoff"))
+        val advice=recovery.nextAdvice(before,after)
+        assertTrue(advice.contains("Do not repeat this unsuccessful edit"))
+        assertTrue(advice.contains("different physical cause or consequence"))
+    }
     @Test fun r06()=assertTrue(recovery.compare(story(),story { put("beat4","PIA laughs") }).contains("1/2 ฉาก"))
     @Test fun r07() {
         val fixed=recovery.response(input().put("beat2","replace").put("beat4","PIA laughs"),story(),emptyList(),emptyList())
