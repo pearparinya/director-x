@@ -157,13 +157,14 @@ internal object SocialShortVideo {
         for((i,reason) in frameErrors) semanticIssues.put(JSONObject().put("code","UNSHOWN_STATE_CHANGE")
             .put("severity","CRITICAL").put("field","beat$i").put("beat",i)
             .put("evidence",input?.optString("end$i")).put("correction",reason))
-        val observed=input!=null && chain!=null && beats==(1..4).map { input.optString("beat$it").trim() } &&
-            scenes.getJSONObject(scenes.length()-1).optString("end_state")==input.optString("end4") &&
-            ShortOutcome.changed(input,chain)
+        val grounded=input!=null && beats==(1..4).map { input.optString("beat$it").trim() } &&
+            scenes.getJSONObject(scenes.length()-1).optString("end_state")==input.optString("end4")
+        val observed=grounded && input!=null && ((chain!=null && ShortOutcome.changed(input,chain)) ||
+            ShortReclaimedProp.resolved(input))
         val direct=ShortBeatRules.ending(first,last,scenes.getJSONObject(scenes.length()-1).optString("end_state"),post.optJSONObject("writerInput")?.optString("prop").orEmpty())
         val resolvedEnding=frameErrors.isEmpty() && (observed || (direct && chain==null) || evidence.result || (input!=null && (ShortStoryEvidence.negativePayoff(input) || ShortStructuredEvidence.repairPayoff(input) || ShortStructuredEvidence.causalPayoff(input))))
         rule("payoff",8,resolvedEnding,"ไม่พบผลลัพธ์ชัดเจน แสดงการแก้ปัญหาหรือผลพลิกผัน")
-        if(input!=null && post.optString("engine")=="Hybrid" && (1..4).all { input.optString("beat$it").isNotBlank() } && !resolvedEnding) semanticIssues.put(JSONObject().put("code","UNRESOLVED_PAYOFF").put("severity","CRITICAL").put("field","beat4").put("beat",4).put("evidence",last).put("diagnosis",if(chain==null) "MISSING_OR_STALE_EVIDENCE" else "UNPROVEN_CONSEQUENCE").put("correction","Show an observable consequence answering the original setup; do not substitute an unrelated action or a reaction alone."))
+        if(input!=null && post.optString("engine")=="Hybrid" && (1..4).all { input.optString("beat$it").isNotBlank() } && !resolvedEnding) semanticIssues.put(JSONObject().put("code","UNRESOLVED_PAYOFF").put("severity","CRITICAL").put("field","beat4").put("beat",4).put("evidence",last).put("diagnosis",if(ShortReclaimedProp.needsSetup(input)) "UNLINKED_RECOVERY_GOAL" else if(chain==null) "MISSING_OR_STALE_EVIDENCE" else "UNPROVEN_CONSEQUENCE").put("correction","Show an observable consequence answering the original setup; do not substitute an unrelated action or a reaction alone."))
         rule("dialogue",5,(0 until semanticIssues.length()).none { semanticIssues.getJSONObject(it).optString("code")=="SPECIES_MISMATCH" } && ((speech.isNotEmpty() && !ShortCausal.weakSpeech(lines)) || visualResolution),"ใช้บทพูดที่สื่อเหตุหรือผล หรือแสดงมุกด้วยภาพและปฏิกิริยาที่ชัด")
         rule("dialogue",5,(speech.isNotEmpty() || visualResolution) && speech.all { it.optString("text").any { c -> c in '\u0E00'..'\u0E7F' } },"บทพูดภาษาไทยไม่ครบ ใช้ภาษาไทยทุกประโยค")
         rule("audio",5,validAudio,"ไทม์ไลน์เสียงไม่ครบหรือผิดเวลา ตรวจทุกฉาก")

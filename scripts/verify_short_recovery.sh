@@ -23,3 +23,13 @@ fixture="$(cat /proc/sys/kernel/random/uuid)"
 run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
 adb shell am force-stop "$package"
 run_test -e class "$package.ShortRecoveryDeviceTest" -e phase verify
+
+# Reproduce an in-place replacement of the first 7.48 candidate as well.
+adb install -r "$RUNNER_TEMP/first1364/candidate.apk"
+fixture="$(cat /proc/sys/kernel/random/uuid)"
+run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1364 -e phase seed
+run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
+adb shell am force-stop "$package"
+adb install -r "$RUNNER_TEMP/candidate.apk"
+run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1364 -e phase verify
+run_test -e class "$package.ShortRecoveryDeviceTest" -e phase verify

@@ -81,6 +81,8 @@ jobs:
           result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortOutcomeTest.xml").getroot()
           print("Causal acceptance", result.attrib)
           assert len(result.findall("testcase")) >= 26 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortReclaimedPropTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 10 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
           PYTEST
       - name: Sign and verify candidate
         shell: bash
@@ -164,6 +166,14 @@ jobs:
           "$tools/aapt" dump badging candidate.apk | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='1363' versionName='7.47'"
           "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > old.cert
           diff old.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/first1364"
+          cd "$RUNNER_TEMP/first1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16893517418/zip" > baseline.zip
+          echo "440230f07bbdb459f2615e500e4bc51ae1e6829fecbd498888aef7d513a701ab  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "d714c8f9a3c26489228d2ee808e56ac3b59ac08d9116c3a4aae92a501bdb657f  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > first.cert
+          diff first.cert "$RUNNER_TEMP/candidate.apk.cert"
       - name: Verify 1363 to 1364 and recovery checkpoints
         if: env.CANDIDATE_BUILD == '1364'
         uses: reactivecircus/android-emulator-runner@v2

@@ -16,6 +16,9 @@ internal object ShortPropMotion {
     private fun moved(input:JSONObject,i:Int,prop:String):Boolean {
         val start=norm(input.optString("start$i"))
         val action=norm(input.optString("beat$i"))
+        // Perception verbs take a bare infinitive ("watches ... snatch").
+        // Bind actor, exact direct object and source before accepting that construction.
+        if(ShortReclaimedProp.witnessed(input,i)) return true
         val name=word(prop)
         val noun=prop.substringAfterLast(' ')
         val head=word(noun)
