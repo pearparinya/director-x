@@ -4940,6 +4940,7 @@ $context"""
         },{ ai -> listOf(
             Triple("ตรวจความพร้อมการผลิต",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ characterQualityMenu(story) }),
             Triple("📄 ดูคำสั่ง Flow สร้างวิดีโอ",Color.rgb(0,133,220) to Color.rgb(5,55,120),{ if(ai) viewAi() else viewKotlin() }),
+            Triple("🎬 SMART FLOW BRIDGE",Color.rgb(22,51,85) to Color.rgb(10,25,48),{ viewAi() }),
             Triple("✨ ประมวลผลคำสั่ง Flow",Color.rgb(171,52,185) to Color.rgb(77,28,130),{ pendingMenuBack=null; if(ai) startFlowAiBatch(allFlowScenes,direct=true) else autoFlowAllEpisodes(story) }),
             Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ flowApiSettings() }),
             Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ if(ai) productionCheckMenu(story) else moreTools() }),
@@ -6321,7 +6322,7 @@ $context"""
             setBackgroundColor(navy)
         }
         val scroll=ScrollView(this).apply { addView(prompt) }
-        panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(220)))
         val navigation=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val previous=Button(this).apply { text="◀ ก่อนหน้า"; isAllCaps=false; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(110,83,181)) }
         val next=Button(this).apply { text="ถัดไป ▶"; isAllCaps=false; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(35,147,210)) }
@@ -6337,6 +6338,21 @@ $context"""
             background=backdrop(Color.rgb(255,210,93),Color.rgb(224,157,45))
         }
         panel.addView(copy,LinearLayout.LayoutParams(-1,dp(54)))
+        val bridgeStatus=TextView(this).apply { setTextColor(gold); textSize=DirectorUiMetrics.DESCRIPTION }
+        panel.addView(bridgeStatus)
+        fun bridgeButton(label:String,work:()->Unit) {
+            panel.addView(Button(this).apply {
+                text=label; isAllCaps=false; setTextColor(gold)
+                backgroundTintList=ColorStateList.valueOf(Color.rgb(12,29,54))
+                setOnClickListener { work() }
+            },LinearLayout.LayoutParams(-1,dp(48)))
+        }
+        fun approvedFrame(scene:JSONObject):File {
+            require(image(scene).isFile) { "นำเข้าภาพ START FRAME ของฉากนี้ก่อน" }
+            require(sceneFrameApproved(scene)) { "ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน" }
+            require(FlowScenePrompt.issues(flowSpec(scene)).isEmpty()) { "ตรวจสอบคำสั่ง Flow ของฉากนี้ก่อน" }
+            return image(scene)
+        }
         val storyTitle=plan?.optString("title").orEmpty().trim().ifBlank { "ยังไม่ระบุชื่อเรื่อง" }
         val category=DisplayText.category(plan?.optString("category").orEmpty()).ifBlank { "ยังไม่ระบุหมวดหมู่" }
         val episodeTitle=plan?.optJSONArray("episodes")?.let { episodes ->
@@ -6345,6 +6361,21 @@ $context"""
                 ?.optString("title").orEmpty().trim()
         }.orEmpty()
         var currentCommand: String?=null
+        fun bridgeAction(send:Boolean) {
+            runCatching {
+                val scene=scenes[index]
+                val command=checkNotNull(currentCommand) { "ยังไม่มีคำสั่ง Flow ที่ตรวจสอบแล้ว" }
+                val bridge=SmartFlowBridge(this)
+                val prepared=bridge.prepare(approvedFrame(scene),key(scene),command)
+                if(send) {
+                    check(copyCommand(command,false)) { "คัดลอกคำสั่งไม่สำเร็จ" }
+                    bridge.send(prepared)
+                } else { bridge.save(prepared); notice("บันทึกภาพฉากนี้แล้ว") }
+            }.onFailure { notice(it.message ?: "เตรียมฉากไม่สำเร็จ") }
+        }
+        bridgeButton("🎬 SEND TO FLOW") { bridgeAction(true) }
+        bridgeButton("🖼 SAVE FRAME") { bridgeAction(false) }
+        bridgeButton("🔗 OPEN FLOW") { runCatching { SmartFlowBridge(this).open() }.onFailure { notice(it.message ?: "เปิด Flow ไม่สำเร็จ") } }
         fun refresh() {
             val scene=scenes[index]
             val original=runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
@@ -6357,6 +6388,7 @@ $context"""
             sceneRow.text="ฉากที่ ${index+1} / ${scenes.size}"
             prompt.text=currentCommand ?: "ฉากนี้ยังไม่มีผลการวิเคราะห์ AI ที่ตรวจสอบแล้ว\\nกรุณาเลือกวิเคราะห์คำสั่ง AI ก่อน"
             copy.text=if(currentCommand!=null) "📋 คัดลอกคำสั่ง" else "✨ วิเคราะห์ฉากนี้"
+            bridgeStatus.text=when { !image(scene).isFile -> "START FRAME: ยังไม่มีภาพ"; !sceneFrameApproved(scene) -> "START FRAME: รอตรวจ MASTER"; currentCommand==null -> "FLOW: รอคำสั่งที่ตรวจสอบแล้ว"; else -> "SMART FLOW BRIDGE • ตรวจความพร้อมก่อนส่ง" }
             copy.isEnabled=true
             previous.isEnabled=index>0
             next.isEnabled=index<scenes.lastIndex
@@ -6371,7 +6403,7 @@ $context"""
         }
         val backToEpisodes = pendingMenuBack
         pendingMenuBack = null
-        val dialog=AlertDialog.Builder(this).setView(panel)
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) })
             .setNeutralButton("บันทึกฉากนี้",null)
             .setNegativeButton(if(backToEpisodes != null) "◀ ย้อนกลับ" else "ปิด") { _,_ -> backToEpisodes?.invoke() }
             .showDirector()
