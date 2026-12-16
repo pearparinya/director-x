@@ -187,6 +187,38 @@ class CreativeDirectorTest {
         assertEquals(accepted.toString(),engine(api).create("pair","เรื่องครอบครัว",schema) { CreativeSocial.validateShort(it,16) }.toString())
         assertEquals(3,api.sent.size)
     }
+    @Test fun missingFlowDurationNormalizedBeforeIndependentReview() {
+        val original=scene()
+        original.getJSONArray("scenes").getJSONObject(0).put("flow_prompt","PIA turns off the screen")
+        val before=original.getJSONArray("scenes").getJSONObject(0).getString("action")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> original
+            else -> {
+                assertTrue(prompt.contains("exactly 8 seconds"))
+                review()
+            }
+        } }
+        repeat(2) {
+            val accepted=engine(api).create("short","normalization",schema) {
+                CreativeSocial.normalizeShort(it,8)
+                CreativeSocial.validateShort(it,8)
+            }
+            val row=accepted.getJSONArray("scenes").getJSONObject(0)
+            assertEquals(before,row.getString("action"))
+            assertEquals("Video duration: exactly 8 seconds.\nPIA turns off the screen",row.getString("flow_prompt"))
+        }
+        assertEquals(2,api.sent.size)
+    }
+    @Test fun flowNormalizationRejectsConflictingDurationAndMissingMaster() {
+        for(flow in listOf("Video duration: 10 seconds","exactly 8 seconds or 12 seconds","7-8 seconds","one minute")) {
+            val draft=scene()
+            draft.getJSONArray("scenes").getJSONObject(0).put("flow_prompt",flow)
+            assertTrue(flow,runCatching { CreativeSocial.normalizeShort(draft,8) }.isFailure)
+        }
+        val draft=scene()
+        draft.getJSONArray("scenes").getJSONObject(0).put("image_prompt","use a different face")
+        assertTrue(runCatching { CreativeSocial.normalizeShort(draft,8) }.isFailure)
+    }
     @Test fun shortRepairReceivesExactSceneContractFailure() {
         val good=scene()
         val broken=JSONObject(good.toString())
