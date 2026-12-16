@@ -7700,12 +7700,35 @@ $context"""
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(false) }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { save(true) }
     }
+    private fun flowBridgeMenu(sceneId:String,frame:File,prompt:String,onBack:()->Unit={}) {
+        choiceMenu("$sceneId • SMART FLOW BRIDGE",listOf("🎬 SEND TO FLOW","📋 COPY FLOW","🖼 SAVE FRAME","🔗 OPEN FLOW"),onCancel=onBack) { action ->
+            runCatching {
+                when(action) {
+                    0 -> {
+                        val bridge=SmartFlowBridge(this)
+                        val prepared=bridge.prepare(frame,sceneId,prompt)
+                        check(copyCommand(prompt,false)) { "คัดลอก FLOW ไม่สำเร็จ" }
+                        bridge.send(prepared)
+                    }
+                    1 -> copyCommand(prompt)
+                    2 -> {
+                        val bridge=SmartFlowBridge(this)
+                        val prepared=bridge.prepare(frame,sceneId,prompt)
+                        bridge.save(prepared)
+                        notice("บันทึกภาพ $sceneId ลงคลังแล้ว")
+                    }
+                    3 -> SmartFlowBridge(this).open()
+                }
+            }.onFailure { notice(it.message ?: "เปิด SMART FLOW BRIDGE ไม่สำเร็จ") }
+        }
+    }
     private fun socialShortScenes(post:JSONObject,kind:String) {
         val scenes=post.getJSONArray("scenes")
         choiceMenu(if(kind=="image") "คำสั่งสร้างภาพ IMAGE" else "คำสั่งสร้างวิดีโอ FLOW",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n ->
-            if(kind=="flow") choiceMenu("SC%02d • FLOW".format(n+1),listOf("คัดลอกคำสั่ง FLOW","นำเข้า MP4"),onCancel={ socialShortScenes(post,kind) }) { action ->
+            if(kind=="flow") choiceMenu("SC%02d • FLOW".format(n+1),listOf("คัดลอกคำสั่ง FLOW","นำเข้า MP4","🎬 SMART FLOW BRIDGE"),onCancel={ socialShortScenes(post,kind) }) { action ->
                 if(action==0) socialShortPrompt(scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
-                else socialShortImport(post,n,"video")
+                else if(action==1) socialShortImport(post,n,"video")
+                else flowBridgeMenu("SC%02d".format(n+1),socialShortMedia(post,n,"image"),scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
             }
             else socialShortScene(post,n)
         }
