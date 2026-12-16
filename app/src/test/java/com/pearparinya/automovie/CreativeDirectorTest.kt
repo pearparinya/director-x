@@ -209,6 +209,26 @@ class CreativeDirectorTest {
         }
         assertEquals(2,api.sent.size)
     }
+    @Test fun flowNormalizationSeparatesLocalBeatsFromTotalDuration() {
+        val draft=scene()
+        val row=draft.getJSONArray("scenes").getJSONObject(0)
+        val flow="0-2 seconds: PIA turns off the screen. 2-8 seconds: PIA sits. PIA pauses for 2 seconds."
+        row.put("flow_prompt",flow)
+        CreativeSocial.normalizeShort(draft,8)
+        CreativeSocial.validateShort(draft,8)
+        assertEquals("Video duration: exactly 8 seconds.\n"+flow,row.getString("flow_prompt"))
+        for(invalid in listOf("0-10 seconds: PIA sits","Video duration: 12 seconds. PIA pauses for 2 seconds.","PIA pauses for 9 seconds")) {
+            row.put("flow_prompt",invalid)
+            assertTrue(invalid,runCatching { CreativeSocial.normalizeShort(draft,8) }.isFailure)
+        }
+    }
+    @Test fun rejectExplicitImageIdentityConflictEvenWithMasterToken() {
+        for(image in listOf("FACE-ONLY MASTER PIA; replace the face","FACE-ONLY MASTER PIA; use another MASTER","FACE-ONLY MASTER PIA; change skin tone")) {
+            val draft=scene()
+            draft.getJSONArray("scenes").getJSONObject(0).put("image_prompt",image)
+            assertTrue(image,runCatching { CreativeSocial.normalizeShort(draft,8) }.isFailure)
+        }
+    }
     @Test fun flowNormalizationRejectsConflictingDurationAndMissingMaster() {
         for(flow in listOf("Video duration: 10 seconds","exactly 8 seconds or 12 seconds","7-8 seconds","one minute")) {
             val draft=scene()
