@@ -756,12 +756,19 @@ class StoryJobStatusTest {
 
 
 
-    @Test fun createNewStoryWithoutApiPreservesDraftAndDoesNotGenerate() {
+    @Test fun createNewStoryWithoutApiPreservesDraftAndDoesNotGenerate() = verifyMissingStoryApi(CreativeMode.HYBRID)
+
+    @Test fun createNewStoryApiOnlyWithoutApiPreservesDraftAndDoesNotGenerate() = verifyMissingStoryApi(CreativeMode.API)
+
+    private fun verifyMissingStoryApi(mode: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
         val oldProject=prefs.getString("project",null)
         val oldChannel=prefs.getString("selected_story_channel",null)
+        val oldMode=prefs.getString(CreativeMode.KEY,null)
+        val draftKey="story_workflow_draft_false"
+        val oldDraft=prefs.getString(draftKey,null)
         val allowed=StoryProvider.allowedIds(context)
         val base=java.io.File(context.filesDir,"studio")
         val before=base.listFiles().orEmpty().toSet()
@@ -794,6 +801,8 @@ class StoryJobStatusTest {
             fail("Could not click Studio control: $text")
         }
         try {
+            assertTrue(prefs.edit().putString(CreativeMode.KEY,mode).remove(draftKey).commit())
+            assertEquals(mode,CreativeMode.selected(prefs.getString(CreativeMode.KEY,null)))
             val providers=context.getSharedPreferences("story_provider",android.content.Context.MODE_PRIVATE)
             assertTrue(providers.edit().putStringSet("allowed_providers",emptySet()).commit())
             assertTrue(StoryProvider.eligible(context).isEmpty())
@@ -806,20 +815,23 @@ class StoryJobStatusTest {
                 click("คลิปยาว")
                 click("แนะนำเริ่มต้น")
                 click("กดครั้งเดียว",scroll=true)
-                // Without an eligible provider, Hybrid must preserve the draft, not silently create a Kotlin story.
+                // Without an eligible provider, either mode must preserve the draft and never generate a story.
                 val deadline=android.os.SystemClock.elapsedRealtime()+20000
                 var blocked=false
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
                     instrumentation.waitForIdleSync()
                     val nodes=instrumentation.uiAutomation.rootInActiveWindow
-                        ?.findAccessibilityNodeInfosByText("HYBRID ต้องมี API").orEmpty()
+                        ?.findAccessibilityNodeInfosByText("$mode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว").orEmpty()
                     if(nodes.any { it.isVisibleToUser }) { blocked=true; break }
                     Thread.sleep(100)
                 }
                 assertTrue("Missing API must be reported explicitly",blocked)
                 assertEquals(oldProject,prefs.getString("project",null))
                 assertFalse(prefs.contains("pending_kotlin_project"))
-                assertTrue("Draft must remain saved",prefs.contains("story_workflow_draft_false"))
+                assertTrue("Draft must remain saved",prefs.contains(draftKey))
+                val draft=JSONObject(prefs.getString(draftKey,"{}") ?: "{}")
+                assertEquals(ChannelCatalog.channel,draft.getString("channel"))
+                assertEquals(ChannelCatalog.shortTopics(category.id).first(),draft.getString("topic"))
                 assertTrue((base.listFiles().orEmpty().toSet()-before).none {
                     java.io.File(it,"story.json").isFile || java.io.File(it,"gemini_job/spec.json").isFile
                 })
@@ -828,7 +840,8 @@ class StoryJobStatusTest {
             }
         } finally {
             instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
-            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel).commit()
+            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel)
+                .putString(CreativeMode.KEY,oldMode).putString(draftKey,oldDraft).commit()
             StoryProvider.setAllowed(context,allowed)
             (base.listFiles().orEmpty().toSet()-before).filter { java.io.File(it,"gemini_job/spec.json").isFile }
                 .forEach { it.deleteRecursively() }
