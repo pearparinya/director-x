@@ -7153,6 +7153,18 @@ $context"""
             flowHome()
         }
     }
+    private fun styleCreativeDialog(dialog:AlertDialog) {
+        dialog.window?.setBackgroundDrawable(backdrop(Color.rgb(12,29,54),Color.rgb(7,17,35),gold))
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(ice)
+        val titleId=resources.getIdentifier("alertTitle","id",packageName)
+        if(titleId!=0) dialog.findViewById<TextView>(titleId)?.setTextColor(gold)
+        for(which in listOf(AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL)) {
+            dialog.getButton(which)?.apply {
+                background=backdrop(Color.rgb(250,218,155),Color.rgb(202,151,65))
+                setTextColor(Color.rgb(12,24,41))
+            }
+        }
+    }
     private val creativeBusy=java.util.concurrent.atomic.AtomicBoolean()
     private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Unit) {
         if(!creativeBusy.compareAndSet(false,true)) return notice("กำลังสร้างงาน AI")
@@ -7162,6 +7174,7 @@ $context"""
         val dialog=AlertDialog.Builder(this).setTitle("AI API ONLY • กำลังสร้างงาน")
             .setMessage("กำลังตรวจ API และงานที่บันทึกไว้")
             .setNegativeButton("พักงาน") { _,_-> pause() }.showDirector()
+        styleCreativeDialog(dialog)
         dialog.setOnCancelListener { pause() }
         val started=android.os.SystemClock.elapsedRealtime()
         val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
@@ -7202,7 +7215,7 @@ $context"""
                     AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\nเลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                         .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
                         .setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
-                        .setNegativeButton("ปิด",null).showDirector()
+                        .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }
             }
         }.start()
