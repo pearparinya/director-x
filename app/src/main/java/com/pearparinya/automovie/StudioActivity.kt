@@ -6276,6 +6276,8 @@ $context"""
     // per-scene copy button. Never copy or export multiple AI scenes together.
     private fun showFlowAiPager(ep: Int, scenes: List<JSONObject>, start: Int) {
         if(scenes.isEmpty()) { notice("ไม่มีฉากใน EP.$ep"); return }
+        val openedProject=project.name
+        val openedStory=plan
         val savedIndexKey="flow_ai_scene_index_${project.name}_EP$ep"
         val legacyKey="flow_ai_v2_scene_index_${project.name}_EP$ep"
         if (prefs.contains(legacyKey)) {
@@ -6363,8 +6365,14 @@ $context"""
         var currentCommand: String?=null
         fun bridgeAction(send:Boolean) {
             runCatching {
+                check(project.name==openedProject && plan===openedStory) { "โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
                 val scene=scenes[index]
                 val command=checkNotNull(currentCommand) { "ยังไม่มีคำสั่ง Flow ที่ตรวจสอบแล้ว" }
+                val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
+                val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
+                check(validFlowPrompt(record,promptHash(original),key(scene)) && flowEnhancedCommand(scene,original)==command) {
+                    "คำสั่ง Flow เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"
+                }
                 val bridge=SmartFlowBridge(this)
                 val prepared=bridge.prepare(approvedFrame(scene),key(scene),command)
                 if(send) {
