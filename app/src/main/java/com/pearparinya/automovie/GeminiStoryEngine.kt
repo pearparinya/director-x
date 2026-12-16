@@ -160,7 +160,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         val category=spec.getString("category"); val channel=spec.getString("channel"); val count=spec.optInt("episodes")
         require(CreativeMode.api(spec)==(creative!=null))
         if(creative!=null) {
-            require(!spec.optBoolean("kotlin_story") && spec.has("confirmed_kotlin_cast"))
+            require(!spec.optBoolean("kotlin_story") && (!spec.optBoolean("auto_cast") || spec.has("confirmed_kotlin_cast")))
             bible=CreativeContract.brief(category)
         }
         val sceneCount=ClipPlan.count(spec)
@@ -274,7 +274,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         GeminiStoryFiles.write(File(folder,"spec.json"),spec)
         require(FlowCast.issues(JSONObject().put("supporting_characters",support)).isEmpty()) { "ข้อมูลตัวละครเสริมไม่ถูกต้อง" }
         val compact=spec.optString("provider") in setOf("groq","cerebras","deepseek","openrouter") || spec.optBoolean("hybrid") || spec.optBoolean("auto_pipeline")
-        val batchSize=if(compact) 2 else 6
+        val batchSize=if(creative!=null || compact) 2 else 6
         val roleSummary=if(compact) JSONArray().apply {
             for(i in 0 until support.length()) {
                 val source=support.getJSONObject(i); val row=JSONObject()
@@ -465,7 +465,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val previous=(maxOf(0,scenes.length()-(if(compact) 2 else scenes.length())) until scenes.length()).joinToString("\n") { n -> scenes.getJSONObject(n).let {
                     "SC ${it.getInt("scene")}: ${it.optString("action")} | dialogue=${it.optString("dialogue")} | end=${it.optString("end_state")} | day=${it.optString("story_day")} time=${it.optString("story_time")} | emotional continuity=${PerformanceDirection.continuity(it)} | outfits=${if(compact) (0 until it.getJSONArray("characters").length()).joinToString { n -> it.getJSONArray("characters").getJSONObject(n).let { p -> p.optString("name")+"="+p.optString("outfit") } } else it.getJSONArray("characters")}"
                 } }
-                val storyOutline=if(compact) (0 until eps.length()).joinToString("\n") { e -> eps.getJSONObject(e).let { "EP ${e+1}: ${it.optString("synopsis").take(250)}; ending=${it.optString("ending").take(120)}" } } else outline.toString()
+                val storyOutline=if(creative!=null) outline.toString() else if(compact) (0 until eps.length()).joinToString("\n") { e -> eps.getJSONObject(e).let { "EP ${e+1}: ${it.optString("synopsis").take(250)}; ending=${it.optString("ending").take(120)}" } } else outline.toString()
                 val priorWardrobe=(0 until output.length()).flatMap { e -> AutoDirectorWardrobe.batch(e+1,output.getJSONObject(e).getJSONArray("scenes")) }+AutoDirectorWardrobe.batch(i+1,scenes)
                 val wardrobeContext=if(spec.optString("content_profile")==AutoDirectorContent.profile || spec.optInt("command_version")>=1) "\nIMMUTABLE WARDROBE CATALOG — copy the exact four parts verbatim for the matching day/event/group:\n"+AutoDirectorWardrobe.catalog(priorWardrobe) else ""
                 val confirmedNames=CharacterAliasRegistry.read(folder).optJSONArray("entries") ?: JSONArray()
@@ -475,13 +475,13 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val creativePlan = IntelligenceCreativePlanner.plan(i+1,start,end,retryMarker.isFile)
                 // Read persistent evidence only for a resumed job with prior scenes.
                 // This is diagnostic corroboration, not permission to resurrect or approve a scene.
-                if (savedBatch != null && start > 1) {
+                if (creative==null && savedBatch != null && start > 1) {
                     val corroborated = runCatching {
                         IntelligenceSavedSceneMemory.corroborated(folder,output,scenes,i+1,start)
                     }.getOrDefault(0)
                     android.util.Log.i("DirectorMemory","Previously replayed scene records corroborated: $corroborated")
                 }
-                val historyContext = IntelligenceCreativePlanner.context(folder.absolutePath,planned,
+                val historyContext = if(creative!=null) past+"\n"+previous else IntelligenceCreativePlanner.context(folder.absolutePath,planned,
                     output,scenes,past,previous,compact,creativePlan)
                 val clockGuide = if (spec.optInt("story_clock_version") >= 1) StoryClock.instruction else ""
                 val powerEnabled = GenreCharacterNames.enabled(category,spec.optString("category_id"))

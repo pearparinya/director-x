@@ -1506,12 +1506,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
     // Deterministic provider responses exercise the real AI router and story validators.
     // No network credentials or generation bypass; the service override is debug-only.
     private fun withHybridProvider(context: android.content.Context, work: () -> Unit) {
+        val modePrefs=context.getSharedPreferences("studio",0)
+        val oldMode=modePrefs.getString(CreativeMode.KEY,null)
         val settings=ExtraApiSettings(context,ExtraApiProvider.OPENROUTER)
         val previousKey=settings.key()
         val previousModel=settings.model()
         val allowed=StoryProvider.allowedIds(context)
         val calls=java.util.concurrent.atomic.AtomicInteger()
         try {
+            check(modePrefs.edit().putString(CreativeMode.KEY,CreativeMode.HYBRID).commit())
             settings.save("ci-fixture-not-a-real-key","openrouter/free")
             StoryProvider.setAllowed(context,setOf(StoryProvider.OPENROUTER.id))
             GeminiStoryService.debugStoryClient={ folder,provider ->
@@ -1545,6 +1548,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
             work()
             assertTrue("Hybrid must invoke the mocked provider",calls.get()>0)
         } finally {
+            modePrefs.edit().putString(CreativeMode.KEY,oldMode).commit()
             GeminiStoryService.debugStoryClient=null
             if(previousKey.isBlank()) settings.clear() else settings.save(previousKey,previousModel)
             StoryProvider.setAllowed(context,allowed.ifEmpty { StoryProvider.activeProviders.map { it.id }.toSet() })

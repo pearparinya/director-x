@@ -68,11 +68,27 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
     private val stopped:()->Boolean,private val status:(String)->Unit,
     private val wait:(Long)->Unit={ Thread.sleep(it) }) {
     private fun checkActive() { if(stopped()) throw CancellationException() }
+    // Same-directory rename commits one complete journal on Android and the JVM.
+    private fun checkpoint(file:File,value:JSONObject) {
+        val temporary=File.createTempFile("step-", ".pending",directory)
+        try {
+            java.io.FileOutputStream(temporary).use { stream ->
+                stream.write(value.toString().toByteArray())
+                stream.fd.sync()
+            }
+            check(temporary.renameTo(file)) { "บันทึกจุดทำต่อไม่สำเร็จ" }
+        } finally { temporary.delete() }
+    }
     var lastReview=JSONObject()
         private set
     private fun exchange(job:JSONObject,file:File,step:String,prompt:String,schema:JSONObject,
         excluded:Set<String>,inspect:(JSONObject)->Unit):JSONObject {
-        job.optJSONObject(step)?.let { return it }
+        job.optJSONObject(step)?.let {
+            require(it.getString("provider") !in excluded)
+            require(it.getString("binding")==CreativeMode.digest(prompt)) { "บริบทเปลี่ยน กรุณาตรวจจุดทำต่อ" }
+            inspect(it.getJSONObject("data"))
+            return it
+        }
         val counter=step+"_calls"
         var waited=0L
         val tried=mutableSetOf<String>()
@@ -94,7 +110,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             tried.add(route.provider)
             val n=job.optInt(counter)+1
             job.put(counter,n)
-            GeminiStoryFiles.write(file,job)
+            checkpoint(file,job)
             status("${file.nameWithoutExtension.take(18)} • $step • ${route.provider} / ${route.model} • $n/3")
             val result=try {
                 api.request(route,prompt,schema)
@@ -114,9 +130,9 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 if(n==3) throw e
                 continue
             }
-            val record=JSONObject().put("provider",route.provider).put("model",route.model).put("data",result)
+            val record=JSONObject().put("binding",CreativeMode.digest(prompt)).put("provider",route.provider).put("model",route.model).put("data",result)
             job.put(step,record)
-            GeminiStoryFiles.write(file,job)
+            checkpoint(file,job)
             checkActive()
             return record
         }
@@ -128,11 +144,15 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         require(stage.matches(Regex("[A-Za-z0-9_.-]+")))
         check(directory.isDirectory || directory.mkdirs())
         val file=File(directory,stage+"-"+CreativeMode.digest(context+schema.toString())+".json")
-        val job=if(file.isFile) GeminiStoryFiles.read(file) else JSONObject()
+        val job=if(file.isFile) JSONObject(file.readText()) else JSONObject()
+        if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
+            "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
+        }
         val authors=mutableSetOf<String>()
         var fix=""
         for(round in 0..2) {
-            val reserve=if(authors.isEmpty()) emptySet() else api.routes().map { it.provider }.filter { it !in authors }.takeLast(1).toSet()
+            val reserve=if(authors.isEmpty() || job.has("write$round")) emptySet() else
+                api.routes().map { it.provider }.filter { it !in authors }.takeLast(1).toSet()
             val writer=exchange(job,file,"write$round",context+fix,schema,reserve) {}
             authors.add(writer.getString("provider"))
             val draft=JSONObject(writer.getJSONObject("data").toString())

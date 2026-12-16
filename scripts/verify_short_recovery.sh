@@ -37,3 +37,8 @@ for baseline in first1364 second1364 third1364; do
     run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1365 -e phase verify
     run_test -e class "$package.ShortRecoveryDeviceTest" -e phase verify
 done
+
+fixture="$(cat /proc/sys/kernel/random/uuid)"
+run_test -e class "$package.CreativeRecoveryDeviceTest" -e phase creativeSeed
+adb shell am force-stop "$package"
+run_test -e class "$package.CreativeRecoveryDeviceTest" -e phase creativeVerify

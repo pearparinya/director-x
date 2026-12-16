@@ -39,7 +39,7 @@ class CreativeDirectorTest {
     @Test fun rejectSelfReview() {
         val api=Fake { _,_-> text() }.apply { names=listOf("a") }
         assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure)
-        assertEquals(1,api.sent.size)
+        assertTrue(api.sent.isEmpty())
     }
     @Test fun rejectUngroundedPraise() {
         val api=Fake { n,_-> if(n==1) text() else review(false,"ไม่มีข้อความนี้") }
@@ -119,6 +119,31 @@ class CreativeDirectorTest {
             engine(api).create("phone",CreativeContract.brief(topic),schema) {}
             assertEquals(2,api.sent.size)
         }
+    }
+    @Test fun rejectMissingOrContradictoryStateAndKeepLastGoodRevision() {
+        val good=scene()
+        val rows=good.getJSONArray("scenes")
+        val next=JSONObject(rows.getJSONObject(0).toString()).put("scene",2)
+            .put("start_state",rows.getJSONObject(0).getString("end_state"))
+            .put("action","พ่อพับจดหมายส่งให้นายเปีย").put("end_state","จดหมายอยู่ในมือนายเปีย")
+            .put("image_prompt","FACE-ONLY MASTER PIA sitting next to his father")
+            .put("flow_prompt","exactly 8 seconds his father hands him a letter")
+            .put("prop_state","จดหมายย้ายจากมือพ่อไปอยู่ในมือลูก")
+        rows.put(next)
+        CreativeSocial.validateShort(good,16)
+        for(field in listOf("start_state","prop_state","flow_prompt","image_prompt","audio_timeline")) {
+            val broken=JSONObject(good.toString())
+            broken.getJSONArray("scenes").getJSONObject(1).remove(field)
+            assertTrue(runCatching { CreativeSocial.validateShort(broken,16) }.isFailure)
+        }
+        val broken=JSONObject(good.toString())
+        broken.getJSONArray("scenes").getJSONObject(1).put("start_state","นายเปียอยู่ในรถ")
+        val api=Fake { n,_ -> when(n) { 1 -> broken; 2 -> good; else -> review() } }
+        val accepted=engine(api).create("pair","เรื่องครอบครัว",schema) { CreativeSocial.validateShort(it,16) }
+        assertEquals(good.toString(),accepted.toString())
+        assertEquals(3,api.sent.size)
+        assertEquals(accepted.toString(),engine(api).create("pair","เรื่องครอบครัว",schema) { CreativeSocial.validateShort(it,16) }.toString())
+        assertEquals(3,api.sent.size)
     }
     @Test fun postAndSeo() {
         SocialPostContract.shareCategories.forEach { topic ->

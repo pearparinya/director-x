@@ -575,7 +575,7 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
-            text=SocialIntelligence(this@StudioActivity).status(); textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+            text=SocialIntelligence(this@StudioActivity).status().replace("HYBRID",creativeMode); textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
         })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
@@ -7325,7 +7325,7 @@ $context"""
             if(original!=null) post.put("recoveryOf",original.getString("id"))
             val id=post.getString("id")
             val folder=File(socialShortDir,id)
-            check(folder.mkdirs())
+            check(folder.mkdirs() || (post.optString("engine")==CreativeMode.API && folder.isDirectory && !File(folder,"draft.json").exists()))
             val name=masterExportName(master,false) ?: error("อ่าน MASTER ไม่ได้")
             val snapshot=File(folder,"MASTER."+name.substringAfterLast('.'))
             ReferenceSnapshot.copyVerified(master,snapshot,hash)
@@ -7539,7 +7539,7 @@ $context"""
                 0 -> {
                     val report=ShortReviewText.draft(post)
                     val quality=post.optJSONObject("quality")
-                    val qualityText=if(post.has("independentReview")) post.getJSONObject("independentReview").toString(2) else if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
+                    val qualityText=if(post.has("independentReview")) post.getJSONObject("independentReview").let { "ผู้ตรวจ "+it.optString("reviewer")+" • "+it.optString("reason")+"\nหลักฐาน: "+it.optString("evidence")+"\nข้อเสนอแนะ: "+it.optString("suggestion") } else if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
                         (if(quality.has("beforeScore")) "ก่อนปรับ "+quality.getInt("beforeScore")+"/100 • หลังปรับ " else "")+ShortRecovery.report(quality)
                     }
                     val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
@@ -10569,6 +10569,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
             var persistWorkflowDraft: () -> Unit = {}
+            var creativeConcept=""
             val castUseAi=false
             val analyzeCast=Button(this).apply {
                 text="②.1 ✨ วิเคราะห์และเสนอตัวละคร"
@@ -10592,19 +10593,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     val pinned=selectedActors.toSet()
                     val ensemble=ChannelCatalog.personalCategories.none { it.label==categories[index] || it.name==categories[index] }
                     if(ensemble && catalog.length()<StoryCastPolicy.minimum) { if(automatic) autoRunning=false; notice("คลัง MASTER ต้องมีตัวละครอย่างน้อย 2 ตัวสำหรับละคร"); return@setOnClickListener }
-                    val localResult=runCatching {
-                        val required=pinned+listOf(piaActorId).filter { chosenChannel=="นายเปีย บ้านคลองขุด" && it.isNotBlank() }
-                        AutoCast.kotlinProposal(catalog,selectedStoryTopic+" "+premise.text.toString(),required,categories[index],ensemble).also {
-                            AutoCast.validate(it,catalog)
-                            AutoCast.validateGenre(it,catalog,categories[index])
-                            AutoCast.validateStoryRoles(it,catalog,required)
-                            AutoCast.requireNarratedAppearances(it,catalog,premise.text.toString())
-                            if(chosenChannel=="นายเปีย บ้านคลองขุด") AutoCast.requirePresenter(it,piaActorId)
-                        }
-                    }
-                    if(localResult.isSuccess || !castUseAi || automatic) {
+                    fun acceptCast(proposal:JSONObject) {
                         autoRunning=false
-                        localResult.onSuccess { proposal ->
                             suggestedRoles.clear()
                             val cast=proposal.getJSONArray("cast")
                             for(i in 0 until cast.length()) cast.getJSONObject(i).let { suggestedRoles[it.getString("library_id")]=it.getString("role") }
@@ -10629,7 +10619,48 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 castSummary.text="ระบบเสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
                                 castButton.performClick()
                             }
-                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
+
+                    }
+                    if(apiCreative) {
+                        autoRunning=false
+                        val presenterId=if(chosenChannel=="นายเปีย บ้านคลองขุด") piaActorId else ""
+                        val category=categories[index]
+                        val detail=premise.text.toString()
+                        val required=pinned+listOf(presenterId).filter { it.isNotBlank() }
+                        val candidates=AutoCast.promptCatalog(AutoCast.storyCatalog(catalog,selectedStoryTopic+" "+detail,required,category))
+                        val prompt=CreativeContract.brief(category)+"\n"+selectedStoryTopic+"\n"+detail+
+                            "\nเลือก MASTER ตามรหัสจริงจาก catalog เท่านั้น คงชื่อและตัวตน เขียน story_concept และบทบาทภาษาไทยใน role ระบุ library_id และ name ของทุกคน"+
+                            AutoCast.castingBrief(category,presenterId,required)+(if(ensemble) StoryCastPolicy.direction else "")+
+                            "\nจำเป็นต้องมี $required \n"+candidates
+                        creativeTask("cast/"+CreativeMode.digest(prompt),{ director,_ ->
+                            director.create("cast",prompt,AutoCast.schema()) { answer ->
+                                AutoCast.validate(answer,catalog)
+                                AutoCast.requirePresenter(answer,presenterId)
+                                val cast=answer.getJSONArray("cast")
+                                CastingSelection.requireIncluded(cast,required)
+                                if(ensemble) StoryCastPolicy.requireCast((0 until cast.length()).map { cast.getJSONObject(it).getString("library_id") })
+                            }
+                        },{ answer ->
+                            if(castSummary.isAttachedToWindow && detail==premise.text.toString() && pinned==selectedActors.toSet()) {
+                                creativeConcept=answer.getString("story_concept")
+                                acceptCast(answer)
+                            }
+                        })
+                        return@setOnClickListener
+                    }
+                    val localResult=runCatching {
+                        val required=pinned+listOf(piaActorId).filter { chosenChannel=="นายเปีย บ้านคลองขุด" && it.isNotBlank() }
+                        AutoCast.kotlinProposal(catalog,selectedStoryTopic+" "+premise.text.toString(),required,categories[index],ensemble).also {
+                            AutoCast.validate(it,catalog)
+                            AutoCast.validateGenre(it,catalog,categories[index])
+                            AutoCast.validateStoryRoles(it,catalog,required)
+                            AutoCast.requireNarratedAppearances(it,catalog,premise.text.toString())
+                            if(chosenChannel=="นายเปีย บ้านคลองขุด") AutoCast.requirePresenter(it,piaActorId)
+                        }
+                    }
+                    if(localResult.isSuccess || !castUseAi || automatic) {
+                        autoRunning=false
+                        localResult.onSuccess { acceptCast(it) }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
@@ -11190,7 +11221,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             }
                             "STAND RULES: Use only the verified roster below. Assign each participating stand to a selected cast member and retain ownership across scenes and EPs. "+(if(standCategoryId=="pia_stand") "CHAR_182 belongs exclusively to PIEROS (cast library ID $piaActorId); no other stand belongs to PIEROS. " else "")+"Start health and energy at 100; attack costs 10 energy, guard 0, special 30. Respect weaknesses, summon/dismiss state, and carry combat consequences forward. Follow the existing requested scene count, never a fixed four-scene outline.\n"+roster
                         } else ""
-                        val storyPremise=listOf(standBrief,"สถานการณ์ตั้งต้นที่เลือก: "+selectedStoryTopic,premise.text.toString(),if(reviewedRoles.isEmpty()) "" else "บทบาทที่เลือกจากข้อเสนอ (ตรวจความสอดคล้องกับเรื่อง): "+reviewedRoles.joinToString("; "),if(reviewedProps.isEmpty()) "" else "อุปกรณ์ MASTER ที่เลือก: "+reviewedProps.joinToString("; ")+". ใช้ตามเหตุการณ์ ระบุฉาก ผู้ถือ และความต่อเนื่อง ห้ามเดาผู้ใช้ที่ยังไม่ระบุ").filter { it.isNotBlank() }.joinToString("\n")
+                        val storyPremise=listOf(if(apiCreative && !needsFacts) creativeConcept else "",standBrief,"สถานการณ์ตั้งต้นที่เลือก: "+selectedStoryTopic,premise.text.toString(),if(reviewedRoles.isEmpty()) "" else "บทบาทที่เลือกจากข้อเสนอ (ตรวจความสอดคล้องกับเรื่อง): "+reviewedRoles.joinToString("; "),if(reviewedProps.isEmpty()) "" else "อุปกรณ์ MASTER ที่เลือก: "+reviewedProps.joinToString("; ")+". ใช้ตามเหตุการณ์ ระบุฉาก ผู้ถือ และความต่อเนื่อง ห้ามเดาผู้ใช้ที่ยังไม่ระบุ").filter { it.isNotBlank() }.joinToString("\n")
                         if(presenterId.isNotBlank() && presenterOutfit.selectedItemPosition>0) require(presenterOutfitFile(presenterId,presenterOutfit.selectedItemPosition).isFile) { "กรุณาเพิ่มรูปของชุดที่เลือก หรือเลือกชุดตามเนื้อเรื่อง" }
                         require(catalog.length()>0) { "คลัง MASTER ว่าง กรุณาเพิ่มตัวละครก่อน" }
                         if(ChannelCatalog.allCategories[index].id=="younger_man_older_woman") {
