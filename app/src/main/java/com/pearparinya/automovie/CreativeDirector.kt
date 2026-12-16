@@ -150,6 +150,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         }
         val authors=mutableSetOf<String>()
         var fix=""
+        var lastFailure=JSONObject()
         for(round in 0..2) {
             val reserve=if(authors.isEmpty() || job.has("write$round")) emptySet() else
                 api.routes().map { it.provider }.filter { it !in authors }.takeLast(1).toSet()
@@ -159,7 +160,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val issue=try { validate(draft); null } catch(e:Exception) {
                 if(e is CancellationException) throw e
                 if(e !is IllegalArgumentException && e !is org.json.JSONException && e !is IllegalStateException) throw e
-                e.message.orEmpty().take(800)
+                (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(800)
             }
             val reason=if(issue!=null) "โครงสร้าง: $issue" else {
                 val review=exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
@@ -174,10 +175,18 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 }
                 report.toString()
             }
+            lastFailure=JSONObject().put("stage",stage).put("round",round).put("kind",if(issue!=null) "SCHEMA" else "STORY_QUALITY")
+                .put("reason",if(issue!=null) issue else JSONObject(reason).getString("reason"))
+                .put("dependencies",if(issue!=null) "" else JSONObject(reason).getString("dependencies"))
+                .put("evidence",if(issue!=null) "" else JSONObject(reason).getString("evidence"))
+            job.put("failure$round",lastFailure)
+            checkpoint(file,job)
             fix="\n"+(if(round==0) "วิเคราะห์ต้นเหตุแล้วซ่อมเฉพาะจุด" else "เปลี่ยนวิธีแก้ ย้อนตรวจเหตุในฉากก่อนแล้วสร้างช่วงที่พึ่งพากันใหม่")+
                 " รักษาทุกส่วนที่ถูกต้อง ตรวจรอยต่อก่อนและหลัง สถานะ บทพูด เสียง IMAGE FLOW caption SEO พร้อมกัน ส่งข้อมูลครบ\n$reason\nร่างเดิม\n$draft"
         }
-        error("ยังไม่ผ่านหลังซ่อมสองรอบ เก็บงานก่อนหน้าไว้")
+        throw CreativeRejected(lastFailure)
     }
 }
+internal class CreativeRejected(val diagnostic:JSONObject):IllegalStateException(
+    "ยังไม่ผ่านหลังซ่อมสองรอบ • "+diagnostic.optString("stage")+" • "+diagnostic.optString("kind")+" • "+diagnostic.optString("reason").take(500)+" • เก็บงานก่อนหน้าไว้")
 internal class CreativePause:IllegalStateException("API กำลังพักโควตา • บันทึกแล้ว กดทำต่อเมื่อพร้อม")
