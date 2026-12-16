@@ -11182,6 +11182,11 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
+                    if(StoryProvider.eligible(this@StudioActivity).none { it.hasKey(this@StudioActivity) }) {
+                        saveDraft()
+                        showMenuNotice("$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท",null)
+                        return@setOnClickListener
+                    }
                     if(!readyToCreate) {
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         if(restoredConfirmed && !castProposalPending && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
