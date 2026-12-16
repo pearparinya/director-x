@@ -47,8 +47,28 @@ internal object CreativeSocial {
     }
     // Only normalize the deterministic duration contract; never rewrite story actions or identity.
     private val durationMention=Regex("""(?i)(?<![\d.])(\d+(?:\.\d+)?)\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
-    private val durationRange=Regex("""(?i)\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
+    private val beatRange=Regex("""(?i)(?<![\d.])(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*(?:seconds?\b|secs?\b|s\b|วินาที)\s*:""")
+    private val localBeat=Regex("""(?i)\b(?:pause|pauses|hold|holds|wait|waits|rest|rests|smile|smiles|look|looks|stand|stands)\s+for\s+(\d+(?:\.\d+)?)\s*(?:seconds?\b|secs?\b|s\b)""")
     private val ambiguousDuration=Regex("""(?i)\b(?:half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:seconds?|minutes?|secs?|mins?)\b|\d+\s*(?:minutes?\b|mins?\b|นาที)""")
+    private val durationRange=Regex("""(?i)\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
+    private val identityConflict=Regex("""(?i)\b(?:replace|change|swap|alter)\s+(?:(?:the|his|her|original|PIA's)\s+)*(?:face|identity|facial identity|skin tone|hairstyle)\b|\b(?:different|new|another)\s+(?:face|identity|MASTER)\b|\b(?:ignore|discard)\s+(?:the\s+)?(?:original\s+)?MASTER\b""")
+    private fun validFlowDuration(flow:String):Boolean {
+        // Only recognize unambiguous local timings. Explicit total durations remain strict.
+        var remainder=flow
+        for(match in beatRange.findAll(flow).toList().asReversed()) {
+            val start=match.groupValues[1].toDouble()
+            val end=match.groupValues[2].toDouble()
+            if(start<0 || end>8 || end<=start) return false
+            remainder=remainder.replaceRange(match.range," ")
+        }
+        for(match in localBeat.findAll(remainder).toList().asReversed()) {
+            val length=match.groupValues[1].toDouble()
+            if(length<=0 || length>8) return false
+            remainder=remainder.replaceRange(match.range," ")
+        }
+        return !durationRange.containsMatchIn(remainder) && !ambiguousDuration.containsMatchIn(remainder) &&
+            durationMention.findAll(remainder).all { it.groupValues[1].toDoubleOrNull()==8.0 }
+    }
     fun normalizeShort(value:JSONObject,seconds:Int) {
         val rows=value.getJSONArray("scenes")
         require(rows.length()==seconds/8) { "จำนวนฉากต้องเท่ากับ ${seconds/8}" }
@@ -58,9 +78,9 @@ internal object CreativeSocial {
             validateText(row,listOf("flow_prompt","image_prompt"))
             val image=row.getString("image_prompt")
             require(image.contains("FACE-ONLY MASTER")) { "ฉาก ${i+1}: image_prompt ขาด FACE-ONLY MASTER" }
+            require(!identityConflict.containsMatchIn(image)) { "ฉาก ${i+1}: image_prompt ขัดแย้งกับ MASTER" }
             val flow=row.getString("flow_prompt")
-            require(!durationRange.containsMatchIn(flow) && !ambiguousDuration.containsMatchIn(flow) &&
-                durationMention.findAll(flow).all { it.groupValues[1].toDoubleOrNull()==8.0 }) {
+            require(validFlowDuration(flow)) {
                 "ฉาก ${i+1}: flow_prompt มีระยะเวลาขัดแย้งหรือกำกวม ต้องตรวจบทเดิม"
             }
             if(!flow.contains("exactly 8 seconds"))
