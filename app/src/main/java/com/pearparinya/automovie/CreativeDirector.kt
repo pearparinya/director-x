@@ -15,6 +15,22 @@ internal object CreativeMode {
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 }
 
+internal object CreativeProgress {
+    fun label(raw:String,elapsed:Long):String {
+        val parts=raw.split(" • ")
+        val step=parts.getOrNull(1).orEmpty()
+        val round=step.lastOrNull()?.digitToIntOrNull()
+        val phase=when {
+            step.startsWith("review") -> "ตรวจคุณภาพโดย AI อิสระ"
+            step.startsWith("write") && round==0 -> "สร้างร่างงาน"
+            step.startsWith("write") -> "ซ่อมร่างงาน รอบ $round/2"
+            else -> raw
+        }
+        val detail=if(round!=null && parts.size==4) "\nAPI: ${parts[2]} • ครั้ง ${parts[3]}" else ""
+        return "$phase$detail\nเวลาที่ใช้ ${elapsed} วินาที"
+    }
+}
+
 internal interface CreativeTransport {
     data class Route(val provider:String,val model:String,val slot:Int=0,val delay:Long=0)
     fun routes():List<Route>

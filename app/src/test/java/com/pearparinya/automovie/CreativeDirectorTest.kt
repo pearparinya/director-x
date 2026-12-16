@@ -31,6 +31,20 @@ class CreativeDirectorTest {
     private fun engine(fake:Fake)=CreativeDirector(dir,fake,{false},{},{ spent ->
         fake.cooldown.replaceAll { _,delay -> maxOf(0L,delay-spent) }
     })
+    @Test fun creativeProgressLabelsCoverDraftReviewRepairAndCooldown() {
+        val route="Groq / model"
+        assertEquals("สร้างร่างงาน\nAPI: $route • ครั้ง 1/3\nเวลาที่ใช้ 7 วินาที",
+            CreativeProgress.label("short-job • write0 • $route • 1/3",7))
+        assertTrue(CreativeProgress.label("short-job • review0 • $route • 1/3",9).startsWith("ตรวจคุณภาพโดย AI อิสระ"))
+        for(round in 1..2) {
+            val label=CreativeProgress.label("short-job • write$round • $route • 2/3",15)
+            assertTrue(label.contains("ซ่อมร่างงาน รอบ $round/2"))
+            assertTrue(label.contains("ครั้ง 2/3"))
+            assertFalse(label.contains("short-job"))
+        }
+        assertEquals("พักตามโควตา 30 วินาที • บันทึกแล้ว\nเวลาที่ใช้ 20 วินาที",
+            CreativeProgress.label("พักตามโควตา 30 วินาที • บันทึกแล้ว",20))
+    }
     @Test fun defaultAndSavedModes() {
         assertEquals(CreativeMode.API,CreativeMode.selected(null))
         assertFalse(CreativeMode.api(JSONObject()))

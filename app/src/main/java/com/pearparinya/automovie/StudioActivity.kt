@@ -7176,18 +7176,8 @@ $context"""
                 val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
                 val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
                     runOnUiThread { if(dialog.isShowing) {
-                        val parts=label.split(" • ")
-                        val step=parts.getOrNull(1).orEmpty()
-                        val round=step.lastOrNull()?.digitToIntOrNull()
-                        val phase=when {
-                            step.startsWith("review") -> "ตรวจคุณภาพโดย AI อิสระ"
-                            step.startsWith("write") && round==0 -> "สร้างร่างงาน"
-                            step.startsWith("write") -> "ซ่อมร่างงาน รอบ $round/2"
-                            else -> label
-                        }
                         val elapsed=(android.os.SystemClock.elapsedRealtime()-started)/1000
-                        val detail=if(round!=null && parts.size==4) "\nAPI: ${parts[2]} • ครั้ง ${parts[3]}" else ""
-                        dialog.setMessage("$phase$detail\nเวลาที่ใช้ ${elapsed} วินาที")
+                        dialog.setMessage(CreativeProgress.label(label,elapsed))
                     } }
                 })
                 val value=work(director,id)
