@@ -24,7 +24,7 @@ internal object CreativeSocial {
         val context=CreativeContract.brief(topic)+"\nนายเปีย บ้านคลองขุด (PIA) • $seconds วินาที • 9:16 • หลีกเลี่ยงเนื้อหาซ้ำ: $history"
         val outline=director.create("plan",context+"\nออกแบบเรื่องไทยให้จบใน ${seconds/8} ฉาก ระบุสี่จังหวะและผลของการกระทำ",obj(planFields)) {
             validateText(it,planFields.keys)
-            require(thai(it.getString("idea")) && thai(it.getString("ending")))
+            require(thai(it.getString("idea")) && thai(it.getString("ending"))) { "idea และ ending ต้องเป็นภาษาไทย" }
         }
         val draft=director.create("short",context+"\nแผนที่ตรวจแล้ว: "+outline+"""
             เขียนฉบับถ่ายทำครบ ${seconds/8} ฉาก ฉากละ 8 วินาที เลขเริ่ม 1 ชื่อ การกระทำและแคปชั่นพร้อมแฮชแท็กเป็นไทย
@@ -47,14 +47,19 @@ internal object CreativeSocial {
     }
     fun validateShort(value:JSONObject,seconds:Int) {
         validateText(value,listOf("title","cast","caption"))
-        require(thai(value.getString("title")) && thai(value.getString("caption")))
+        require(thai(value.getString("title")) && thai(value.getString("caption"))) { "title และ caption ต้องเป็นภาษาไทย" }
         val rows=value.getJSONArray("scenes")
+        require(rows.length()==seconds/8) { "จำนวนฉากต้องเท่ากับ ${seconds/8}" }
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i)
             validateText(row,sceneFields.keys)
-            require(thai(row.getString("action")))
+            require(row.getInt("scene")==i+1 && row.getInt("duration_seconds")==8) { "ฉาก ${i+1}: เลขฉากหรือระยะเวลาไม่ถูกต้อง" }
+            require(row.getString("image_prompt").contains("FACE-ONLY MASTER")) { "ฉาก ${i+1}: image_prompt ขาด FACE-ONLY MASTER" }
+            require(row.getString("flow_prompt").contains("exactly 8 seconds")) { "ฉาก ${i+1}: flow_prompt ขาด exactly 8 seconds" }
+            if(i>0) require(rows.getJSONObject(i-1).getString("end_state")==row.getString("start_state")) { "ฉาก ${i+1}: start_state ต้องตรง end_state ของฉากก่อนทุกตัวอักษร" }
+            require(thai(row.getString("action"))) { "ฉาก ${i+1}: action ต้องเป็นภาษาไทย" }
             val audio=row.getJSONArray("audio_timeline")
-            require(audio.length()>0)
+            require(audio.length()>0) { "ฉาก ${i+1}: audio_timeline ว่าง" }
             for(j in 0 until audio.length()) {
                 val e=audio.getJSONObject(j)
                 validateText(e,listOf("text","level"))
@@ -62,6 +67,9 @@ internal object CreativeSocial {
                 require(kind in setOf("ambient","music","effect","laughter","dialogue","narration"))
                 if(kind in listOf("dialogue","narration")) require(thai(e.getString("text")))
                 else require(!e.getBoolean("lipSync") && e.getString("speaker").isBlank())
+            }
+            try { ShortAudioDirector.validate(audio) } catch(e:IllegalArgumentException) {
+                throw IllegalArgumentException("ฉาก ${i+1}: audio_timeline ผิดช่วง 0–8 วินาที ลำดับบทพูด ระยะเวลาพูด ผู้พูด lipSync หรือเสียงเอฟเฟกต์ทับบทพูด",e)
             }
         }
         SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))
