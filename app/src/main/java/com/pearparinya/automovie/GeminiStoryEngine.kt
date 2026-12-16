@@ -486,17 +486,24 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val clockGuide = if (spec.optInt("story_clock_version") >= 1) StoryClock.instruction else ""
                 val powerEnabled = GenreCharacterNames.enabled(category,spec.optString("category_id"))
                 val weaponGuide = if (powerEnabled) "\nWEAPON EVENTS: Return weapon_events array in every scene (empty when unused). Each event has profile_id, owner_id, weapon, event (ACTIVATE, USE, DISMISS, KEEP). Use only registered human profile IDs and exact weapon names below. Never assign STAND ownership here. ACTIVATE before USE; preserve state across scenes and episodes. Registry: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } else ""
-                val prompt=base+weaponGuide+"\n"+clockGuide+relationshipContext+returningContext+recoveryHint+wardrobeContext+"\n"+historyContext+"\nConfirmed story aliases (same actor only; keep exact Thai names and MASTER): "+confirmedNames.toString()+(if(compact) "\nBe concise: image_prompt and flow_prompt each <=80 English words; keep identity, outfits, action and speech complete." else "")+"\nFull story outline:\n$storyOutline\nWrite exactly scenes $start to $end for EP ${i+1}; each duration_seconds=8, scene numbers absolute within episode. This episode: ${if(compact) JSONObject(planned.toString()).apply { listOf("synopsis","cover_incident","ending").forEach { put(it,optString(it).take(250)) } } else planned}. Include continuity_group, story_day, story_time, activity, wardrobe_event. Set speaker/dialogue/narration to empty strings when unused. Characters use canonical Thai names and matching *_MASTER.png. Use screen_position and full visual_description. Copy character_age exactly from the registered cast. Age 0 is a valid explicitly assigned infant age; legacy records without an assigned age may also have 0 as unknown. Do not invent an age. characters contains only visible people. mentioned_characters lists canonical names discussed but absent; offscreen_characters lists canonical names outside the frame. Only the assigned speaker of each turn can speak at that moment; off-screen speech keeps all visible mouths closed. Never place physical on-screen actions on absent people. Write flow_action in concise English except for each visible character's exact canonical Thai name as listed in characters; do not invent Romanized aliases. Identify each action by that name. In flow_prompt identify each assigned speaker and exact Thai line in order, or closed mouths for silent/narrated scenes."
+                val shotContract=if(creative==null) "" else
+                    "\nWrite action in natural Thai. Supply framing as English IMAGE start-frame composition, lighting, eyelines and initial pose only. Supply flow_action as the English FLOW performance sequence with timing inside eight seconds. Preserve exact Thai speaker names. Use the dedicated speech fields for dialogue.\n"
+                val prompt=base+shotContract+weaponGuide+"\n"+clockGuide+relationshipContext+returningContext+recoveryHint+wardrobeContext+"\n"+historyContext+"\nConfirmed story aliases (same actor only; keep exact Thai names and MASTER): "+confirmedNames.toString()+(if(compact) "\nBe concise: image_prompt and flow_prompt each <=80 English words; keep identity, outfits, action and speech complete." else "")+"\nFull story outline:\n$storyOutline\nWrite exactly scenes $start to $end for EP ${i+1}; each duration_seconds=8, scene numbers absolute within episode. This episode: ${if(compact) JSONObject(planned.toString()).apply { listOf("synopsis","cover_incident","ending").forEach { put(it,optString(it).take(250)) } } else planned}. Include continuity_group, story_day, story_time, activity, wardrobe_event. Set speaker/dialogue/narration to empty strings when unused. Characters use canonical Thai names and matching *_MASTER.png. Use screen_position and full visual_description. Copy character_age exactly from the registered cast. Age 0 is a valid explicitly assigned infant age; legacy records without an assigned age may also have 0 as unknown. Do not invent an age. characters contains only visible people. mentioned_characters lists canonical names discussed but absent; offscreen_characters lists canonical names outside the frame. Only the assigned speaker of each turn can speak at that moment; off-screen speech keeps all visible mouths closed. Never place physical on-screen actions on absent people. Write flow_action in concise English except for each visible character's exact canonical Thai name as listed in characters; do not invent Romanized aliases. Identify each action by that name. In flow_prompt identify each assigned speaker and exact Thai line in order, or closed mouths for silent/narrated scenes."
                 val priorDialogue=linkedMapOf<String,String>()
                 if(creative==null) for(e in 0 until output.length()) checkDialogue(output.getJSONObject(e).getJSONArray("scenes"),e+1,priorDialogue)
                 if(creative==null) checkDialogue(scenes,i+1,priorDialogue)
-                val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled),
+                val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled, creative!=null),
                     localAuthor?.let { author -> { author.batch(i+1,start,size) } }) {
                     val nameRows=it.optJSONArray("scenes")
                         ?: throw IllegalArgumentException("EP ${i+1} ซีน $start: ข้อมูลซีนไม่ครบ กรุณาสร้างซีนใหม่")
                     for(n in 0 until nameRows.length()) {
                         val row=nameRows.optJSONObject(n)
                             ?: throw IllegalArgumentException("EP ${i+1} ซีน ${start+n}: รูปแบบซีนไม่ถูกต้อง")
+                        if(creative!=null) {
+                            for(field in listOf("flow_action","framing")) require(row.opt(field) is String && row.getString(field).isNotBlank()) {
+                                "EP ${i+1} ซีน ${start+n}: ขาด $field"
+                            }
+                        }
                         require(row.optJSONArray("characters")!=null) {
                             "EP ${i+1} ซีน ${row.optInt("scene",start+n)}: ขาดรายการ characters กรุณาเติมตัวละครที่ปรากฏตามทะเบียนเรื่อง โดยรักษาเหตุการณ์เดิม"
                         }
@@ -629,7 +636,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             story.put("cast_size_recommendation",StoryCastPolicy.sizingGuide(output.length()*sceneCount))
             story.put("visible_cast_count",completedMasters.size)
         }
-        val qualityReport = IntelligenceQualityBrain.story(story, count, sceneCount)
+        val qualityReport = IntelligenceQualityBrain.story(story, if(creative!=null) plannedCount else count, sceneCount)
         val structuralIssues = qualityReport.blockers
         require(structuralIssues.isEmpty()) { "บทไม่ผ่านตรวจโครงสร้าง: " + structuralIssues.take(6).joinToString("; ") }
         story.put("quality_review_warnings", JSONArray(qualityReport.warnings))
@@ -743,11 +750,15 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             if(short) fields["social_caption"]=string()
             return obj(fields)
         }
-        fun batchSchema(clockEnabled: Boolean = false, powerEnabled: Boolean = false): JSONObject {
+        fun batchSchema(clockEnabled: Boolean = false, powerEnabled: Boolean = false, reviewed:Boolean=false): JSONObject {
             val person=obj(linkedMapOf("name" to string(),"master" to string(),"outfit" to string(),"visual_description" to string(),"screen_position" to string(),"character_age" to integer(),"performance" to obj(PerformanceDirection.fields.associateWith { string() })))
             val fields=linkedMapOf("mentioned_characters" to array(string()),"offscreen_characters" to array(string()),"scene" to integer(),"duration_seconds" to integer(),"characters" to array(person),"sound_design" to obj(linkedMapOf("ambience" to string(),"sfx" to string(),"music" to string())))
             fields["dialogue_turns"]=array(obj(linkedMapOf("speaker" to string(),"text" to string())))
             listOf("story_day","story_time","activity","wardrobe_event","continuity_group","location","start_state","end_state","action","speaker","dialogue","narration","image_prompt","flow_prompt").forEach { fields[it]=string() }
+            if(reviewed) {
+                fields["flow_action"]=string()
+                fields["framing"]=string()
+            }
             if (clockEnabled) fields["time_transition"] = string()
             if (powerEnabled) fields["weapon_events"] = array(obj(linkedMapOf("profile_id" to string(),"owner_id" to string(),"weapon" to string(),"event" to string())))
             return obj(linkedMapOf("scenes" to array(obj(fields))))

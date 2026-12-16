@@ -263,7 +263,12 @@ class GeminiStoryTest {
                     if(fields.has("storyBible")) return JSONObject().put("storyBible","เมย์ต้องตามหาผู้ส่งซอง")
                     assertTrue(prompt.contains("เมย์ต้องตามหาผู้ส่งซอง"))
                     assertTrue(prompt.contains("เมย์อ่านจดหมายในห้องนั่งเล่น"))
-                    return batch(prompt)
+                    val shot=fields.getJSONObject("scenes").getJSONObject("items").getJSONObject("properties")
+                    assertTrue(shot.has("flow_action") && shot.has("framing"))
+                    return batch(prompt).apply {
+                        val rows=getJSONArray("scenes")
+                        for(i in 0 until rows.length()) rows.getJSONObject(i).put("framing","Medium shot of May holding the envelope at the table")
+                    }
                 }
             }
             fun runStory()=GeminiStoryEngine(folder,{ _,_ -> error("legacy author reached") }).apply {

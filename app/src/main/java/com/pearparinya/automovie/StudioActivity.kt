@@ -9435,6 +9435,8 @@ $context"""
         }
     }
     private fun postDetails(story: JSONObject): AlertDialog {
+        // The mode belongs to the project. A legacy project keeps its saved drafts and editor.
+        val useCreativeSeo=CreativeMode.api(story)
         val episodes=story.optJSONArray("episodes")
         val count=episodes?.length() ?: 0
         val projectKey=project.absolutePath
@@ -9499,8 +9501,8 @@ $context"""
             val selected=if(field in listOf(SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) SocialPostText.Field.TITLE else field
             platformButtons.forEach { (f,button) -> button.alpha=1f; button.isSelected=f==selected; paint(button,f==selected) }
             youtubeRow.visibility=if(field in listOf(SocialPostText.Field.TITLE,SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) android.view.View.VISIBLE else android.view.View.GONE
-            edit.hint=if(apiCreative) "กดสร้างข้อความใหม่ด้วย AI" else ""
-            edit.setText(store.getString(key(),null) ?: if(apiCreative) "" else SocialPostText.platform(story,index,field))
+            edit.hint=if(useCreativeSeo) "กดสร้างข้อความใหม่ด้วย AI" else ""
+            edit.setText(store.getString(key(),null) ?: if(useCreativeSeo) "" else SocialPostText.platform(story,index,field))
             prev.isEnabled=index>0
             paint(prev)
             next.isEnabled=index>=0 && index<count-1
@@ -9528,7 +9530,7 @@ $context"""
         }
         val regenerateButton=action(panel,"🔄 สร้างข้อความใหม่",blue) {
             fun regenerate() {
-                if(apiCreative) {
+                if(useCreativeSeo) {
                     val context=CreativeSocial.seoContext(story,index)
                     val selectedField=field
                     val selectedKey=key()
@@ -10451,7 +10453,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.minHeight=dp(52)
             }
             stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • HYBRID เขียนบทและตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • $creativeMode เขียนบทและตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
@@ -11070,7 +11072,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             }
             val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
-            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nHYBRID เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
+            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\n$creativeMode เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
             stepHeader("3","สร้างบท • "+creativeMode,Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -11087,7 +11089,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 content.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท HYBRID")
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท $creativeMode")
                 .setView(content).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             val nativeActions = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as android.view.ViewGroup
@@ -11243,7 +11245,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
                         val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        require(storyProviders.isNotEmpty()) { "HYBRID ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
+                        require(storyProviders.isNotEmpty()) { "$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->

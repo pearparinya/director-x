@@ -171,4 +171,30 @@ class CreativeDirectorTest {
         }
         assertEquals(ChannelCatalog.allCategories.size*32,api.sent.size)
     }
+    @Test fun syntheticPhoneConsequencesRequireEvidenceAndIndependentRecheck() {
+        val cases=listOf(
+            Triple("กล้วย","นายเปียเก็บกล้วยที่หล่นไว้ขาย","กล้วยช้ำจนขายไม่ได้ นายเปียจึงบดทำขนม"),
+            Triple("มะม่วง","หมาคาบมะม่วงจากตะกร้าไป","หมาปล่อยมะม่วงตกพื้น นายเปียเก็บคืนใส่ตะกร้า"),
+            Triple("ตะเกียง","ไฟดับ นายเปียหาทางอ่านจดหมาย","นายเปียจุดตะเกียง แสงส่องให้เห็นลายมือพ่อ"),
+            Triple("ไหใบงาม","นายเปียรองน้ำฝนด้วยไห","น้ำไหลผ่านรอยร้าวจนไหว่างเปล่า"),
+            Triple("ถังน้ำ","นายเปียจะตักน้ำให้แม่","นายเปียดึงถังขึ้นจากบ่อ น้ำเต็มถัง"),
+            Triple("ชามข้าว","นายเปียตักข้าวใส่ชามให้แมว","แมวปัดชามคว่ำ ข้าวกระจายเต็มชานบ้าน")
+        )
+        for((topic,start,end) in cases) {
+            val vague="นายเปียหันไปยิ้ม"
+            val api=Fake { n,prompt -> when(n) {
+                1 -> JSONObject().put("text",vague)
+                2 -> review(true,vague).put("reason","ยังไม่ปรากฏผลจาก $start")
+                3 -> {
+                    assertTrue(prompt.contains(start) && prompt.contains(vague))
+                    JSONObject().put("text",end)
+                }
+                else -> review(false,end).put("reason","ผลของเหตุการณ์ $start คือ $end")
+            } }
+            val approved=engine(api).create("phone_repair",CreativeContract.brief(topic)+start,schema) {}
+            assertEquals(end,approved.getString("text"))
+            assertEquals(4,api.sent.size)
+            assertNotEquals(api.sent[2],api.sent[3])
+        }
+    }
 }
