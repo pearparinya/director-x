@@ -48,7 +48,7 @@ internal object CreativeSocial {
     // Only normalize the deterministic duration contract; never rewrite story actions or identity.
     private val durationMention=Regex("""(?i)(?<![\d.])(\d+(?:\.\d+)?)\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
     private val durationRange=Regex("""(?i)\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
-    private val ambiguousDuration=Regex("""(?i)\b(?:half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+seconds?\b|\d+\s*(?:minutes?\b|mins?\b|นาที)""")
+    private val ambiguousDuration=Regex("""(?i)\b(?:half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:seconds?|minutes?|secs?|mins?)\b|\d+\s*(?:minutes?\b|mins?\b|นาที)""")
     fun normalizeShort(value:JSONObject,seconds:Int) {
         val rows=value.getJSONArray("scenes")
         require(rows.length()==seconds/8) { "จำนวนฉากต้องเท่ากับ ${seconds/8}" }
