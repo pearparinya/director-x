@@ -7159,11 +7159,11 @@ $context"""
         val stopped=java.util.concurrent.atomic.AtomicBoolean()
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
         fun pause() { stopped.set(true); active.get()?.cancel() }
-        val dialog=AlertDialog.Builder(this).setTitle(CreativeMode.API)
+        val dialog=AlertDialog.Builder(this).setTitle("AI API ONLY • กำลังสร้างงาน")
             .setMessage("กำลังตรวจ API และงานที่บันทึกไว้")
-            .setNegativeButton("พักงาน") { _,_-> pause() }.create()
+            .setNegativeButton("พักงาน") { _,_-> pause() }.showDirector()
         dialog.setOnCancelListener { pause() }
-        dialog.show()
+        val started=android.os.SystemClock.elapsedRealtime()
         val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
         Thread {
             val result=runCatching {
@@ -7175,7 +7175,20 @@ $context"""
                     }
                 val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
                 val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
-                    runOnUiThread { if(dialog.isShowing) dialog.setMessage(label) }
+                    runOnUiThread { if(dialog.isShowing) {
+                        val parts=label.split(" • ")
+                        val step=parts.getOrNull(1).orEmpty()
+                        val round=step.lastOrNull()?.digitToIntOrNull()
+                        val phase=when {
+                            step.startsWith("review") -> "ตรวจคุณภาพโดย AI อิสระ"
+                            step.startsWith("write") && round==0 -> "สร้างร่างงาน"
+                            step.startsWith("write") -> "ซ่อมร่างงาน รอบ $round/2"
+                            else -> label
+                        }
+                        val elapsed=(android.os.SystemClock.elapsedRealtime()-started)/1000
+                        val detail=if(round!=null && parts.size==4) "\nAPI: ${parts[2]} • ครั้ง ${parts[3]}" else ""
+                        dialog.setMessage("$phase$detail\nเวลาที่ใช้ ${elapsed} วินาที")
+                    } }
                 })
                 val value=work(director,id)
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
@@ -7190,6 +7203,7 @@ $context"""
                     pointer.delete()
                 }.onFailure { problem ->
                     val message=when(problem) {
+                        is CreativeRejected -> problem.message.orEmpty()
                         is CreativePause -> "รอครบเวลาพักแล้วเลือกงานเดิมเพื่อทำต่อ"
                         is StoryHttpFailure -> "HTTP "+problem.status
                         is IllegalArgumentException, is IllegalStateException -> problem.message.orEmpty().take(180)
@@ -7198,7 +7212,7 @@ $context"""
                     AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\nเลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                         .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
                         .setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
-                        .setNegativeButton("ปิด",null).show()
+                        .setNegativeButton("ปิด",null).showDirector()
                 }
             }
         }.start()
