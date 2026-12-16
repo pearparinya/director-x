@@ -28,6 +28,54 @@ internal class SocialIntelligence(private val context:Context,
         if(p==StoryProvider.GEMINI) configuredSlots().map { i -> Route(p,i+1,GeminiSettings(context,p,i).model()) }
         else if(p.hasKey(context)) listOf(Route(p,0,p.model(context))) else emptyList()
     }
+    fun creativeTransport(stopped:()->Boolean,active:(StoryTextClient?)->Unit):CreativeTransport = object:CreativeTransport {
+        private fun available()=this@SocialIntelligence.routes().filter {
+            it.provider!=StoryProvider.OPENROUTER || it.model.endsWith(":free") || it.model=="openrouter/free"
+        }
+        private fun remaining(r:SocialIntelligence.Route):Long {
+            val now=System.currentTimeMillis()
+            return maxOf(0L,prefs.getLong("cooldown_"+r.provider.id+"_"+r.slot,0)-now,
+                prefs.getLong("short_circuit_"+r.provider.id,0)-now,
+                if(r.slot>0) GeminiPacing.keyCooldownMillis(key(r)) else 0L)
+        }
+        override fun routes():List<CreativeTransport.Route> {
+            val all=available()
+            val cursor=prefs.getInt("creative_cursor",0)
+            return all.groupBy { it.provider }.values.map { group ->
+                val r=group[cursor%group.size]
+                CreativeTransport.Route(r.provider.id,r.model,r.slot,group.maxOf { remaining(it) })
+            }.let { if(it.isEmpty()) it else it.drop(cursor%it.size)+it.take(cursor%it.size) }
+        }
+        override fun pause(provider:String,millis:Long) {
+            val now=System.currentTimeMillis()
+            val until=now+minOf(millis,Long.MAX_VALUE-now)
+            val editor=prefs.edit()
+            for(slot in 0..5) {
+                val name="cooldown_"+provider+"_"+slot
+                editor.putLong(name,maxOf(until,prefs.getLong(name,0)))
+            }
+            check(editor.commit())
+        }
+        override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject {
+            val all=available()
+            val r=all.first { it.provider.id==route.provider && it.model==route.model && it.slot==route.slot }
+            if(all.any { it.provider==r.provider && remaining(it)>0 }) throw CreativePause()
+            val secret=key(r)
+            require(secret.isNotBlank())
+            val client=debugClientFactory?.invoke(r,secret,stopped) ?: StoryClientFactory.create(r.provider,secret,r.model,stopped,
+                automaticRetry=false,context=if(r.slot>0) null else context)
+            active(client)
+            prefs.edit().putInt("creative_cursor",(prefs.getInt("creative_cursor",0)+1)%1000000).apply()
+            try {
+                if(stopped()) throw CancellationException()
+                val value=client.generate(prompt,schema)
+                val raw=value.toString()
+                require(all.none { candidate -> key(candidate).let { it.isNotBlank() && raw.contains(it) } }) { "ข้อมูลตอบกลับไม่ปลอดภัย" }
+                return value
+            } finally { active(null) }
+        }
+    }
+
     fun modelChoice(role:String)=prefs.getString("model_"+role,"").orEmpty()
     fun chooseModel(role:String,model:String) { require(role in listOf("writer","reviewer")); require(model.isBlank() || routes().any { it.model==model }); prefs.edit().putString("model_"+role,model).apply() }
     fun status():String = "HYBRID • Multi-AI\nGemini: ตั้งค่าแล้ว "+configuredSlots().size+"/5 (ยังไม่ยืนยันโควตา)\nผู้สร้าง: "+selection("writer")+" • ผู้ตรวจ: "+selection("reviewer")

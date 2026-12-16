@@ -15,7 +15,7 @@ run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" 
 run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
 adb shell am force-stop "$package"
 adb install -r "$RUNNER_TEMP/candidate.apk"
-run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1364 -e phase verify
+run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1365 -e phase verify
 output="$(adb shell am instrument -w -e fixture "$fixture" -e phase upgrade741 -e class "$package.Hybrid741UpgradeTest" "$runner")"
 echo "$output"
 grep -Fq 'OK (10 tests)' <<< "$output"
@@ -24,14 +24,16 @@ run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
 adb shell am force-stop "$package"
 run_test -e class "$package.ShortRecoveryDeviceTest" -e phase verify
 
-# Verify replacement of both signed 7.48 candidates already used on devices.
-for baseline in first1364 second1364; do
+# Verify replacement of all three signed 7.48 candidates already used on devices.
+for baseline in first1364 second1364 third1364; do
+    # Start each isolated emulator fixture at its own older build.
+    adb uninstall "$package"
     adb install -r "$RUNNER_TEMP/$baseline/candidate.apk"
     fixture="$(cat /proc/sys/kernel/random/uuid)"
     run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1364 -e phase seed
     run_test -e class "$package.ShortRecoveryDeviceTest" -e phase seed
     adb shell am force-stop "$package"
     adb install -r "$RUNNER_TEMP/candidate.apk"
-    run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1364 -e phase verify
+    run_test -e class "$package.NavigationUpgradeTest#retainsProjectAndMasterBytes" -e build 1365 -e phase verify
     run_test -e class "$package.ShortRecoveryDeviceTest" -e phase verify
 done

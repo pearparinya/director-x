@@ -152,8 +152,8 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           script: bash scripts/verify_navigation_upgrade.sh
-      - name: Verify pinned 7.47 candidate baseline for 1364
-        if: env.CANDIDATE_BUILD == '1364'
+      - name: Verify pinned 7.47 candidate baseline for 1365
+        if: env.CANDIDATE_BUILD == '1365'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -184,8 +184,16 @@ jobs:
           echo "95292184f3b213b6f3281f94bcbe6feb1850537b319e417e677c9fdc4378825a  candidate.apk" | sha256sum --check
           "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > second.cert
           diff second.cert "$RUNNER_TEMP/candidate.apk.cert"
-      - name: Verify 1363 to 1364 and recovery checkpoints
-        if: env.CANDIDATE_BUILD == '1364'
+          mkdir "$RUNNER_TEMP/third1364"
+          cd "$RUNNER_TEMP/third1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16943777343/zip" > baseline.zip
+          echo "54d4d3ce22e1b90b5ce32810f19ac8990c274706c8c4c37c8e491f7cef7a4d13  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "6c4a6ee767c0fd3d2da63ee66299bc8b4c4999925da751a2792e9df6e24c2348  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > third.cert
+          diff third.cert "$RUNNER_TEMP/candidate.apk.cert"
+      - name: Verify 1363 and 1364 to 1365 and recovery checkpoints
+        if: env.CANDIDATE_BUILD == '1365'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}

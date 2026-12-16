@@ -65,6 +65,7 @@ internal object SocialPostContract {
     )
     fun engineLabel(post:JSONObject):String = when(post.optString("engine")) {
         "Kotlin" -> "งานเดิม • ไม่ใช้ API"
+        CreativeMode.API -> CreativeMode.API
         "AI" -> "สร้างด้วย AI"
         "Hybrid" -> "สร้างด้วย HYBRID"
         else -> "โหมดที่สร้าง: ไม่ทราบ (ประวัติเดิม)"

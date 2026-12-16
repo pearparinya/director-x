@@ -1,0 +1,107 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import org.json.JSONArray
+import com.pearparinya.automovie.CreativeContract.array
+import com.pearparinya.automovie.CreativeContract.obj
+import com.pearparinya.automovie.CreativeContract.type
+
+internal object CreativeSocial {
+    private fun thai(text:String)=text.any { it in 'ก'..'๛' }
+    private fun fields(vararg keys:String)=keys.associateWith { type() }
+    private fun validateText(value:JSONObject,keys:Collection<String>) {
+        keys.forEach { require(value.opt(it) is String && value.getString(it).isNotBlank()) { "ขาด $it" } }
+    }
+    private val event= obj(fields("type","speaker","text","level")+mapOf(
+        "start" to type("number"),"end" to type("number"),"lipSync" to type("boolean")))
+    private val sceneFields=fields("action","start_state","end_state","image_prompt","flow_prompt","prop_state")
+    private val scene=obj(sceneFields+mapOf("scene" to type("integer"),"duration_seconds" to type("integer"),
+        "audio_timeline" to array(event)))
+    private val sketch=obj(fields("title","cast","caption")+mapOf("scenes" to array(scene)))
+    private val planFields=fields("idea","characters","goal","obstacle","events","ending")
+    fun short(director:CreativeDirector,topic:String,seconds:Int,history:String,id:String):JSONObject {
+        require(seconds in SocialShortVideo.durations)
+        val context=CreativeContract.brief(topic)+"\nนายเปีย บ้านคลองขุด (PIA) • $seconds วินาที • 9:16 • หลีกเลี่ยงเนื้อหาซ้ำ: $history"
+        val outline=director.create("plan",context+"\nออกแบบเรื่องไทยให้จบใน ${seconds/8} ฉาก ระบุสี่จังหวะและผลของการกระทำ",obj(planFields)) {
+            validateText(it,planFields.keys)
+            require(thai(it.getString("idea")) && thai(it.getString("ending")))
+        }
+        val draft=director.create("short",context+"\nแผนที่ตรวจแล้ว: "+outline+"""
+            เขียนฉบับถ่ายทำครบ ${seconds/8} ฉาก ฉากละ 8 วินาที เลขเริ่ม 1 ชื่อ การกระทำและแคปชั่นพร้อมแฮชแท็กเป็นไทย
+            คัดลอก end_state เป็น start_state ถัดไปทุกตัวอักษร ระบุสถานะอุปกรณ์ทุกชิ้นก่อนและหลัง
+            image_prompt ใช้ FACE-ONLY MASTER ต้นฉบับ PIA เท่านั้น 9:16 ภาพเริ่ม ไม่มีข้อความ
+            flow_prompt ต้องมี exactly 8 seconds และลำดับการแสดง ไม่ใส่บทพูดซ้ำ
+            audio_timeline ใช้ type ambient/music/effect/laughter/dialogue/narration ช่วง 0 ถึง 8 วินาที
+            ระบุ level และ text ทุกเสียง speaker ใช้ PIA หรือ SUPPORT สำหรับ dialogue (lipSync=true) หรือ NARRATOR สำหรับ narration นอกนั้น speaker ว่าง lipSync=false
+            บทพูดไทยไม่เกิน 10 อักษรต่อวินาที เว้นช่วงให้พูดจบ ไม่ทับเอฟเฟกต์
+        """.trimIndent(),sketch) { validateShort(it,seconds) }
+        val scenes=draft.getJSONArray("scenes")
+        for(i in 0 until scenes.length()) {
+            val row=scenes.getJSONObject(i)
+            row.put("image_prompt",row.getString("image_prompt")+"\n9:16. START STATE only. FACE-ONLY MASTER: PIA only, preserve original identity, hair and skin tone. No text.")
+            row.put("flow_prompt",row.getString("flow_prompt")+"\nAudio timeline: "+ShortAudioDirector.prompt(row.getJSONArray("audio_timeline")))
+        }
+        return SocialShortVideo.validate(draft.put("id",id).put("topic",topic).put("seconds",seconds)
+            .put("categoryId",ShortStoryIdeas.categoryId(topic)).put("aspect_ratio","9:16").put("engine",CreativeMode.API)
+            .put("createdAt",System.currentTimeMillis()).put("storyBible",outline).put("independentReview",director.lastReview))
+    }
+    fun validateShort(value:JSONObject,seconds:Int) {
+        validateText(value,listOf("title","cast","caption"))
+        require(thai(value.getString("title")) && thai(value.getString("caption")))
+        val rows=value.getJSONArray("scenes")
+        for(i in 0 until rows.length()) {
+            val row=rows.getJSONObject(i)
+            validateText(row,sceneFields.keys)
+            require(thai(row.getString("action")))
+            val audio=row.getJSONArray("audio_timeline")
+            require(audio.length()>0)
+            for(j in 0 until audio.length()) {
+                val e=audio.getJSONObject(j)
+                validateText(e,listOf("text","level"))
+                val kind=e.getString("type")
+                require(kind in setOf("ambient","music","effect","laughter","dialogue","narration"))
+                if(kind in listOf("dialogue","narration")) require(thai(e.getString("text")))
+                else require(!e.getBoolean("lipSync") && e.getString("speaker").isBlank())
+            }
+        }
+        SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))
+    }
+    fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String):JSONObject {
+        val keys=SocialPostContract.fields+"image_prompt"
+        val prompt=CreativeContract.brief(topic)+"\nเขียนโพสต์ไทย นายเปีย บ้านคลองขุด "+
+            SocialPostContract.dimensions(size)+" คำคมและ caption 5–320 อักษร แฮชแท็กแยกต่างหาก "+
+            "ปรับ facebook tiktok youtube instagram ให้เหมาะกับแพลตฟอร์ม สร้าง image_prompt ภาษาอังกฤษใส่ quote ไทยทุกตัวอักษร ใช้ MASTER นายเปีย ประวัติ: "+history
+        val data=director.create("post",prompt,obj(keys.associateWith { type() })) {
+            validateText(it,keys)
+            require(thai(it.getString("quote")) && thai(it.getString("caption")) && it.getString("caption").length in 5..320)
+            require(it.getString("image_prompt").contains(it.getString("quote")))
+            SocialPostContract.validate(it,emptyList())
+        }
+        return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)
+            .put("savedCaption",data.getString("caption")+"\n"+data.getString("hashtags")).put("independentReview",director.lastReview)
+    }
+    fun seoContext(story:JSONObject,index:Int):String {
+        val episodes=story.getJSONArray("episodes")
+        val summaries=JSONArray()
+        for(i in 0 until episodes.length()) {
+            if(index>=0 && index!=i) continue
+            val ep=episodes.getJSONObject(i)
+            val scenes=ep.optJSONArray("scenes") ?: JSONArray()
+            summaries.put(JSONObject().put("episode",i+1).put("title",ep.optString("title"))
+                .put("synopsis",ep.optString("synopsis")).put("actions",JSONArray().apply {
+                    val step=if(index>=0) 1 else maxOf(1,scenes.length()/4)
+                    for(j in 0 until scenes.length() step step) put(scenes.getJSONObject(j).optString("action").take(140))
+                }))
+        }
+        return CreativeContract.brief(story.optString("category"))+"\n"+story.optString("title")+" / "+story.optString("channel")+
+            "\n"+story.optString("creative_bible")+"\n"+summaries
+    }
+    fun seo(director:CreativeDirector,context:String,field:SocialPostText.Field,old:String):String {
+        val result=director.create("seo",context+"\nสร้าง ${field.label} ภาษาไทย ไม่เกิน ${field.limit} อักษร ตรงเรื่อง ไม่เฉลยตอนจบ ไม่อ้างยอดวิว ใช้สำนวนใหม่จาก: "+old,
+            CreativeContract.strings("text")) {
+                val text=it.getString("text")
+                require(text.length in 1..field.limit && thai(text) && text!=old)
+            }
+        return result.getString("text")
+    }
+}

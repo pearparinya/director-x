@@ -10,10 +10,23 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     private val cancelled: () -> Boolean = { false }, private val progress: (Int,String) -> Unit = { _,_ -> }) {
     var onSceneStart: (Int,Int) -> Unit = { _,_ -> }
     var onCompactRules: (String,String) -> Unit = { _,_ -> }
+    var creative:CreativeDirector?=null
+    private var memory=""
+    private var bible=""
     private var lastPercent=0
     private fun check() { if(cancelled()) throw CancellationException() }
     private fun cached(name: String,prompt: String,schema: JSONObject,local: (() -> JSONObject)? = null,validate: (JSONObject) -> Unit): JSONObject {
         check(); val file=File(folder,name)
+        creative?.let { director ->
+            require(local==null)
+            val context=bible+"\nความจำจากช่วงก่อนหน้า: "+memory+"\n"+prompt
+            val value=director.create(name,context,schema,validate)
+            memory=director.lastReview.getString("memory").take(1800)
+            check()
+            if(!file.isFile || GeminiStoryFiles.read(file).toString()!=value.toString())
+                GeminiStoryFiles.write(file,value)
+            return value
+        }
         if(file.exists()) return GeminiStoryFiles.read(file).also(validate)
         val pending=File(folder,name+".pending.json")
         var value=if(pending.isFile) GeminiStoryFiles.read(pending) else local?.invoke() ?: generate(prompt,schema)
@@ -145,6 +158,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     fun run(spec: JSONObject): JSONObject {
         ChannelCatalog.updateLegacyChannel(spec)
         val category=spec.getString("category"); val channel=spec.getString("channel"); val count=spec.optInt("episodes")
+        require(CreativeMode.api(spec)==(creative!=null))
+        if(creative!=null) {
+            require(!spec.optBoolean("kotlin_story") && spec.has("confirmed_kotlin_cast"))
+            bible=CreativeContract.brief(category)
+        }
         val sceneCount=ClipPlan.count(spec)
         check()
         // Freeze the structural production contract locally before any provider call.
@@ -351,7 +369,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 "โครงเรื่องซ้ำ: เปลี่ยนเป้าหมาย อุปสรรค เหตุการณ์เปิดและบทสรุป โดยรักษาหัวข้อและตัวละครเดิม"
             }
         }
-        if(localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
+        if(creative==null && localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
             try {
             val firstSize=if(combinedFile.isFile) GeminiStoryFiles.read(combinedFile).getJSONArray("scenes").length() else minOf(batchSize,sceneCount)
@@ -392,11 +410,18 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         }
         val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short"),localAuthor?.let { it::outline }) {
             validateOutline(it,plannedCount)
-            StoryTitleGuard.cleanMetadata(it,channel)
+            if(creative==null) StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)
-            rejectRepeatedOutline(it)
+            if(creative==null) rejectRepeatedOutline(it)
         }
         // Continue from the validated outline automatically, including legacy jobs awaiting approval.
+        creative?.let {
+            val plan=it.create("bible",bible+"\n"+creativeContext+"\n"+outline+
+                "\nขยายเป็นคู่มือเรื่องภาษาไทย ระบุบุคลิก น้ำเสียง ความสัมพันธ์ เป้าหมาย อุปสรรค เส้นเวลา สถานที่ ชุด ของประกอบ ปมค้าง แผนบทจบและอารมณ์แต่ละ EP ไม่เกิน 2400 ตัวอักษร",
+                CreativeContract.strings("storyBible")) { row -> require(row.getString("storyBible").any { c -> c in 'ก'..'๛' }) }
+            bible+="\n"+plan.getString("storyBible")
+            memory=it.lastReview.getString("memory").take(1800)
+        }
         val eps=outline.getJSONArray("episodes"); val output=JSONArray(); var completed=0
         val recoveryFile=File(folder,"batch_recovery.json")
         var smallerBatches=recoveryFile.isFile && runCatching { GeminiStoryFiles.read(recoveryFile).optBoolean("single_scene") }.getOrDefault(false)
@@ -463,8 +488,8 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val weaponGuide = if (powerEnabled) "\nWEAPON EVENTS: Return weapon_events array in every scene (empty when unused). Each event has profile_id, owner_id, weapon, event (ACTIVATE, USE, DISMISS, KEEP). Use only registered human profile IDs and exact weapon names below. Never assign STAND ownership here. ACTIVATE before USE; preserve state across scenes and episodes. Registry: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } else ""
                 val prompt=base+weaponGuide+"\n"+clockGuide+relationshipContext+returningContext+recoveryHint+wardrobeContext+"\n"+historyContext+"\nConfirmed story aliases (same actor only; keep exact Thai names and MASTER): "+confirmedNames.toString()+(if(compact) "\nBe concise: image_prompt and flow_prompt each <=80 English words; keep identity, outfits, action and speech complete." else "")+"\nFull story outline:\n$storyOutline\nWrite exactly scenes $start to $end for EP ${i+1}; each duration_seconds=8, scene numbers absolute within episode. This episode: ${if(compact) JSONObject(planned.toString()).apply { listOf("synopsis","cover_incident","ending").forEach { put(it,optString(it).take(250)) } } else planned}. Include continuity_group, story_day, story_time, activity, wardrobe_event. Set speaker/dialogue/narration to empty strings when unused. Characters use canonical Thai names and matching *_MASTER.png. Use screen_position and full visual_description. Copy character_age exactly from the registered cast. Age 0 is a valid explicitly assigned infant age; legacy records without an assigned age may also have 0 as unknown. Do not invent an age. characters contains only visible people. mentioned_characters lists canonical names discussed but absent; offscreen_characters lists canonical names outside the frame. Only the assigned speaker of each turn can speak at that moment; off-screen speech keeps all visible mouths closed. Never place physical on-screen actions on absent people. Write flow_action in concise English except for each visible character's exact canonical Thai name as listed in characters; do not invent Romanized aliases. Identify each action by that name. In flow_prompt identify each assigned speaker and exact Thai line in order, or closed mouths for silent/narrated scenes."
                 val priorDialogue=linkedMapOf<String,String>()
-                for(e in 0 until output.length()) checkDialogue(output.getJSONObject(e).getJSONArray("scenes"),e+1,priorDialogue)
-                checkDialogue(scenes,i+1,priorDialogue)
+                if(creative==null) for(e in 0 until output.length()) checkDialogue(output.getJSONObject(e).getJSONArray("scenes"),e+1,priorDialogue)
+                if(creative==null) checkDialogue(scenes,i+1,priorDialogue)
                 val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled),
                     localAuthor?.let { author -> { author.batch(i+1,start,size) } }) {
                     val nameRows=it.optJSONArray("scenes")
@@ -539,7 +564,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                     if (spec.optInt("story_cast_policy") == 1 && i == eps.length()-1 && start+size-1 == sceneCount) {
                         StoryCastPolicy.requireCast(completedMasters + visibleMasters(nameRows))
                     }
-                    checkDialogue(it.getJSONArray("scenes"),i+1,priorDialogue.toMutableMap())
+                    if(creative==null) checkDialogue(it.getJSONArray("scenes"),i+1,priorDialogue.toMutableMap())
                     if(recoveryOriginal != null) {
                         require(nameRows.length()==1 && SceneRepairGuard.preservesStory(recoveryOriginal,nameRows.getJSONObject(0))) { "ซีน $start: ข้อมูลหลัง Validator ไม่ตรงกับต้นฉบับ Recovery" }
                     }
@@ -598,7 +623,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         ChannelCatalog.stamp(story)
         val issues=FlowProductionPack.issues(story)+(if(spec.optInt("command_version")>=1) ProductionCommandCheck.issues(story) else emptyList()); require(issues.isEmpty()) { "บทไม่ผ่านตรวจ: "+issues.take(4).joinToString("; ") }
         val spoken=linkedMapOf<String,String>()
-        for(i in 0 until output.length()) checkDialogue(output.getJSONObject(i).getJSONArray("scenes"),i+1,spoken)
+        if(creative==null) for(i in 0 until output.length()) checkDialogue(output.getJSONObject(i).getJSONArray("scenes"),i+1,spoken)
         if(spec.optInt("story_cast_policy")==1) {
             StoryCastPolicy.requireCast(completedMasters)
             story.put("cast_size_recommendation",StoryCastPolicy.sizingGuide(output.length()*sceneCount))
@@ -609,7 +634,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         require(structuralIssues.isEmpty()) { "บทไม่ผ่านตรวจโครงสร้าง: " + structuralIssues.take(6).joinToString("; ") }
         story.put("quality_review_warnings", JSONArray(qualityReport.warnings))
         // Read-only review: never discard accepted checkpoints or silently change engine mode.
-        if (localAuthor == null && !factual) {
+        if(creative!=null) {
+            story.put(CreativeMode.KEY,CreativeMode.API).put("creative_bible",bible).put("creative_memory",memory)
+        }
+        if (creative==null && localAuthor == null && !factual) {
             val warnings = story.getJSONArray("quality_review_warnings")
             val fingerprint = narrativeFingerprint(story)
             if (fingerprint.isNotEmpty()) {

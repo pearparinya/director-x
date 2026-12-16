@@ -7101,6 +7101,7 @@ $context"""
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
+        button("โหมดสร้างงาน • "+creativeMode,false) { chooseCreativeMode() }
         button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
         root.addView(TextView(this).apply {
             text="เครื่องมือผู้กำกับ"; textSize=DirectorUiMetrics.SECTION; setTextColor(goldLight)
@@ -7143,6 +7144,93 @@ $context"""
             { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
     }
+    private val creativeMode get()=CreativeMode.selected(prefs.getString(CreativeMode.KEY,null))
+    private val apiCreative get()=creativeMode==CreativeMode.API
+    private fun chooseCreativeMode() {
+        val choices=listOf(CreativeMode.API,CreativeMode.HYBRID)
+        choiceMenu("ระบบสร้างงานใหม่ • งานที่บันทึกไว้คงโหมดเดิม",choices,onCancel={ flowHome() }) { n ->
+            prefs.edit().putString(CreativeMode.KEY,choices[n]).apply()
+            flowHome()
+        }
+    }
+    private val creativeBusy=java.util.concurrent.atomic.AtomicBoolean()
+    private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Unit) {
+        if(!creativeBusy.compareAndSet(false,true)) return notice("กำลังสร้างงาน AI")
+        val stopped=java.util.concurrent.atomic.AtomicBoolean()
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
+        fun pause() { stopped.set(true); active.get()?.cancel() }
+        val dialog=AlertDialog.Builder(this).setTitle(CreativeMode.API)
+            .setMessage("กำลังตรวจ API และงานที่บันทึกไว้")
+            .setNegativeButton("พักงาน") { _,_-> pause() }.create()
+        dialog.setOnCancelListener { pause() }
+        dialog.show()
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        Thread {
+            val result=runCatching {
+                val pointer=File(parent,"pending.json")
+                val id=if(pointer.isFile) UUID.fromString(GeminiStoryFiles.read(pointer).getString("id")).toString()
+                    else UUID.randomUUID().toString().also {
+                        parent.mkdirs()
+                        GeminiStoryFiles.write(pointer,JSONObject().put("id",it))
+                    }
+                val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
+                val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
+                    runOnUiThread { if(dialog.isShowing) dialog.setMessage(label) }
+                })
+                val value=work(director,id)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                value to pointer
+            }
+            runOnUiThread {
+                creativeBusy.set(false)
+                if(dialog.isShowing) dialog.dismiss()
+                if(stopped.get() || isDestroyed || isFinishing) return@runOnUiThread
+                result.onSuccess { (value,pointer) ->
+                    success(value)
+                    pointer.delete()
+                }.onFailure { problem ->
+                    val message=when(problem) {
+                        is CreativePause -> "รอครบเวลาพักแล้วเลือกงานเดิมเพื่อทำต่อ"
+                        is StoryHttpFailure -> "HTTP "+problem.status
+                        is IllegalArgumentException, is IllegalStateException -> problem.message.orEmpty().take(180)
+                        else -> "ตรวจการเชื่อมต่อและการตั้งค่า API"
+                    }
+                    AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\nเลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
+                        .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                        .setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
+                        .setNegativeButton("ปิด",null).show()
+                }
+            }
+        }.start()
+    }
+    private fun creativeShort(seconds:Int,topic:String,original:JSONObject?=null) {
+        val source=runCatching { shortMaster(original) }.getOrElse { return notice("ตรวจ MASTER นายเปียก่อนสร้างคลิป") }
+        val hash=MasterLibrary.digest(source.readBytes())
+        creativeTask("short/$topic/$seconds/$hash/"+original?.optString("id").orEmpty(),{ director,id ->
+            val saved=File(File(socialShortDir,id),"draft.json")
+            if(saved.isFile) GeminiStoryFiles.read(saved) else {
+                val history=socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) }
+                val draft=CreativeSocial.short(director,topic,seconds,history,id)
+                require(MasterLibrary.digest(source.readBytes())==hash)
+                socialShortSave(draft,original,source,hash)
+            }
+        },{ socialShortShow(it) })
+    }
+    private fun creativePost(topic:String,size:Int) {
+        val source=runCatching { piaSelectedMaster() }.getOrElse { return notice("ตรวจ MASTER ก่อนสร้างโพสต์") }
+        val hash=MasterLibrary.digest(source.readBytes())
+        creativeTask("post/$topic/$size/$hash",{ director,id ->
+            val history=SocialPostContract.read(socialHistory)
+            history.firstOrNull { it.optString("id")==id } ?: run {
+                val draft=CreativeSocial.post(director,topic,size,history.take(20).joinToString(" | ") { it.optString("quote") },id)
+                SocialPostContract.validate(draft,history)
+                require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash)
+                persistNewSocialPost(draft)
+                draft
+            }
+        },{ showSocialPost(it) })
+    }
+
     private fun socialContentMenu(fromSeo:Boolean=false) {
         choiceMenu(if(fromSeo) "SMART SOCIAL SEO" else "สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด")) { i ->
             when(i) {
@@ -7171,6 +7259,7 @@ $context"""
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
     private val socialShortBusy=java.util.concurrent.atomic.AtomicBoolean(false)
     private fun socialShortCreate(seconds:Int,topic:String) {
+        if(apiCreative) return creativeShort(seconds,topic)
         if(!socialShortBusy.compareAndSet(false,true)) return
         socialShortHybrid(seconds,topic)
     }
@@ -7438,27 +7527,28 @@ $context"""
         if(latest) socialShortShow(posts.first()) else choiceMenu("คลังคลิปสั้น",posts.map { it.optString("title")+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
     }
     private fun socialShortShow(snapshot:JSONObject) {
-        val post=runCatching {
+        val post=if(snapshot.optString("engine")==CreativeMode.API) snapshot else runCatching {
             ShortViralStrategy.refresh(File(socialShortFolder(snapshot),"draft.json"),socialShortDrafts())
         }.getOrElse {
             android.widget.Toast.makeText(this,"ปรับข้อมูลล่าสุดไม่ได้ กำลังแสดงฉบับที่อ่านได้",android.widget.Toast.LENGTH_LONG).show()
             JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
         }
-        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+(if(post.optString("engine").equals("Kotlin",true)) "งานเดิม (ไม่ใช้ API)" else if(post.optString("engine").equals("Hybrid",true)) "HYBRID" else "ไม่ระบุระบบ"),
+        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+(if(post.optString("engine").equals("Kotlin",true)) "งานเดิม (ไม่ใช้ API)" else if(post.optString("engine").equals("Hybrid",true)) "HYBRID" else post.optString("engine","ไม่ระบุระบบ")),
             listOf("ตรวจสอบและปรับปรุงบทคลิป","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","คลังคลิปสั้น","สร้างคลิปใหม่","ผลงานส่งออก","วิเคราะห์ผลตอบรับ"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
                     val report=ShortReviewText.draft(post)
                     val quality=post.optJSONObject("quality")
-                    val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
+                    val qualityText=if(post.has("independentReview")) post.getJSONObject("independentReview").toString(2) else if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
                         (if(quality.has("beforeScore")) "ก่อนปรับ "+quality.getInt("beforeScore")+"/100 • หลังปรับ " else "")+ShortRecovery.report(quality)
                     }
                     val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
                     val details=report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n"+post.optString("qualityTrace")+"\n\n"+strategyText
                     AlertDialog.Builder(this).setMessage(details)
                         .setPositiveButton("คัดลอก") { _,_ -> copyCommand(details,false); socialShortShow(post) }
-                        .setNeutralButton("ประมวลผลใหม่ด้วย HYBRID") { _,_ ->
-                            if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
+                        .setNeutralButton("ประมวลผลใหม่ • "+creativeMode) { _,_ ->
+                            if(apiCreative) creativeShort(post.getInt("seconds"),post.getString("topic"),post)
+                            else if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
                             else showMenuNotice("มีงานกำลังประมวลผล") { socialShortShow(post) }
                         }
                         .setNegativeButton("ย้อนกลับ",null).showNavigationDirector { socialShortShow(post) }
@@ -7829,6 +7919,7 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
+        if(apiCreative) return creativePost(topic,size)
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
         val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
         val pending=runCatching { job.read()!=null }.getOrDefault(true)
@@ -7930,7 +8021,7 @@ $context"""
         val dimensions=SocialPostContract.dimensions(size)
         val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
-        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
+        val prompt=if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -9408,7 +9499,8 @@ $context"""
             val selected=if(field in listOf(SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) SocialPostText.Field.TITLE else field
             platformButtons.forEach { (f,button) -> button.alpha=1f; button.isSelected=f==selected; paint(button,f==selected) }
             youtubeRow.visibility=if(field in listOf(SocialPostText.Field.TITLE,SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) android.view.View.VISIBLE else android.view.View.GONE
-            edit.setText(store.getString(key(),null) ?: SocialPostText.platform(story,index,field))
+            edit.hint=if(apiCreative) "กดสร้างข้อความใหม่ด้วย AI" else ""
+            edit.setText(store.getString(key(),null) ?: if(apiCreative) "" else SocialPostText.platform(story,index,field))
             prev.isEnabled=index>0
             paint(prev)
             next.isEnabled=index>=0 && index<count-1
@@ -9436,6 +9528,18 @@ $context"""
         }
         val regenerateButton=action(panel,"🔄 สร้างข้อความใหม่",blue) {
             fun regenerate() {
+                if(apiCreative) {
+                    val context=CreativeSocial.seoContext(story,index)
+                    val selectedField=field
+                    val selectedKey=key()
+                    val old=edit.text.toString()
+                    creativeTask("seo/"+selectedKey+CreativeMode.digest(context+old),{ director,_ ->
+                        JSONObject().put("text",CreativeSocial.seo(director,context,selectedField,old))
+                    },{ result ->
+                        if(key()==selectedKey && edit.text.toString()==old) edit.setText(result.getString("text"))
+                    })
+                    return
+                }
                 val first=SocialPostText.platform(story,index,field,0)
                 val second=SocialPostText.platform(story,index,field,1)
                 val replacement=if(edit.text.toString()==first) second else first
@@ -10625,7 +10729,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
             }
             val startAutomatic=Button(this).apply {
-                text="✨ กดครั้งเดียว • HYBRID เตรียมข้อมูลและสร้างบท"
+                text="✨ กดครั้งเดียว • $creativeMode เตรียมข้อมูลและสร้างบท"
                 colorAction(this,Color.rgb(18,139,89))
                 setOnClickListener {
                     if(autoRunning) { notice("กำลังทำงานอยู่ • กรุณารอ"); return@setOnClickListener }
@@ -10936,7 +11040,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
             panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nHYBRID เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("3","สร้างบท • HYBRID",Color.rgb(157,101,26))
+            stepHeader("3","สร้างบท • "+creativeMode,Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusableInTouchMode = true
@@ -11130,6 +11234,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             put("kotlin_story",false)
                             put("auto_pipeline",true)
                             put("intelligent_hybrid",true)
+                            put(CreativeMode.KEY,creativeMode)
                             put("provider",storyProviders.first().id)
                             storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }
                         }.put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)

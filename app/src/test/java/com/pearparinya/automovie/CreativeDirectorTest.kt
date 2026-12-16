@@ -1,0 +1,149 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.file.Files
+import java.util.concurrent.CancellationException
+
+/** Synthetic provider responses exercising real orchestration, never live model evidence. */
+class CreativeDirectorTest {
+    private val dir=Files.createTempDirectory("creative").toFile()
+    private val schema=CreativeContract.strings("text")
+    private val line="วันนี้ขอเป็นคนฟังบ้าง"
+    private fun text()=JSONObject().put("text",line)
+    private fun review(block:Boolean=false,quote:String=line)=JSONObject().put("blocking",block)
+        .put("reason","เทียบเป้าหมายที่เปิดไว้กับการตัดสินใจท้ายเรื่อง")
+        .put("memory","ลูกยอมวางงานลงเพื่อนั่งฟังพ่อที่ระเบียง")
+        .put("dependencies","ฉากแรกและฉากสุดท้าย").put("suggestion","").put("evidence",quote)
+    private class Fake(val answer:(Int,String)->JSONObject):CreativeTransport {
+        val sent=mutableListOf<String>()
+        val cooldown=mutableMapOf<String,Long>()
+        var names=listOf("a","b","c")
+        override fun routes()=names.map { CreativeTransport.Route(it,it,0,cooldown[it] ?: 0L) }
+        override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject {
+            sent.add(route.provider)
+            return answer(sent.size,prompt)
+        }
+        override fun pause(provider:String,millis:Long) { cooldown[provider]=millis }
+    }
+    private fun engine(fake:Fake)=CreativeDirector(dir,fake,{false},{},{ spent ->
+        fake.cooldown.replaceAll { _,delay -> maxOf(0L,delay-spent) }
+    })
+    @Test fun defaultAndSavedModes() {
+        assertEquals(CreativeMode.API,CreativeMode.selected(null))
+        assertFalse(CreativeMode.api(JSONObject()))
+        assertEquals(CreativeMode.HYBRID,CreativeMode.selected(CreativeMode.HYBRID))
+    }
+    @Test fun rejectSelfReview() {
+        val api=Fake { _,_-> text() }.apply { names=listOf("a") }
+        assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure)
+        assertEquals(1,api.sent.size)
+    }
+    @Test fun rejectUngroundedPraise() {
+        val api=Fake { n,_-> if(n==1) text() else review(false,"ไม่มีข้อความนี้") }
+        repeat(2) { assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure) }
+        assertEquals(4,api.sent.size)
+    }
+    @Test fun processRestartAfterWriter() {
+        var pause=false
+        val api=Fake { n,_-> if(n==1) { pause=true; text() } else review() }
+        val first=CreativeDirector(dir,api,{pause},{})
+        assertTrue(runCatching { first.create("scene","ไทย",schema) {} }.exceptionOrNull() is CancellationException)
+        repeat(2) { assertEquals(line,engine(api).create("scene","ไทย",schema) {}.getString("text")) }
+        assertEquals(listOf("a","b"),api.sent)
+    }
+    @Test fun rotateAndObserveRetryAfter() {
+        val api=Fake { n,_-> when(n) { 1 -> throw StoryHttpFailure(429,"55","limit")
+            2 -> throw StoryHttpFailure(503,"30","busy")
+            3 -> text()
+            else -> review() } }
+        engine(api).create("scene","ไทย",schema) {}
+        assertEquals(listOf("a","b","c","b"),api.sent)
+        assertEquals(25000L,api.cooldown["a"])
+        assertEquals(60000L,CreativeContract.retryMillis("Thu, 01 Jan 1970 00:01:00 GMT",0))
+    }
+    @Test fun longPauseDoesNotSpendBudget() {
+        val api=Fake { n,_-> if(n==1) text() else review() }
+        api.names.forEach { api.pause(it,300000L) }
+        assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.exceptionOrNull() is CreativePause)
+        assertTrue(api.sent.isEmpty())
+        api.cooldown.clear()
+        engine(api).create("scene","ไทย",schema) {}
+        assertEquals(2,api.sent.size)
+    }
+    @Test fun timeoutBoundSurvivesRestart() {
+        val api=Fake { _,_-> throw java.net.SocketTimeoutException() }
+        repeat(2) { assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure) }
+        assertEquals(3,api.sent.size)
+    }
+    @Test fun linkedRepairAndRejection() {
+        val api=Fake { n,prompt ->
+            if(n==5) assertTrue(prompt.contains("เปลี่ยนวิธีแก้"))
+            if(n%2==1) text() else review(true)
+        }
+        assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure)
+        assertEquals(6,api.sent.size)
+    }
+    @Test fun technicalRepairBeforeReview() {
+        val api=Fake { n,_-> when(n) { 1 -> JSONObject(); 2 -> text(); else -> review() } }
+        engine(api).create("scene","ไทย",schema) { require(it.has("text")) }
+        assertEquals(3,api.sent.size)
+    }
+    private fun scene()=JSONObject("""{"title":"คุยกันก่อน","cast":"PIA","caption":"เวลาที่ให้กัน","scenes":[
+        {"scene":1,"duration_seconds":8,"action":"นายเปียปิดจอ หันไปฟังพ่อ","start_state":"จอสว่างบนโต๊ะ","end_state":"จอดับ นายเปียนั่งข้างพ่อ",
+        "prop_state":"จอบนโต๊ะเปลี่ยนจากเปิดเป็นปิด","image_prompt":"FACE-ONLY MASTER PIA at a lit screen","flow_prompt":"exactly 8 seconds PIA turns off the screen",
+        "audio_timeline":[{"start":2,"end":6,"speaker":"PIA","type":"dialogue","text":"$line","level":"normal","lipSync":true}]}]}""")
+    @Test fun shortCategoriesAndTiming() {
+        ShortStoryIdeas.categories.forEach { topic ->
+            val api=Fake { n,prompt ->
+                if(n%2==1) assertTrue(prompt.contains(topic))
+                when(n) {
+                    1 -> JSONObject("""{"idea":"ฟังพ่อ","characters":"นายเปีย","goal":"มีเวลาให้กัน","obstacle":"งาน","events":"ปิดจอ","ending":"นั่งฟังพ่อ"}""")
+                    2 -> review(false,"นั่งฟังพ่อ")
+                    3 -> scene()
+                    else -> review()
+                }
+            }
+            val result=CreativeSocial.short(engine(api),topic,8,"","id")
+            assertTrue(result.getJSONArray("scenes").getJSONObject(0).getString("flow_prompt").contains(line))
+        }
+        val invalid=scene()
+        invalid.getJSONArray("scenes").getJSONObject(0).getJSONArray("audio_timeline").getJSONObject(0).put("end",9)
+        assertTrue(runCatching { CreativeSocial.validateShort(invalid,8) }.isFailure)
+    }
+    @Test fun phoneSubjectsAsSyntheticInputsOnly() {
+        listOf("กล้วย","มะม่วง","ตะเกียง","ไหใบงาม","ถังน้ำ","ชามข้าว").forEach { topic ->
+            val api=Fake { n,_-> if(n==1) text() else review() }
+            engine(api).create("phone",CreativeContract.brief(topic),schema) {}
+            assertEquals(2,api.sent.size)
+        }
+    }
+    @Test fun postAndSeo() {
+        SocialPostContract.shareCategories.forEach { topic ->
+            val api=Fake { n,_-> if(n==1) JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line }) else review() }
+            assertEquals(line,CreativeSocial.post(engine(api),topic,0,"","id").getString("quote"))
+        }
+        val story=JSONObject().put("episodes",JSONArray().put(JSONObject().put("title","เช้าวันหนึ่ง"))
+            .put(JSONObject().put("title","ก่อนกลับบ้าน")))
+        val context=CreativeSocial.seoContext(story,-1)
+        assertTrue(context.contains("เช้าวันหนึ่ง") && context.contains("ก่อนกลับบ้าน"))
+        assertFalse(CreativeSocial.seoContext(story,0).contains("ก่อนกลับบ้าน"))
+        for(field in SocialPostText.Field.values()) {
+            val api=Fake { n,_-> if(n==1) text() else review() }
+            assertEquals(line,CreativeSocial.seo(engine(api),context,field,""))
+        }
+    }
+    @Test fun longContextAndCheckpoints() {
+        val api=Fake { n,_-> if(n%2==1) text() else review() }
+        ChannelCatalog.allCategories.forEach { category ->
+            val context=CreativeContract.brief(category.name)
+            val count=ClipPlan.count(ClipPlan.apply(JSONObject(),"long",120))
+            for(ep in 1..2) for(i in 1..count step 2) {
+                engine(api).create("ep${ep}_$i",context,schema) {}
+            }
+        }
+        assertEquals(ChannelCatalog.allCategories.size*32,api.sent.size)
+    }
+}
