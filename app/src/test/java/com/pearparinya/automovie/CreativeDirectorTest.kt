@@ -86,6 +86,34 @@ class CreativeDirectorTest {
         assertTrue(runCatching { engine(api).create("scene","ไทย",schema) {} }.isFailure)
         assertEquals(6,api.sent.size)
     }
+    @Test fun rejectedQualityReportsPersistAcrossResumeWithoutExtraRequests() {
+        val api=Fake { n,_-> if(n%2==1) text() else review(true).put("reason","ฉากจบไม่ตอบเป้าหมาย") }
+        repeat(2) {
+            val failure=runCatching { engine(api).create("short","ชีวิตประจำวัน",schema) {} }.exceptionOrNull()
+            assertTrue(failure is CreativeRejected)
+            val report=(failure as CreativeRejected).diagnostic
+            assertEquals("STORY_QUALITY",report.getString("kind"))
+            assertEquals("short",report.getString("stage"))
+            assertEquals(2,report.getInt("round"))
+            assertEquals("ฉากจบไม่ตอบเป้าหมาย",report.getString("reason"))
+            assertEquals(line,report.getString("evidence"))
+            assertTrue(failure.message.orEmpty().contains("ฉากจบไม่ตอบเป้าหมาย"))
+            val journal=JSONObject(dir.listFiles()!!.single { it.extension=="json" }.readText())
+            for(round in 0..2) assertEquals("STORY_QUALITY",journal.getJSONObject("failure$round").getString("kind"))
+        }
+        assertEquals(6,api.sent.size)
+    }
+    @Test fun rejectedSchemaReportsWithoutIndependentReview() {
+        val api=Fake { _,_-> JSONObject() }
+        val failure=runCatching { engine(api).create("short","ชีวิตประจำวัน",schema) {
+            require(it.has("text")) { "ขาด text" }
+        } }.exceptionOrNull()
+        assertTrue(failure is CreativeRejected)
+        val report=(failure as CreativeRejected).diagnostic
+        assertEquals("SCHEMA",report.getString("kind"))
+        assertEquals("ขาด text",report.getString("reason"))
+        assertEquals(3,api.sent.size)
+    }
     @Test fun technicalRepairBeforeReview() {
         val api=Fake { n,_-> when(n) { 1 -> JSONObject(); 2 -> text(); else -> review() } }
         engine(api).create("scene","ไทย",schema) { require(it.has("text")) }
