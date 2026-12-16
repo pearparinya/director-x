@@ -45,6 +45,31 @@ class CreativeDirectorTest {
         assertEquals("พักตามโควตา 30 วินาที • บันทึกแล้ว\nเวลาที่ใช้ 20 วินาที",
             CreativeProgress.label("พักตามโควตา 30 วินาที • บันทึกแล้ว",20))
     }
+    @Test fun liveProgressClockAdvancesWithoutChangingApiStatus() {
+        val raw="short-job • review0 • openrouter / free • 1/3"
+        val first=CreativeProgress.liveLabel(raw,110,5,"19:13:00","19:14:50")
+        val next=CreativeProgress.liveLabel(raw,111,6,"19:13:00","19:14:51")
+        assertTrue(first.contains("เวลารวม: 00:01:50"))
+        assertTrue(next.contains("เวลารวม: 00:01:51"))
+        assertTrue(next.contains("เวลาขั้นตอนนี้: 00:00:06"))
+        assertTrue(next.contains("เวลาปัจจุบัน: 19:14:51"))
+        assertTrue(next.contains("เริ่มงาน: 19:13:00"))
+        assertTrue(next.contains("openrouter / free • ครั้ง 1/3"))
+    }
+    @Test fun reviewSchemaFailureReportsExactFieldAndKeepsBudgetAcrossResume() {
+        for(field in listOf("blocking","reason","evidence","memory","dependencies","suggestion")) {
+            val invalid=review().apply { remove(field) }
+            val failure=runCatching { CreativeContract.validateReview(invalid,text()) }.exceptionOrNull()
+            assertTrue(field,failure?.message.orEmpty().contains(field))
+        }
+        val api=Fake { n,_-> if(n==1) text() else review().apply { remove("dependencies") } }
+        repeat(2) {
+            val failure=runCatching { engine(api).create("short","review schema",schema) {} }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty().contains("REVIEW_SCHEMA"))
+            assertTrue(failure?.message.orEmpty().contains("dependencies"))
+        }
+        assertEquals(4,api.sent.size)
+    }
     @Test fun defaultAndSavedModes() {
         assertEquals(CreativeMode.API,CreativeMode.selected(null))
         assertFalse(CreativeMode.api(JSONObject()))
