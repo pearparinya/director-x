@@ -34,7 +34,7 @@ internal object CreativeSocial {
             audio_timeline ใช้ type ambient/music/effect/laughter/dialogue/narration ช่วง 0 ถึง 8 วินาที
             ระบุ level และ text ทุกเสียง speaker ใช้ PIA หรือ SUPPORT สำหรับ dialogue (lipSync=true) หรือ NARRATOR สำหรับ narration นอกนั้น speaker ว่าง lipSync=false
             บทพูดไทยไม่เกิน 10 อักษรต่อวินาที เว้นช่วงให้พูดจบ ไม่ทับเอฟเฟกต์
-        """.trimIndent(),sketch) { validateShort(it,seconds) }
+        """.trimIndent(),sketch) { normalizeShort(it,seconds); validateShort(it,seconds) }
         val scenes=draft.getJSONArray("scenes")
         for(i in 0 until scenes.length()) {
             val row=scenes.getJSONObject(i)
@@ -44,6 +44,28 @@ internal object CreativeSocial {
         return SocialShortVideo.validate(draft.put("id",id).put("topic",topic).put("seconds",seconds)
             .put("categoryId",ShortStoryIdeas.categoryId(topic)).put("aspect_ratio","9:16").put("engine",CreativeMode.API)
             .put("createdAt",System.currentTimeMillis()).put("storyBible",outline).put("independentReview",director.lastReview))
+    }
+    // Only normalize the deterministic duration contract; never rewrite story actions or identity.
+    private val durationMention=Regex("""(?i)(?<![\d.])(\d+(?:\.\d+)?)\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
+    private val durationRange=Regex("""(?i)\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:seconds?\b|secs?\b|s\b|วินาที)""")
+    private val ambiguousDuration=Regex("""(?i)\b(?:half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+seconds?\b|\d+\s*(?:minutes?\b|mins?\b|นาที)""")
+    fun normalizeShort(value:JSONObject,seconds:Int) {
+        val rows=value.getJSONArray("scenes")
+        require(rows.length()==seconds/8) { "จำนวนฉากต้องเท่ากับ ${seconds/8}" }
+        for(i in 0 until rows.length()) {
+            val row=rows.getJSONObject(i)
+            require(row.getInt("scene")==i+1 && row.getInt("duration_seconds")==8) { "ฉาก ${i+1}: เลขฉากหรือระยะเวลาไม่ถูกต้อง" }
+            validateText(row,listOf("flow_prompt","image_prompt"))
+            val image=row.getString("image_prompt")
+            require(image.contains("FACE-ONLY MASTER")) { "ฉาก ${i+1}: image_prompt ขาด FACE-ONLY MASTER" }
+            val flow=row.getString("flow_prompt")
+            require(!durationRange.containsMatchIn(flow) && !ambiguousDuration.containsMatchIn(flow) &&
+                durationMention.findAll(flow).all { it.groupValues[1].toDoubleOrNull()==8.0 }) {
+                "ฉาก ${i+1}: flow_prompt มีระยะเวลาขัดแย้งหรือกำกวม ต้องตรวจบทเดิม"
+            }
+            if(!flow.contains("exactly 8 seconds"))
+                row.put("flow_prompt","Video duration: exactly 8 seconds.\n"+flow)
+        }
     }
     fun validateShort(value:JSONObject,seconds:Int) {
         validateText(value,listOf("title","cast","caption"))
