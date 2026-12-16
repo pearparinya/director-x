@@ -61,15 +61,19 @@ internal class SmartFlowBridge(private val activity:Activity) {
             check(resolver.update(uri,ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING,0) },null,null)==1)
         } catch(e:Exception) { resolver.delete(uri,null,null); throw e }
     }
-    fun send(prepared:Prepared) {
+    fun shareIntent(prepared:Prepared):Intent {
         val uri=FileProvider.getUriForFile(activity,activity.packageName+".fileprovider",prepared.frame)
-        val intent=Intent(Intent.ACTION_SEND).apply {
+        return Intent(Intent.ACTION_SEND).apply {
             type=prepared.mime
             putExtra(Intent.EXTRA_STREAM,uri)
             putExtra(Intent.EXTRA_TEXT,prepared.prompt)
             clipData=ClipData("FLOW frame",arrayOf(prepared.mime,"text/plain"),ClipData.Item(prepared.prompt,null,null,uri))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+    }
+    fun send(prepared:Prepared) {
+        check(!activity.isFinishing && !activity.isDestroyed) { "หน้าจอปิดแล้ว กรุณาเปิดฉากใหม่" }
+        val intent=shareIntent(prepared)
         val direct=canShare(intent)
         val installed=launchIntent()!=null
         val status=if(direct) "พบ Flow รับ Intent ภาพ • ยังไม่ยืนยันว่ารับ Prompt ด้วย"

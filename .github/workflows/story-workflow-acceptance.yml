@@ -28,6 +28,8 @@ jobs:
           script: |
             bash scripts/gradle_retry_429.sh :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.pearparinya.automovie.StoryWorkflowRecoveryInstrumentedTest
             bash scripts/gradle_retry_429.sh :app:installDebug :app:installDebugAndroidTest
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.SmartFlowBridgeTest' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/flow-bridge-tests.txt
+            grep -F 'OK (2 tests)' /tmp/flow-bridge-tests.txt
             mkdir -p app/build/outputs/androidTest-results/process
             set -o pipefail
             adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#writeProductionDraft' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/write.txt
