@@ -122,11 +122,15 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 if(http==null && e !is java.io.IOException && e !is InvalidStoryResponse && e !is org.json.JSONException) throw e
                 val delay=if(http!=null && (http.status==429 || !http.retryAfter.isNullOrBlank()))
                     CreativeContract.retryMillis(http.retryAfter,System.currentTimeMillis()) else 15000L
+                job.put(step+"_last_error",JSONObject().put("kind",if(http!=null) "API_HTTP" else if(e is java.io.IOException) "API_NETWORK" else "API_RESPONSE").put("provider",route.provider).put("http_status",http?.status ?: 0))
+                checkpoint(file,job)
                 api.pause(route.provider,delay)
                 continue
             }
             try { inspect(result) } catch(e:Exception) {
                 if(e is CancellationException) throw e
+                job.put(step+"_last_error",JSONObject().put("kind","REVIEW_SCHEMA").put("provider",route.provider).put("reason",(e.message ?: e.javaClass.simpleName).take(300)))
+                checkpoint(file,job)
                 if(n==3) throw e
                 continue
             }
@@ -136,7 +140,8 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             checkActive()
             return record
         }
-        error("ครบงบ $step • เก็บผลเดิมไว้แล้ว")
+        val failure=job.optJSONObject(step+"_last_error")
+        error("ครบงบ $step • "+(failure?.optString("kind") ?: "API_BUDGET")+" • "+(failure?.optString("provider") ?: "")+" • HTTP "+(failure?.optInt("http_status") ?: 0)+" • เก็บผลเดิมไว้แล้ว")
     }
 
     fun create(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject {
