@@ -140,11 +140,11 @@ class SmartFlowBridgeTest {
                             assertFalse("No approval for scene $n",approved.invoke(a,scene) as Boolean)
                         }
                     }
-                    click(scenario) { v -> v.tag=="director_home_tile_4" }
+                    click(scenario,"Home / Flow tile") { v -> v.tag=="director_home_tile_4" }
                     assertLabel(scenario,"HYBRID • อัตโนมัติ")
-                    click(scenario) { v -> v is android.widget.Button && v.text.toString()=="🎬 SMART FLOW BRIDGE" }
+                    click(scenario,"SMART FLOW BRIDGE") { v -> v is android.widget.Button && v.text.toString()=="🎬 SMART FLOW BRIDGE" }
                     assertLabel(scenario,"📄 คำสั่ง Flow AI • เลือกตอน")
-                    click(scenario) { v -> v.contentDescription?.toString()?.startsWith("ตัวเลือก 1: EP.1 • Bridge episode")==true }
+                    click(scenario,"Episode 1") { v -> v.contentDescription?.toString()?.startsWith("ตัวเลือก 1: EP.1 • Bridge episode")==true }
                     fun checkScene(n:Int,status:String) {
                         assertLabel(scenario,"ฉากที่ $n / 2")
                         assertLabel(scenario,status)
@@ -164,15 +164,16 @@ class SmartFlowBridgeTest {
                         }
                     }
                     fun blocked(label:String,reason:String) {
-                        click(scenario) { v -> v is android.widget.Button && v.text.toString()==label }
+                        click(scenario,label) { v -> v is android.widget.Button && v.text.toString()==label }
                         assertLabel(scenario,reason)
-                        click(scenario) { v -> v is android.widget.Button && v.text.toString()=="ตกลง" }
+                        // showDirector() decorates the positive action with ✅; require the actual native button.
+                        click(scenario,"Confirm gate rejection: $reason") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
                         assertEquals(beforeFiles,bridgeCache.list()?.toSet().orEmpty())
                     }
                     checkScene(1,"START FRAME: ยังไม่มีภาพ")
                     blocked("🎬 SEND TO FLOW","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
                     blocked("🖼 SAVE FRAME","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
-                    click(scenario) { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
+                    click(scenario,"Next scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
                     checkScene(2,"START FRAME: รอตรวจ MASTER")
                     blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
                     blocked("🖼 SAVE FRAME","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
@@ -199,12 +200,13 @@ class SmartFlowBridgeTest {
                     launch?.categories?.forEach { filter.addCategory(it) }
                     val monitor=ins.addMonitor(filter,android.app.Instrumentation.ActivityResult(0,null),true)
                     try {
-                        click(scenario) { v -> v is android.widget.Button && v.text.toString()=="🔗 OPEN FLOW" }
+                        click(scenario,"OPEN FLOW") { v -> v is android.widget.Button && v.text.toString()=="🔗 OPEN FLOW" }
                         assertEquals("OPEN FLOW dispatch",1,monitor.hits)
                     } finally { ins.removeMonitor(monitor) }
-                    click(scenario) { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
+                    click(scenario,"Previous scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
                     assertLabel(scenario,"ฉากที่ 1 / 2")
-                    click(scenario) { v -> v is android.widget.Button && v.text.toString()=="◀ ย้อนกลับ" }
+                    // The pager uses the same shared decoration for the negative action.
+                    click(scenario,"Back to episode selector") { v -> v is android.widget.Button && v.id==android.R.id.button2 && v.text.toString()=="↩️ ◀ ย้อนกลับ" }
                     assertLabel(scenario,"📄 คำสั่ง Flow AI • เลือกตอน")
                     ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     ins.waitForIdleSync()
@@ -244,9 +246,11 @@ class SmartFlowBridgeTest {
         val visible=android.graphics.Rect()
         assertTrue("View cannot be scrolled into visibility",v.getGlobalVisibleRect(visible))
     }
-    private fun click(scenario:ActivityScenario<StudioActivity>,predicate:(android.view.View)->Boolean) {
+    private fun click(scenario:ActivityScenario<StudioActivity>,step:String,predicate:(android.view.View)->Boolean) {
         scenario.onActivity {
-            val v=findVisibleView(predicate)
+            val v=try { findVisibleView(predicate) } catch(e:AssertionError) {
+                throw AssertionError("Missing rendered view at step: $step",e)
+            }
             reveal(v)
             assertTrue("View is disabled",v.isEnabled)
             assertTrue("Click not handled",v.performClick())
