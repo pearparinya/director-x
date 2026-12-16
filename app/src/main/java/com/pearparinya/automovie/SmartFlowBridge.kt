@@ -33,8 +33,18 @@ internal class SmartFlowBridge(private val activity:Activity) {
         source.copyTo(frame,overwrite=true)
         return Prepared(frame,mime,prompt)
     }
+    companion object {
+        const val FLOW_PACKAGE="com.google.android.apps.labs.whisk"
+        const val FLOW_URL="https://flow.google/"
+    }
+    fun launchIntent():Intent? = activity.packageManager.getLaunchIntentForPackage(FLOW_PACKAGE)
+    fun canShare(intent:Intent):Boolean = activity.packageManager.queryIntentActivities(
+        Intent(intent).setPackage(FLOW_PACKAGE),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+    ).isNotEmpty()
     fun open() {
-        activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://flow.google/")))
+        val launch=launchIntent()
+        if(launch!=null && runCatching { activity.startActivity(launch) }.isSuccess) return
+        activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(FLOW_URL)))
     }
     fun save(prepared:Prepared) {
         require(Build.VERSION.SDK_INT>=29) { "การบันทึกลงคลังต้องใช้ Android 10 ขึ้นไป" }
@@ -60,16 +70,29 @@ internal class SmartFlowBridge(private val activity:Activity) {
             clipData=ClipData("FLOW frame",arrayOf(prepared.mime,"text/plain"),ClipData.Item(prepared.prompt,null,null,uri))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        androidx.appcompat.app.AlertDialog.Builder(activity)
+        val direct=canShare(intent)
+        val installed=launchIntent()!=null
+        val status=if(direct) "พบ Flow รับ Intent ภาพ • ยังไม่ยืนยันว่ารับ Prompt ด้วย"
+            else if(installed) "พบแอป Flow แต่ไม่พบช่องทางรับภาพโดยตรง"
+            else "ไม่พบแอป Flow • ใช้เว็บไซต์"
+        val dialog=androidx.appcompat.app.AlertDialog.Builder(activity)
             .setTitle("SMART FLOW BRIDGE")
-            .setMessage("คัดลอก FLOW Prompt แล้ว • Veo 3.1 Lite / 8s / 9:16 / ×1\nเลือก Google Flow ในเมนูแชร์หากมี แล้วตรวจภาพและคำสั่งก่อน Generate\nหากไม่มี Flow ให้บันทึกภาพลงคลังและเปิด Flow")
-            .setPositiveButton("แชร์ภาพ + Prompt") { _,_ ->
-                runCatching { activity.startActivity(Intent.createChooser(intent,"ส่งไป Google Flow หากรองรับ")) }
-                    .onFailure { android.widget.Toast.makeText(activity,"เปิดเมนูแชร์ไม่ได้ • ใช้ SAVE FRAME",android.widget.Toast.LENGTH_LONG).show() }
+            .setMessage("$status\nคัดลอก FLOW Prompt แล้ว • ตั้งค่า Veo 3.1 Lite / 8s / 9:16 / ×1 ใน Flow เอง\nตรวจภาพและ Prompt ก่อน Generate")
+            .setPositiveButton(if(direct) "ส่งไป Flow" else "บันทึกภาพ + เปิด Flow") { _,_ ->
+                runCatching {
+                    if(direct) activity.startActivity(Intent(intent).setPackage(FLOW_PACKAGE))
+                    else { save(prepared); open() }
+                }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "ส่งไม่ได้ • ใช้ SAVE FRAME",android.widget.Toast.LENGTH_LONG).show() }
             }
-            .setNeutralButton("บันทึกภาพ + เปิด Flow") { _,_ ->
-                runCatching { save(prepared); open() }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "เตรียมภาพหรือเปิด Flow ไม่สำเร็จ",android.widget.Toast.LENGTH_LONG).show() }
+            .setNeutralButton(if(direct) "บันทึกภาพ + เปิด Flow" else "เปิด Flow เท่านั้น") { _,_ ->
+                runCatching { if(direct) save(prepared); open() }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "เตรียมภาพหรือเปิด Flow ไม่สำเร็จ",android.widget.Toast.LENGTH_LONG).show() }
             }
             .setNegativeButton("ยกเลิก",null).show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(android.graphics.Color.rgb(12,29,54)); cornerRadius=16f
+            setStroke(2,android.graphics.Color.rgb(245,212,154))
+        })
+        dialog.findViewById<android.widget.TextView>(android.R.id.message)?.setTextColor(android.graphics.Color.WHITE)
+        for(which in listOf(-1,-2,-3)) dialog.getButton(which)?.setTextColor(android.graphics.Color.rgb(245,212,154))
     }
 }
