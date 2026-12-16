@@ -173,6 +173,34 @@ class CreativeDirectorTest {
         assertEquals(accepted.toString(),engine(api).create("pair","เรื่องครอบครัว",schema) { CreativeSocial.validateShort(it,16) }.toString())
         assertEquals(3,api.sent.size)
     }
+    @Test fun shortRepairReceivesExactSceneContractFailure() {
+        val good=scene()
+        val broken=JSONObject(good.toString())
+        broken.getJSONArray("scenes").getJSONObject(0).put("flow_prompt","PIA turns off the screen")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> broken
+            2 -> {
+                assertTrue(prompt.contains("ฉาก 1: flow_prompt ขาด exactly 8 seconds"))
+                good
+            }
+            else -> review()
+        } }
+        assertEquals(good.toString(),engine(api).create("short","ชีวิตประจำวัน",schema) {
+            CreativeSocial.validateShort(it,8)
+        }.toString())
+        assertEquals(3,api.sent.size)
+    }
+    @Test fun apiNetworkFailureJournalPreservesBudgetOnResume() {
+        val api=Fake { _,_-> throw java.net.SocketTimeoutException() }
+        repeat(2) {
+            val failure=runCatching { engine(api).create("short","network",schema) {} }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty().contains("API_NETWORK"))
+            val journal=JSONObject(dir.listFiles()!!.single { it.extension=="json" }.readText())
+            assertEquals("API_NETWORK",journal.getJSONObject("write0_last_error").getString("kind"))
+            assertEquals(3,journal.getInt("write0_calls"))
+        }
+        assertEquals(3,api.sent.size)
+    }
     @Test fun postAndSeo() {
         SocialPostContract.shareCategories.forEach { topic ->
             val api=Fake { n,_-> if(n==1) JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line }) else review() }
