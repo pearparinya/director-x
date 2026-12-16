@@ -16,6 +16,15 @@ internal object CreativeMode {
 }
 
 internal object CreativeProgress {
+    fun liveLabel(raw:String,total:Long,stage:Long,started:String,now:String):String {
+        fun duration(seconds:Long):String {
+            val n=seconds.coerceAtLeast(0)
+            return String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",n/3600,(n/60)%60,n%60)
+        }
+        val phase=label(raw,total).substringBeforeLast("\nเวลาที่ใช้ ")
+        val waiting=if(raw.split(" • ").size==4) "\nกำลังประมวลผล API" else ""
+        return "$phase$waiting\n\nเริ่มงาน: $started\nเวลาปัจจุบัน: $now\nเวลารวม: ${duration(total)}\nเวลาขั้นตอนนี้: ${duration(stage)}"
+    }
     fun label(raw:String,elapsed:Long):String {
         val parts=raw.split(" • ")
         val step=parts.getOrNull(1).orEmpty()
@@ -47,9 +56,9 @@ internal object CreativeContract {
     val review get()=obj(mapOf("blocking" to type("boolean"),"evidence" to type(),
         "reason" to type(),"suggestion" to type(),"dependencies" to type(),"memory" to type()))
     fun validateReview(report:JSONObject,draft:JSONObject) {
-        require(report.opt("blocking") is Boolean)
-        for(k in listOf("reason","evidence","memory","dependencies")) require(report.opt(k) is String && report.getString(k).isNotBlank())
-        require(report.opt("suggestion") is String)
+        require(report.opt("blocking") is Boolean) { "REVIEW_SCHEMA: blocking ต้องเป็น boolean" }
+        for(k in listOf("reason","evidence","memory","dependencies")) require(report.opt(k) is String && report.getString(k).isNotBlank()) { "REVIEW_SCHEMA: $k ต้องเป็นข้อความที่ไม่ว่าง" }
+        require(report.opt("suggestion") is String) { "REVIEW_SCHEMA: suggestion ต้องเป็นข้อความ" }
         val quote=report.getString("evidence").trim()
         require(quote.length>=4 && containsQuote(draft,quote)) { "หลักฐานไม่ตรงกับบท" }
     }
@@ -147,7 +156,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 if(e is CancellationException) throw e
                 job.put(step+"_last_error",JSONObject().put("kind","REVIEW_SCHEMA").put("provider",route.provider).put("reason",(e.message ?: e.javaClass.simpleName).take(300)))
                 checkpoint(file,job)
-                if(n==3) throw e
+                if(n==3) break
                 continue
             }
             val record=JSONObject().put("binding",CreativeMode.digest(prompt)).put("provider",route.provider).put("model",route.model).put("data",result)
@@ -157,7 +166,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             return record
         }
         val failure=job.optJSONObject(step+"_last_error")
-        error("ครบงบ $step • "+(failure?.optString("kind") ?: "API_BUDGET")+" • "+(failure?.optString("provider") ?: "")+" • HTTP "+(failure?.optInt("http_status") ?: 0)+" • เก็บผลเดิมไว้แล้ว")
+        error("ครบงบ $step • "+(failure?.optString("kind") ?: "API_BUDGET")+" • "+(failure?.optString("provider") ?: "")+" • "+(failure?.optString("reason").orEmpty().ifBlank { if((failure?.optInt("http_status") ?: 0)>0) "HTTP "+failure?.optInt("http_status") else "ตรวจข้อมูล API" })+" • เก็บผลเดิมไว้แล้ว")
     }
 
     fun create(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject {

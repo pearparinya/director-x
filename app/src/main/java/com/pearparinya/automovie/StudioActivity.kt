@@ -7177,6 +7177,25 @@ $context"""
         styleCreativeDialog(dialog)
         dialog.setOnCancelListener { pause() }
         val started=android.os.SystemClock.elapsedRealtime()
+        val startedWall=System.currentTimeMillis()
+        var stageStarted=started
+        var currentLabel="กำลังตรวจ API และงานที่บันทึกไว้"
+        val timerHandler=android.os.Handler(android.os.Looper.getMainLooper())
+        fun refreshClock() {
+            val now=android.os.SystemClock.elapsedRealtime()
+            val clock=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault())
+            dialog.setMessage(CreativeProgress.liveLabel(currentLabel,(now-started)/1000,
+                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date())))
+        }
+        val ticker=object:Runnable {
+            override fun run() {
+                if(stopped.get() || !dialog.isShowing || isDestroyed || isFinishing) return
+                refreshClock()
+                timerHandler.postDelayed(this,1000L)
+            }
+        }
+        dialog.setOnDismissListener { timerHandler.removeCallbacks(ticker) }
+        timerHandler.post(ticker)
         val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
         Thread {
             val result=runCatching {
@@ -7188,9 +7207,10 @@ $context"""
                     }
                 val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
                 val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
-                    runOnUiThread { if(dialog.isShowing) {
-                        val elapsed=(android.os.SystemClock.elapsedRealtime()-started)/1000
-                        dialog.setMessage(CreativeProgress.label(label,elapsed))
+                    runOnUiThread { if(dialog.isShowing && !stopped.get() && !isDestroyed && !isFinishing) {
+                        if(currentLabel!=label) stageStarted=android.os.SystemClock.elapsedRealtime()
+                        currentLabel=label
+                        refreshClock()
                     } }
                 })
                 val value=work(director,id)
@@ -7199,6 +7219,7 @@ $context"""
             }
             runOnUiThread {
                 creativeBusy.set(false)
+                timerHandler.removeCallbacks(ticker)
                 if(dialog.isShowing) dialog.dismiss()
                 if(stopped.get() || isDestroyed || isFinishing) return@runOnUiThread
                 result.onSuccess { (value,pointer) ->
