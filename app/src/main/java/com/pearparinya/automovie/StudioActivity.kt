@@ -6389,17 +6389,28 @@ $context"""
         panel.addView(bridgePreview,LinearLayout.LayoutParams(-1,dp(160)))
         var pagerDialog:AlertDialog?=null
         var refreshFrame:()->Unit={}
-        fun currentScene(scene:JSONObject):Boolean =
-            !isDestroyed && pagerDialog?.isShowing==true && project.name==openedProject &&
-                plan===openedStory && scenes[index]===scene
+        fun currentPager():Boolean =
+            !isDestroyed && pagerDialog?.isShowing==true && project.name==openedProject && plan===openedStory
+        fun currentScene(scene:JSONObject):Boolean = currentPager() && scenes[index]===scene
         bridgeButton("📥 IMPORT START FRAME",56) {
             val scene=scenes[index]
             if(!currentScene(scene)) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
             if(image(scene).exists()) { notice("ฉากนี้มีภาพแล้ว • ใช้เมนูภาพฉากหากต้องการเปลี่ยนภาพ"); return@bridgeButton }
-            if(importing || pendingBridgeFrameImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
+            if(importing || pendingBridgeFrameImport!=null || pendingBridgeBatchImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
             pendingBridgeFrameImport=BridgeFrameImport(scene,image(scene),{ currentScene(scene) },{ refreshFrame() })
             runCatching { bridgeFramePicker.launch(arrayOf("image/*")) }.onFailure {
                 pendingBridgeFrameImport=null
+                notice("เปิดตัวเลือกภาพไม่ได้")
+            }
+        }
+        bridgeButton("📥 นำเข้าภาพหลายฉาก",56) {
+            if(!currentPager()) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(importing || pendingBridgeFrameImport!=null || pendingBridgeBatchImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
+            val targets=scenes.filter { !image(it).exists() }.map { BridgeFrameTarget(it,image(it)) }
+            if(targets.isEmpty()) { notice("ทุกฉากในตอนนี้มีภาพแล้ว"); return@bridgeButton }
+            pendingBridgeBatchImport=BridgeBatchImport(targets,{ currentPager() },{ refreshFrame() })
+            runCatching { bridgeBatchPicker.launch(arrayOf("image/*")) }.onFailure {
+                pendingBridgeBatchImport=null
                 notice("เปิดตัวเลือกภาพไม่ได้")
             }
         }
@@ -11874,12 +11885,13 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         while(bounds.outWidth/options.inSampleSize>256 || bounds.outHeight/options.inSampleSize>384) options.inSampleSize *= 2
         android.graphics.BitmapFactory.decodeFile(source.path,options)
     }.getOrNull()
-    private fun previewBitmap(uri: Uri): android.graphics.Bitmap? {
+    private fun previewBitmap(uri: Uri): android.graphics.Bitmap? = previewBitmap(uri,1200,1600)
+    private fun previewBitmap(uri: Uri,maxWidth:Int,maxHeight:Int): android.graphics.Bitmap? {
         return runCatching {
             val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
             contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it,null,bounds) }
             val options=android.graphics.BitmapFactory.Options().apply { inSampleSize=1 }
-            while(bounds.outWidth/options.inSampleSize>1200 || bounds.outHeight/options.inSampleSize>1600) options.inSampleSize *= 2
+            while(bounds.outWidth/options.inSampleSize>maxWidth || bounds.outHeight/options.inSampleSize>maxHeight) options.inSampleSize *= 2
             contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it,null,options) }
         }.getOrNull()
     }
@@ -12419,55 +12431,150 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     private var mediaProject: String
         get() = prefs.getString("media_project",project.name)!!
         set(value) { prefs.edit().putString("media_project",value).apply() }
+    private data class BridgeFrameTarget(val scene:JSONObject,val file:File)
     private data class BridgeFrameImport(
         val scene:JSONObject, val target:File, val isCurrent:()->Boolean, val onImported:()->Unit
     )
+    private data class BridgeBatchImport(
+        val targets:List<BridgeFrameTarget>,val isCurrent:()->Boolean,val onImported:()->Unit
+    )
+    private data class BridgeFrameAssignment(val uri:Uri,val target:BridgeFrameTarget)
+    private data class BridgeBatchPreview(val uri:Uri,val name:String,val bitmap:android.graphics.Bitmap?)
     private var pendingBridgeFrameImport:BridgeFrameImport?=null
+    private var pendingBridgeBatchImport:BridgeBatchImport?=null
     private val bridgeFramePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val request=pendingBridgeFrameImport
         pendingBridgeFrameImport=null
         if(uri==null || request==null) return@registerForActivityResult
-        if(!request.isCurrent() || importing || request.target.exists()) {
-            notice("ฉากเปลี่ยนแล้วหรือมีภาพอยู่แล้ว กรุณาเปิดฉากใหม่"); return@registerForActivityResult
+        importBridgeFrames(listOf(BridgeFrameAssignment(uri,BridgeFrameTarget(request.scene,request.target))),request.isCurrent,request.onImported)
+    }
+    private val bridgeBatchPicker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val request=pendingBridgeBatchImport
+        pendingBridgeBatchImport=null
+        if(uris.isEmpty() || request==null) return@registerForActivityResult
+        if(!request.isCurrent() || importing) { notice("ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@registerForActivityResult }
+        val unique=uris.distinct()
+        if(unique.size>request.targets.size) {
+            notice("เลือกได้ไม่เกิน ${request.targets.size} ภาพตามจำนวนฉากที่ยังไม่มีภาพ")
+            return@registerForActivityResult
         }
         importing=true
         Thread {
-            var temporary:File?=null
+            val previews=unique.map { uri ->
+                BridgeBatchPreview(uri,runCatching { displayName(uri) }.getOrDefault("ภาพ"),previewBitmap(uri,240,320))
+            }
+            runOnUiThread {
+                importing=false
+                if(request.isCurrent()) showBridgeBatchMapping(request,previews)
+            }
+        }.start()
+    }
+    private fun showBridgeBatchMapping(request:BridgeBatchImport,previews:List<BridgeBatchPreview>) {
+        if(!request.isCurrent()) return
+        val targets=request.targets.filter { !it.file.exists() }
+        if(targets.size<previews.size) { notice("จำนวนฉากว่างเปลี่ยนแล้ว กรุณาเลือกภาพใหม่"); return }
+        val selected=IntArray(previews.size)
+        val occupied=mutableSetOf<Int>()
+        // Exact filenames claim their own scene first, independent of picker order.
+        previews.forEachIndexed { i,item ->
+            val match=StoryFiles.sceneNumber(item.name)
+            val index=targets.indexOfFirst { match!=null && it.scene.optInt("ep")==match.first && it.scene.optInt("scene")==match.second }
+            if(index>=0 && occupied.add(index)) selected[i]=index+1
+        }
+        previews.forEachIndexed { i,item ->
+            if(selected[i]==0 && StoryFiles.sceneNumber(item.name)==null) {
+                val index=targets.indices.firstOrNull { it !in occupied }
+                if(index!=null) { occupied.add(index); selected[i]=index+1 }
+            }
+        }
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(12),dp(14),dp(12)) }
+        panel.addView(TextView(this).apply { text="ตรวจภาพและเลขฉากก่อนนำเข้า • เปลี่ยนการจับคู่ได้ • ไม่เขียนทับภาพเดิม"; setTextColor(ice) })
+        val labels=listOf("เลือกฉาก") + targets.map { key(it.scene) }
+        val selectors=previews.mapIndexed { i,item ->
+            panel.addView(TextView(this).apply { text=item.name; setTextColor(ice) })
+            if(item.bitmap!=null) panel.addView(ImageView(this).apply {
+                scaleType=ImageView.ScaleType.FIT_CENTER
+                contentDescription="START FRAME batch preview ${i+1}"
+                setImageBitmap(item.bitmap)
+            },LinearLayout.LayoutParams(-1,dp(100)))
+            else panel.addView(TextView(this).apply { text="อ่านภาพไม่ได้ • กรุณาเลือกใหม่"; setTextColor(gold) })
+            Spinner(this).apply {
+                contentDescription="เลือกฉากสำหรับภาพ ${i+1}"
+                adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,labels)
+                setSelection(selected[i])
+                panel.addView(this,LinearLayout.LayoutParams(-1,dp(48)))
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("จับคู่ภาพ START FRAME")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("นำเข้าภาพ",null).setNegativeButton("ยกเลิก",null).showDirector()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if(!request.isCurrent()) { dialog.dismiss(); notice("ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@setOnClickListener }
+            val positions=selectors.map { it.selectedItemPosition }
+            if(previews.any { it.bitmap==null }) { notice("มีภาพที่อ่านไม่ได้ กรุณาเลือกภาพใหม่"); return@setOnClickListener }
+            if(positions.any { it<=0 } || positions.distinct().size!=positions.size) {
+                notice("กรุณาจับคู่ทุกภาพกับฉากที่ไม่ซ้ำกัน"); return@setOnClickListener
+            }
+            val assignments=previews.mapIndexed { i,item -> BridgeFrameAssignment(item.uri,targets[positions[i]-1]) }
+            dialog.dismiss()
+            importBridgeFrames(assignments,request.isCurrent) {
+                request.onImported()
+                notice("นำเข้า START FRAME สำเร็จ ${assignments.size} ภาพ • รอตรวจ MASTER แยกแต่ละฉาก")
+            }
+        }
+    }
+    private fun importBridgeFrames(assignments:List<BridgeFrameAssignment>,isCurrent:()->Boolean,onImported:()->Unit) {
+        if(!isCurrent() || importing || assignments.isEmpty() ||
+            assignments.map { it.target.file }.distinct().size!=assignments.size ||
+            assignments.any { it.target.file.exists() }) {
+            notice("ฉากเปลี่ยนแล้วหรือมีภาพอยู่แล้ว กรุณาเปิดฉากใหม่"); return
+        }
+        importing=true
+        Thread {
+            val temporary=mutableListOf<File>()
             val result=runCatching {
-                val file=request.target
-                check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs()) { "สร้างโฟลเดอร์ภาพไม่ได้" }
-                val staged=File.createTempFile("start-frame-",".pending",file.parentFile)
-                temporary=staged
-                requireNotNull(contentResolver.openInputStream(uri)) { "เปิดไฟล์ภาพไม่ได้" }.use { input ->
-                    staged.outputStream().use { output -> input.copyTo(output) }
+                assignments.map { item ->
+                    val file=item.target.file
+                    check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs()) { "สร้างโฟลเดอร์ภาพไม่ได้" }
+                    val staged=File.createTempFile("start-frame-",".pending",file.parentFile)
+                    temporary.add(staged)
+                    requireNotNull(contentResolver.openInputStream(item.uri)) { "เปิดไฟล์ภาพไม่ได้" }.use { input ->
+                        staged.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    require(landscapeSceneImage(staged)) { "ภาพ START FRAME ต้องเป็นแนวตั้ง 9:16 ที่อ่านได้ • ${key(item.target.scene)}" }
+                    require(previewBitmap(Uri.fromFile(staged))?.let { it.recycle(); true }==true) { "อ่านไฟล์ภาพไม่ได้" }
+                    item to staged
                 }
-                require(landscapeSceneImage(staged)) { "ภาพ START FRAME ต้องเป็นแนวตั้ง 9:16 ที่อ่านได้" }
-                require(previewBitmap(Uri.fromFile(staged))?.let { it.recycle(); true }==true) { "อ่านไฟล์ภาพไม่ได้" }
-                staged
             }
             runOnUiThread {
                 importing=false
                 try {
                     val staged=result.getOrThrow()
-                    check(request.isCurrent()) { "ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
-                    check(!request.target.exists()) { "ฉากนี้มีภาพแล้ว • ไม่เขียนทับไฟล์เดิม" }
-                    java.nio.file.Files.move(staged.toPath(),request.target.toPath())
+                    check(isCurrent()) { "ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
+                    check(assignments.none { it.target.file.exists() }) { "ฉากนี้มีภาพแล้ว • ไม่เขียนทับไฟล์เดิม" }
                     val fields=listOf("user_review","approved_frame_sha256","flow_image_revision")
-                    val prior=fields.associateWith { request.scene.opt(it) }
+                    val prior=assignments.map { item -> fields.associateWith { item.target.scene.opt(it) } }
+                    val written=mutableListOf<File>()
                     try {
-                        request.scene.put("user_review","pending")
-                        request.scene.remove("approved_frame_sha256")
-                        request.scene.remove("flow_image_revision")
+                        staged.forEach { (item,file) ->
+                            java.nio.file.Files.move(file.toPath(),item.target.file.toPath())
+                            written.add(item.target.file)
+                            item.target.scene.put("user_review","pending")
+                            item.target.scene.remove("approved_frame_sha256")
+                            item.target.scene.remove("flow_image_revision")
+                        }
                         saveStory()
                     } catch(e:Exception) {
-                        request.target.delete()
-                        fields.forEach { field -> prior[field]?.let { request.scene.put(field,it) } ?: request.scene.remove(field) }
+                        written.forEach { it.delete() }
+                        assignments.forEachIndexed { i,item -> fields.forEach { field ->
+                            prior[i][field]?.let { item.target.scene.put(field,it) } ?: item.target.scene.remove(field)
+                        } }
                         throw e
                     }
-                    request.onImported()
+                    onImported()
                 } catch(e:Exception) {
                     if(!isDestroyed) notice(e.message ?: "นำเข้าภาพไม่สำเร็จ")
-                } finally { temporary?.delete() }
+                } finally { temporary.forEach { it.delete() } }
             }
         }.start()
     }

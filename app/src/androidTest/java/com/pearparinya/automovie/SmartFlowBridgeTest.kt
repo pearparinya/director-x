@@ -175,7 +175,7 @@ class SmartFlowBridgeTest {
                             val promptScroll=command.parent as android.widget.ScrollView
                             promptScroll.scrollTo(0,100000)
                             assertTrue("Long Flow command must scroll",promptScroll.scrollY>0)
-                            for(label in listOf("🎬 SEND TO FLOW","🖼 SAVE FRAME","🔗 OPEN FLOW")) {
+                            for(label in listOf("📥 นำเข้าภาพหลายฉาก","🎬 SEND TO FLOW","🖼 SAVE FRAME","🔗 OPEN FLOW")) {
                                 val button=findVisibleView { v -> v is android.widget.Button && v.text.toString()==label } as android.widget.Button
                                 reveal(button)
                                 val layout=requireNotNull(button.layout)
@@ -267,6 +267,79 @@ class SmartFlowBridgeTest {
                     } finally { ins.removeMonitor(monitor) }
                     click(scenario,"Previous scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
                     assertLabel(scenario,"ฉากที่ 1 / 2")
+                    val batchLabel="📥 นำเข้าภาพหลายฉาก"
+                    click(scenario,"Batch import with no empty scenes") { v -> v is android.widget.Button && v.text.toString()==batchLabel }
+                    assertLabel(scenario,"ทุกฉากในตอนนี้มีภาพแล้ว")
+                    click(scenario,"Dismiss full episode message") { v -> v is android.widget.Button && v.id==android.R.id.button1 }
+                    assertArrayEquals(importSource.readBytes(),imported.readBytes())
+                    assertArrayEquals(frameBytes,frame.readBytes())
+
+                    // Recreate missing-frame fixture; simulate reverse picker order for named images.
+                    val firstSource=File(folder,"EP01_SC001.png").apply { writeBytes(importSource.readBytes()) }
+                    val secondSource=File(folder,"EP01_SC002.png").apply { writeBytes(frameBytes) }
+                    assertTrue(imported.delete()); assertTrue(frame.delete())
+                    val batchData=android.content.ClipData.newRawUri("frames",Uri.fromFile(secondSource))
+                    batchData.addItem(android.content.ClipData.Item(Uri.fromFile(firstSource)))
+                    val pickerFilter=android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addDataType("*/*")
+                    }
+                    val batchMonitor=ins.addMonitor(pickerFilter,android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,Intent().apply { clipData=batchData }),true)
+                    try {
+                        click(scenario,"Open multiple frame picker") { v -> v is android.widget.Button && v.text.toString()==batchLabel }
+                        assertEquals(1,batchMonitor.hits)
+                    } finally { ins.removeMonitor(batchMonitor) }
+                    val mappingDeadline=android.os.SystemClock.uptimeMillis()+10000
+                    var mapped=false
+                    while(!mapped && android.os.SystemClock.uptimeMillis()<mappingDeadline) {
+                        scenario.onActivity {
+                            mapped=runCatching {
+                                findVisibleView { v -> v is android.widget.Spinner && v.contentDescription=="เลือกฉากสำหรับภาพ 2" }
+                            }.isSuccess
+                        }
+                        if(!mapped) android.os.SystemClock.sleep(100)
+                    }
+                    assertTrue("Batch assignment dialog must open",mapped)
+                    scenario.onActivity {
+                        val second=findVisibleView { v -> v is android.widget.Spinner && v.contentDescription=="เลือกฉากสำหรับภาพ 1" } as android.widget.Spinner
+                        val first=findVisibleView { v -> v is android.widget.Spinner && v.contentDescription=="เลือกฉากสำหรับภาพ 2" } as android.widget.Spinner
+                        assertEquals("EP01_SC002",second.selectedItem.toString())
+                        assertEquals("EP01_SC001",first.selectedItem.toString())
+                        assertFalse(imported.exists())
+                        assertFalse(frame.exists())
+                        // Duplicate destinations are rejected before any write.
+                        first.setSelection(2)
+                    }
+                    ins.waitForIdleSync()
+                    click(scenario,"Reject duplicate scene assignment") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString().contains("นำเข้าภาพ") }
+                    assertLabel(scenario,"กรุณาจับคู่ทุกภาพกับฉากที่ไม่ซ้ำกัน")
+                    assertFalse(imported.exists()); assertFalse(frame.exists())
+                    click(scenario,"Dismiss duplicate error") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
+                    scenario.onActivity {
+                        (findVisibleView { v -> v is android.widget.Spinner && v.contentDescription=="เลือกฉากสำหรับภาพ 2" } as android.widget.Spinner).setSelection(1)
+                    }
+                    ins.waitForIdleSync()
+                    click(scenario,"Confirm distinct scene assignments") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString().contains("นำเข้าภาพ") }
+                    val batchDeadline=android.os.SystemClock.uptimeMillis()+10000
+                    while((!imported.isFile || !frame.isFile) && android.os.SystemClock.uptimeMillis()<batchDeadline) {
+                        android.os.SystemClock.sleep(100); ins.waitForIdleSync()
+                    }
+                    ins.waitForIdleSync()
+                    assertArrayEquals(firstSource.readBytes(),imported.readBytes())
+                    assertArrayEquals(secondSource.readBytes(),frame.readBytes())
+                    assertLabel(scenario,"นำเข้า START FRAME สำเร็จ 2 ภาพ • รอตรวจ MASTER แยกแต่ละฉาก")
+                    click(scenario,"Dismiss batch receipt") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
+                    val savedScenes=org.json.JSONObject(File(folder,"story.json").readText()).getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+                    for(n in 0..1) {
+                        assertEquals("pending",savedScenes.getJSONObject(n).optString("user_review"))
+                        assertFalse(savedScenes.getJSONObject(n).has("approved_frame_sha256"))
+                    }
+                    checkScene(1,"START FRAME: รอตรวจ MASTER")
+                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    click(scenario,"Next batch-imported scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
+                    checkScene(2,"START FRAME: รอตรวจ MASTER")
+                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    click(scenario,"Previous batch-imported scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
                     // The pager uses the same shared decoration for the negative action.
                     click(scenario,"Back to episode selector") { v -> v is android.widget.Button && v.id==android.R.id.button2 && v.text.toString()=="↩️ ◀ ย้อนกลับ" }
                     assertLabel(scenario,"📄 คำสั่ง Flow AI • เลือกตอน")
