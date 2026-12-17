@@ -6342,12 +6342,12 @@ $context"""
         panel.addView(copy,LinearLayout.LayoutParams(-1,dp(54)))
         val bridgeStatus=TextView(this).apply { setTextColor(gold); textSize=DirectorUiMetrics.DESCRIPTION }
         panel.addView(bridgeStatus)
-        fun bridgeButton(label:String,work:()->Unit) {
+        fun bridgeButton(label:String,height:Int=48,work:()->Unit) {
             panel.addView(Button(this).apply {
                 text=label; isAllCaps=false; setTextColor(gold)
                 backgroundTintList=ColorStateList.valueOf(Color.rgb(12,29,54))
                 setOnClickListener { work() }
-            },LinearLayout.LayoutParams(-1,dp(48)))
+            },LinearLayout.LayoutParams(-1,dp(height)))
         }
         fun approvedFrame(scene:JSONObject):File {
             require(image(scene).isFile) { "นำเข้าภาพ START FRAME ของฉากนี้ก่อน" }
@@ -6381,6 +6381,34 @@ $context"""
                 } else { bridge.save(prepared); notice("บันทึกภาพฉากนี้แล้ว") }
             }.onFailure { notice(it.message ?: "เตรียมฉากไม่สำเร็จ") }
         }
+        val bridgePreview=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="START FRAME preview"
+            visibility=android.view.View.GONE
+        }
+        panel.addView(bridgePreview,LinearLayout.LayoutParams(-1,dp(160)))
+        var pagerDialog:AlertDialog?=null
+        var refreshFrame:()->Unit={}
+        fun currentScene(scene:JSONObject):Boolean =
+            !isDestroyed && pagerDialog?.isShowing==true && project.name==openedProject &&
+                plan===openedStory && scenes[index]===scene
+        bridgeButton("📥 IMPORT START FRAME",56) {
+            val scene=scenes[index]
+            if(!currentScene(scene)) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(image(scene).exists()) { notice("ฉากนี้มีภาพแล้ว • ใช้เมนูภาพฉากหากต้องการเปลี่ยนภาพ"); return@bridgeButton }
+            if(importing || pendingBridgeFrameImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
+            pendingBridgeFrameImport=BridgeFrameImport(scene,image(scene),{ currentScene(scene) },{ refreshFrame() })
+            runCatching { bridgeFramePicker.launch(arrayOf("image/*")) }.onFailure {
+                pendingBridgeFrameImport=null
+                notice("เปิดตัวเลือกภาพไม่ได้")
+            }
+        }
+        bridgeButton("ตรวจ MASTER",56) {
+            val scene=scenes[index]
+            if(!currentScene(scene)) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(!image(scene).isFile) { notice("นำเข้าภาพ START FRAME ของฉากนี้ก่อน"); return@bridgeButton }
+            compareScene(scene) { if(currentScene(scene)) refreshFrame() }
+        }
         bridgeButton("🎬 SEND TO FLOW") { bridgeAction(true) }
         bridgeButton("🖼 SAVE FRAME") { bridgeAction(false) }
         bridgeButton("🔗 OPEN FLOW") { runCatching { SmartFlowBridge(this).open() }.onFailure { notice(it.message ?: "เปิด Flow ไม่สำเร็จ") } }
@@ -6397,6 +6425,8 @@ $context"""
             prompt.text=currentCommand ?: "ฉากนี้ยังไม่มีผลการวิเคราะห์ AI ที่ตรวจสอบแล้ว\\nกรุณาเลือกวิเคราะห์คำสั่ง AI ก่อน"
             copy.text=if(currentCommand!=null) "📋 คัดลอกคำสั่ง" else "✨ วิเคราะห์ฉากนี้"
             bridgeStatus.text=when { !image(scene).isFile -> "START FRAME: ยังไม่มีภาพ"; !sceneFrameApproved(scene) -> "START FRAME: รอตรวจ MASTER"; currentCommand==null -> "FLOW: รอคำสั่งที่ตรวจสอบแล้ว"; else -> "SMART FLOW BRIDGE • ตรวจความพร้อมก่อนส่ง" }
+            bridgePreview.setImageBitmap(if(image(scene).isFile) previewBitmap(Uri.fromFile(image(scene))) else null)
+            bridgePreview.visibility=if(bridgePreview.drawable!=null) android.view.View.VISIBLE else android.view.View.GONE
             copy.isEnabled=true
             previous.isEnabled=index>0
             next.isEnabled=index<scenes.lastIndex
@@ -6415,6 +6445,8 @@ $context"""
             .setNeutralButton("บันทึกฉากนี้",null)
             .setNegativeButton(if(backToEpisodes != null) "◀ ย้อนกลับ" else "ปิด") { _,_ -> backToEpisodes?.invoke() }
             .showDirector()
+        pagerDialog=dialog
+        refreshFrame={ refresh() }
         if(backToEpisodes != null) dialog.setOnCancelListener { backToEpisodes.invoke() }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             currentCommand?.let { command ->
@@ -11977,7 +12009,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
     private fun copyFlowCommand(s: JSONObject) { reviewedVideoCommand(s,true) }
-    private fun mapFlowCharacters(s: JSONObject) {
+    private fun mapFlowCharacters(s: JSONObject,onApproved:(()->Unit)?=null) {
         if (!image(s).exists()) { notice("นำเข้าภาพฉากนี้ก่อนกำหนดตัวละคร"); return }
         if(!landscapeSceneImage(image(s))) { notice("ภาพฉากต้องเป็นแนวตั้ง 9:16 ก่อนยืนยัน • สร้างภาพใหม่ใน Gemini แล้วนำเข้าอีกครั้ง"); return }
         val cast = s.optJSONArray("characters") ?: JSONArray()
@@ -12062,7 +12094,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                 targets.forEach { actor -> locks[actor.optString("name")]?.let { actor.put("watch_side",it) } }
                 val approved=runCatching { SceneFrameReview.approve(s,image(s),FlowReferencePrompt.people(s).map { masterFor(it) },frameReviewFacts(s)) }
                 if(approved.isFailure) { notice(approved.exceptionOrNull()?.message ?: "ยืนยันภาพไม่ได้"); return@setOnClickListener }
-                saveStory(); dialog.dismiss(); reviewedVideoCommand(s)
+                saveStory(); dialog.dismiss(); if(onApproved!=null) onApproved() else reviewedVideoCommand(s)
             }
         } }
         dialog.show()
@@ -12135,7 +12167,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             }
         }
     }
-    private fun compareScene(s: JSONObject) {
+    private fun compareScene(s: JSONObject, onApproved:(()->Unit)?=null) {
         val panel = LinearLayout(this).apply { orientation = 1; setPadding(dp(12),dp(12),dp(12),dp(12)) }
         fun picture(title: String, file: File) {
             panel.addView(TextView(this).apply { text = title; textSize = DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD) })
@@ -12151,7 +12183,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
         picture("ผลลัพธ์ • ${key(s)} • ${s.optString("user_review","รอตรวจ")}",image(s))
         panel.addView(TextView(this).apply { text = "ตรวจใบหน้า ผม รูปร่าง ชุด และมือเทียบ MASTER • ให้ผู้ใช้ประเมินจากภาพจริง\n${sceneCastDescription(s)}\n${s.optString("action")}\n${s.optString("dialogue")}" })
-        AlertDialog.Builder(this).setTitle("เปรียบเทียบต้นฉบับ").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ตรวจแล้ว / ยืนยันภาพ") { _,_ -> mapFlowCharacters(s) }.setNeutralButton("แก้ตัวละครรายคน") { _,_ -> repairSceneCharacter(s) }.setNegativeButton("ปิด",null).showNavigationDirector()
+        AlertDialog.Builder(this).setTitle("เปรียบเทียบต้นฉบับ").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ตรวจแล้ว / ยืนยันภาพ") { _,_ -> mapFlowCharacters(s,onApproved) }.setNeutralButton("แก้ตัวละครรายคน") { _,_ -> repairSceneCharacter(s) }.setNegativeButton("ปิด",null).showNavigationDirector()
     }
     private fun fullImage(file: File, title: String) {
         val imageView = ImageView(this).apply { setImageBitmap(previewBitmap(Uri.fromFile(file))); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -12385,6 +12417,58 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     private var mediaProject: String
         get() = prefs.getString("media_project",project.name)!!
         set(value) { prefs.edit().putString("media_project",value).apply() }
+    private data class BridgeFrameImport(
+        val scene:JSONObject, val target:File, val isCurrent:()->Boolean, val onImported:()->Unit
+    )
+    private var pendingBridgeFrameImport:BridgeFrameImport?=null
+    private val bridgeFramePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val request=pendingBridgeFrameImport
+        pendingBridgeFrameImport=null
+        if(uri==null || request==null) return@registerForActivityResult
+        if(!request.isCurrent() || importing || request.target.exists()) {
+            notice("ฉากเปลี่ยนแล้วหรือมีภาพอยู่แล้ว กรุณาเปิดฉากใหม่"); return@registerForActivityResult
+        }
+        importing=true
+        Thread {
+            var temporary:File?=null
+            val result=runCatching {
+                val file=request.target
+                check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs()) { "สร้างโฟลเดอร์ภาพไม่ได้" }
+                val staged=File.createTempFile("start-frame-",".pending",file.parentFile)
+                temporary=staged
+                requireNotNull(contentResolver.openInputStream(uri)) { "เปิดไฟล์ภาพไม่ได้" }.use { input ->
+                    staged.outputStream().use { output -> input.copyTo(output) }
+                }
+                require(landscapeSceneImage(staged)) { "ภาพ START FRAME ต้องเป็นแนวตั้ง 9:16 ที่อ่านได้" }
+                require(previewBitmap(Uri.fromFile(staged))?.let { it.recycle(); true }==true) { "อ่านไฟล์ภาพไม่ได้" }
+                staged
+            }
+            runOnUiThread {
+                importing=false
+                try {
+                    val staged=result.getOrThrow()
+                    check(request.isCurrent()) { "ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
+                    check(!request.target.exists()) { "ฉากนี้มีภาพแล้ว • ไม่เขียนทับไฟล์เดิม" }
+                    java.nio.file.Files.move(staged.toPath(),request.target.toPath())
+                    val fields=listOf("user_review","approved_frame_sha256","flow_image_revision")
+                    val prior=fields.associateWith { request.scene.opt(it) }
+                    try {
+                        request.scene.put("user_review","pending")
+                        request.scene.remove("approved_frame_sha256")
+                        request.scene.remove("flow_image_revision")
+                        saveStory()
+                    } catch(e:Exception) {
+                        request.target.delete()
+                        fields.forEach { field -> prior[field]?.let { request.scene.put(field,it) } ?: request.scene.remove(field) }
+                        throw e
+                    }
+                    request.onImported()
+                } catch(e:Exception) {
+                    if(!isDestroyed) notice(e.message ?: "นำเข้าภาพไม่สำเร็จ")
+                } finally { temporary?.delete() }
+            }
+        }.start()
+    }
     private val sceneMediaPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val id = mediaSlot
         val mvSnapshot=prefs.getString("mv_media_snapshot",null)

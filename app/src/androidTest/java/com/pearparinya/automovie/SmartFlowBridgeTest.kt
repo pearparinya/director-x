@@ -105,11 +105,18 @@ class SmartFlowBridgeTest {
             frame.outputStream().use { assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,it)) }
             bmp.recycle()
             val frameBytes=frame.readBytes()
+            val importSource=File(folder,"start-frame.png")
+            val importBitmap=Bitmap.createBitmap(90,160,Bitmap.Config.ARGB_8888)
+            importBitmap.eraseColor(android.graphics.Color.RED)
+            importSource.outputStream().use { assertTrue(importBitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            importBitmap.recycle()
+            val imported=File(folder,"images/EP01_SC001.img")
             assertTrue(prefs.edit().putString("project",id).commit())
             for((width,scale) in listOf(411 to 1f,320 to 1.3f)) {
                 shell(ins,"wm size ${width*2}x1400")
                 shell(ins,"wm density 320")
                 shell(ins,"settings put system font_scale $scale")
+                imported.delete()
                 prefs.edit().remove("flow_ai_scene_index_${id}_EP1").commit()
                 ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     val deadline=android.os.SystemClock.uptimeMillis()+10000
@@ -173,6 +180,42 @@ class SmartFlowBridgeTest {
                     checkScene(1,"START FRAME: ยังไม่มีภาพ")
                     blocked("🎬 SEND TO FLOW","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
                     blocked("🖼 SAVE FRAME","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
+                    fun chooseFrame(result:android.app.Instrumentation.ActivityResult) {
+                        val filter=android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            addDataType("*/*")
+                        }
+                        val picker=ins.addMonitor(filter,result,true)
+                        try {
+                            click(scenario,"IMPORT START FRAME") { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                            assertEquals("OpenDocument dispatch",1,picker.hits)
+                        } finally { ins.removeMonitor(picker) }
+                    }
+                    chooseFrame(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED,null))
+                    assertFalse(imported.exists())
+                    assertLabel(scenario,"START FRAME: ยังไม่มีภาพ")
+                    chooseFrame(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,Intent().setData(Uri.fromFile(importSource))))
+                    val importedDeadline=android.os.SystemClock.uptimeMillis()+10000
+                    while(!imported.isFile && android.os.SystemClock.uptimeMillis()<importedDeadline) {
+                        android.os.SystemClock.sleep(100)
+                        ins.waitForIdleSync()
+                    }
+                    ins.waitForIdleSync()
+                    assertTrue("Picked frame was not imported",imported.isFile)
+                    assertArrayEquals(importSource.readBytes(),imported.readBytes())
+                    assertArrayEquals(frameBytes,frame.readBytes())
+                    assertEquals("pending",org.json.JSONObject(File(folder,"story.json").readText()).getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).optString("user_review"))
+                    checkScene(1,"START FRAME: รอตรวจ MASTER")
+                    scenario.onActivity {
+                        val preview=findVisibleView { v -> v is android.widget.ImageView && v.contentDescription=="START FRAME preview" } as android.widget.ImageView
+                        assertNotNull(preview.drawable)
+                    }
+                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    blocked("🖼 SAVE FRAME","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    click(scenario,"Reject replacement through direct import") { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                    assertLabel(scenario,"ฉากนี้มีภาพแล้ว • ใช้เมนูภาพฉากหากต้องการเปลี่ยนภาพ")
+                    click(scenario,"Confirm no overwrite") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
+                    assertArrayEquals(importSource.readBytes(),imported.readBytes())
                     click(scenario,"Next scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
                     checkScene(2,"START FRAME: รอตรวจ MASTER")
                     blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
