@@ -28,45 +28,65 @@ internal class SocialIntelligence(private val context:Context,
         if(p==StoryProvider.GEMINI) configuredSlots().map { i -> Route(p,i+1,GeminiSettings(context,p,i).model()) }
         else if(p.hasKey(context)) listOf(Route(p,0,p.model(context))) else emptyList()
     }
+    // One persisted social quota/credential state for Creative, HYBRID, captions and probes.
+    // Unknown project scope is conservatively treated as provider-wide.
+    private fun rejection(route:Route)=prefs.getInt("creative_rejected_"+healthKey(route),0)
+    private fun reject(route:Route,status:Int,secret:String=key(route)) {
+        if(status !in setOf(401,403,404) || route !in routes() || key(route)!=secret || secret.isBlank()) return
+        check(prefs.edit().putInt("creative_rejected_"+ShortModelRouting.fingerprint(route,secret),status).commit())
+    }
+    private fun remaining(route:Route,now:Long=System.currentTimeMillis()):Long = maxOf(
+        0L,prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)-now,
+        prefs.getLong("short_circuit_"+route.provider.id,0L)-now,
+        if(route.slot>0) GeminiPacing.keyCooldownMillis(key(route)) else 0L)
+    private fun providerRemaining(provider:StoryProvider):Long =
+        routes().filter { it.provider==provider }.maxOfOrNull { remaining(it) } ?: 0L
+    private fun pauseProvider(provider:String,millis:Long) {
+        val now=System.currentTimeMillis()
+        val until=now+millis.coerceIn(0L,Long.MAX_VALUE-now)
+        synchronized(quotaLock) {
+            val editor=prefs.edit()
+            for(slot in 0..5) {
+                val name="cooldown_"+provider+"_"+slot
+                editor.putLong(name,maxOf(until,prefs.getLong(name,0L)))
+            }
+            check(editor.commit())
+        }
+    }
+    private fun onHttpFailure(route:Route,secret:String,error:StoryHttpFailure) {
+        if(error.status==429) {
+            // Preserve the established five-minute minimum; never shorten an explicit server wait.
+            val advised=CreativeContract.retryMillis(error.retryAfter,System.currentTimeMillis())
+            pauseProvider(route.provider.id,maxOf(300_000L,advised,
+                if(route.slot>0) GeminiPacing.keyCooldownMillis(secret) else 0L))
+        } else reject(route,error.status,secret)
+    }
+    private companion object { val quotaLock=Any() }
+
     fun creativeTransport(stopped:()->Boolean,active:(StoryTextClient?)->Unit):CreativeTransport = object:CreativeTransport {
         private fun available()=this@SocialIntelligence.routes().filter {
             (it.provider!=StoryProvider.OPENROUTER || it.model.endsWith(":free") || it.model=="openrouter/free") &&
-                prefs.getInt("creative_rejected_"+healthKey(it),0)==0
+                rejection(it)==0
         }
         override fun rejectRoute(route:CreativeTransport.Route,status:Int) {
             val r=this@SocialIntelligence.routes().firstOrNull {
                 it.provider.id==route.provider && it.model==route.model && it.slot==route.slot
             } ?: return
-            check(prefs.edit().putInt("creative_rejected_"+healthKey(r),status).commit())
-        }
-        private fun remaining(r:SocialIntelligence.Route):Long {
-            val now=System.currentTimeMillis()
-            return maxOf(0L,prefs.getLong("cooldown_"+r.provider.id+"_"+r.slot,0)-now,
-                prefs.getLong("short_circuit_"+r.provider.id,0)-now,
-                if(r.slot>0) GeminiPacing.keyCooldownMillis(key(r)) else 0L)
+            reject(r,status)
         }
         override fun routes():List<CreativeTransport.Route> {
             val all=available()
             val cursor=prefs.getInt("creative_cursor",0)
             return all.groupBy { it.provider }.values.map { group ->
                 val r=group[cursor%group.size]
-                CreativeTransport.Route(r.provider.id,r.model,r.slot,group.maxOf { remaining(it) })
+                CreativeTransport.Route(r.provider.id,r.model,r.slot,providerRemaining(r.provider))
             }.let { if(it.isEmpty()) it else it.drop(cursor%it.size)+it.take(cursor%it.size) }
         }
-        override fun pause(provider:String,millis:Long) {
-            val now=System.currentTimeMillis()
-            val until=now+minOf(millis,Long.MAX_VALUE-now)
-            val editor=prefs.edit()
-            for(slot in 0..5) {
-                val name="cooldown_"+provider+"_"+slot
-                editor.putLong(name,maxOf(until,prefs.getLong(name,0)))
-            }
-            check(editor.commit())
-        }
+        override fun pause(provider:String,millis:Long) = pauseProvider(provider,millis)
         override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject {
             val all=available()
             val r=all.first { it.provider.id==route.provider && it.model==route.model && it.slot==route.slot }
-            if(all.any { it.provider==r.provider && remaining(it)>0 }) throw CreativePause()
+            if(providerRemaining(r.provider)>0) throw CreativePause()
             val secret=key(r)
             require(secret.isNotBlank())
             val client=debugClientFactory?.invoke(r,secret,stopped) ?: StoryClientFactory.create(r.provider,secret,r.model,stopped,
@@ -79,6 +99,9 @@ internal class SocialIntelligence(private val context:Context,
                 val raw=value.toString()
                 require(this@SocialIntelligence.routes().none { candidate -> key(candidate).let { it.isNotBlank() && raw.contains(it) } }) { "ข้อมูลตอบกลับไม่ปลอดภัย" }
                 return value
+            } catch(e:StoryHttpFailure) {
+                onHttpFailure(r,secret,e)
+                throw e
             } finally { active(null) }
         }
     }
@@ -87,17 +110,14 @@ internal class SocialIntelligence(private val context:Context,
     fun chooseModel(role:String,model:String) { require(role in listOf("writer","reviewer")); require(model.isBlank() || routes().any { it.model==model }); prefs.edit().putString("model_"+role,model).apply() }
     fun status():String = "HYBRID • Multi-AI\nGemini: ตั้งค่าแล้ว "+configuredSlots().size+"/5 (ยังไม่ยืนยันโควตา)\nผู้สร้าง: "+selection("writer")+" • ผู้ตรวจ: "+selection("reviewer")
     private fun key(route:Route)=if(route.slot>0) GeminiSettings(context,route.provider,route.slot-1).key() else route.provider.key(context)
-    private fun blocked(route:Route):Boolean {
-        val until=prefs.getLong("cooldown_"+route.provider.id+"_"+route.slot,0L)
-        return until>System.currentTimeMillis() || (route.slot>0 && GeminiPacing.keyCooldownMillis(key(route))>0)
-    }
+    private fun blocked(route:Route):Boolean = remaining(route)>0
     fun route(role:String,exclude:Route?=null,excludedProviders:Set<StoryProvider> = emptySet(),excludedRoutes:Set<Route> = emptySet()):Route {
         val selected=selection(role)
         val order=if(role=="reviewer") listOf(StoryProvider.GROQ,StoryProvider.GEMINI,StoryProvider.OPENROUTER,StoryProvider.COHERE)
             else listOf(StoryProvider.GEMINI,StoryProvider.GROQ,StoryProvider.OPENROUTER,StoryProvider.COHERE)
         val model=modelChoice(role)
         val available=routes()
-        val all=available.filter { it.provider !in excludedProviders && it!=exclude && it !in excludedRoutes && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
+        val all=available.filter { rejection(it)==0 && it.provider !in excludedProviders && it!=exclude && it !in excludedRoutes && (selected=="auto" || it.provider.id==selected) && (model.isBlank() || it.model==model) }
         val cursor=prefs.getInt("cursor_"+role,0)
         val picked=IntelligenceModelRouter.select(order,all,{ it.provider },
             { provider -> available.any { it.provider==provider && blocked(it) } },cursor)
@@ -116,13 +136,17 @@ internal class SocialIntelligence(private val context:Context,
         editor.apply()
     }
     fun health(route:Route):String {
-        if(blocked(route)) return "พักตามโควตา"
+        val delay=providerRemaining(route.provider)
+        if(delay>0) return "พัก API อีก "+(delay/1000+if(delay%1000>0) 1 else 0)+" วินาที"
+        val rejected=rejection(route)
+        if(rejected!=0) return "HTTP $rejected • ตรวจคีย์ สิทธิ์ หรือโมเดล แล้วทดสอบใหม่"
         return prefs.getString(healthKey(route),"ยังไม่ได้ทดสอบ") ?: "ยังไม่ได้ทดสอบ"
     }
-    private fun requireReady(route:Route,stopped:()->Boolean) {
+    private fun requireReady(route:Route,stopped:()->Boolean,explicitProbe:Boolean=false) {
         if(stopped()) throw CancellationException()
         val available=routes()
         SocialRouteGuard.requireReady(route in available,available.any { it.provider==route.provider && blocked(it) })
+        require(explicitProbe || rejection(route)==0) { "API ถูกปฏิเสธ กรุณาตรวจคีย์ สิทธิ์ หรือโมเดล แล้วทดสอบใหม่" }
     }
     private fun shortRoute(role:String,budget:ShortApiBudget,exclude:Route?=null):Route {
         val available=routes()
@@ -135,7 +159,7 @@ internal class SocialIntelligence(private val context:Context,
                 prefs.getLong(id+"_responded",0L),prefs.getLong(id+"_tested",0L)),
                 prefs.getInt(metric,0),prefs.getLong(metric+"_ms",0L))
         }
-        val chosen=ShortModelRouting.choose(available,role=="reviewer",selection(role),modelChoice(role),
+        val chosen=ShortModelRouting.choose(available.filter { rejection(it)==0 },role=="reviewer",selection(role),modelChoice(role),
             budget.used,paused,cursor,signals,exclude) ?: error("ยังไม่มี API ที่พร้อมสำหรับ "+role)
         prefs.edit().putInt("cursor_"+role,if(cursor==Int.MAX_VALUE) 0 else cursor+1).apply()
         return chosen
@@ -227,7 +251,7 @@ internal class SocialIntelligence(private val context:Context,
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
             } catch(e:Exception) {
                 if(e !is InvalidStoryResponse && e !is ShortSchemaFailure) {
-                    if(e is StoryHttpFailure) { if(e.status==429) pause(route); failure=e }
+                    if(e is StoryHttpFailure) { onHttpFailure(route,secret,e); failure=e }
                     else if(e is java.io.IOException) failure=e
                     else throw e
                 } else {
@@ -263,7 +287,14 @@ internal class SocialIntelligence(private val context:Context,
             }
             budget.failures.add("API "+budget.calls+" • "+budget.trace()+" • "+reason)
             if(status in setOf(500,502,503,504) || error is java.net.SocketTimeoutException) {
-                prefs.edit().putLong("short_circuit_"+route.provider.id,System.currentTimeMillis()+60_000L).apply()
+                val now=System.currentTimeMillis()
+                val advised= if(error is StoryHttpFailure && !error.retryAfter.isNullOrBlank())
+                    CreativeContract.retryMillis(error.retryAfter,now) else 0L
+                val until=now+maxOf(60_000L,advised).coerceAtMost(Long.MAX_VALUE-now)
+                synchronized(quotaLock) {
+                    val name="short_circuit_"+route.provider.id
+                    check(prefs.edit().putLong(name,maxOf(until,prefs.getLong(name,0L))).commit())
+                }
             }
             val retryable=ShortModelRouting.retryable(status)
             if(!retryable || !budget.takeRecovery()) error("HYBRID • "+route.label()+" • "+reason+" • API "+budget.calls+"/5")
@@ -289,7 +320,7 @@ internal class SocialIntelligence(private val context:Context,
         }
     }
     fun probe(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):String {
-        requireReady(route,stopped)
+        requireReady(route,stopped,explicitProbe=true)
         val testedKey=key(route)
         val client=StoryClientFactory.create(route.provider,testedKey,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
         active.set(client)
@@ -303,13 +334,7 @@ internal class SocialIntelligence(private val context:Context,
             return health(route)
         } catch(e:Exception) {
             if(e is CancellationException || stopped()) throw CancellationException()
-            if(e is StoryHttpFailure && e.status==429) {
-                val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(key(route)) else 0L)
-                val edit=prefs.edit()
-                if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
-                else edit.putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
-                edit.apply()
-            }
+            if(e is StoryHttpFailure) onHttpFailure(route,testedKey,e)
             recordProbe(route,testedKey,false)
             return health(route)
         } finally { active.compareAndSet(client,null) }
@@ -317,7 +342,8 @@ internal class SocialIntelligence(private val context:Context,
     fun benchmark(route:Route,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>):JSONObject {
         requireReady(route,stopped)
         val started=android.os.SystemClock.elapsedRealtime()
-        val client=StoryClientFactory.create(route.provider,key(route),route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
+        val secret=key(route)
+        val client=StoryClientFactory.create(route.provider,secret,route.model,stopped,automaticRetry=false,context=if(route.slot>0) null else context)
         active.set(client)
         try {
             if(stopped()) { client.cancel(); throw CancellationException() }
@@ -328,16 +354,9 @@ internal class SocialIntelligence(private val context:Context,
                 .put("elapsedMs",android.os.SystemClock.elapsedRealtime()-started).put("samples",samples)
                 .put("recordedAt",System.currentTimeMillis()),SocialThaiBenchmark.suiteId(),samples)
         } catch(e:StoryHttpFailure) {
-            if(e.status==429) pause(route)
+            onHttpFailure(route,secret,e)
             throw e
         } finally { active.compareAndSet(client,null) }
-    }
-    private fun pause(route:Route) {
-        val until=System.currentTimeMillis()+maxOf(300_000L,if(route.slot>0) GeminiPacing.keyCooldownMillis(key(route)) else 0L)
-        val edit=prefs.edit()
-        if(route.slot>0) (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
-        else edit.putLong("cooldown_"+route.provider.id+"_"+route.slot,until)
-        edit.apply()
     }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
                  active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,job:SocialPostJob?=null,onStage:(String)->Unit):JSONObject {
@@ -374,17 +393,7 @@ internal class SocialIntelligence(private val context:Context,
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 return client.generate(prompt,schema)
             } catch(e:StoryHttpFailure) {
-                if(e.status==429) {
-                    val until=System.currentTimeMillis()+maxOf(300_000L,
-                        if(route.slot>0) GeminiPacing.keyCooldownMillis(secret) else 0L)
-                    prefs.edit().putLong("cooldown_"+route.provider.id+"_"+route.slot,until).apply()
-                    // A Gemini quota failure pauses the entire social Gemini route group.
-                    if(route.slot>0) {
-                        val edit=prefs.edit()
-                        (1..5).forEach { edit.putLong("cooldown_gemini_"+it,until) }
-                        edit.apply()
-                    }
-                }
+                onHttpFailure(route,secret,e)
                 throw e
             } finally { active.compareAndSet(client,null) }
         }

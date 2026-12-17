@@ -99,13 +99,57 @@ class ShortRepairClientTest {
         transport().rejectRoute(gemini,401)
         assertEquals(listOf("groq"),transport().routes().map { it.provider })
         val brain=SocialIntelligence(context)
+        assertEquals(StoryProvider.GROQ,brain.route("writer").provider)
         val configured=brain.routes().first { it.provider==StoryProvider.GEMINI }
+        assertTrue(brain.health(configured).contains("HTTP 401"))
         brain.recordProbe(configured,key,false)
         assertEquals(listOf("groq"),transport().routes().map { it.provider })
+        brain.choose("writer","gemini")
+        assertTrue(runCatching { brain.route("writer") }.isFailure)
         brain.recordProbe(configured,key,true)
         assertTrue(transport().routes().any { it.provider=="gemini" })
+        assertEquals(StoryProvider.GEMINI,brain.route("writer").provider)
         transport().rejectRoute(gemini,404)
         GeminiSettings(context,StoryProvider.GEMINI,0).save(key,"gemini-test-model2")
         assertTrue(transport().routes().any { it.provider=="gemini" && it.model=="gemini-test-model2" })
+    }
+
+    @Test fun shortQuotaRetryAfterIsSharedAndCannotBeShortenedAcrossModes() {
+        val base=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix="shared-quota-"+UUID.randomUUID()
+        val context=object:ContextWrapper(base) {
+            override fun getNoBackupFilesDir()=File(base.cacheDir,prefix).apply { mkdirs() }
+            override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences(prefix+name,mode)
+        }
+        StoryProvider.setAllowed(context,setOf("groq"))
+        GeminiSettings(context,StoryProvider.GROQ).save(prefix+"-groq",GroqClient.MODELS.first())
+        var calls=0
+        val brain=SocialIntelligence(context) { _,_,_->
+            object:StoryTextClient {
+                override fun cancel() {}
+                override fun generate(prompt:String,schema:JSONObject):JSONObject {
+                    calls++
+                    throw StoryHttpFailure(429,"900","fixture")
+                }
+            }
+        }
+        brain.choose("writer","groq")
+        val budget=SocialIntelligence.ShortApiBudget()
+        val active=AtomicReference<StoryTextClient?>(null)
+        assertTrue(runCatching { brain.generateShortSketch("ตลก",16,emptyList(),{false},active,budget=budget) }.isFailure)
+        assertEquals(1,calls)
+        assertEquals(1,budget.calls)
+        val restored=SocialIntelligence(context)
+        val route=restored.routes().single()
+        val transport=restored.creativeTransport({false},{})
+        assertTrue(transport.routes().single().delay>=890_000L)
+        transport.pause("groq",1_000L)
+        assertTrue(transport.routes().single().delay>=890_000L)
+        assertTrue(restored.health(route).contains("วินาที"))
+        assertTrue(runCatching { restored.route("writer") }.isFailure)
+        assertTrue(runCatching { brain.generateShortSketch("ตลก",16,emptyList(),{false},active,budget=budget) }.isFailure)
+        assertEquals(1,calls)
+        assertEquals(1,budget.calls)
+        assertNull(active.get())
     }
 }

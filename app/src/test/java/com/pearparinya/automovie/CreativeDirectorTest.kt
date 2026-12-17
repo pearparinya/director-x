@@ -103,6 +103,11 @@ class CreativeDirectorTest {
         assertEquals(25000L,api.cooldown["a"])
         assertEquals(60000L,CreativeContract.retryMillis("Thu, 01 Jan 1970 00:01:00 GMT",0))
     }
+    @Test fun retryAfterRoundsUpFractionAndKeepsLongWait() {
+        assertEquals(2000L,CreativeContract.retryMillis("1.2",0))
+        assertEquals(900000L,CreativeContract.retryMillis("900",0))
+        assertEquals(60000L,CreativeContract.retryMillis("invalid",0))
+    }
     @Test fun longPauseDoesNotSpendBudget() {
         val api=Fake { n,_-> if(n==1) text() else review() }
         api.names.forEach { api.pause(it,300000L) }
