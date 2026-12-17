@@ -1371,8 +1371,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun standExportMovie(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
-        val progress = AlertDialog.Builder(this).setMessage("ตรวจสอบและรวมคลิป MP4").setCancelable(false).create()
-        progress.show()
+        val panel=progressPanel()
+        val label=progressLine(panel,DirectorUiMetrics.DESCRIPTION).apply { text="ตรวจสอบและรวมคลิป MP4 • 0%" }
+        val bar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))); it.show(0,true,cyan) }
+        val progress=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
         Thread {
             val result = runCatching {
                 val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
@@ -1384,7 +1386,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val job = File(filesDir,"stand_exports/"+UUID.randomUUID()).apply { mkdirs() }
                 val output = File(job,"output.mp4")
                 try {
-                    EpisodeMedia.remux(clips,output,{ false }) { percent -> runOnUiThread { progress.setMessage("รวมคลิป " + percent + "%") } }
+                    EpisodeMedia.remux(clips,output,{ false }) { percent -> runOnUiThread { if(progress.isShowing) { val value=percent.coerceIn(0,99); label.text="รวมคลิป $value%"; bar.show(value,true,cyan) } } }
                     EpisodeMedia.inspect(output)
                     job
                 } catch(e: Exception) { job.deleteRecursively(); throw e }
@@ -7972,7 +7974,7 @@ $context"""
         if(jobs.isEmpty()) return showMenuNotice("ยังไม่มีผลงานส่งออก") { socialShortShow(post) }
         choiceMenu("ผลงานส่งออก",jobs.map { readMovieState(it).optString("message","รอเริ่มงาน")+" • "+readMovieState(it).optInt("progress")+"%" },onCancel={ socialShortShow(post) }) { i ->
             val job=jobs[i]
-            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showMenuNotice(readMovieState(job).optString("message")) { socialShortExports(post) }
+            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showRenderProgress(job,"รวมคลิปสั้น","กลับเมนูผลงานส่งออกเพื่อเปิดหรือบันทึก MP4")
             choiceMenu("คลิปที่รวมแล้ว",listOf("เปิดดู","บันทึก MP4"),onCancel={ socialShortExports(post) }) { n ->
                 if(n==0) playMediaFile(File(job,"output.mp4"),post.optString("title"))
                 else { prefs.edit().putString("movie_download_job",job.path).apply(); movieDownloadPicker.launch("DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4") }
@@ -10485,7 +10487,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         if(jobs.isEmpty()) return notice("ยังไม่มีงานส่งออก MV")
         choiceMenu("ผลงานส่งออก MV",jobs.map { java.util.Date(it.lastModified()).toString()+" • "+readMovieState(it).optString("message","รอเริ่มงาน") }) { i ->
             val job=jobs[i]
-            if(readMovieState(job).optString("state")!="complete") return@choiceMenu notice(readMovieState(job).optString("message","รอเริ่มงาน"))
+            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showRenderProgress(job,"รวมมิวสิกวิดีโอ","กลับเมนูผลงานส่งออก MV เพื่อเปิดหรือบันทึก MP4")
             choiceMenu("MV ที่รวมแล้ว",listOf("เปิดดู","บันทึก MP4")) { action ->
                 if(action==0) playMediaFile(File(job,"output.mp4"),"MV")
                 else {
@@ -13062,10 +13064,13 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     }
     private fun movieProgress(ep: Int) {
         val job=movieJobs(ep).firstOrNull() ?: return notice("ยังไม่มีงานรวม EP นี้")
+        showRenderProgress(job,"รวมหนัง EP $ep","กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4")
+    }
+    private fun showRenderProgress(job:File,title:String,completeLabel:String) {
         val panel=progressPanel()
         val text=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
         val movieBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
-        val dialog=AlertDialog.Builder(this).setTitle("รวมหนัง EP $ep").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
+        val dialog=AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
             if(EpisodeRenderService.running) startService(Intent(this,EpisodeRenderService::class.java).setAction(EpisodeRenderService.CANCEL).putExtra("job",job.path))
         }.create()
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -13076,7 +13081,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
             val interrupted=state in listOf("preparing","rendering","queued") && !EpisodeRenderService.running && ++ticks>5
             val percent=status.optInt("progress").coerceIn(0,if(state=="complete") 100 else 99)
             movieBar.show(percent,!interrupted && state in listOf("preparing","rendering","queued"),if(state=="complete") Color.rgb(105,225,165) else if(interrupted || state=="failed") Color.rgb(220,80,80) else cyan)
-            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${percent}%\n${if(state=="complete") "กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
+            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${percent}%\n${if(state=="complete") completeLabel else if(state=="failed" || state=="cancelled") "งานยังไม่สำเร็จ • ต้นฉบับยังอยู่" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
             handler.postDelayed(this,1000)
         } }
         dialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) }; dialog.show(); handler.post(update)
@@ -13098,11 +13103,30 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     private val movieDownloadPicker=registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         val path=prefs.getString("movie_download_job",null)
         if(uri!=null && path!=null) {
-            val dialog=AlertDialog.Builder(this).setMessage("กำลังบันทึก MP4 ลงตำแหน่งที่เลือก…").setCancelable(false).showDirector()
+            val panel=progressPanel()
+            val message=progressLine(panel,DirectorUiMetrics.DESCRIPTION).apply { text="กำลังบันทึก MP4 • 0%" }
+            val bar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))); it.show(0,true,cyan) }
+            val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
             Thread {
                 try {
                     val job=File(path); val file=File(job,"output.mp4"); require(file.isFile) { "ไม่พบ MP4" }
-                    contentResolver.openOutputStream(uri,"wt")!!.use { output -> file.inputStream().use { it.copyTo(output) } }
+                    val total=file.length().coerceAtLeast(1L)
+                    var written=0L
+                    var displayed=-1
+                    contentResolver.openOutputStream(uri,"wt")!!.use { output -> file.inputStream().use { input ->
+                        val buffer=ByteArray(65536)
+                        while(true) {
+                            val count=input.read(buffer)
+                            if(count<0) break
+                            output.write(buffer,0,count)
+                            written+=count
+                            val percent=(written*100L/total).toInt().coerceIn(0,99)
+                            if(percent!=displayed) {
+                                displayed=percent
+                                runOnUiThread { if(dialog.isShowing) { message.text="กำลังบันทึก MP4 • $percent%"; bar.show(percent,true,cyan) } }
+                            }
+                        }
+                    } }
                     val size=contentResolver.openFileDescriptor(uri,"r")?.use { it.statSize }
                     require(size==null || size<0 || size==file.length()) { "บันทึกไฟล์ไม่ครบ" }
                     File(job,"downloaded.json").writeText(JSONObject().put("uri",uri.toString()).put("time",System.currentTimeMillis()).toString())
