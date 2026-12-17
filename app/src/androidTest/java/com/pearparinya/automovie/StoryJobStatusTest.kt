@@ -100,7 +100,7 @@ class StoryJobStatusTest {
                     fail("Cannot open dashboard menu: $label")
                 }
                 val destinations=listOf(
-                    listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO") to "SMART SOCIAL SEO",
+                    listOf("ข้อมูลพร้อมโพสต์ • สื่อเผยแพร่และการค้นหา") to "สื่อเผยแพร่และการค้นหา",
                     listOf("คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์") to "คลัง MASTER • เลือกหมวด",
                     listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
                     listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",

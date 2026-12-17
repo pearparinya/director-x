@@ -15,8 +15,8 @@ import java.io.File
 internal class SmartFlowBridge(private val activity:Activity) {
     data class Prepared(val frame:File,val mime:String,val prompt:String)
     fun prepare(source:File,sceneId:String,prompt:String):Prepared {
-        require(prompt.isNotBlank()) { "ยังไม่มี FLOW Prompt ของฉากนี้" }
-        require(source.isFile && source.length()>0) { "นำเข้าภาพ START FRAME ของฉากนี้ก่อน" }
+        require(prompt.isNotBlank()) { "ยังไม่มีคำสั่งวิดีโอของฉากนี้" }
+        require(source.isFile && source.length()>0) { "นำเข้าภาพเริ่มต้นของฉากนี้ก่อน" }
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeFile(source.path,bounds)
         require(bounds.outWidth>0 && bounds.outHeight>0) { "อ่านภาพฉากไม่ได้" }
@@ -76,17 +76,17 @@ internal class SmartFlowBridge(private val activity:Activity) {
         val intent=shareIntent(prepared)
         val direct=canShare(intent)
         val installed=launchIntent()!=null
-        val status=if(direct) "พบ Flow รับ Intent ภาพ • ยังไม่ยืนยันว่ารับ Prompt ด้วย"
-            else if(installed) "พบแอป Flow แต่ไม่พบช่องทางรับภาพโดยตรง"
-            else "ไม่พบแอป Flow • ใช้เว็บไซต์"
+        val status=if(direct) "พบแอป Flow ที่รับภาพได้ แต่ยังไม่ยืนยันว่าจะรับคำสั่งด้วย"
+            else if(installed) "พบแอป Flow แต่ต้องนำเข้าภาพด้วยตนเอง"
+            else "ไม่พบแอป Flow • ต้องนำเข้าภาพผ่านเว็บไซต์"
         val dialog=androidx.appcompat.app.AlertDialog.Builder(activity)
-            .setTitle("SMART FLOW BRIDGE")
-            .setMessage("$status\nคัดลอก FLOW Prompt แล้ว • ตั้งค่า Veo 3.1 Lite / 8s / 9:16 / ×1 ใน Flow เอง\nตรวจภาพและ Prompt ก่อน Generate")
+            .setTitle("เตรียมภาพและส่งไป Flow")
+            .setMessage("$status\nคัดลอกคำสั่งแล้ว • หากคำสั่งไม่ปรากฏ ให้วางจากคลิปบอร์ด\nตั้งค่า Veo 3.1 Lite / 8 วินาที / 9:16 / 1 คลิปใน Flow เอง แล้วตรวจภาพและคำสั่งก่อนสร้างวิดีโอ")
             .setPositiveButton(if(direct) "ส่งไป Flow" else "บันทึกภาพ + เปิด Flow") { _,_ ->
                 runCatching {
                     if(direct) activity.startActivity(Intent(intent).setPackage(FLOW_PACKAGE))
                     else { save(prepared); open() }
-                }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "ส่งไม่ได้ • ใช้ SAVE FRAME",android.widget.Toast.LENGTH_LONG).show() }
+                }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "ส่งไม่ได้ • ใช้เมนูบันทึกภาพลงเครื่อง",android.widget.Toast.LENGTH_LONG).show() }
             }
             .setNeutralButton(if(direct) "บันทึกภาพ + เปิด Flow" else "เปิด Flow เท่านั้น") { _,_ ->
                 runCatching { if(direct) save(prepared); open() }.onFailure { android.widget.Toast.makeText(activity,it.message ?: "เตรียมภาพหรือเปิด Flow ไม่สำเร็จ",android.widget.Toast.LENGTH_LONG).show() }

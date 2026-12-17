@@ -830,7 +830,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 scenario.onActivity { a -> a.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(a) }
                 clickVisible("โครงการและเจ้าของสแตนด์")
                 clickVisible(com.pearparinya.automovie.stand.StandChannel.PIA.title)
-                clickVisible("ลงทะเบียน COSTUME MASTER")
+                clickVisible("ลงทะเบียน MASTER เครื่องแต่งกาย")
                 clickVisible("PIAROS • CST-001 • รอภาพ")
                 clickVisible("Show roots")
                 clickVisible("Downloads")
@@ -1105,7 +1105,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     val timeout = android.os.SystemClock.uptimeMillis() + 15000
                     var auditVisible = false
                     while (!auditVisible && android.os.SystemClock.uptimeMillis() < timeout) {
-                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("MASTER Asset Verification").orEmpty().isNotEmpty()
+                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("ตรวจไฟล์ MASTER").orEmpty().isNotEmpty()
                         if (!auditVisible) android.os.SystemClock.sleep(100)
                     }
                     assertTrue("Missing audit for $channel", auditVisible)

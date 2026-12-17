@@ -148,8 +148,8 @@ class SmartFlowBridgeTest {
                         }
                     }
                     click(scenario,"Home / Flow tile") { v -> v.tag=="director_home_tile_4" }
-                    assertLabel(scenario,"HYBRID • อัตโนมัติ")
-                    click(scenario,"SMART FLOW BRIDGE") { v -> v is android.widget.Button && v.text.toString()=="🎬 SMART FLOW BRIDGE" }
+                    assertLabel(scenario,"HYBRID • แอปทำงานร่วมกับ AI")
+                    click(scenario,"SMART FLOW BRIDGE") { v -> v is android.widget.Button && v.text.toString()=="🎬 เตรียมภาพและส่งไป Flow" }
                     assertLabel(scenario,"📄 คำสั่ง Flow AI • เลือกตอน")
                     click(scenario,"Episode 1") { v -> v.contentDescription?.toString()?.startsWith("ตัวเลือก 1: EP.1 • Bridge episode")==true }
                     fun checkScene(n:Int,status:String) {
@@ -158,13 +158,13 @@ class SmartFlowBridgeTest {
                         scenario.onActivity {
                             val command=findVisibleView { v -> v is android.widget.TextView && v.text.contains("BRIDGE_SC0$n") } as android.widget.TextView
                             assertFalse(command.text.contains("BRIDGE_SC0"+(3-n)))
-                            val importButton=findVisibleView { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                            val importButton=findVisibleView { v -> v is android.widget.Button && v.text.toString()=="📥 นำเข้าภาพฉากนี้" }
                             val parent=importButton.parent as android.widget.LinearLayout
                             val preview=(0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<android.widget.ImageView>()
-                                .single { it.contentDescription=="START FRAME preview" }
+                                .single { it.contentDescription=="ภาพตัวอย่างฉาก" }
                             val statusView=(0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<android.widget.TextView>()
                                 .single { it.text.toString()==status }
-                            if(status=="START FRAME: ยังไม่มีภาพ") {
+                            if(status=="ภาพเริ่มต้นฉาก: ยังไม่มีภาพ") {
                                 assertEquals("Missing frame must collapse preview",android.view.View.GONE,preview.visibility)
                                 assertNull("Missing frame must clear drawable",preview.drawable)
                                 assertEquals("No empty preview gap",statusView.bottom,importButton.top)
@@ -175,7 +175,7 @@ class SmartFlowBridgeTest {
                             val promptScroll=command.parent as android.widget.ScrollView
                             promptScroll.scrollTo(0,100000)
                             assertTrue("Long Flow command must scroll",promptScroll.scrollY>0)
-                            for(label in listOf("📥 นำเข้าภาพหลายฉาก","🎬 SEND TO FLOW","🖼 SAVE FRAME","🔗 OPEN FLOW")) {
+                            for(label in listOf("📥 นำเข้าภาพฉากนี้","📥 นำเข้าภาพหลายฉาก","ตรวจภาพเทียบ MASTER","🎬 ส่งภาพและคำสั่งไป Flow","🖼 บันทึกภาพลงเครื่อง","🔗 เปิด Google Flow")) {
                                 val button=findVisibleView { v -> v is android.widget.Button && v.text.toString()==label } as android.widget.Button
                                 reveal(button)
                                 val layout=requireNotNull(button.layout)
@@ -191,14 +191,14 @@ class SmartFlowBridgeTest {
                         click(scenario,"Confirm gate rejection: $reason") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
                         assertEquals(beforeFiles,bridgeCache.list()?.toSet().orEmpty())
                     }
-                    checkScene(1,"START FRAME: ยังไม่มีภาพ")
+                    checkScene(1,"ภาพเริ่มต้นฉาก: ยังไม่มีภาพ")
                     // Go from a populated scene back to an empty one; stale drawable/height must be cleared.
                     click(scenario,"Next populated scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
-                    checkScene(2,"START FRAME: รอตรวจ MASTER")
+                    checkScene(2,"ภาพเริ่มต้นฉาก: รอตรวจ MASTER")
                     click(scenario,"Previous empty scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
-                    checkScene(1,"START FRAME: ยังไม่มีภาพ")
-                    blocked("🎬 SEND TO FLOW","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
-                    blocked("🖼 SAVE FRAME","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
+                    checkScene(1,"ภาพเริ่มต้นฉาก: ยังไม่มีภาพ")
+                    blocked("🎬 ส่งภาพและคำสั่งไป Flow","นำเข้าภาพเริ่มต้นของฉากนี้ก่อน")
+                    blocked("🖼 บันทึกภาพลงเครื่อง","นำเข้าภาพเริ่มต้นของฉากนี้ก่อน")
                     fun chooseFrame(result:android.app.Instrumentation.ActivityResult) {
                         val filter=android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -206,13 +206,13 @@ class SmartFlowBridgeTest {
                         }
                         val picker=ins.addMonitor(filter,result,true)
                         try {
-                            click(scenario,"IMPORT START FRAME") { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                            click(scenario,"IMPORT START FRAME") { v -> v is android.widget.Button && v.text.toString()=="📥 นำเข้าภาพฉากนี้" }
                             assertEquals("OpenDocument dispatch",1,picker.hits)
                         } finally { ins.removeMonitor(picker) }
                     }
                     chooseFrame(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED,null))
                     assertFalse(imported.exists())
-                    assertLabel(scenario,"START FRAME: ยังไม่มีภาพ")
+                    assertLabel(scenario,"ภาพเริ่มต้นฉาก: ยังไม่มีภาพ")
                     chooseFrame(android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,Intent().setData(Uri.fromFile(importSource))))
                     val importedDeadline=android.os.SystemClock.uptimeMillis()+10000
                     while(!imported.isFile && android.os.SystemClock.uptimeMillis()<importedDeadline) {
@@ -224,21 +224,21 @@ class SmartFlowBridgeTest {
                     assertArrayEquals(importSource.readBytes(),imported.readBytes())
                     assertArrayEquals(frameBytes,frame.readBytes())
                     assertEquals("pending",org.json.JSONObject(File(folder,"story.json").readText()).getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").getJSONObject(0).optString("user_review"))
-                    checkScene(1,"START FRAME: รอตรวจ MASTER")
+                    checkScene(1,"ภาพเริ่มต้นฉาก: รอตรวจ MASTER")
                     scenario.onActivity {
-                        val preview=findVisibleView { v -> v is android.widget.ImageView && v.contentDescription=="START FRAME preview" } as android.widget.ImageView
+                        val preview=findVisibleView { v -> v is android.widget.ImageView && v.contentDescription=="ภาพตัวอย่างฉาก" } as android.widget.ImageView
                         assertNotNull(preview.drawable)
                     }
-                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
-                    blocked("🖼 SAVE FRAME","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
-                    click(scenario,"Reject replacement through direct import") { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                    blocked("🎬 ส่งภาพและคำสั่งไป Flow","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    blocked("🖼 บันทึกภาพลงเครื่อง","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    click(scenario,"Reject replacement through direct import") { v -> v is android.widget.Button && v.text.toString()=="📥 นำเข้าภาพฉากนี้" }
                     assertLabel(scenario,"ฉากนี้มีภาพแล้ว • ใช้เมนูภาพฉากหากต้องการเปลี่ยนภาพ")
                     click(scenario,"Confirm no overwrite") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
                     assertArrayEquals(importSource.readBytes(),imported.readBytes())
                     click(scenario,"Next scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
-                    checkScene(2,"START FRAME: รอตรวจ MASTER")
-                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
-                    blocked("🖼 SAVE FRAME","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    checkScene(2,"ภาพเริ่มต้นฉาก: รอตรวจ MASTER")
+                    blocked("🎬 ส่งภาพและคำสั่งไป Flow","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    blocked("🖼 บันทึกภาพลงเครื่อง","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
                     assertArrayEquals(frameBytes,frame.readBytes())
                     // Simulate the saved prompt changing while this viewer remains open.
                     lateinit var recordFile:File
@@ -252,7 +252,7 @@ class SmartFlowBridgeTest {
                         recordFile.writeText(org.json.JSONObject(recordText).put("scene_id","EP01_SC001").toString())
                     }
                     try {
-                        blocked("🎬 SEND TO FLOW","คำสั่ง Flow เปลี่ยนแล้ว กรุณาเปิดฉากใหม่")
+                        blocked("🎬 ส่งภาพและคำสั่งไป Flow","คำสั่ง Flow เปลี่ยนแล้ว กรุณาเปิดฉากใหม่")
                     } finally { recordFile.writeText(recordText) }
                     // Intercept external navigation at Android Instrumentation; no live Flow request.
                     var launch:Intent?=null
@@ -262,7 +262,7 @@ class SmartFlowBridgeTest {
                     launch?.categories?.forEach { filter.addCategory(it) }
                     val monitor=ins.addMonitor(filter,android.app.Instrumentation.ActivityResult(0,null),true)
                     try {
-                        click(scenario,"OPEN FLOW") { v -> v is android.widget.Button && v.text.toString()=="🔗 OPEN FLOW" }
+                        click(scenario,"OPEN FLOW") { v -> v is android.widget.Button && v.text.toString()=="🔗 เปิด Google Flow" }
                         assertEquals("OPEN FLOW dispatch",1,monitor.hits)
                     } finally { ins.removeMonitor(monitor) }
                     click(scenario,"Previous scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
@@ -327,25 +327,25 @@ class SmartFlowBridgeTest {
                     ins.waitForIdleSync()
                     assertArrayEquals(firstSource.readBytes(),imported.readBytes())
                     assertArrayEquals(secondSource.readBytes(),frame.readBytes())
-                    assertLabel(scenario,"นำเข้า START FRAME สำเร็จ 2 ภาพ • รอตรวจ MASTER แยกแต่ละฉาก")
+                    assertLabel(scenario,"นำเข้าภาพเริ่มต้นสำเร็จ 2 ภาพ • รอตรวจ MASTER แยกแต่ละฉาก")
                     click(scenario,"Dismiss batch receipt") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
                     val savedScenes=org.json.JSONObject(File(folder,"story.json").readText()).getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
                     for(n in 0..1) {
                         assertEquals("pending",savedScenes.getJSONObject(n).optString("user_review"))
                         assertFalse(savedScenes.getJSONObject(n).has("approved_frame_sha256"))
                     }
-                    checkScene(1,"START FRAME: รอตรวจ MASTER")
-                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    checkScene(1,"ภาพเริ่มต้นฉาก: รอตรวจ MASTER")
+                    blocked("🎬 ส่งภาพและคำสั่งไป Flow","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
                     click(scenario,"Next batch-imported scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
-                    checkScene(2,"START FRAME: รอตรวจ MASTER")
-                    blocked("🎬 SEND TO FLOW","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
+                    checkScene(2,"ภาพเริ่มต้นฉาก: รอตรวจ MASTER")
+                    blocked("🎬 ส่งภาพและคำสั่งไป Flow","ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน")
                     click(scenario,"Previous batch-imported scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
                     // The pager uses the same shared decoration for the negative action.
                     click(scenario,"Back to episode selector") { v -> v is android.widget.Button && v.id==android.R.id.button2 && v.text.toString()=="↩️ ◀ ย้อนกลับ" }
                     assertLabel(scenario,"📄 คำสั่ง Flow AI • เลือกตอน")
                     ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     ins.waitForIdleSync()
-                    assertLabel(scenario,"HYBRID • อัตโนมัติ")
+                    assertLabel(scenario,"HYBRID • แอปทำงานร่วมกับ AI")
                 }
             }
             assertEquals(beforeRequests,GeminiStoryService.generationRequests.get())
