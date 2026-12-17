@@ -6425,8 +6425,10 @@ $context"""
             prompt.text=currentCommand ?: "ฉากนี้ยังไม่มีผลการวิเคราะห์ AI ที่ตรวจสอบแล้ว\\nกรุณาเลือกวิเคราะห์คำสั่ง AI ก่อน"
             copy.text=if(currentCommand!=null) "📋 คัดลอกคำสั่ง" else "✨ วิเคราะห์ฉากนี้"
             bridgeStatus.text=when { !image(scene).isFile -> "START FRAME: ยังไม่มีภาพ"; !sceneFrameApproved(scene) -> "START FRAME: รอตรวจ MASTER"; currentCommand==null -> "FLOW: รอคำสั่งที่ตรวจสอบแล้ว"; else -> "SMART FLOW BRIDGE • ตรวจความพร้อมก่อนส่ง" }
-            bridgePreview.setImageBitmap(if(image(scene).isFile) previewBitmap(Uri.fromFile(image(scene))) else null)
-            bridgePreview.visibility=if(bridgePreview.drawable!=null) android.view.View.VISIBLE else android.view.View.GONE
+            val framePreview=if(image(scene).isFile) previewBitmap(Uri.fromFile(image(scene))) else null
+            // A null bitmap can still leave an empty BitmapDrawable; never reserve preview space without pixels.
+            if(framePreview==null) bridgePreview.setImageDrawable(null) else bridgePreview.setImageBitmap(framePreview)
+            bridgePreview.visibility=if(framePreview!=null) android.view.View.VISIBLE else android.view.View.GONE
             copy.isEnabled=true
             previous.isEnabled=index>0
             next.isEnabled=index<scenes.lastIndex

@@ -158,6 +158,20 @@ class SmartFlowBridgeTest {
                         scenario.onActivity {
                             val command=findVisibleView { v -> v is android.widget.TextView && v.text.contains("BRIDGE_SC0$n") } as android.widget.TextView
                             assertFalse(command.text.contains("BRIDGE_SC0"+(3-n)))
+                            val importButton=findVisibleView { v -> v is android.widget.Button && v.text.toString()=="📥 IMPORT START FRAME" }
+                            val parent=importButton.parent as android.widget.LinearLayout
+                            val preview=(0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<android.widget.ImageView>()
+                                .single { it.contentDescription=="START FRAME preview" }
+                            val statusView=(0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<android.widget.TextView>()
+                                .single { it.text.toString()==status }
+                            if(status=="START FRAME: ยังไม่มีภาพ") {
+                                assertEquals("Missing frame must collapse preview",android.view.View.GONE,preview.visibility)
+                                assertNull("Missing frame must clear drawable",preview.drawable)
+                                assertEquals("No empty preview gap",statusView.bottom,importButton.top)
+                            } else {
+                                assertEquals(android.view.View.VISIBLE,preview.visibility)
+                                assertNotNull("Preview must contain actual pixels",(preview.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)
+                            }
                             val promptScroll=command.parent as android.widget.ScrollView
                             promptScroll.scrollTo(0,100000)
                             assertTrue("Long Flow command must scroll",promptScroll.scrollY>0)
@@ -177,6 +191,11 @@ class SmartFlowBridgeTest {
                         click(scenario,"Confirm gate rejection: $reason") { v -> v is android.widget.Button && v.id==android.R.id.button1 && v.text.toString()=="✅ ตกลง" }
                         assertEquals(beforeFiles,bridgeCache.list()?.toSet().orEmpty())
                     }
+                    checkScene(1,"START FRAME: ยังไม่มีภาพ")
+                    // Go from a populated scene back to an empty one; stale drawable/height must be cleared.
+                    click(scenario,"Next populated scene") { v -> v is android.widget.Button && v.text.toString()=="ถัดไป ▶" }
+                    checkScene(2,"START FRAME: รอตรวจ MASTER")
+                    click(scenario,"Previous empty scene") { v -> v is android.widget.Button && v.text.toString()=="◀ ก่อนหน้า" }
                     checkScene(1,"START FRAME: ยังไม่มีภาพ")
                     blocked("🎬 SEND TO FLOW","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
                     blocked("🖼 SAVE FRAME","นำเข้าภาพ START FRAME ของฉากนี้ก่อน")
