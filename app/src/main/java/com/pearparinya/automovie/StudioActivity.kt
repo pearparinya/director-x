@@ -236,8 +236,8 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
-            pendingStoryPanel?.let {
-                refreshPendingControls(it,status,alive)
+            pendingStoryPanel?.let { refreshPendingControls(it,status,alive) }
+            if(geminiLiveDialog!=null) {
                 val percent=MiniStoryProgress.percent(status)
                 pendingStoryPercent?.text="${MiniStoryProgress.stage(status,alive)} • $percent%"
                 pendingStoryBar?.show(percent,MiniStoryProgress.waiting(status) && alive)
@@ -5721,11 +5721,12 @@ $context"""
             }
         }
         var resultLabel = ""
+        fun percent():Int = if(total<=0) 0 else (done*100/total).coerceIn(0,if(ended<0) 99 else 100)
         fun summary(): String {
             val now = if (ended >= 0) ended else android.os.SystemClock.elapsedRealtime()
             val elapsed = (now - started).coerceAtLeast(0)
             val estimate = BatchTiming.remaining(elapsed, initial, done, total, ended >= 0)
-            return "$done/$total รายการ · ${done * 100 / total}%\nใช้เวลา ${StoryStatusText.duration(elapsed)}" +
+            return "$done/$total รายการ · ${percent()}%\nใช้เวลา ${StoryStatusText.duration(elapsed)}" +
                 (estimate?.let { " · เหลือประมาณ ${StoryStatusText.duration(it)}" } ?: "")
         }
     }
@@ -5749,11 +5750,8 @@ $context"""
         if (job.progressDialog?.isShowing == true) return
         val panel = progressPanel()
         val heading = progressLine(panel, 18f)
-        val bar = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48,196,244))
-            max = job.total
-        }
-        panel.addView(bar)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
         val info = progressLine(panel, 15f)
         val dialog = AlertDialog.Builder(this).setTitle(job.title).setView(panel)
             .setPositiveButton("เปิดผลลัพธ์") { _,_ -> if(project.name==job.projectId) job.action() }
@@ -5774,7 +5772,7 @@ $context"""
                 }
                 val finished = job.ended >= 0
                 heading.text = if (!finished) "กำลังทำงาน" else if (job.done == job.total) "พร้อมใช้งานทั้งหมด" else if (job.done == 0) "ประมวลผลไม่สำเร็จ" else "พร้อมใช้งานบางส่วน"
-                bar.progress = job.done
+                bar.show(job.percent(),!finished,if(finished && job.done==job.total) Color.rgb(105,225,165) else if(finished) Color.rgb(220,80,80) else cyan)
                 info.text = job.summary() + "\n" + job.detail
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
                     visibility = if (finished) android.view.View.VISIBLE else android.view.View.GONE
@@ -7092,12 +7090,14 @@ $context"""
         for (imageJob in listOf(true,false)) {
             val panel=progressPanel()
             val line=progressLine(panel,15f)
+            val batchBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
             val update=object: Runnable {
                 override fun run() {
                     val task=(if(imageJob) imageDisplay else flowDisplay)?.takeIf { it.projectId==project.name }
                     panel.visibility=if(task==null) android.view.View.GONE else android.view.View.VISIBLE
                     if(task!=null) {
                         line.text=task.title+" · "+(if(task.ended<0) "กำลังทำงาน" else if(task.done==task.total) "สำเร็จ" else "สำเร็จบางส่วน")+"\n"+task.summary()
+                        batchBar.show(task.percent(),task.ended<0,if(task.ended<0) cyan else if(task.done==task.total) Color.rgb(105,225,165) else Color.rgb(220,80,80))
                         panel.setOnClickListener { showBatch(task) }
                     }
                     panel.postDelayed(this,1000)
@@ -7268,6 +7268,10 @@ $context"""
         val stopped=java.util.concurrent.atomic.AtomicBoolean()
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
         fun pause() { stopped.set(true); active.get()?.cancel() }
+        val metricsLoaded=java.util.concurrent.atomic.AtomicBoolean(false)
+        val actualPosts=java.util.concurrent.atomic.AtomicLong(0)
+        val historicalPostsUnknown=java.util.concurrent.atomic.AtomicBoolean(false)
+        val reserved=mutableMapOf<String,Int>()
         val progress=CreativeProgress.Track(if(identity.startsWith("short/")) listOf("plan","short")
             else listOf(identity.substringBefore("/")))
         val panel=progressPanel()
@@ -7298,7 +7302,9 @@ $context"""
             }
             bar.show(progress.percent,waiting,color)
             message.text=CreativeProgress.liveLabel(currentLabel,(now-started)/1000,
-                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date()))
+                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date()))+
+                "\nคำขอที่จองในขั้นตอนงาน: "+(if(reserved.isEmpty()) "—" else reserved.values.sum().toString())+" • HTTP POST "+(if(metricsLoaded.get()) actualPosts.get().toString() else "—")+
+                if(historicalPostsUnknown.get()) " (ไม่รวมประวัติก่อนเริ่มนับ)" else ""
         }
         val ticker=object:Runnable {
             override fun run() {
@@ -7319,8 +7325,20 @@ $context"""
                         GeminiStoryFiles.write(pointer,JSONObject().put("id",it))
                     }
                 val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
-                val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
+                val jobFolder=File(parent,id)
+                val metrics=File(jobFolder,"http-metrics.json")
+                val oldMetrics=if(metrics.isFile) GeminiStoryFiles.read(metrics) else null
+                actualPosts.set(oldMetrics?.optLong("posts") ?: 0L)
+                historicalPostsUnknown.set(oldMetrics?.optBoolean("incomplete") ?: (jobFolder.listFiles()?.any { it.name.endsWith(".json") }==true))
+                metricsLoaded.set(true)
+                val director=CreativeDirector(jobFolder,transport,{stopped.get()},{ label ->
                     runOnUiThread { if(dialog.isShowing && !stopped.get() && !isDestroyed && !isFinishing) {
+                        val parts=label.split(" • ")
+                        if(parts.getOrNull(1)=="checkpoint_requests") {
+                            parts.getOrNull(2)?.toIntOrNull()?.let { reserved[parts[0]]=it }
+                            refreshClock()
+                            return@runOnUiThread
+                        }
                         if(currentLabel!=label) stageStarted=android.os.SystemClock.elapsedRealtime()
                         currentLabel=if(progress.observe(label)) when(label.substringAfter(" • ")) {
                             "checkpoint_begin" -> "กำลังตรวจข้อมูลและจุดทำต่อ"
@@ -7331,7 +7349,10 @@ $context"""
                         refreshClock()
                     } }
                 })
-                val value=work(director,id)
+                StoryHttpAttempts.bind(actualPosts) {
+                    GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
+                }
+                val value=try { work(director,id) } finally { StoryHttpAttempts.unbind() }
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 value to pointer
             }
@@ -8144,15 +8165,37 @@ $context"""
             setPadding(0,dp(8),0,dp(8))
         }
         panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • HYBRID",20f,gold))
-        panel.addView(android.widget.ProgressBar(this).apply {
-            isIndeterminate=true
-            indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
-        },LinearLayout.LayoutParams(dp(48),dp(48)))
+        val postPercent=statusLabel("ความคืบหน้า 0%",16f,Color.WHITE)
+        panel.addView(postPercent)
+        val postBar=RainbowStoryProgress(this)
+        panel.addView(postBar,LinearLayout.LayoutParams(-1,dp(14)))
         val stage=statusLabel("HYBRID กำลังวางแผน",16f,Color.WHITE)
         panel.addView(stage)
+        fun socialProgress(state:JSONObject?,label:String) {
+            val name=state?.optString("state").orEmpty()
+            val percent=when(name) {
+                "WRITER_COMPLETED","REPAIR_REQUIRED","REPAIR_COMPLETED" -> 20
+                "KOTLIN_VALIDATED","REVIEWER_RUNNING" -> 40
+                "REVIEWER_COMPLETED" -> 60
+                "FINAL_RESULT_READY" -> 80
+                "POST_SAVED","COMPLETED" -> 100
+                else -> 0
+            }
+            val color=when(name) {
+                "REPAIR_REQUIRED" -> gold
+                "REVIEWER_RUNNING" -> Color.rgb(158,115,231)
+                "POST_SAVED","COMPLETED" -> Color.rgb(105,225,165)
+                "RECOVERY_REQUIRED","CANCELLED" -> Color.rgb(220,80,80)
+                else -> cyan
+            }
+            postPercent.text="ความคืบหน้า $percent%"
+            postBar.show(percent,percent<100 && name !in setOf("RECOVERY_REQUIRED","CANCELLED"),color)
+            fun metric(key:String)=if(state?.has(key)==true) state.optLong(key).toString() else "—"
+            stage.text="$label\nคำขอ ${metric("clientCallsLifetime")}/7 • HTTP POST ${metric("httpPostsLifetime")}"
+        }
         val elapsed=statusLabel("0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
-        val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
+        val progress=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).showNavigationDirector { socialPostSize(topic) }
         panel.addView(Button(this).apply {
             text="ยกเลิกการสร้าง"; isAllCaps=false; setTextColor(Color.WHITE)
             backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
@@ -8174,7 +8217,8 @@ $context"""
                 val post=restored ?: run {
                     job.begin(topic,size,history)
                     val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
-                        runOnUiThread { if(progress.isShowing) stage.text=current }
+                        val state=job.read()
+                        runOnUiThread { if(progress.isShowing) socialProgress(state,current) }
                     }
                     job.finalResult(answer)
                 }
@@ -8183,6 +8227,8 @@ $context"""
                     job.markSaved()
                     checkpoint.clear()
                     job.markCompleted()
+                    val state=job.read()
+                    runOnUiThread { if(progress.isShowing) socialProgress(state,"บันทึกงานสำเร็จ") }
                     job.clear()
                 }
                 post
@@ -9523,17 +9569,19 @@ $context"""
         if(GeminiStoryService.running) {
             val jobProject=project.name
             val panel=progressPanel()
+            pendingStoryPercent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+            pendingStoryBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
             val live=progressLine(panel,15f).apply { text=geminiStatusText(readGeminiStatus(),true); setTextIsSelectable(true) }
             geminiLiveDialog=live
             val dialog=AlertDialog.Builder(this).setTitle("เขียนบท AI")
-                .setView(panel)
+                .setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("ย่อหน้าต่าง",null).setNeutralButton("หยุดงาน") { _,_ ->
                     if(project.name==jobProject && GeminiStoryService.running && GeminiStoryService.projectId==jobProject)
                         startService(Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.CANCEL).putExtra("project",jobProject))
                     else notice("งานเปลี่ยนแล้ว กรุณาเปิดรายละเอียดใหม่")
                 }
                 .setNegativeButton("ปิด",null).showNavigationDirector()
-            dialog.setOnDismissListener { if(geminiLiveDialog===live) geminiLiveDialog=null }
+            dialog.setOnDismissListener { if(geminiLiveDialog===live) { geminiLiveDialog=null; pendingStoryBar=null; pendingStoryPercent=null } }
         } else {
             val status=readGeminiStatus()
             if(MiniStoryRecovery.characterNameIssue(status)) {
@@ -11851,7 +11899,10 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         val remaining = uris.toMutableList()
         var savedCount=0; var skippedCount=0
         val failures=mutableListOf<String>()
-        val progressDialog=AlertDialog.Builder(this).setTitle("นำเข้าภาพ • ชุดละ 5 ภาพ").setMessage("กำลังเตรียม ${uris.size} ภาพ • ${((uris.size+4)/5)} ชุด").setCancelable(false).showDirector()
+        val importPanel=progressPanel()
+        val importText=progressLine(importPanel,DirectorUiMetrics.DESCRIPTION)
+        val importBar=RainbowStoryProgress(this).also { importPanel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
+        val progressDialog=AlertDialog.Builder(this).setTitle("นำเข้าภาพ • ชุดละ 5 ภาพ").setView(ScrollView(this).apply { addView(importPanel) }).setCancelable(false).showDirector()
         fun next() {
             if (remaining.isEmpty()) {
                 importing = false; pendingRecovery.deleteRecursively(); render()
@@ -11864,7 +11915,9 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                 return
             }
             val processed = uris.size - remaining.size
-            progressDialog.setMessage("ชุด ${processed/5+1}/${(uris.size+4)/5} • ภาพ ${processed+1}/${uris.size}\nบันทึกสำเร็จ $savedCount • ข้าม $skippedCount • ผิดพลาด ${failures.size}")
+            val percent=(savedCount*100/uris.size).coerceIn(0,99)
+            importBar.show(percent,true,if(failures.isEmpty()) cyan else gold)
+            importText.text="บันทึกสำเร็จ $savedCount/${uris.size} ภาพ • $percent%\nชุด ${processed/5+1}/${(uris.size+4)/5} • ภาพ ${processed+1}/${uris.size}\nข้าม $skippedCount • ผิดพลาด ${failures.size}"
             val uri = remaining.removeAt(0)
             val name = displayName(uri)
             val match = StoryFiles.sceneNumber(name)
@@ -13009,8 +13062,10 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     }
     private fun movieProgress(ep: Int) {
         val job=movieJobs(ep).firstOrNull() ?: return notice("ยังไม่มีงานรวม EP นี้")
-        val text=TextView(this).apply { setPadding(dp(16),dp(16),dp(16),dp(16)); textSize=DirectorUiMetrics.CARD_TITLE }
-        val dialog=AlertDialog.Builder(this).setTitle("รวมหนัง EP $ep").setView(text).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
+        val panel=progressPanel()
+        val text=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        val movieBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
+        val dialog=AlertDialog.Builder(this).setTitle("รวมหนัง EP $ep").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
             if(EpisodeRenderService.running) startService(Intent(this,EpisodeRenderService::class.java).setAction(EpisodeRenderService.CANCEL).putExtra("job",job.path))
         }.create()
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -13019,7 +13074,9 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
             if(!dialog.isShowing) return
             val status=readMovieState(job); val state=status.optString("state")
             val interrupted=state in listOf("preparing","rendering","queued") && !EpisodeRenderService.running && ++ticks>5
-            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${status.optInt("progress")}%\n${if(state=="complete") "กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
+            val percent=status.optInt("progress").coerceIn(0,if(state=="complete") 100 else 99)
+            movieBar.show(percent,!interrupted && state in listOf("preparing","rendering","queued"),if(state=="complete") Color.rgb(105,225,165) else if(interrupted || state=="failed") Color.rgb(220,80,80) else cyan)
+            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${percent}%\n${if(state=="complete") "กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
             handler.postDelayed(this,1000)
         } }
         dialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) }; dialog.show(); handler.post(update)

@@ -174,6 +174,8 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val n=job.optInt(counter)+1
             job.put(counter,n)
             checkpoint(file,job)
+            val stage=file.name.substringBefore("-")
+            status("$stage • checkpoint_requests • "+job.keys().asSequence().filter { it.endsWith("_calls") }.sumOf { job.optInt(it) })
             status("${file.nameWithoutExtension.take(18)} • $step • ${route.provider} / ${route.model} • $n/3")
             val result=try {
                 // Supplemental guidance for new social requests only; keep the journal binding
@@ -242,6 +244,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         var audioRepairBase:JSONObject?=null
         var timingRepairScene:Int?=null
         status("$stage • checkpoint_begin")
+        status("$stage • checkpoint_requests • "+job.keys().asSequence().filter { it.endsWith("_calls") }.sumOf { job.optInt(it) })
         var lastFailure=JSONObject()
         for(round in 0..2) {
             val reserve=if(authors.isEmpty() || job.has("write$round")) emptySet() else
