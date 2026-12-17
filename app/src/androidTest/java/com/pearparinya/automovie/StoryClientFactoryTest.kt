@@ -171,6 +171,7 @@ class StoryClientFactoryTest {
 
     @Test fun socialHybridProductionHttpRecoveryAndDurableSave() = socialProductionScenario("retry")
     @Test fun socialHybridProductionFallback() = socialProductionScenario("fallback")
+    @Test fun socialHybridRejectedWriterCannotBecomeReviewer() = socialProductionScenario("fallback-no-reviewer")
     @Test fun socialHybridProductionCancellation() = socialProductionScenario("cancel")
     @Test fun socialHybridProductionQuotaAndOfflineRecovery() = socialProductionScenario("quota")
     private fun socialProductionScenario(mode:String) {
@@ -181,6 +182,8 @@ class StoryClientFactoryTest {
         val settings=listOf(GeminiSettings(context,StoryProvider.GROQ),GeminiSettings(context,StoryProvider.GEMINI))
         // Never replace existing user credentials. This test runs on a clean debug CI emulator.
         check(settings.none { it.hasSaved() }) { "Requires clean fixture credentials" }
+        val third=if(mode=="fallback") ExtraApiSettings(context,ExtraApiProvider.OPENROUTER) else null
+        if(third!=null) check(!java.io.File(context.noBackupFilesDir,"openrouter/settings.json").exists()) { "Requires clean fixture credentials" }
         val originalPrefs=prefs.all
         val originalProviderPrefs=providerPrefs.all
         fun restore(p:android.content.SharedPreferences,values:Map<String,*>) {
@@ -228,14 +231,18 @@ class StoryClientFactoryTest {
                     val body=ByteArray(length)
                     java.io.DataInputStream(input).readFully(body)
                     val request=JSONObject(String(body,Charsets.UTF_8))
-                    val gemini=i==0 || (mode=="fallback" && i==2)
+                    val gemini=i==0
+                    if(mode=="fallback" && i==2) {
+                        check(request.optString("model")==StoryProvider.OPENROUTER.defaultModel)
+                        check(headers.contains("ci-fixture-openrouter-key-"))
+                    }
                     val isWriter=i==0 || (mode=="fallback" && i==1)
                     val prompt=if(gemini) request.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
                         else request.getJSONArray("messages").getJSONObject(0).getString("content")
                     check(prompt.contains(if(isWriter) "Kotlin วางแผนก่อนเรียก AI" else "บรรณาธิการไทยอิสระ"))
                     calls.add(if(isWriter) "writer" else "reviewer")
                     val status=when {
-                        mode=="fallback" && i==0 -> 401
+                        mode.startsWith("fallback") && i==0 -> 401
                         mode=="quota" -> 429
                         mode=="retry" && i in 1..2 -> 503
                         else -> 200
@@ -260,12 +267,14 @@ class StoryClientFactoryTest {
             settings[0].save("ci-fixture-groq-key-"+java.util.UUID.randomUUID(),StoryProvider.GROQ.defaultModel)
             settings[1].save("ci-fixture-gemini-key-"+java.util.UUID.randomUUID(),StoryProvider.GEMINI.defaultModel)
             check(prefs.edit().clear().commit())
-            StoryProvider.setAllowed(context,setOf("gemini","groq"))
+            third?.save("ci-fixture-openrouter-key-"+java.util.UUID.randomUUID(),StoryProvider.OPENROUTER.defaultModel)
+            StoryProvider.setAllowed(context,if(third!=null) setOf("gemini","groq","openrouter") else setOf("gemini","groq"))
             val factory:(SocialIntelligence.Route,String,()->Boolean)->StoryTextClient={ route,key,stopped ->
                 val connection={java.net.URL("http://127.0.0.1:${server.localPort}/social").openConnection() as java.net.HttpURLConnection}
                 when(route.provider) {
                     StoryProvider.GEMINI -> GeminiClient(key,route.model,stopped,automaticRetry=false,openConnection=connection)
                     StoryProvider.GROQ -> GroqClient(key,route.model,stopped,automaticRetry=false,openConnection=connection)
+                    StoryProvider.OPENROUTER -> CompatibleStoryClient(CompatibleService.OPENROUTER,key,route.model,stopped,automaticRetry=false,openConnection=connection)
                     else -> error("Unexpected route")
                 }
             }
@@ -295,12 +304,25 @@ class StoryClientFactoryTest {
                         val result=failed.getOrThrow()
                         assertTrue(result.getBoolean("fallbackUsed"))
                         assertEquals("groq",result.getString("writerProvider"))
-                        assertEquals("gemini",result.getString("reviewerProvider"))
+                        assertEquals("openrouter",result.getString("reviewerProvider"))
                         assertEquals(listOf("writer","writer","reviewer"),calls.toList())
                         val post=first.finalResult(result)
                         SocialPostContract.save(history,post)
                         first.markSaved(); first.markCompleted()
                         assertEquals(1,SocialPostContract.read(history).size)
+                    }
+                    "fallback-no-reviewer" -> {
+                        val error=failed.exceptionOrNull()
+                        assertTrue(error is StoryHttpFailure)
+                        assertEquals(401,(error as StoryHttpFailure).status)
+                        assertTrue(error.message.orEmpty().contains("ผู้ตรวจอิสระ"))
+                        assertEquals("RECOVERY_REQUIRED",row.getString("state"))
+                        assertEquals(401,row.getInt("httpStatus"))
+                        assertFalse(row.getBoolean("fallbackUsed"))
+                        assertEquals(listOf("writer"),calls.toList())
+                        assertTrue(SocialPostContract.read(history).isEmpty())
+                        val brain=SocialIntelligence(context,factory)
+                        assertFalse(brain.creativeTransport({false},{}).routes().any { it.provider=="gemini" })
                     }
                     "cancel" -> {
                         assertTrue(failed.exceptionOrNull() is java.util.concurrent.CancellationException)
@@ -362,6 +384,7 @@ class StoryClientFactoryTest {
             server.close()
             if(thread.isAlive) thread.join(1000)
             settings.forEach { it.clear() }
+            third?.clear()
             restore(prefs,originalPrefs)
             restore(providerPrefs,originalProviderPrefs)
             root.deleteRecursively()
@@ -384,3 +407,4 @@ class StoryClientFactoryTest {
         assertEquals(listOf(StoryProvider.GROQ,StoryProvider.GEMINI),StoryProvider.hybridProviders)
     }
 }
+

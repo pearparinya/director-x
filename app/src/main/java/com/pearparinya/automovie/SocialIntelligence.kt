@@ -429,7 +429,12 @@ internal class SocialIntelligence(private val context:Context,
                         if(e.status in setOf(500,502,503,504)) route("writer",exclude=writer)
                         else route("writer",excludedProviders=setOf(writer.provider))
                     }.getOrElse { throw e }
-                    val nextReviewer=route("reviewer",replacement)
+                    // Do not send another writer request when no independent reviewer is ready.
+                    // Keep the original HTTP reason in the durable recovery state.
+                    val nextReviewer=runCatching { route("reviewer",replacement) }.getOrElse {
+                        throw StoryHttpFailure(e.status,e.retryAfter,
+                            "HTTP ${e.status} • ไม่พบ API ผู้ตรวจอิสระที่พร้อมใช้งาน • เก็บงานเดิมไว้ กรุณาตรวจการตั้งค่า API",e.detail)
+                    }
                     writer=replacement; reviewer=nextReviewer; fallbackUsed=true
                     persistBudget()
                     onStage("เปลี่ยนผู้สร้าง: "+writer.label())
