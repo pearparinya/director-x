@@ -77,6 +77,28 @@ internal object CreativeSocial {
         }
     }
 
+    // Replace one offending non-time field without rewriting other audio or scene content.
+    fun repairAudioField(previous:JSONObject,response:JSONObject,scene:Int,event:Int,field:String):JSONObject {
+        val result=JSONObject(previous.toString())
+        if(field !in setOf("type","speaker","lipSync","text","level")) return result
+        val rows=result.optJSONArray("scenes") ?: return result
+        val candidates=response.optJSONArray("scenes") ?: return result
+        if(rows.length()!=candidates.length()) return result
+        val row=rows.optJSONObject(scene) ?: return result
+        val candidate=candidates.optJSONObject(scene) ?: return result
+        if(row.opt("scene")!=candidate.opt("scene")) return result
+        val audio=row.optJSONArray("audio_timeline") ?: return result
+        val other=candidate.optJSONArray("audio_timeline") ?: return result
+        if(audio.length()!=other.length()) return result
+        val target=audio.optJSONObject(event) ?: return result
+        val proposed=other.optJSONObject(event) ?: return result
+        if(listOf("type","speaker","text","level","lipSync","start","end").filter { it!=field }.any { target.opt(it)!=proposed.opt(it) }) return result
+        val value=proposed.opt(field)
+        if(field=="lipSync" && value !is Boolean || field!="lipSync" && value !is String) return result
+        target.put(field,value)
+        return result
+    }
+
     // Apply only timing fields in the affected scene, with unchanged audio identity and content.
     // A later validation still checks every scene, quality, continuity and the full schema.
     fun repairAudioTimeline(previous:JSONObject,response:JSONObject,scene:Int):JSONObject {
@@ -201,13 +223,16 @@ internal object CreativeSocial {
             require(audio.length()>0) { "ฉาก ${i+1}: audio_timeline ว่าง" }
             for(j in 0 until audio.length()) {
                 val e=audio.getJSONObject(j)
-                validateText(e,listOf("text","level"))
-                val kind=e.getString("type")
-                require(kind in setOf("ambient","music","effect","laughter","dialogue","narration")) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: ประเภทเสียงไม่ถูกต้อง (audio_timeline[$j].type)" }
-                if(kind in listOf("dialogue","narration")) require(thai(e.getString("text"))) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: บทพูดต้องเป็นภาษาไทย (audio_timeline[$j].text)" }
+                fun checkField(ok:Boolean,field:String,reason:String) {
+                    if(!ok) throw AudioTimelineFailure(i,ShortAudioDirector.TimelineFailure(j,field,reason))
+                }
+                checkField(e.opt("level") is String && e.optString("level").isNotBlank(),"level","ระดับเสียงต้องเป็นข้อความที่ไม่ว่าง")
+                val kind=e.opt("type") as? String ?: ""
+                checkField(kind in setOf("ambient","music","effect","laughter","dialogue","narration"),"type","ประเภทเสียงไม่ถูกต้อง")
+                if(kind in listOf("dialogue","narration")) checkField(thai(e.getString("text")),"text","บทพูดต้องเป็นภาษาไทย")
                 else {
-                    require(e.opt("lipSync")==false) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: เสียงประกอบต้องไม่ขยับปาก (audio_timeline[$j].lipSync)" }
-                    require(e.opt("speaker") is String && e.getString("speaker").isBlank()) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: เสียงประกอบต้องไม่ระบุผู้พูด (audio_timeline[$j].speaker)" }
+                    checkField(e.opt("lipSync")==false,"lipSync","เสียงประกอบต้องไม่ขยับปาก")
+                    checkField(e.opt("speaker") is String && e.getString("speaker").isBlank(),"speaker","เสียงประกอบต้องไม่ระบุผู้พูด")
                 }
             }
             try { ShortAudioDirector.validate(audio) } catch(e:ShortAudioDirector.TimelineFailure) {

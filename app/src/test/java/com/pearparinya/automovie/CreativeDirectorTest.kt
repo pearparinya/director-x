@@ -264,6 +264,25 @@ class CreativeDirectorTest {
         assertEquals(3,api.sent.size)
     }
 
+    @Test fun invalidSpeakerAndLipSyncRepairDoesNotRewriteCaption() {
+        for((field,bad) in listOf("speaker" to "UNKNOWN","lipSync" to false)) {
+            val good=scene()
+            val broken=scene().also { audio(it).put(field,bad) }
+            val error=runCatching { CreativeSocial.validateShort(broken,8) }.exceptionOrNull()
+            assertTrue(error is CreativeSocial.AudioTimelineFailure)
+            assertTrue(error!!.message.orEmpty().contains("scenes[0].audio_timeline[0].$field"))
+            val offered=scene().put("caption","ไม่อนุญาตให้เปลี่ยนแคปชั่น")
+            val api=Fake { n,prompt -> when(n) {
+                1 -> broken
+                2 -> { assertTrue(prompt.contains("ช่อง $field")); offered }
+                else -> review()
+            } }
+            val accepted=engine(api).create("short","field repair $field",schema) { CreativeSocial.validateShort(it,8) }
+            assertEquals(good.toString(),accepted.toString())
+            assertEquals(3,api.sent.size)
+        }
+    }
+
     @Test fun progressTracksActualCheckpointsAndInvalidationBeforeSave() {
         val track=CreativeProgress.Track(listOf("plan","short"))
         assertEquals(0,track.percent)

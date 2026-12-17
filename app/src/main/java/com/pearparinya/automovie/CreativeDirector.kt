@@ -243,6 +243,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         var fix=""
         var audioRepairBase:JSONObject?=null
         var timingRepairScene:Int?=null
+        var fieldRepair:Triple<Int,Int,String>?=null
         status("$stage • checkpoint_begin")
         status("$stage • checkpoint_requests • "+job.keys().asSequence().filter { it.endsWith("_calls") }.sumOf { job.optInt(it) })
         var lastFailure=JSONObject()
@@ -252,7 +253,14 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val writer=exchange(job,file,"write$round",context+fix,schema,reserve) {}
             authors.add(writer.getString("provider"))
             val raw=writer.getJSONObject("data")
-            val draft=audioRepairBase?.let { base -> timingRepairScene?.let { CreativeSocial.repairAudioTimeline(base,raw,it) } ?: CreativeSocial.repairAudioText(base,raw) } ?: JSONObject(raw.toString())
+            val draft=audioRepairBase?.let { base ->
+                val field=fieldRepair
+                when {
+                    field!=null -> CreativeSocial.repairAudioField(base,raw,field.first,field.second,field.third)
+                    timingRepairScene!=null -> CreativeSocial.repairAudioTimeline(base,raw,timingRepairScene!!)
+                    else -> CreativeSocial.repairAudioText(base,raw)
+                }
+            } ?: JSONObject(raw.toString())
             if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft)
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
@@ -289,16 +297,27 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val targeted=stage=="short" && (prior?.optBoolean("audio_text_repair") ?: (audioFailure!=null))
             val timeline=if(prior!=null) prior.optInt("audio_timing_scene",-1).takeIf { it>=0 }
                 else timelineFailure?.takeIf { stage=="short" && it.problem.field in setOf("start","end") }?.scene
+            val field=if(prior!=null) {
+                prior.optString("audio_field_name").takeIf { it in setOf("type","speaker","lipSync","text","level") }?.let {
+                    Triple(prior.optInt("audio_field_scene"),prior.optInt("audio_field_event"),it)
+                }
+            } else timelineFailure?.takeIf { stage=="short" && it.problem.field in setOf("type","speaker","lipSync","text","level") }?.let {
+                Triple(it.scene,it.problem.event,it.problem.field)
+            }
             if(targeted) lastFailure.put("audio_text_repair",true)
+            if(field!=null) lastFailure.put("audio_field_scene",field.first).put("audio_field_event",field.second).put("audio_field_name",field.third)
             if(timeline!=null) lastFailure.put("audio_timing_scene",timeline)
             status("$stage • checkpoint_repair")
             job.put("failure$round",lastFailure)
             checkpoint(file,job)
-            audioRepairBase=if(targeted || timeline!=null) JSONObject(draft.toString()) else null
+            audioRepairBase=if(targeted || timeline!=null || field!=null) JSONObject(draft.toString()) else null
+            fieldRepair=field
             timingRepairScene=timeline
             fix=if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +
                 "ห้ามแก้ตัวละคร บทพูดอื่น ภาพ คำสั่ง แคปชั่น หรือเนื้อหาที่ถูกต้อง\n$reason\nร่างเดิม\n$draft"
+                else if(field!=null) "\nซ่อมเฉพาะข้อมูลเสียงฉาก ${field.first+1} รายการ ${field.second+1} ช่อง ${field.third} ตามข้อผิดพลาด ส่ง JSON ครบตาม schema เดิม " +
+                "รักษาข้อความเสียงอื่น ตัวละคร เวลา ภาพ คำสั่ง และแคปชั่นเดิม\n$reason\nร่างเดิม\n$draft"
                 else if(timeline!=null) "\nซ่อมเฉพาะเวลาเสียงฉาก ${timeline+1} ตามข้อผิดพลาดด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "รักษาลำดับและข้อความเสียง ผู้พูด ตัวละคร ภาพ คำสั่ง และแคปชั่นเดิม ห้ามบีบเวลาจนพูดไม่ทัน\n$reason\nร่างเดิม\n$draft"
                 else "\n"+(if(round==0) "วิเคราะห์ต้นเหตุแล้วซ่อมเฉพาะจุด" else "เปลี่ยนวิธีแก้ ย้อนตรวจเหตุในฉากก่อนแล้วสร้างช่วงที่พึ่งพากันใหม่")+
