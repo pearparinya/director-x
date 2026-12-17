@@ -16,6 +16,31 @@ internal object CreativeMode {
 }
 
 internal object CreativeProgress {
+    /** Completed checkpoints, not elapsed time or HTTP attempt count. */
+    class Track(private val stages:List<String>) {
+        private val validated=mutableSetOf<String>()
+        private val accepted=mutableSetOf<String>()
+        var saved=false
+            private set
+        fun observe(raw:String):Boolean {
+            val parts=raw.split(" • ")
+            val stage=parts.firstOrNull().orEmpty()
+            if(stage !in stages) return false
+            when(parts.getOrNull(1)) {
+                "checkpoint_begin" -> { validated.remove(stage); accepted.remove(stage) }
+                "checkpoint_validated" -> validated.add(stage)
+                "checkpoint_accepted" -> { validated.add(stage); accepted.add(stage) }
+                "checkpoint_repair" -> { validated.remove(stage); accepted.remove(stage) }
+                else -> return false
+            }
+            return true
+        }
+        fun saved() { saved=true }
+        val total get()=stages.size*2+1
+        val completed get()=if(saved) total else validated.size+accepted.size
+        val percent get()=completed*100/total
+        val caption get()="ผ่านขั้นตอน $completed/$total • เหลือ ${total-completed}"
+    }
     fun liveLabel(raw:String,total:Long,stage:Long,started:String,now:String):String {
         fun duration(seconds:Long):String {
             val n=seconds.coerceAtLeast(0)
@@ -157,7 +182,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 val guidance=if(!social) "" else if(step.startsWith("review"))
                     "\nตรวจแคปชั่นแยกจากโครงสร้างคลิป: ภาษาไทยเป็นธรรมชาติ เปิดเรื่องน่าสนใจ กระชับ ตรงภาพและเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กตรงเนื้อหาและแพลตฟอร์ม ระบุข้อบกพร่องจากข้อความจริงในรายงานเดิม"
                     else if(file.name.startsWith("short-"))
-                    "\nทุก audio_timeline ต้องมี text เป็นข้อความไม่ว่าง: บทพูดและบรรยายใช้คำพูดภาษาไทย ส่วน ambient/music/effect/laughter ระบุเสียงที่ได้ยินจริงตามฉาก ห้ามใส่คำแทนหรือข้อความสมมติเพื่อผ่านการตรวจ แคปชั่นไทยกระชับ เปิดเรื่องน่าสนใจ ไม่เฉลยจบ แฮชแท็กตรงเรื่อง"
+                    "\nทุก audio_timeline ใช้ตัวเลข start/end ภายใน 0–8 วินาที เรียงบทพูดตามเวลา ไม่ให้บทพูดทับกันหรือทับ effect/laughter ให้เวลาพูดเพียงพอ และต้องมี text เป็นข้อความไม่ว่าง: บทพูดและบรรยายใช้คำพูดภาษาไทย ส่วน ambient/music/effect/laughter ระบุเสียงที่ได้ยินจริงตามฉาก ห้ามใส่คำแทนหรือข้อความสมมติเพื่อผ่านการตรวจ แคปชั่นไทยกระชับ เปิดเรื่องน่าสนใจ ไม่เฉลยจบ แฮชแท็กตรงเรื่อง"
                     else "\nเนื้อหาโพสต์ภาษาไทยเป็นธรรมชาติ กระชับ ตรงเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กสัมพันธ์กับเนื้อหาและแพลตฟอร์ม"
                 api.request(route,prompt+guidance,schema)
             } catch(e:Exception) {
@@ -198,7 +223,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         require(stage.matches(Regex("[A-Za-z0-9_.-]+")))
         check(directory.isDirectory || directory.mkdirs())
         val file=File(directory,stage+"-"+CreativeMode.digest(context+schema.toString())+".json")
-        val job=if(file.isFile) JSONObject(file.readText()) else JSONObject()
+        val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
         }
@@ -215,6 +240,8 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         val authors=mutableSetOf<String>()
         var fix=""
         var audioRepairBase:JSONObject?=null
+        var timingRepairScene:Int?=null
+        status("$stage • checkpoint_begin")
         var lastFailure=JSONObject()
         for(round in 0..2) {
             val reserve=if(authors.isEmpty() || job.has("write$round")) emptySet() else
@@ -222,12 +249,15 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val writer=exchange(job,file,"write$round",context+fix,schema,reserve) {}
             authors.add(writer.getString("provider"))
             val raw=writer.getJSONObject("data")
-            val draft=audioRepairBase?.let { CreativeSocial.repairAudioText(it,raw) } ?: JSONObject(raw.toString())
+            val draft=audioRepairBase?.let { base -> timingRepairScene?.let { CreativeSocial.repairAudioTimeline(base,raw,it) } ?: CreativeSocial.repairAudioText(base,raw) } ?: JSONObject(raw.toString())
+            if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft)
             var audioFailure:CreativeSocial.AudioTextFailure?=null
+            var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
             val issue=try { validate(draft); null } catch(e:Exception) {
                 if(e is CancellationException) throw e
                 if(e !is IllegalArgumentException && e !is org.json.JSONException && e !is IllegalStateException) throw e
                 audioFailure=e as? CreativeSocial.AudioTextFailure
+                timelineFailure=e as? CreativeSocial.AudioTimelineFailure
                 (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(800)
             }
             // Keep the exact repair binding of old checkpoints; no migration can silently
@@ -235,6 +265,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val prior=job.optJSONObject("failure$round")
             val savedIssue=if(issue!=null && prior?.optString("kind")=="SCHEMA") prior?.optString("reason") ?: issue else issue
             val reason=if(issue!=null) "โครงสร้าง: $savedIssue" else {
+                status("$stage • checkpoint_validated")
                 val review=exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
                     "\nชิ้นงาน\n"+draft,CreativeContract.review,authors) { CreativeContract.validateReview(it,draft) }
                 val report=review.getJSONObject("data")
@@ -243,6 +274,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     lastReview=JSONObject(report.toString()).put("reviewer",review.getString("provider"))
                         .put("writer",writer.getString("provider"))
                     checkActive()
+                    status("$stage • checkpoint_accepted")
                     return draft
                 }
                 report.toString()
@@ -252,13 +284,20 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 .put("dependencies",if(issue!=null) "" else JSONObject(reason).getString("dependencies"))
                 .put("evidence",if(issue!=null) "" else JSONObject(reason).getString("evidence"))
             val targeted=stage=="short" && (prior?.optBoolean("audio_text_repair") ?: (audioFailure!=null))
+            val timeline=if(prior!=null) prior.optInt("audio_timing_scene",-1).takeIf { it>=0 }
+                else timelineFailure?.takeIf { stage=="short" && it.problem.field in setOf("start","end") }?.scene
             if(targeted) lastFailure.put("audio_text_repair",true)
+            if(timeline!=null) lastFailure.put("audio_timing_scene",timeline)
+            status("$stage • checkpoint_repair")
             job.put("failure$round",lastFailure)
             checkpoint(file,job)
-            audioRepairBase=if(targeted) JSONObject(draft.toString()) else null
+            audioRepairBase=if(targeted || timeline!=null) JSONObject(draft.toString()) else null
+            timingRepairScene=timeline
             fix=if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +
                 "ห้ามแก้ตัวละคร บทพูดอื่น ภาพ คำสั่ง แคปชั่น หรือเนื้อหาที่ถูกต้อง\n$reason\nร่างเดิม\n$draft"
+                else if(timeline!=null) "\nซ่อมเฉพาะเวลาเสียงฉาก ${timeline+1} ตามข้อผิดพลาดด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
+                "รักษาลำดับและข้อความเสียง ผู้พูด ตัวละคร ภาพ คำสั่ง และแคปชั่นเดิม ห้ามบีบเวลาจนพูดไม่ทัน\n$reason\nร่างเดิม\n$draft"
                 else "\n"+(if(round==0) "วิเคราะห์ต้นเหตุแล้วซ่อมเฉพาะจุด" else "เปลี่ยนวิธีแก้ ย้อนตรวจเหตุในฉากก่อนแล้วสร้างช่วงที่พึ่งพากันใหม่")+
                 " รักษาทุกส่วนที่ถูกต้อง ตรวจรอยต่อก่อนและหลัง สถานะ บทพูด เสียง IMAGE FLOW caption SEO พร้อมกัน ส่งข้อมูลครบ\n$reason\nร่างเดิม\n$draft"
         }
@@ -268,7 +307,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
 internal class CreativeRejected(val diagnostic:JSONObject):IllegalStateException(
     if(diagnostic.optString("stage")=="short" && diagnostic.optString("kind")=="SCHEMA")
         "คลิปสั้นยังไม่ผ่านการตรวจโครงสร้างหลังซ่อมสองรอบ • "+diagnostic.optString("reason").take(500)+
-            " • เก็บร่างเดิมไว้แล้ว งานนี้ครบงบซ่อม กดทำต่อจะไม่เพิ่มคำขอ API"
+            " • เก็บร่างเดิมไว้แล้ว งานนี้ครบงบซ่อมแล้ว ไม่มีคำขอ API เพิ่มสำหรับร่างนี้"
     else "ยังไม่ผ่านหลังซ่อมสองรอบ • "+diagnostic.optString("stage")+" • "+diagnostic.optString("kind")+" • "+diagnostic.optString("reason").take(500)+" • เก็บงานก่อนหน้าไว้")
 internal class CreativePause:IllegalStateException("API กำลังพักโควตา • บันทึกแล้ว กดทำต่อเมื่อพร้อม")
 

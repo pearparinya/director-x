@@ -125,6 +125,8 @@ class StudioActivity : AppCompatActivity() {
     private var miniStoryPercent: TextView?=null
     private var miniStoryTime: TextView?=null
     private var geminiLiveDialog: TextView?=null
+    private var pendingStoryBar:RainbowStoryProgress?=null
+    private var pendingStoryPercent:TextView?=null
     private fun reconcilePendingKotlinProject() {
         val id=prefs.getString("pending_kotlin_project",null) ?: return
         val valid=Regex("[a-zA-Z0-9-]+").matches(id)
@@ -189,6 +191,8 @@ class StudioActivity : AppCompatActivity() {
         if(!pendingStoryWindowActive || isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
+        pendingStoryPercent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        pendingStoryBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
         val live=progressLine(panel,14f).apply { text="HYBRID • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
@@ -212,7 +216,7 @@ class StudioActivity : AppCompatActivity() {
         dialog.setOnDismissListener {
             previousPage.visibility = android.view.View.VISIBLE
             if(geminiLiveDialog===live) geminiLiveDialog=null
-            if(pendingStoryPanel===dialog) pendingStoryPanel=null
+            if(pendingStoryPanel===dialog) { pendingStoryPanel=null; pendingStoryBar=null; pendingStoryPercent=null }
         }
     }
     private val storyPoll=object: Runnable { override fun run() {
@@ -232,7 +236,12 @@ class StudioActivity : AppCompatActivity() {
                 "⚠ ${MiniStoryRecovery.reason(status)} • แตะเพื่อแก้ไข" else
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
-            pendingStoryPanel?.let { refreshPendingControls(it,status,alive) }
+            pendingStoryPanel?.let {
+                refreshPendingControls(it,status,alive)
+                val percent=MiniStoryProgress.percent(status)
+                pendingStoryPercent?.text="${MiniStoryProgress.stage(status,alive)} • $percent%"
+                pendingStoryBar?.show(percent,MiniStoryProgress.waiting(status) && alive)
+            }
             geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
@@ -7259,8 +7268,15 @@ $context"""
         val stopped=java.util.concurrent.atomic.AtomicBoolean()
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
         fun pause() { stopped.set(true); active.get()?.cancel() }
+        val progress=CreativeProgress.Track(if(identity.startsWith("short/")) listOf("plan","short")
+            else listOf(identity.substringBefore("/")))
+        val panel=progressPanel()
+        val percent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
+        val message=progressLine(panel,DirectorUiMetrics.DESCRIPTION)
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างงานด้วย AI ผ่าน API เท่านั้น")
-            .setMessage("กำลังตรวจ API และงานที่บันทึกไว้")
+            .setView(ScrollView(this).apply { addView(panel) })
             .setNegativeButton("พักงาน") { _,_-> pause() }.showDirector()
         styleCreativeDialog(dialog)
         dialog.setOnCancelListener { pause() }
@@ -7272,8 +7288,17 @@ $context"""
         fun refreshClock() {
             val now=android.os.SystemClock.elapsedRealtime()
             val clock=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault())
-            dialog.setMessage(CreativeProgress.liveLabel(currentLabel,(now-started)/1000,
-                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date())))
+            percent.text="ความคืบหน้า ${progress.percent}% • ${progress.caption}"
+            val waiting=currentLabel.split(" • ").size==4 || currentLabel.startsWith("พักตามโควตา")
+            val color=when {
+                progress.saved -> Color.rgb(105,225,165)
+                currentLabel.contains("ซ่อม") || currentLabel.startsWith("พักตามโควตา") || currentLabel.contains(" • write1 • ") || currentLabel.contains(" • write2 • ") -> gold
+                currentLabel.contains("ตรวจคุณภาพ") || currentLabel.contains(" • review") -> Color.rgb(158,115,231)
+                else -> cyan
+            }
+            bar.show(progress.percent,waiting,color)
+            message.text=CreativeProgress.liveLabel(currentLabel,(now-started)/1000,
+                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date()))
         }
         val ticker=object:Runnable {
             override fun run() {
@@ -7297,7 +7322,12 @@ $context"""
                 val director=CreativeDirector(File(parent,id),transport,{stopped.get()},{ label ->
                     runOnUiThread { if(dialog.isShowing && !stopped.get() && !isDestroyed && !isFinishing) {
                         if(currentLabel!=label) stageStarted=android.os.SystemClock.elapsedRealtime()
-                        currentLabel=label
+                        currentLabel=if(progress.observe(label)) when(label.substringAfter(" • ")) {
+                            "checkpoint_begin" -> "กำลังตรวจข้อมูลและจุดทำต่อ"
+                            "checkpoint_validated" -> "ตรวจโครงสร้างผ่าน • รอตรวจคุณภาพ"
+                            "checkpoint_accepted" -> "ผ่านการตรวจคุณภาพ • เตรียมขั้นตอนถัดไป"
+                            else -> "ตรวจไม่ผ่าน • เตรียมซ่อมเฉพาะจุด"
+                        } else label
                         refreshClock()
                     } }
                 })
@@ -7308,6 +7338,11 @@ $context"""
             runOnUiThread {
                 creativeBusy.set(false)
                 timerHandler.removeCallbacks(ticker)
+                if(result.isSuccess && !stopped.get() && (identity.startsWith("short/") || identity.startsWith("post/"))) {
+                    progress.saved()
+                    currentLabel="บันทึกงานและตรวจคุณภาพแล้ว"
+                    if(dialog.isShowing && !isDestroyed && !isFinishing) refreshClock()
+                }
                 if(dialog.isShowing) dialog.dismiss()
                 if(stopped.get() || isDestroyed || isFinishing) return@runOnUiThread
                 result.onSuccess { (value,pointer) ->
@@ -7321,9 +7356,11 @@ $context"""
                         is IllegalArgumentException, is IllegalStateException -> problem.message.orEmpty().take(180)
                         else -> "ตรวจการเชื่อมต่อและการตั้งค่า API"
                     }
-                    AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\nเลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
-                        .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
-                        .setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
+                    val exhausted=problem is CreativeRejected
+                    val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
+                        if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
+                    if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                    builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
                         .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }
             }

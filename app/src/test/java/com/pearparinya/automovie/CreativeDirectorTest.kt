@@ -230,6 +230,59 @@ class CreativeDirectorTest {
         assertEquals(listOf("a","b","c"),api.sent)
         assertFalse(api.cooldown.containsKey("a"))
     }
+    @Test fun shortSpeechScheduleRepairsDurationWithoutChangingDialogueOrCaption() {
+        val broken=scene().also { audio(it).put("end",2.1) }
+        val original=broken.toString()
+        val failure=runCatching { CreativeSocial.validateShort(broken,8) }.exceptionOrNull()
+        assertTrue(failure is CreativeSocial.AudioTimelineFailure)
+        assertTrue(failure!!.message.orEmpty().contains("scenes[0].audio_timeline[0].end"))
+        val api=Fake { n,_-> if(n==1) broken else review() }
+        val accepted=engine(api).create("short","local duration",schema) { CreativeSocial.validateShort(it,8) }
+        assertEquals(2,api.sent.size)
+        assertEquals(original,broken.toString())
+        assertEquals(line,audio(accepted).getString("text"))
+        assertEquals(broken.getString("caption"),accepted.getString("caption"))
+        assertTrue(audio(accepted).getDouble("end")>2.1)
+        CreativeSocial.validateShort(accepted,8)
+        assertEquals(accepted.toString(),engine(api).create("short","local duration",schema) { CreativeSocial.validateShort(it,8) }.toString())
+        assertEquals(2,api.sent.size)
+    }
+
+    @Test fun timelineRepairKeepsCaptionAndRejectsImpossibleLocalTiming() {
+        val broken=scene().also { audio(it).put("end",9) }
+        val events=broken.getJSONArray("scenes").getJSONObject(0).getJSONArray("audio_timeline")
+        assertSame(events,ShortAudioDirector.scheduleSpeech(events))
+        val offered=scene().put("caption","ห้ามใช้แคปชั่นที่เปลี่ยน")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> broken
+            2 -> { assertTrue(prompt.contains("ซ่อมเฉพาะเวลาเสียงฉาก 1")); offered }
+            else -> review()
+        } }
+        val accepted=engine(api).create("short","target timing",schema) { CreativeSocial.validateShort(it,8) }
+        assertEquals(broken.getString("caption"),accepted.getString("caption"))
+        assertEquals(6.0,audio(accepted).getDouble("end"),0.00001)
+        assertEquals(3,api.sent.size)
+    }
+
+    @Test fun progressTracksActualCheckpointsAndInvalidationBeforeSave() {
+        val track=CreativeProgress.Track(listOf("plan","short"))
+        assertEquals(0,track.percent)
+        assertFalse(track.observe("plan-job • write0 • groq / model • 1/3"))
+        assertEquals(0,track.percent)
+        track.observe("plan • checkpoint_validated")
+        assertEquals(20,track.percent)
+        track.observe("plan • checkpoint_accepted")
+        assertEquals(40,track.percent)
+        track.observe("short • checkpoint_validated")
+        assertEquals(60,track.percent)
+        track.observe("short • checkpoint_repair")
+        assertEquals(40,track.percent)
+        track.observe("short • checkpoint_accepted")
+        assertEquals(80,track.percent)
+        track.saved()
+        assertEquals(100,track.percent)
+    }
+
     @Test fun shortCategoriesAndTiming() {
         ShortStoryIdeas.categories.forEach { topic ->
             val api=Fake { n,prompt ->

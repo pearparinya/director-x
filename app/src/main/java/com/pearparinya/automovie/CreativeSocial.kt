@@ -63,6 +63,50 @@ internal object CreativeSocial {
         return result
     }
 
+    internal class AudioTimelineFailure(val scene:Int,val problem:ShortAudioDirector.TimelineFailure):IllegalArgumentException(
+        "ฉาก ${scene+1}: ${problem.message} • scenes[$scene].audio_timeline[${problem.event}].${problem.field}",problem)
+
+    fun scheduleShort(value:JSONObject) {
+        if(audioTextIssues(value).isNotEmpty()) return
+        val rows=value.optJSONArray("scenes") ?: return
+        for(i in 0 until rows.length()) {
+            val row=rows.optJSONObject(i) ?: continue
+            val audio=row.optJSONArray("audio_timeline") ?: continue
+            val scheduled=runCatching { ShortAudioDirector.scheduleSpeech(audio) }.getOrNull() ?: continue
+            if(scheduled!==audio) row.put("audio_timeline",scheduled)
+        }
+    }
+
+    // Apply only timing fields in the affected scene, with unchanged audio identity and content.
+    // A later validation still checks every scene, quality, continuity and the full schema.
+    fun repairAudioTimeline(previous:JSONObject,response:JSONObject,scene:Int):JSONObject {
+        val result=JSONObject(previous.toString())
+        val before=result.optJSONArray("scenes") ?: return result
+        val after=response.optJSONArray("scenes") ?: return result
+        if(before.length()!=after.length()) return result
+        val row=before.optJSONObject(scene) ?: return result
+        val other=after.optJSONObject(scene) ?: return result
+        if(row.opt("scene")!=other.opt("scene")) return result
+        val audio=row.optJSONArray("audio_timeline") ?: return result
+        val proposal=other.optJSONArray("audio_timeline") ?: return result
+        if(audio.length()!=proposal.length()) return result
+        val updated=JSONArray(audio.toString())
+        for(j in 0 until updated.length()) {
+            val event=updated.optJSONObject(j) ?: return result
+            val proposed=proposal.optJSONObject(j) ?: return result
+            if(listOf("type","speaker","text","level","lipSync").any { key ->
+                !event.has(key) || !proposed.has(key) || event.opt(key)!=proposed.opt(key)
+            }) return result
+            for(key in listOf("start","end")) {
+                val number=proposed.opt(key) as? Number ?: return result
+                if(!number.toDouble().isFinite()) return result
+                event.put(key,number)
+            }
+        }
+        row.put("audio_timeline",updated)
+        return result
+    }
+
     private val event= obj(fields("type","speaker","text","level")+mapOf(
         "start" to type("number"),"end" to type("number"),"lipSync" to type("boolean")))
     private val sceneFields=fields("action","start_state","end_state","image_prompt","flow_prompt","prop_state")
@@ -159,12 +203,15 @@ internal object CreativeSocial {
                 val e=audio.getJSONObject(j)
                 validateText(e,listOf("text","level"))
                 val kind=e.getString("type")
-                require(kind in setOf("ambient","music","effect","laughter","dialogue","narration"))
-                if(kind in listOf("dialogue","narration")) require(thai(e.getString("text")))
-                else require(!e.getBoolean("lipSync") && e.getString("speaker").isBlank())
+                require(kind in setOf("ambient","music","effect","laughter","dialogue","narration")) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: ประเภทเสียงไม่ถูกต้อง (audio_timeline[$j].type)" }
+                if(kind in listOf("dialogue","narration")) require(thai(e.getString("text"))) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: บทพูดต้องเป็นภาษาไทย (audio_timeline[$j].text)" }
+                else {
+                    require(e.opt("lipSync")==false) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: เสียงประกอบต้องไม่ขยับปาก (audio_timeline[$j].lipSync)" }
+                    require(e.opt("speaker") is String && e.getString("speaker").isBlank()) { "ฉาก ${i+1} เสียงรายการที่ ${j+1}: เสียงประกอบต้องไม่ระบุผู้พูด (audio_timeline[$j].speaker)" }
+                }
             }
-            try { ShortAudioDirector.validate(audio) } catch(e:IllegalArgumentException) {
-                throw IllegalArgumentException("ฉาก ${i+1}: audio_timeline ผิดช่วง 0–8 วินาที ลำดับบทพูด ระยะเวลาพูด ผู้พูด lipSync หรือเสียงเอฟเฟกต์ทับบทพูด",e)
+            try { ShortAudioDirector.validate(audio) } catch(e:ShortAudioDirector.TimelineFailure) {
+                throw AudioTimelineFailure(i,e)
             }
         }
         SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))

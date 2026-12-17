@@ -146,24 +146,78 @@ internal object ShortAudioDirector {
         }
         return result
     }
+    internal class TimelineFailure(val event:Int,val field:String,val detail:String):IllegalArgumentException(
+        "เสียงรายการที่ ${event+1}: $detail (audio_timeline[$event].$field)")
+
+    private fun audioRequire(ok:Boolean,event:Int,field:String,detail:()->String) {
+        if(!ok) throw TimelineFailure(event,field,detail())
+    }
+
     fun validate(events:JSONArray) {
         var lastSpeechEnd=0.0
-        val speech=mutableListOf<Pair<Double,Double>>()
-        val foregroundEffects=mutableListOf<Pair<Double,Double>>()
+        val speech=mutableListOf<Triple<Int,Double,Double>>()
+        val effects=mutableListOf<Triple<Int,Double,Double>>()
         for(i in 0 until events.length()) {
             val e=events.getJSONObject(i)
-            val start=e.getDouble("start"); val end=e.getDouble("end")
-            require(start>=0 && end<=8 && end>start)
+            val start=(e.opt("start") as? Number)?.toDouble() ?: Double.NaN
+            val end=(e.opt("end") as? Number)?.toDouble() ?: Double.NaN
+            audioRequire(start.isFinite() && start>=0 && start<8,i,"start") { "เวลาเริ่ม $start ต้องอยู่ในช่วง 0–8 วินาที" }
+            audioRequire(end.isFinite() && end<=8 && end>start,i,"end") { "เวลาสิ้นสุด $end ต้องมากกว่าเวลาเริ่ม $start และไม่เกิน 8 วินาที" }
             if(e.getString("type") in listOf("dialogue","narration")) {
-                require(start>=lastSpeechEnd && e.getString("text").isNotBlank())
-                require(end-start+0.00001>=speechSeconds(e.getString("text")))
-                require(e.getString("speaker") in if(e.getString("type")=="narration") listOf("NARRATOR") else listOf("PIA","SUPPORT"))
-                require(e.getBoolean("lipSync")== (e.getString("type")=="dialogue"))
+                audioRequire(start>=lastSpeechEnd,i,"start") { "บทพูดเริ่ม $start ก่อนบทพูดก่อนหน้าจบที่ $lastSpeechEnd วินาที" }
+                audioRequire(e.opt("text") is String && e.getString("text").isNotBlank(),i,"text") { "ข้อความเสียงต้องไม่ว่าง" }
+                val required=speechSeconds(e.getString("text"))
+                audioRequire(end-start+0.00001>=required,i,"end") { "เวลาพูด ${end-start} วินาที ไม่พอต่อข้อความ (ต้องอย่างน้อย $required วินาที)" }
+                val narration=e.getString("type")=="narration"
+                audioRequire((e.opt("speaker") as? String ?: "") in if(narration) listOf("NARRATOR") else listOf("PIA","SUPPORT"),i,"speaker") { "ผู้พูดไม่ตรงกับประเภทเสียง" }
+                audioRequire(e.opt("lipSync") == !narration,i,"lipSync") { "การขยับปากไม่ตรงกับประเภทเสียง" }
                 lastSpeechEnd=end
-                speech.add(start to end)
-            } else if(e.getString("type") in listOf("effect","laughter")) foregroundEffects.add(start to end)
+                speech.add(Triple(i,start,end))
+            } else if(e.getString("type") in listOf("effect","laughter")) effects.add(Triple(i,start,end))
         }
-        require(speech.none { a -> foregroundEffects.any { b -> a.first<b.second && b.first<a.second } })
+        for(a in speech) for(b in effects) {
+            audioRequire(!(a.second<b.third && b.second<a.third),a.first,"start") {
+                "บทพูดช่วง ${a.second}–${a.third} วินาที ทับเสียงรายการที่ ${b.first+1} ช่วง ${b.second}–${b.third} วินาที"
+            }
+        }
+    }
+
+    /**
+     * Conservative local repair: preserve every event and its content, never move effects or
+     * advance speech earlier than its authored start. Only extend/shift speech within an
+     * unoccupied interval. If it cannot fit, return the original unchanged for AI repair.
+     */
+    fun scheduleSpeech(events:JSONArray):JSONArray {
+        val failure=try { validate(events); return events } catch(e:TimelineFailure) { e }
+        if(failure.field !in setOf("start","end")) return events
+        val candidate=JSONArray(events.toString())
+        val rows=(0 until candidate.length()).map { candidate.getJSONObject(it) }
+        val obstacles=mutableListOf<Pair<Double,Double>>()
+        for(e in rows) {
+            val kind=e.optString("type")
+            val start=(e.opt("start") as? Number)?.toDouble() ?: return events
+            val end=(e.opt("end") as? Number)?.toDouble() ?: return events
+            if(!start.isFinite() || !end.isFinite() || start<0 || start>=8 || end<=start || end>8) return events
+            if(kind in listOf("effect","laughter")) obstacles.add(start to end)
+        }
+        var cursor=0.0
+        for(e in rows) {
+            if(e.optString("type") !in listOf("dialogue","narration")) continue
+            val text=e.opt("text") as? String ?: return events
+            if(text.isBlank()) return events
+            val originalStart=e.getDouble("start")
+            val originalEnd=e.getDouble("end")
+            val length=maxOf(originalEnd-originalStart,speechSeconds(text))
+            val start=maxOf(cursor,originalStart)
+            val end=start+length
+            // An effect is an authored event anchor. Do not move speech across it.
+            if(end>8 || obstacles.any { start<it.second && it.first<end }) return events
+            if(start!=originalStart || end>originalEnd+0.00001) {
+                e.put("start",start).put("end",end)
+            }
+            cursor=e.getDouble("end")
+        }
+        return try { validate(candidate); candidate } catch(_:IllegalArgumentException) { events }
     }
     fun fromHybrid(base:Plan,answer:JSONObject):Plan {
         val lines=(1..4).map { i ->

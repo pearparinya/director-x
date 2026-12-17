@@ -20,9 +20,12 @@ internal class RainbowStoryProgress(context: Context) : View(context) {
         private set
     var waiting: Boolean=false
         private set
-    fun show(value: Int, isWaiting: Boolean) {
+    private var stateColor:Int?=null
+    fun show(value: Int, isWaiting: Boolean, color:Int?=null) {
         percent=value.coerceIn(0,100)
         waiting=isWaiting
+        stateColor=color
+        contentDescription="ความคืบหน้า $percent%"
         invalidate()
     }
     override fun onMeasure(widthMeasureSpec: Int,heightMeasureSpec: Int) {
@@ -39,7 +42,7 @@ internal class RainbowStoryProgress(context: Context) : View(context) {
         for(i in 0 until segments) {
             val x=i*(segmentWidth+gap)
             rect.set(x,1f,x+segmentWidth,height-1f)
-            paint.color=if(i<filled) {
+            paint.color=if(i<filled && stateColor!=null) stateColor!! else if(i<filled) {
                 val position=i.toFloat()/(segments-1)*(palette.size-1)
                 val from=position.toInt().coerceAtMost(palette.size-1)
                 val to=(from+1).coerceAtMost(palette.size-1)
@@ -50,10 +53,11 @@ internal class RainbowStoryProgress(context: Context) : View(context) {
                     (Color.green(a)+(Color.green(b)-Color.green(a))*fraction).roundToInt(),
                     (Color.blue(a)+(Color.blue(b)-Color.blue(a))*fraction).roundToInt()
                 )
-            } else if(waiting && i==filled.coerceAtMost(segments-1)) Color.rgb(255,196,58)
+            } else if(waiting && filled<segments && i==filled+(android.os.SystemClock.elapsedRealtime()/180L % (segments-filled)).toInt()) stateColor ?: Color.rgb(255,196,58)
             else Color.rgb(38,41,52)
             canvas.drawRoundRect(rect,radius,radius,paint)
         }
+        if(waiting && filled<segments && isShown) postInvalidateDelayed(180L)
     }
 }
 
