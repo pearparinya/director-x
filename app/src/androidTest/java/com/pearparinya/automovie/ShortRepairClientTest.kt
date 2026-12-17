@@ -82,4 +82,30 @@ class ShortRepairClientTest {
         assertEquals(5,budget.calls)
         assertEquals(1,budget.retries)
     }
+
+    @Test fun creativeRejectedRoutePersistsUntilExplicitSuccessfulProbeOrConfigurationChange() {
+        val base=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix="creative-route-"+UUID.randomUUID()
+        val context=object:ContextWrapper(base) {
+            override fun getNoBackupFilesDir()=File(base.cacheDir,prefix).apply { mkdirs() }
+            override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences(prefix+name,mode)
+        }
+        StoryProvider.setAllowed(context,setOf("gemini","groq"))
+        val key=prefix+"-gemini"
+        GeminiSettings(context,StoryProvider.GEMINI,0).save(key,"gemini-test-model")
+        GeminiSettings(context,StoryProvider.GROQ).save(prefix+"-groq",GroqClient.MODELS.first())
+        fun transport()=SocialIntelligence(context).creativeTransport({false},{})
+        val gemini=transport().routes().first { it.provider=="gemini" }
+        transport().rejectRoute(gemini,401)
+        assertEquals(listOf("groq"),transport().routes().map { it.provider })
+        val brain=SocialIntelligence(context)
+        val configured=brain.routes().first { it.provider==StoryProvider.GEMINI }
+        brain.recordProbe(configured,key,false)
+        assertEquals(listOf("groq"),transport().routes().map { it.provider })
+        brain.recordProbe(configured,key,true)
+        assertTrue(transport().routes().any { it.provider=="gemini" })
+        transport().rejectRoute(gemini,404)
+        GeminiSettings(context,StoryProvider.GEMINI,0).save(key,"gemini-test-model2")
+        assertTrue(transport().routes().any { it.provider=="gemini" && it.model=="gemini-test-model2" })
+    }
 }

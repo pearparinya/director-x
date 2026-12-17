@@ -12,6 +12,57 @@ internal object CreativeSocial {
     private fun validateText(value:JSONObject,keys:Collection<String>) {
         keys.forEach { require(value.opt(it) is String && value.getString(it).isNotBlank()) { "ขาด $it" } }
     }
+    internal data class AudioTextIssue(val scene:Int,val event:Int,val reason:String) {
+        val path get()="scenes[$scene].audio_timeline[$event].text"
+        val label get()="ฉาก ${scene+1} เสียงรายการที่ ${event+1}: $reason ($path)"
+    }
+    internal class AudioTextFailure(val issues:List<AudioTextIssue>):IllegalArgumentException(
+        issues.joinToString(" • ") { it.label })
+
+    internal fun audioTextIssues(value:JSONObject):List<AudioTextIssue> {
+        val rows=value.optJSONArray("scenes") ?: return emptyList()
+        return buildList {
+            for(i in 0 until rows.length()) {
+                val audio=rows.optJSONObject(i)?.optJSONArray("audio_timeline") ?: continue
+                for(j in 0 until audio.length()) {
+                    val event=audio.optJSONObject(j) ?: continue
+                    val raw=event.opt("text")
+                    val reason=when {
+                        !event.has("text") || event.isNull("text") -> "ขาดข้อความเสียง"
+                        raw !is String -> "ข้อความเสียงต้องเป็นข้อความ"
+                        raw.isBlank() -> "ข้อความเสียงว่าง"
+                        else -> null
+                    }
+                    if(reason!=null) add(AudioTextIssue(i,j,reason))
+                }
+            }
+        }
+    }
+
+    // Accept only the requested missing text from the same scene/event, never other returned edits.
+    internal fun repairAudioText(previous:JSONObject,response:JSONObject):JSONObject {
+        val result=JSONObject(previous.toString())
+        val before=result.optJSONArray("scenes") ?: return result
+        val after=response.optJSONArray("scenes") ?: return result
+        if(before.length()!=after.length()) return result
+        for(issue in audioTextIssues(result)) {
+            val row=before.optJSONObject(issue.scene) ?: continue
+            val candidate=after.optJSONObject(issue.scene) ?: continue
+            if(row.opt("scene")!=candidate.opt("scene")) continue
+            val audio=row.optJSONArray("audio_timeline") ?: continue
+            val other=candidate.optJSONArray("audio_timeline") ?: continue
+            if(audio.length()!=other.length()) continue
+            val event=audio.optJSONObject(issue.event) ?: continue
+            val proposed=other.optJSONObject(issue.event) ?: continue
+            if(listOf("type","speaker","start","end","lipSync","level").any { key ->
+                !event.has(key) || !proposed.has(key) || event.opt(key)!=proposed.opt(key)
+            }) continue
+            val text=proposed.opt("text")
+            if(text is String && text.isNotBlank()) event.put("text",text)
+        }
+        return result
+    }
+
     private val event= obj(fields("type","speaker","text","level")+mapOf(
         "start" to type("number"),"end" to type("number"),"lipSync" to type("boolean")))
     private val sceneFields=fields("action","start_state","end_state","image_prompt","flow_prompt","prop_state")
@@ -92,6 +143,8 @@ internal object CreativeSocial {
         require(thai(value.getString("title")) && thai(value.getString("caption"))) { "title และ caption ต้องเป็นภาษาไทย" }
         val rows=value.getJSONArray("scenes")
         require(rows.length()==seconds/8) { "จำนวนฉากต้องเท่ากับ ${seconds/8}" }
+        val audioIssues=audioTextIssues(value)
+        if(audioIssues.isNotEmpty()) throw AudioTextFailure(audioIssues)
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i)
             validateText(row,sceneFields.keys)
@@ -155,3 +208,4 @@ internal object CreativeSocial {
         return result.getString("text")
     }
 }
+

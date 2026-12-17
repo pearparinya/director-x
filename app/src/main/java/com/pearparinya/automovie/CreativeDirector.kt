@@ -45,6 +45,7 @@ internal interface CreativeTransport {
     fun routes():List<Route>
     fun request(route:Route,prompt:String,schema:JSONObject):JSONObject
     fun pause(provider:String,millis:Long)
+    fun rejectRoute(route:Route,status:Int) {}
 }
 
 internal object CreativeContract {
@@ -104,6 +105,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             check(temporary.renameTo(file)) { "บันทึกจุดทำต่อไม่สำเร็จ" }
         } finally { temporary.delete() }
     }
+    private val rejectedProviders=mutableSetOf<String>()
     var lastReview=JSONObject()
         private set
     private fun exchange(job:JSONObject,file:File,step:String,prompt:String,schema:JSONObject,
@@ -119,8 +121,13 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         val tried=mutableSetOf<String>()
         while(job.optInt(counter)<3) {
             checkActive()
-            val pool=api.routes().filter { it.provider !in excluded }
-            require(pool.isNotEmpty()) { "ต้องมี API พร้อมใช้งานและผู้ตรวจต่างผู้ให้บริการ" }
+            val pool=api.routes().filter { it.provider !in excluded && it.provider !in rejectedProviders }
+            require(pool.isNotEmpty()) {
+                val last=job.optJSONObject(step+"_last_error")
+                if(last?.optInt("http_status") in listOf(401,403,404))
+                    "API ${last?.optString("provider")} ไม่พร้อม (HTTP ${last?.optInt("http_status")}) • ตรวจคีย์ สิทธิ์ หรือโมเดล • เก็บงานเดิมไว้"
+                else "ต้องมี API พร้อมใช้งานและผู้ตรวจต่างผู้ให้บริการ"
+            }
             val ready=pool.filter { it.delay<=0 }
             if(ready.isEmpty()) {
                 val delay=pool.minOf { it.delay }
@@ -138,7 +145,15 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             checkpoint(file,job)
             status("${file.nameWithoutExtension.take(18)} • $step • ${route.provider} / ${route.model} • $n/3")
             val result=try {
-                api.request(route,prompt,schema)
+                // Supplemental guidance for new social requests only; keep the journal binding
+                // unchanged so already saved work is not regenerated after an app upgrade.
+                val social= file.name.startsWith("short-") || file.name.startsWith("post-") || file.name.startsWith("seo-")
+                val guidance=if(!social) "" else if(step.startsWith("review"))
+                    "\nตรวจแคปชั่นแยกจากโครงสร้างคลิป: ภาษาไทยเป็นธรรมชาติ เปิดเรื่องน่าสนใจ กระชับ ตรงภาพและเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กตรงเนื้อหาและแพลตฟอร์ม ระบุข้อบกพร่องจากข้อความจริงในรายงานเดิม"
+                    else if(file.name.startsWith("short-"))
+                    "\nทุก audio_timeline ต้องมี text เป็นข้อความไม่ว่าง: บทพูดและบรรยายใช้คำพูดภาษาไทย ส่วน ambient/music/effect/laughter ระบุเสียงที่ได้ยินจริงตามฉาก ห้ามใส่คำแทนหรือข้อความสมมติเพื่อผ่านการตรวจ แคปชั่นไทยกระชับ เปิดเรื่องน่าสนใจ ไม่เฉลยจบ แฮชแท็กตรงเรื่อง"
+                    else "\nเนื้อหาโพสต์ภาษาไทยเป็นธรรมชาติ กระชับ ตรงเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กสัมพันธ์กับเนื้อหาและแพลตฟอร์ม"
+                api.request(route,prompt+guidance,schema)
             } catch(e:Exception) {
                 checkActive()
                 if(e is CancellationException) throw e
@@ -149,7 +164,10 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     CreativeContract.retryMillis(http.retryAfter,System.currentTimeMillis()) else 15000L
                 job.put(step+"_last_error",JSONObject().put("kind",if(http!=null) "API_HTTP" else if(e is java.io.IOException) "API_NETWORK" else "API_RESPONSE").put("provider",route.provider).put("http_status",http?.status ?: 0))
                 checkpoint(file,job)
-                api.pause(route.provider,delay)
+                if(http?.status in listOf(401,403,404)) {
+                    rejectedProviders.add(route.provider)
+                    api.rejectRoute(route,http!!.status)
+                } else api.pause(route.provider,delay)
                 continue
             }
             try { inspect(result) } catch(e:Exception) {
@@ -178,21 +196,39 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
         }
+        // Exhausted short drafts are retained, not replayed or granted a fresh request budget.
+        if(stage=="short") job.optJSONObject("failure2")?.let { failed ->
+            val diagnostic=JSONObject(failed.toString())
+            if(failed.optString("kind")=="SCHEMA" && failed.optString("reason")=="ขาด text") {
+                val data=job.optJSONObject("write2")?.optJSONObject("data")
+                val issues=data?.let { CreativeSocial.audioTextIssues(it) }.orEmpty()
+                if(issues.isNotEmpty()) diagnostic.put("reason",issues.joinToString(" • ") { it.label }.take(800))
+            }
+            throw CreativeRejected(diagnostic)
+        }
         val authors=mutableSetOf<String>()
         var fix=""
+        var audioRepairBase:JSONObject?=null
         var lastFailure=JSONObject()
         for(round in 0..2) {
             val reserve=if(authors.isEmpty() || job.has("write$round")) emptySet() else
-                api.routes().map { it.provider }.filter { it !in authors }.takeLast(1).toSet()
+                api.routes().map { it.provider }.filter { it !in authors && it !in rejectedProviders }.takeLast(1).toSet()
             val writer=exchange(job,file,"write$round",context+fix,schema,reserve) {}
             authors.add(writer.getString("provider"))
-            val draft=JSONObject(writer.getJSONObject("data").toString())
+            val raw=writer.getJSONObject("data")
+            val draft=audioRepairBase?.let { CreativeSocial.repairAudioText(it,raw) } ?: JSONObject(raw.toString())
+            var audioFailure:CreativeSocial.AudioTextFailure?=null
             val issue=try { validate(draft); null } catch(e:Exception) {
                 if(e is CancellationException) throw e
                 if(e !is IllegalArgumentException && e !is org.json.JSONException && e !is IllegalStateException) throw e
+                audioFailure=e as? CreativeSocial.AudioTextFailure
                 (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(800)
             }
-            val reason=if(issue!=null) "โครงสร้าง: $issue" else {
+            // Keep the exact repair binding of old checkpoints; no migration can silently
+            // invalidate already journaled requests or independent reviews.
+            val prior=job.optJSONObject("failure$round")
+            val savedIssue=if(issue!=null && prior?.optString("kind")=="SCHEMA") prior?.optString("reason") ?: issue else issue
+            val reason=if(issue!=null) "โครงสร้าง: $savedIssue" else {
                 val review=exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
                     "\nชิ้นงาน\n"+draft,CreativeContract.review,authors) { CreativeContract.validateReview(it,draft) }
                 val report=review.getJSONObject("data")
@@ -206,17 +242,27 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 report.toString()
             }
             lastFailure=JSONObject().put("stage",stage).put("round",round).put("kind",if(issue!=null) "SCHEMA" else "STORY_QUALITY")
-                .put("reason",if(issue!=null) issue else JSONObject(reason).getString("reason"))
+                .put("reason",if(issue!=null) savedIssue else JSONObject(reason).getString("reason"))
                 .put("dependencies",if(issue!=null) "" else JSONObject(reason).getString("dependencies"))
                 .put("evidence",if(issue!=null) "" else JSONObject(reason).getString("evidence"))
+            val targeted=stage=="short" && (prior?.optBoolean("audio_text_repair") ?: (audioFailure!=null))
+            if(targeted) lastFailure.put("audio_text_repair",true)
             job.put("failure$round",lastFailure)
             checkpoint(file,job)
-            fix="\n"+(if(round==0) "วิเคราะห์ต้นเหตุแล้วซ่อมเฉพาะจุด" else "เปลี่ยนวิธีแก้ ย้อนตรวจเหตุในฉากก่อนแล้วสร้างช่วงที่พึ่งพากันใหม่")+
+            audioRepairBase=if(targeted) JSONObject(draft.toString()) else null
+            fix=if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
+                "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +
+                "ห้ามแก้ตัวละคร บทพูดอื่น ภาพ คำสั่ง แคปชั่น หรือเนื้อหาที่ถูกต้อง\n$reason\nร่างเดิม\n$draft"
+                else "\n"+(if(round==0) "วิเคราะห์ต้นเหตุแล้วซ่อมเฉพาะจุด" else "เปลี่ยนวิธีแก้ ย้อนตรวจเหตุในฉากก่อนแล้วสร้างช่วงที่พึ่งพากันใหม่")+
                 " รักษาทุกส่วนที่ถูกต้อง ตรวจรอยต่อก่อนและหลัง สถานะ บทพูด เสียง IMAGE FLOW caption SEO พร้อมกัน ส่งข้อมูลครบ\n$reason\nร่างเดิม\n$draft"
         }
         throw CreativeRejected(lastFailure)
     }
 }
 internal class CreativeRejected(val diagnostic:JSONObject):IllegalStateException(
-    "ยังไม่ผ่านหลังซ่อมสองรอบ • "+diagnostic.optString("stage")+" • "+diagnostic.optString("kind")+" • "+diagnostic.optString("reason").take(500)+" • เก็บงานก่อนหน้าไว้")
+    if(diagnostic.optString("stage")=="short" && diagnostic.optString("kind")=="SCHEMA")
+        "คลิปสั้นยังไม่ผ่านการตรวจโครงสร้างหลังซ่อมสองรอบ • "+diagnostic.optString("reason").take(500)+
+            " • เก็บร่างเดิมไว้แล้ว งานนี้ครบงบซ่อม กดทำต่อจะไม่เพิ่มคำขอ API"
+    else "ยังไม่ผ่านหลังซ่อมสองรอบ • "+diagnostic.optString("stage")+" • "+diagnostic.optString("kind")+" • "+diagnostic.optString("reason").take(500)+" • เก็บงานก่อนหน้าไว้")
 internal class CreativePause:IllegalStateException("API กำลังพักโควตา • บันทึกแล้ว กดทำต่อเมื่อพร้อม")
+

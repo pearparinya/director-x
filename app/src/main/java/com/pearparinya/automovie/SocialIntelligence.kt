@@ -30,7 +30,14 @@ internal class SocialIntelligence(private val context:Context,
     }
     fun creativeTransport(stopped:()->Boolean,active:(StoryTextClient?)->Unit):CreativeTransport = object:CreativeTransport {
         private fun available()=this@SocialIntelligence.routes().filter {
-            it.provider!=StoryProvider.OPENROUTER || it.model.endsWith(":free") || it.model=="openrouter/free"
+            (it.provider!=StoryProvider.OPENROUTER || it.model.endsWith(":free") || it.model=="openrouter/free") &&
+                prefs.getInt("creative_rejected_"+healthKey(it),0)==0
+        }
+        override fun rejectRoute(route:CreativeTransport.Route,status:Int) {
+            val r=this@SocialIntelligence.routes().firstOrNull {
+                it.provider.id==route.provider && it.model==route.model && it.slot==route.slot
+            } ?: return
+            check(prefs.edit().putInt("creative_rejected_"+healthKey(r),status).commit())
         }
         private fun remaining(r:SocialIntelligence.Route):Long {
             val now=System.currentTimeMillis()
@@ -70,7 +77,7 @@ internal class SocialIntelligence(private val context:Context,
                 if(stopped()) throw CancellationException()
                 val value=client.generate(prompt,schema)
                 val raw=value.toString()
-                require(all.none { candidate -> key(candidate).let { it.isNotBlank() && raw.contains(it) } }) { "ข้อมูลตอบกลับไม่ปลอดภัย" }
+                require(this@SocialIntelligence.routes().none { candidate -> key(candidate).let { it.isNotBlank() && raw.contains(it) } }) { "ข้อมูลตอบกลับไม่ปลอดภัย" }
                 return value
             } finally { active(null) }
         }
@@ -104,7 +111,9 @@ internal class SocialIntelligence(private val context:Context,
         val id=ShortModelRouting.fingerprint(route,secret)
         val now=System.currentTimeMillis()
         val label=if(passed) "ทดสอบผ่าน " else "ทดสอบไม่ผ่าน "
-        prefs.edit().putString(id,label+DisplayText.thaiDateTime(now)).putLong(id+"_tested",now).apply()
+        val editor=prefs.edit().putString(id,label+DisplayText.thaiDateTime(now)).putLong(id+"_tested",now)
+        if(passed) editor.remove("creative_rejected_"+id)
+        editor.apply()
     }
     fun health(route:Route):String {
         if(blocked(route)) return "พักตามโควตา"
@@ -799,3 +808,4 @@ internal object SocialHybridAttempt {
         return result
     }
 }
+

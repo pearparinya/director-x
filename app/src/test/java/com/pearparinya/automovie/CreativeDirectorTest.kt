@@ -162,6 +162,69 @@ class CreativeDirectorTest {
         {"scene":1,"duration_seconds":8,"action":"นายเปียปิดจอ หันไปฟังพ่อ","start_state":"จอสว่างบนโต๊ะ","end_state":"จอดับ นายเปียนั่งข้างพ่อ",
         "prop_state":"จอบนโต๊ะเปลี่ยนจากเปิดเป็นปิด","image_prompt":"FACE-ONLY MASTER PIA at a lit screen","flow_prompt":"exactly 8 seconds PIA turns off the screen",
         "audio_timeline":[{"start":2,"end":6,"speaker":"PIA","type":"dialogue","text":"$line","level":"normal","lipSync":true}]}]}""")
+    private fun audio(value:JSONObject)=value.getJSONArray("scenes").getJSONObject(0)
+        .getJSONArray("audio_timeline").getJSONObject(0)
+    @Test fun missingBlankAndWrongTypeAudioTextRepairsOnlyTheIdentifiedField() {
+        for((index,invalid) in listOf(null,"  ",42).withIndex()) {
+            val good=scene()
+            val broken=scene()
+            if(invalid==null) audio(broken).remove("text") else audio(broken).put("text",invalid)
+            val problem=runCatching { CreativeSocial.validateShort(broken,8) }.exceptionOrNull()
+            assertTrue(problem is CreativeSocial.AudioTextFailure)
+            assertTrue(problem!!.message.orEmpty().contains("scenes[0].audio_timeline[0].text"))
+            assertTrue(problem.message.orEmpty().contains("ฉาก 1 เสียงรายการที่ 1"))
+            val offered=scene().put("caption","เปลี่ยนข้อความที่ผ่านแล้ว").put("cast","คนอื่น")
+            val api=Fake { n,prompt -> when(n) {
+                1 -> broken
+                2 -> {
+                    assertTrue(prompt.contains("ซ่อมเฉพาะข้อความเสียง"))
+                    assertTrue(prompt.contains("scenes[0].audio_timeline[0].text"))
+                    offered
+                }
+                else -> {
+                    assertFalse(prompt.contains("เปลี่ยนข้อความที่ผ่านแล้ว"))
+                    review()
+                }
+            } }
+            repeat(2) {
+                val accepted=engine(api).create("short","audio repair $index",schema) { CreativeSocial.validateShort(it,8) }
+                assertEquals(good.getString("caption"),accepted.getString("caption"))
+                assertEquals(good.getString("cast"),accepted.getString("cast"))
+                assertEquals(line,audio(accepted).getString("text"))
+                assertEquals(good.getJSONArray("scenes").getJSONObject(0).getString("action"),
+                    accepted.getJSONArray("scenes").getJSONObject(0).getString("action"))
+            }
+            assertEquals(3,api.sent.size)
+            assertNotEquals(api.sent[1],api.sent[2])
+        }
+    }
+    @Test fun audioRepairRefusesDifferentEventAndExhaustedDraftDoesNotReplayValidation() {
+        val broken=scene().also { audio(it).remove("text") }
+        val wrong=scene().also { audio(it).put("speaker","SUPPORT") }
+        var validations=0
+        val api=Fake { n,_ -> if(n==1) broken else wrong }
+        repeat(2) {
+            val failure=runCatching { engine(api).create("short","unrepairable audio",schema) {
+                validations++
+                CreativeSocial.validateShort(it,8)
+            } }.exceptionOrNull()
+            assertTrue(failure is CreativeRejected)
+            assertTrue(failure!!.message.orEmpty().contains("audio_timeline[0].text"))
+        }
+        assertEquals(3,validations)
+        assertEquals(3,api.sent.size)
+    }
+    @Test fun authenticationFailureNeverRetriesSameProviderWithinCreativeJob() {
+        val api=Fake { n,_ -> when(n) {
+            1 -> throw StoryHttpFailure(401,null,"unauthorized")
+            2 -> text()
+            3 -> review()
+            else -> error("unexpected API call")
+        } }
+        assertEquals(line,engine(api).create("short","authentication fallback",schema) {}.getString("text"))
+        assertEquals(listOf("a","b","c"),api.sent)
+        assertFalse(api.cooldown.containsKey("a"))
+    }
     @Test fun shortCategoriesAndTiming() {
         ShortStoryIdeas.categories.forEach { topic ->
             val api=Fake { n,prompt ->
@@ -345,3 +408,4 @@ class CreativeDirectorTest {
         }
     }
 }
+
