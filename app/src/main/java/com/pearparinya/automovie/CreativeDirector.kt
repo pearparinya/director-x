@@ -204,7 +204,12 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     else "\nเนื้อหาโพสต์ภาษาไทยเป็นธรรมชาติ กระชับ ตรงเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กสัมพันธ์กับเนื้อหาและแพลตฟอร์ม"
                 val flowGuidance=if(file.name.startsWith("short-") && step.startsWith("write"))
                     "\nflow_prompt ระบุ exactly 8 seconds และช่วงย่อยรูปแบบ 0-2s: action เท่านั้น ใช้เวลาเสียงตรง audio_timeline ไม่เขียนบทพูดซ้ำ ระบุผู้กระทำ ท่าทาง กล้อง และอุปกรณ์ตามฉาก ภาพแรกเป็น start_state จริง ไม่ใส่ชื่อเจ้าของช่องในชื่อเรื่องหรือแคปชั่น" else ""
-                api.request(route,prompt+guidance+flowGuidance+(if(job.optBoolean("public_identity_v1")) "\n"+PublicContentPolicy.guidance else ""),schema)
+                val reviewGuidance=if(step.startsWith("review")) {
+                    val previous=job.optJSONObject(step+"_last_error")
+                    "\nตอบ JSON ครบทุกฟิลด์ reason, evidence, memory, dependencies ต้องเป็นข้อความจริงที่ไม่ว่าง แม้ blocking=false ระบุความเชื่อมโยงที่ตรวจจากชิ้นงานจริงใน dependencies ห้าม null, array, ข้อความว่าง หรือแต่งหลักฐาน suggestion เป็นข้อความได้แม้ไม่มีข้อเสนอแนะ"+
+                        (if(previous?.optString("kind")=="REVIEW_SCHEMA") "\nคำตอบตรวจครั้งก่อนผิดรูปแบบ: "+previous.optString("reason")+" แก้เฉพาะรูปแบบโดยยังตรวจชิ้นงานอย่างอิสระ" else "")
+                } else ""
+                api.request(route,prompt+guidance+flowGuidance+reviewGuidance+(if(job.optBoolean("public_identity_v1")) "\n"+PublicContentPolicy.guidance else ""),schema)
             } catch(e:Exception) {
                 checkActive()
                 if(e is CancellationException) throw e
@@ -235,7 +240,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             return record
         }
         val failure=job.optJSONObject(step+"_last_error")
-        error("ครบงบ $step • "+(failure?.optString("kind") ?: "API_BUDGET")+" • "+(failure?.optString("provider") ?: "")+" • "+(failure?.optString("reason").orEmpty().ifBlank { if((failure?.optInt("http_status") ?: 0)>0) "HTTP "+failure?.optInt("http_status") else "ตรวจข้อมูล API" })+" • เก็บผลเดิมไว้แล้ว")
+        throw CreativeBudgetExhausted(step,CreativeBudgetRecovery.description(step,failure))
     }
 
     fun create(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject {
@@ -312,8 +317,19 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val savedIssue=if(issue!=null && prior?.optString("kind")=="SCHEMA") prior?.optString("reason") ?: issue else issue
             val reason=if(issue!=null) "โครงสร้าง: $savedIssue" else {
                 status("$stage • checkpoint_validated")
-                val review=exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
-                    "\nชิ้นงาน\n"+draft,CreativeContract.review,authors) { CreativeContract.validateReview(it,draft) }
+                val review=try {
+                    exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
+                        "\nชิ้นงาน\n"+draft,CreativeContract.review,authors) { CreativeContract.validateReview(it,draft) }
+                } catch(e:CreativeBudgetExhausted) {
+                    // This is the exact structure-validated draft awaiting independent review.
+                    // Retain it privately, without changing any accepted result or API reservation.
+                    val key="review${round}_recovery_draft"
+                    if(!job.has(key)) {
+                        job.put(key,JSONObject(draft.toString()))
+                        checkpoint(file,job)
+                    }
+                    throw e
+                }
                 val report=review.getJSONObject("data")
                 CreativeContract.validateReview(report,draft)
                 if(!report.getBoolean("blocking")) {

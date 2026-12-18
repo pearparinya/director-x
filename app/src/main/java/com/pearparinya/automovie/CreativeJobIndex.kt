@@ -36,10 +36,15 @@ internal class CreativeJobIndex(private val root:File) {
                 JSONObject().put("kind","legacy-short").put("identity","legacy-short/"+parent.name+"/"+id)
                     .put("jobId",id).put("state","legacy").put("updatedAt",File(parent,"pending.json").lastModified())
             }.orEmpty()
-        return (known+unindexed).sortedByDescending { it.optLong("updatedAt") }
+        return (known+unindexed).map { row ->
+            if(row.optString("state") in setOf("running","paused","failed","budget_exhausted") &&
+                !CreativeExecution.running(row.optString("identity")) &&
+                CreativeBudgetRecovery.forIdentity(root,row.optString("identity"))!=null)
+                JSONObject(row.toString()).put("state","budget_exhausted") else row
+        }.sortedByDescending { it.optLong("updatedAt") }
     }
     @Synchronized fun record(identity:String,state:String,jobId:String?=null,posts:Long?=null,incomplete:Boolean?=null) {
-        require(identity.isNotBlank() && state in setOf("running","paused","failed","exhausted","ready","complete"))
+        require(identity.isNotBlank() && state in setOf("running","paused","failed","exhausted","budget_exhausted","ready","complete"))
         check(index.isDirectory || index.mkdirs())
         val target=file(identity)
         val data=read(target) ?: JSONObject()
@@ -80,6 +85,7 @@ internal class CreativeJobIndex(private val root:File) {
             "legacy" -> "ร่างเดิมก่อนมีทะเบียน • ตรวจในเครื่อง"
             "paused" -> "พักงาน • มีจุดทำต่อ"
             "exhausted" -> "ยังไม่ผ่าน • ครบงบซ่อมแล้ว"
+            "budget_exhausted" -> "ครบงบ API ขั้นตอนนี้ • เปิดร่างเดิมได้ ไม่ส่ง API เพิ่ม"
             "failed" -> "ยังไม่ผ่าน • เลือกงานเดิมเพื่อทำต่อ"
             "ready" -> "ผ่านตรวจแล้ว • ยังไม่ได้นำผลไปใช้"
             "complete" -> "งานเสร็จแล้ว"

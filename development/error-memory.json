@@ -151,5 +151,11 @@
     "evidence": "Real device 7.60 Build 1376 at 20:40: post • SCHEMA • ชื่อผู้ใช้ในข้อมูลสาธารณะ: youtube; only restart/close. Exact rejected YouTube value not supplied.",
     "fix": "New post journals target only rejected metadata fields; deterministic standalone owner attribution cleanup; fsynced bound private field edits; recovery center entry. Original validator, review, journal and request budgets retained. Synthetic platform and legacy journal regression.",
     "status": "Code/regression prepared; exact-head CI and real device Acceptance pending; no release."
+  },
+  {
+    "lesson": "Per-step API budget exhaustion is terminal for that step, not an ordinary resumable failure; malformed independent review must never be treated as accepted.",
+    "evidence": "Real device screenshot 21:30 after 75df898a candidate delivery, AI API ONLY, review1 REVIEW_SCHEMA groq dependencies must be nonblank; dialog offered ทำต่อ despite exhausted budget. Rejected raw reviewer response and exact job identity not supplied.",
+    "fix": "Typed budget-exhausted exception, derived recovery state for legacy indexed jobs, read-only exact validated draft snapshot for review exhaustion, raw-only legacy preview, explicit UI without false resume, reviewer retry feedback within existing three-call cap. No validator or acceptance bypass.",
+    "status": "Code and synthetic regressions prepared; exact-head CI and physical acceptance pending."
   }
 ]

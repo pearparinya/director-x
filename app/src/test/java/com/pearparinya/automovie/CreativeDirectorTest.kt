@@ -70,6 +70,71 @@ class CreativeDirectorTest {
         }
         assertEquals(4,api.sent.size)
     }
+    @Test fun review1BlankDependenciesExhaustionOpensExactDraftWithoutMoreRequests() {
+        val revised="เรื่องใหม่ที่ยังรอตรวจ"
+        val responses=Fake { n,prompt -> when(n) {
+            1 -> text()
+            2 -> review(true)
+            3 -> JSONObject().put("text",revised)
+            else -> {
+                if(n>4) assertTrue(prompt.contains("คำตอบตรวจครั้งก่อนผิดรูปแบบ") && prompt.contains("dependencies"))
+                review(false,revised).put("dependencies"," ")
+            }
+        } }
+        val first=runCatching { engine(responses).create("post","phone review1",schema) {} }.exceptionOrNull()
+        assertTrue(first is CreativeBudgetExhausted)
+        assertEquals("review1",(first as CreativeBudgetExhausted).step)
+        assertEquals(6,responses.sent.size)
+        val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
+        val original=journal.readText()
+        val recovery=CreativeBudgetRecovery.preview(dir)!!
+        assertEquals("review1",recovery.step)
+        assertTrue(recovery.validatedDraft)
+        assertEquals(revised,recovery.draft!!.getString("text"))
+        assertTrue(recovery.description.contains("dependencies"))
+        assertTrue(runCatching { engine(responses).create("post","phone review1",schema) {} }.exceptionOrNull() is CreativeBudgetExhausted)
+        assertEquals(6,responses.sent.size)
+        assertEquals(original,journal.readText())
+        // Old installed journal did not save the validated snapshot; allow private raw view only.
+        val legacy=JSONObject(original).apply { remove("review1_recovery_draft") }
+        journal.writeText(legacy.toString())
+        val old=CreativeBudgetRecovery.preview(dir)!!
+        assertFalse(old.validatedDraft)
+        assertEquals(revised,old.draft!!.getString("text"))
+        assertEquals(legacy.toString(),journal.readText())
+    }
+    @Test fun reviewerSchemaRetryCompletesWithinOriginalBudget() {
+        val responses=Fake { n,prompt -> when(n) {
+            1 -> text()
+            2 -> review().put("dependencies","")
+            else -> {
+                assertTrue(prompt.contains("คำตอบตรวจครั้งก่อนผิดรูปแบบ") && prompt.contains("dependencies"))
+                review()
+            }
+        } }
+        assertEquals(line,engine(responses).create("post","retry existing allowance",schema) {}.getString("text"))
+        assertEquals(3,responses.sent.size)
+        assertNull(CreativeBudgetRecovery.preview(dir))
+    }
+    @Test fun legacyFailedIndexOpensSpentStepInsteadOfResume() {
+        val root=dir
+        val identity="post/topic/0/hash"
+        val id=java.util.UUID.randomUUID().toString()
+        val parent=java.io.File(root,CreativeMode.digest(identity)).apply { mkdirs() }
+        java.io.File(parent,"pending.json").writeText(JSONObject().put("id",id).toString())
+        val folder=java.io.File(parent,id).apply { mkdirs() }
+        val journal=java.io.File(folder,"post-"+CreativeMode.digest("fixture")+".json")
+        journal.writeText(JSONObject().put("review1_calls",3).put("write1",JSONObject().put("data",text()))
+            .put("review1_last_error",JSONObject().put("kind","REVIEW_SCHEMA").put("reason","dependencies")).toString())
+        val index=CreativeJobIndex(root)
+        index.record(identity,"failed",id,6,false)
+        val row=index.rows().single()
+        assertEquals("budget_exhausted",row.getString("state"))
+        assertEquals(id,row.getString("jobId"))
+        assertEquals(6,row.getInt("posts"))
+        assertTrue(CreativeJobIndex.label(row,false).contains("ไม่ส่ง API เพิ่ม"))
+        assertFalse(CreativeBudgetRecovery.forIdentity(root,identity)!!.validatedDraft)
+    }
     @Test fun defaultAndSavedModes() {
         assertEquals(CreativeMode.API,CreativeMode.selected(null))
         assertFalse(CreativeMode.api(JSONObject()))

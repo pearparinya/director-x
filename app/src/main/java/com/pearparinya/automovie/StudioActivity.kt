@@ -7372,6 +7372,7 @@ $context"""
         val kind=row.optString("kind")
         val state=row.optString("state")
         if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        if(state=="budget_exhausted") return creativeBudgetPreview(identity)
         if(kind=="legacy-short") {
             choiceMenu("เลือกระยะเวลาเดิมของร่าง • ตรวจในเครื่องเท่านั้น",SocialShortVideo.durations.map { "$it วินาที" }) { n ->
                 creativeLocalPreview(identity+"/"+SocialShortVideo.durations[n])
@@ -7582,6 +7583,18 @@ $context"""
         }
         builder.showDirector().also { styleCreativeDialog(it) }
     }
+    private fun creativeBudgetPreview(identity:String) {
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        val preview=CreativeBudgetRecovery.forIdentity(File(noBackupFilesDir,"creative"),identity)
+            ?: return notice("ไม่พบร่างที่กู้คืนได้ • เก็บข้อมูลเดิมไว้ • ไม่ส่ง API เพิ่ม")
+        val draft=preview.draft
+        val label=if(preview.validatedDraft) "ร่างผ่านโครงสร้าง แต่ยังไม่ผ่าน AI อิสระ" else "คำตอบผู้เขียนเดิม • ยังไม่ได้รับรองคุณภาพ"
+        val builder=AlertDialog.Builder(this).setTitle("กู้คืนร่างเดิม • ครบงบ API")
+            .setMessage(preview.description+"\n"+label+"\nAPI เพิ่ม 0 • ไม่เผยแพร่โดยอัตโนมัติ"+(draft?.let { "\n\n"+it.toString(2) } ?: "\nยังไม่มีร่างจากผู้เขียน"))
+            .setNegativeButton("ปิด",null)
+        if(draft!=null) builder.setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(draft.toString(2),false) }
+        builder.showDirector().also { styleCreativeDialog(it) }
+    }
     private fun creativeResumeLatest(latest:JSONObject) {
         if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
         val identity=latest.optString("identity")
@@ -7725,6 +7738,7 @@ $context"""
                 result.isSuccess && durableResult -> "complete"
                 result.isSuccess -> "ready"
                 stopped.get() -> "paused"
+                result.exceptionOrNull() is CreativeBudgetExhausted -> "budget_exhausted"
                 result.exceptionOrNull() is CreativeRejected -> "exhausted"
                 else -> "failed"
             })
@@ -7755,16 +7769,18 @@ $context"""
                     }
                 }.onFailure { problem ->
                     val message=when(problem) {
-                        is CreativeRejected -> problem.message.orEmpty()
+                        is CreativeBudgetExhausted, is CreativeRejected -> problem.message.orEmpty()
                         is CreativePause -> "รอครบเวลาพักแล้วเลือกงานเดิมเพื่อทำต่อ"
                         is StoryHttpFailure -> "HTTP "+problem.status
                         is IllegalArgumentException, is IllegalStateException -> problem.message.orEmpty().take(180)
                         else -> "ตรวจการเชื่อมต่อและการตั้งค่า API"
                     }
-                    val exhausted=problem is CreativeRejected
+                    val budgetExhausted=problem is CreativeBudgetExhausted
+                    val exhausted=problem is CreativeRejected || budgetExhausted
                     val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
-                        if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
+                        if(budgetExhausted) "ครบงบขั้นตอนนี้ • เปิดร่างเดิมได้ แต่ยังไม่ผ่านการตรวจคุณภาพ • ไม่ส่ง API เพิ่ม" else if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                     if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                    else if(budgetExhausted) builder.setPositiveButton("เปิดร่างเดิม") { _,_-> creativeBudgetPreview(identity) }
                     else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจและซ่อมร่างในเครื่อง") { _,_-> creativeLocalPreview(identity) }
                     else if(identity.startsWith("post/")) builder.setPositiveButton("กู้คืนข้อมูลโพสต์") { _,_-> creativePostLocalPreview(identity) }
                     builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
