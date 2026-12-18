@@ -7861,10 +7861,13 @@ $context"""
                 }
         }
         val manual=ShortManualDialogue.fields(post).isNotEmpty() && job.optInt("budgetVersion")==1
-        val options=ShortReviewText.menu(saved).let { if(manual) it.dropLast(1)+listOf("แก้บทพูดเฉพาะจุด • ไม่ใช้ API",it.last()) else it }
+        val options=ShortReviewText.menu(saved).let {
+            it.dropLast(1)+(if(manual) listOf("แก้บทพูดเฉพาะจุด • ไม่ใช้ API") else emptyList())+
+                listOf("ตรวจร่างที่เก็บไว้ทุกครั้ง • ไม่ใช้ API",it.last())
+        }
         choiceMenu("HYBRID • ร่างรอตรวจ",options,recoveryDetails=ShortReviewText.header(job),cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
             when(n) {
-                0 -> open("ร่างที่เลือก รอบ "+post.optInt("attempts")+" • ให้ความสำคัญกับความต่อเนื่องและความซ้ำก่อนคะแนนรวม หากเท่ากันเก็บร่างแรก\n"+
+                0 -> open("ร่างที่เลือก รอบ "+post.optInt("attempts")+" • ตรวจเกณฑ์บังคับและข้อผิดพลาดก่อน เลือกคะแนนสูงกว่าเมื่อเกณฑ์เท่ากัน หากเท่ากันเก็บร่างเดิม\n"+
                     ShortRecovery.report(q)+"\n\nเปรียบเทียบแต่ละรอบ\n"+job.optString("trace"))
                 1 -> resumeHybridShort(job)
                 2 -> open(ShortReviewText.draft(post))
@@ -7875,10 +7878,38 @@ $context"""
                         shortStore.save(updated)
                     }.onSuccess { shortReview(updated) }.onFailure { open("งานเปลี่ยนแล้ว หรือบันทึกไม่ได้") }
                 }
-                4 -> if(manual) shortManualDialogue(job) else socialShortMenu()
+                4 -> if(manual) shortManualDialogue(job) else restoreBestHybridArchive(job)
+                5 -> if(manual) restoreBestHybridArchive(job) else socialShortMenu()
                 else -> socialShortMenu()
             }
         }
+    }
+
+    private fun restoreBestHybridArchive(job:JSONObject) {
+        if(!HybridShortRecovery.start()) return notice("มีงานกำลังประมวลผล")
+        val result=try {
+            runCatching {
+                val id=job.getString("jobId")
+                check(shortStore.read(id)?.toString()==job.toString()) { "งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่" }
+                val master=File(shortStore.folder(id),"master")
+                check(master.isFile && MasterLibrary.digest(master.readBytes())==job.optString("masterHash")) { "MASTER เดิมเปลี่ยนหรือสูญหาย" }
+                val rows=socialShortDrafts()
+                val original=rows.find { it.optString("id")==job.optString("originalId") }
+                check(original!=null || job.optString("originalId").isBlank()) { "ไม่พบต้นฉบับ" }
+                val archive=shortStore.betterArchived(job,ShortRecovery.history(rows,original))
+                    ?: error("ไม่พบร่างเดิมที่ดีกว่าตามเกณฑ์ปัจจุบัน • เก็บร่างที่เลือกไว้ • ไม่ส่ง API")
+                val candidate=JSONObject(archive.toString()).put("id",UUID.randomUUID().toString())
+                    .put("restoredFrom",archive.getString("id"))
+                val updated=JSONObject(job.toString()).put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                    .put("status","QUALITY_REPAIR_REQUIRED").put("timestamp",System.currentTimeMillis())
+                    .put("diagnostic","เลือกจากร่างเดิมหลังตรวจใหม่ • ไม่ส่ง API เพิ่ม • รอตรวจขั้นสุดท้าย")
+                    .put("trace",job.optString("trace")+"\nกู้ร่างรอบ "+archive.optInt("attempts")+" • "+ShortRecovery.summary(candidate.getJSONObject("quality"))+" • ไม่ส่ง API")
+                updated.remove("repairCandidate"); updated.remove("repair"); updated.remove("advice")
+                shortStore.save(updated)
+                updated
+            }
+        } finally { HybridShortRecovery.finish() }
+        result.onSuccess { shortReview(it) }.onFailure { notice(it.message ?: "กู้ร่างไม่ได้ • เก็บข้อมูลเดิม") }
     }
 
     private fun shortManualDialogue(job:JSONObject) {

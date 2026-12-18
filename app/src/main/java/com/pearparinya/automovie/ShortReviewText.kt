@@ -20,6 +20,7 @@ internal object ShortReviewText {
         if(q.getJSONObject("criteria").getInt("continuity")<5)
             issues.add(q.optJSONObject("reasons")?.optString("continuity").orEmpty().ifBlank { "ตรวจความต่อเนื่อง" })
         if(q.getDouble("maxActionTokenSimilarity")>=0.6) issues.add("ความคล้ายต้องต่ำกว่า 60%")
+        if(q.optInt("criticalSemanticErrors",0)>0) issues.add("ข้อผิดพลาดทางความหมาย "+q.optInt("criticalSemanticErrors")+" จุด • ต้องแก้ก่อนผลิต")
         return when {
             issues.isNotEmpty()->"ต้องแก้ไขก่อนผลิต\n"+issues.joinToString("\n")
             ShortRecovery.passes(q)->"ผ่านคะแนน รอตรวจการบันทึก"

@@ -9,7 +9,7 @@ internal object ShortPropMotion {
     private fun word(s:String)=Regex("(?<![a-z])"+Regex.escape(s)+"(?![a-z])")
     private val transfer=Regex("""\b(?:pick(?:s|ed)? up|put(?:s)?(?: down)?|set(?:s)?(?: down)?|takes?|took|grabs?|snatches|lift[s]?|raise[s]?|move[s]?|hand[s]?|pass(?:es)?|give[s]?|gave|return[s]?|bring[s]?|carr(?:y|ies)|place[s]?|drop[s]?|throw[s]?|toss(?:es)?|catch(?:es)?|pull[s]?|push(?:es)?|slide[s]?|tip[s]?|pour[s]?|knock[s]?|kick[s]?|remove[s]?|release[s]?|deliver[s]?|drag[s]?|collect[s]?|steal[s]?|tuck[s]?|lower[s]?|tug[s]?|send[s]?|fling[s]?|scoop[s]? up|run[s]? off with|walk[s]? away with|pick[s]?)\b""")
     private val self=Regex("""^(?:falls?|drops?|flies|lands?|rolls?|slides?|tumbles?|spills?|slips?|bounces?|moves?|tips?)\b""")
-    private val denied=Regex("""\b(?:never|no|not|without|can['’]t|won['’]t|[a-z]+n['’]t|tries to|attempts to|pretends to|fails to|about to)\b""")
+    private val denied=Regex("""\b(?:never|no|not|without|can['’]t|won['’]t|[a-z]+n['’]t|tries to|attempts to|pretends to|fails to|about to|reaches? (?:down |out |over )?to pick up)\b""")
     private val thai=Regex("""(?:หยิบ|คว้า|ยก|เคลื่อน|ขยับ|ดึง|วาง|ส่ง|โยน|ปล่อย|ผลัก|ย้าย|คาบ|งับ|ลาก|นำ|เก็บ|รับ|คืน|ยื่น|เท)""")
     private val split=Regex("""[.;!?]|\b(?:and then|then|but|and)\b""")
     private val modifier=Regex("""^(?:(?:the|his|her|my|your|their|its|a|an|this|that|up|down|back|over|out|off|away)\s+)*""")

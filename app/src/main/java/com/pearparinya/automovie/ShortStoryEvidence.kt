@@ -48,9 +48,30 @@ internal object ShortStoryEvidence {
         val held=Regex("""\b(?:pia|he) (?:[^.;]{0,60} )?holding (?:an? |the )?(?:empty |full |small |large )?([a-z]+)\b""")
             .find(get(x,"start1"))?.groupValues?.get(1)
         var secondary=held?.takeIf { it!=prop && prop.isNotBlank() }
+        // Track explicit empty contents, independently of the vessel's location.
+        // Only flag a directly linked spill (knocks/tips the same vessel, spilling
+        // material). Abstain on unrelated spills or a possible intervening refill.
+        val p=Regex.escape(prop)
+        val empty=Regex("""\bempty $p\b|\b$p (?:is |remains |now )?empty\b""")
+        val refill=Regex("""\b(?:fill(?:s|ed|ing)?|refill(?:s|ed|ing)?|add(?:s|ed|ing)?|pour(?:s|ed|ing)?|scoop(?:s|ed|ing)?|put(?:s|ting)?|load(?:s|ed|ing)?|full|contains|filled)\b""")
+        val spill=Regex("""\b(?:knocks?|tips?|overturns?) (?:the |a |an |his |her |its )?$p(?: onto its side| over| upside down)?,? (?:and spills?|spilling) (?:the |some )?[a-z]+\b""")
+        var knownEmpty=false
         for(i in 1..4) {
             val action=get(x,"beat$i")
             val end=get(x,"end$i")
+            if(prop.length in 2..60) {
+                val start=get(x,"start$i")
+                if(empty.containsMatchIn(start) && !negative.containsMatchIn(start)) knownEmpty=true
+                if(refill.containsMatchIn(start) && !empty.containsMatchIn(start)) knownEmpty=false
+                val event=spill.find(action)
+                val beforeSpill=if(event==null) action else action.substring(0,event.range.first)
+                if(empty.containsMatchIn(beforeSpill) && !negative.containsMatchIn(beforeSpill)) knownEmpty=true
+                if(refill.containsMatchIn(beforeSpill)) knownEmpty=false
+                if(knownEmpty && event!=null && !negative.containsMatchIn(action))
+                    add("CONTENT_STATE_CONFLICT","beat$i",i,action,"The same vessel was explicitly empty. Show how it gains contents before spilling, or preserve the empty state and use a consistent consequence.")
+                if(refill.containsMatchIn(end)) knownEmpty=false
+                if(empty.containsMatchIn(end) && !negative.containsMatchIn(end)) knownEmpty=true
+            }
             val speech=get(x,"speech$i").substringAfter(":").trim().trimEnd('!','?','.')
             val second=secondary
             if(second!=null) {

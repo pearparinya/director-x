@@ -64,6 +64,51 @@ class ShortRecoveryTest {
         assertThrows(IllegalArgumentException::class.java) { ShortRecovery.response(input().put("beat4","PRIVATE"),null,emptyList(),listOf("PRIVATE")) }
         assertThrows(IllegalArgumentException::class.java) { ShortRecovery.response(JSONObject(),null,emptyList(),emptyList()) }
     }
+    @Test fun ownerObservedRoundsPreferHigherQualityAtEqualGates() {
+        fun candidate(score:Int,similarity:Double,emotion:Int,errors:Int)=JSONObject()
+            .put("structuralValidation","PASS").put("quality",JSONObject()
+                .put("score",score).put("targetMet",score>=90).put("maxActionTokenSimilarity",similarity)
+                .put("criticalSemanticErrors",errors).put("criteria",JSONObject().put("continuity",5).put("emotionalImpact",emotion)))
+        val round2=candidate(87,0.2759,5,1)
+        val round3=candidate(84,0.2333,2,1)
+        assertTrue(ShortRecovery.better(round2,round3))
+        assertFalse(ShortRecovery.better(round3,round2))
+        assertFalse(ShortRecovery.better(JSONObject().put("structuralValidation","FAIL"),round2))
+        assertFalse(ShortRecovery.passes(round2.getJSONObject("quality")))
+        assertFalse(ShortRecovery.passes(round3.getJSONObject("quality")))
+        val passed=candidate(90,0.59,5,0)
+        assertTrue(ShortRecovery.better(passed,round2))
+        assertFalse(ShortRecovery.better(candidate(100,0.60,5,0),passed))
+        assertFalse(ShortRecovery.better(candidate(99,0.1,5,1),passed))
+    }
+    @Test fun retainedArchiveRecheckedWithoutChangingJobOrBudget() {
+        val root=java.nio.file.Files.createTempDirectory("short-archive").toFile()
+        try {
+            val id=java.util.UUID.randomUUID().toString()
+            val store=ShortDraftStore(root)
+            val base=story().put("jobId",id).put("originalId","").put("attempts",3)
+            val raw=input().put("beat1","PIA spots a wooden gate").put("beat4","PIA chuckles")
+            val better=story(ShortRecovery.response(raw,base,emptyList(),emptyList()))
+                .put("jobId",id).put("originalId","").put("attempts",2)
+            assertTrue(ShortRecovery.better(better,base))
+            val job=JSONObject().put("jobId",id).put("originalId","").put("calls",3)
+                .put("status","QUALITY_FAILED").put("candidate",base)
+            store.save(job)
+            store.archive(id,better)
+            val before=java.io.File(store.folder(id),"job.json").readText()
+            val archive=java.io.File(store.folder(id),"round-"+better.getString("id")+".json")
+            val archiveBytes=archive.readText()
+            val selected=store.betterArchived(job,emptyList())!!
+            assertEquals(better.getString("id"),selected.getString("id"))
+            assertEquals(before,java.io.File(store.folder(id),"job.json").readText())
+            assertEquals(archiveBytes,archive.readText())
+            assertFalse(HybridShortRecovery.canUseApi(job,"history"))
+            store.betterArchived(job,listOf(better))
+            assertEquals(before,java.io.File(store.folder(id),"job.json").readText())
+            store.archive(id,JSONObject(better.toString()).put("jobId",java.util.UUID.randomUUID().toString()))
+            assertNull(store.betterArchived(job,emptyList()))
+        } finally { root.deleteRecursively() }
+    }
     @Test fun boundedBudget() {
         val b=SocialIntelligence.ShortApiBudget()
         repeat(2) { b.takeCall(); assertTrue(b.takeRecovery()) }

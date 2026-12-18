@@ -133,5 +133,11 @@
     "evidence": "Owner 7.60 Build 1376 phone at 17:05 ICT and two-scene JSON; 877386f4 CreativeSocial beatRange expects colon, both actual prompts had five unmatched intervals. PR discussion 7837160295 and 7837218662.",
     "fix": "Kotlin normalizes only complete matching typed audio intervals; original duration validation still runs, old checkpoint semantics remain pinned, existing local sidecar binding remains reproducible, add private per-scene Flow edit and short owner-action metadata checks. Real two-scene regression and negative cases added.",
     "status": "Implementation prepared; exact-head CI and owner phone recovery pending."
+  },
+  {
+    "lesson": "Retained HYBRID selection must be rechecked against actually archived same-job candidates using current rules and history, not inferred from a historical score report. An empty vessel cannot spill its contents without an established refill; reaching to pick up is not completed possession.",
+    "evidence": "Owner phone 7.60/1376 18:51 ICT: round 1 structure failed; round 2 87/100 and 27.59% similarity; selected round 3 84/100 and 23.33% similarity, both continuity 5/5; observed rice bowl draft and UNRESOLVED_PAYOFF. PR comments 7839563050 and 7839585809. Round 2 full source and critical count unavailable.",
+    "fix": "Protect passed candidate; re-assess archived, same-job/identity/context drafts offline, only select strictly better, create new revision with original archive untouched and retain budget. Explicit local inspection/recovery menu; detect linked spill from explicitly empty prop and incomplete reach transfer. Add observed score-pair and narrow semantic regression plus archive/no-write regression. Retain owner-free new-generation policy and existing public metadata editor.",
+    "status": "Code and regression added; exact-head CI and physical-device acceptance pending. No release authorization from test fixture."
   }
 ]

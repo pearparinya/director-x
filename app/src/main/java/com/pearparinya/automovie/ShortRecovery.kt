@@ -25,7 +25,11 @@ internal object ShortRecovery {
             return (if(passes(q)) 1000 else 0)+(if(q.getJSONObject("criteria").getInt("continuity")==5) 400 else 0)+
                 (if(q.getDouble("maxActionTokenSimilarity")<0.6) 200 else 0)+q.getInt("score")
         }
-        if(best==null) return true
+        if(best==null || best.optString("structuralValidation")!="PASS") return true
+        // A production-ready candidate must never be displaced by a failing one.
+        val nextPass=passes(next.getJSONObject("quality"))
+        val bestPass=passes(best.getJSONObject("quality"))
+        if(nextPass!=bestPass) return nextPass
         val nextErrors=next.getJSONObject("quality").optInt("criticalSemanticErrors",0)
         val bestErrors=best.getJSONObject("quality").optInt("criticalSemanticErrors",0)
         if(next.getJSONObject("quality").getJSONObject("criteria").getInt("continuity") < best.getJSONObject("quality").getJSONObject("criteria").getInt("continuity")) return false
@@ -316,6 +320,39 @@ internal class ShortDraftStore(private val root:File) {
         require(row.getString("jobId")==id)
         row
     }.getOrNull()
+    /** Re-evaluate only previously archived, same-job drafts. No network, no writes.
+     * History and rules may have changed since the original scores were recorded. */
+    fun betterArchived(record:JSONObject,history:List<JSONObject>):JSONObject? {
+        val current=record.optJSONObject("candidate") ?: return null
+        val job=record.getString("jobId")
+        val anchor=current.optJSONObject("writerInput") ?: return null
+        val baseline=runCatching {
+            SocialShortVideo.assess(SocialShortVideo.validate(JSONObject(current.toString())),history)
+        }.getOrNull() ?: return null
+        var best=baseline
+        var recovered:JSONObject?=null
+        val files=folder(job).listFiles().orEmpty().filter { it.isFile && it.name.startsWith("round-") && it.name.endsWith(".json") }
+        val candidates=files.mapNotNull { file ->
+            runCatching {
+                val row=readState(file)
+                require(file.name=="round-"+UUID.fromString(row.getString("id"))+".json")
+                require(row.optString("id")!=current.optString("id"))
+                require(row.optString("jobId")==job && row.optString("originalId")==record.optString("originalId"))
+                require(row.optString("engine")=="Hybrid" && row.optString("structuralValidation")=="PASS")
+                require(listOf("seconds","topic","cast").all { row.optString(it)==current.optString(it) })
+                val input=row.getJSONObject("writerInput")
+                require(listOf("title","location","outfit","prop","support").all { input.optString(it)==anchor.optString(it) })
+                SocialShortVideo.assess(SocialShortVideo.validate(JSONObject(row.toString())),history)
+            }.getOrNull()
+        }.sortedWith(compareBy<JSONObject> { it.optInt("attempts") }.thenBy { it.optLong("createdAt") }.thenBy { it.optString("id") })
+        for(candidate in candidates) {
+            if(ShortRecovery.better(candidate,best)) {
+                best=candidate
+                recovered=candidate
+            }
+        }
+        return recovered
+    }
     fun pending()=root.listFiles().orEmpty().mapNotNull { dir -> read(dir.name) }
         .filter { (it.has("candidate") || it.optInt("budgetVersion")==1) && it.optString("status")!="QUALITY_PASSED" }
         .sortedByDescending { it.optLong("timestamp") }
