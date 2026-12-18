@@ -144,6 +144,23 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         checkpoint(file,JSONObject().put("value",input))
         return input
     }
+    // New jobs freeze the full lightweight novelty history. Legacy journals retain their
+    // original validator and prompt binding; do not regenerate already completed requests.
+    fun stablePostNovelty(previous:List<JSONObject>):List<JSONObject>? {
+        checkActive()
+        val file=File(directory,"input-post-novelty.json")
+        if(!file.isFile && directory.listFiles()?.any { it.isFile && it.name.startsWith("post-") && it.name.endsWith(".json") }==true) return null
+        val encoded=stableInput("post-novelty") {
+            JSONArray(previous.map { JSONObject().put("quote",it.optString("quote")).put("caption",it.optString("caption")) }).toString()
+        }
+        val rows=JSONArray(encoded)
+        return (0 until rows.length()).map { rows.getJSONObject(it) }
+    }
+    fun retainPostNoveltyConflict(draft:JSONObject) {
+        val journal=directory.listFiles()?.singleOrNull { it.isFile && it.name.startsWith("post-") && it.name.endsWith(".json") } ?: return
+        val report=File(directory,"local-post-novelty-conflict.json")
+        if(!report.isFile) checkpoint(report,JSONObject().put("binding",CreativeMode.digest(journal.readText())).put("draft",draft))
+    }
     private val rejectedProviders=mutableSetOf<String>()
     var lastReview=JSONObject()
         private set
@@ -371,6 +388,8 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             fieldRepair=field
             timingRepairScene=timeline
             fix=if(publicFields.isNotEmpty()) "\nแก้เฉพาะ "+publicFields.joinToString(", ")+" ให้เป็นภาษาไทยธรรมชาติ ไม่ใส่ชื่อผู้ใช้ ส่ง JSON ครบตาม schema เดิม ห้ามแก้ฉาก เสียง ตัวละคร หรือภาพ\n$reason\nร่างเดิม\n$draft"
+                else if(stage=="post" && savedIssue==SocialPostContract.NOVELTY_FAILURE)
+                    "\nเปลี่ยนแนวคิดและเหตุการณ์หลักใหม่จริง ไม่ใช่เพียงเปลี่ยนคำหรือวรรคตอน ห้ามใช้มุกเดิม เปลี่ยนข้อความบนภาพ แคปชั่น แพลตฟอร์มและ image_prompt ให้สอดคล้องกับเนื้อหาใหม่ รักษา MASTER ขนาดและหมวดเดิม ส่ง JSON ครบตาม schema เดิม\n$reason\nร่างเดิม\n$draft"
                 else if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +
                 "ห้ามแก้ตัวละคร บทพูดอื่น ภาพ คำสั่ง แคปชั่น หรือเนื้อหาที่ถูกต้อง\n$reason\nร่างเดิม\n$draft"

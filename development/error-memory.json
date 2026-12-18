@@ -157,5 +157,11 @@
     "evidence": "Real device screenshot 21:30 after 75df898a candidate delivery, AI API ONLY, review1 REVIEW_SCHEMA groq dependencies must be nonblank; dialog offered ทำต่อ despite exhausted budget. Rejected raw reviewer response and exact job identity not supplied.",
     "fix": "Typed budget-exhausted exception, derived recovery state for legacy indexed jobs, read-only exact validated draft snapshot for review exhaustion, raw-only legacy preview, explicit UI without false resume, reviewer retry feedback within existing three-call cap. No validator or acceptance bypass.",
     "status": "Code and synthetic regressions prepared; exact-head CI and physical acceptance pending."
+  },
+  {
+    "lesson": "API ONLY post novelty must be verified before independent review and against live history before storage, not just exact quote comparison after generation.",
+    "evidence": "Owner 2026-12-19 06:21 screenshot: successful post e16dae862139, Wi-Fi/free laughter quote and caption, owner reports it had been generated before. Original prior post text and actual engine not visible; prior fixture is a constructed paraphrase.",
+    "fix": "Reuse existing SocialPostContract near duplicate and meaning checks with frozen complete lightweight history for new API ONLY jobs, content-coherent repair within original round caps, recheck live history at save, retain blocked draft and legacy bindings. HYBRID existing checks retained.",
+    "status": "Source and three synthetic regressions prepared; exact-head CI, signed candidate and physical novelty acceptance pending."
   }
 ]

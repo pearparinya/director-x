@@ -115,6 +115,10 @@ internal object SocialPostContract {
             similar(answer.optString("caption"),old.optString("caption"))
         } || previous.take(30).any { old -> tags.intersect(motif(old)).isNotEmpty() }
     }
+    const val NOVELTY_FAILURE="ข้อความหรือแนวคิดโพสต์ซ้ำกับประวัติ"
+    fun requireNovel(answer:JSONObject,previous:List<JSONObject>) {
+        require(!isNearDuplicate(answer,previous) && !repeatsMeaning(answer,previous)) { NOVELTY_FAILURE }
+    }
     // A transparent editorial heuristic, not a forecast of Facebook engagement.
     fun editorialScore(post:JSONObject):Int {
         val quote=post.optString("quote").trim()

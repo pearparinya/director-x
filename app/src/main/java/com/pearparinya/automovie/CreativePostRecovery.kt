@@ -7,13 +7,22 @@ import org.json.JSONObject
 /** Private draft recovery. Never modifies API journals, pending IDs or acceptance state. */
 internal object CreativePostRecovery {
     data class Preview(val draft:JSONObject,val issue:String?,val fields:List<String>,val changed:Boolean)
-    private data class Base(val binding:String,val draft:JSONObject)
+    private data class Base(val binding:String,val draft:JSONObject,val novelty:List<JSONObject>?,val noveltyRejected:Boolean)
     private fun base(folder:File):Base? {
         val journal=folder.listFiles()?.filter { it.isFile && it.name.startsWith("post-") && it.name.endsWith(".json") }?.singleOrNull() ?: return null
         val bytes=journal.readText()
         val job=JSONObject(bytes)
+        val conflict=runCatching { JSONObject(File(folder,"local-post-novelty-conflict.json").readText()) }.getOrNull()
+        if(conflict!=null && conflict.optString("binding")==CreativeMode.digest(bytes))
+            conflict.optJSONObject("draft")?.let { return Base(CreativeMode.digest(bytes),it,null,true) }
         val failure=job.optJSONObject("failure2") ?: return null
-        if(failure.optString("kind")!="SCHEMA" || !failure.optString("reason").startsWith("ชื่อผู้ใช้ในข้อมูลสาธารณะ:")) return null
+        val noveltyRejected=failure.optString("reason")==SocialPostContract.NOVELTY_FAILURE
+        if(failure.optString("kind")!="SCHEMA" || (!noveltyRejected && !failure.optString("reason").startsWith("ชื่อผู้ใช้ในข้อมูลสาธารณะ:"))) return null
+        val noveltyFile=File(folder,"input-post-novelty.json")
+        val novelty=if(noveltyFile.isFile) {
+            val rows=org.json.JSONArray(JSONObject(noveltyFile.readText()).getString("value"))
+            (0 until rows.length()).map { rows.getJSONObject(it) }
+        } else null
         var draft:JSONObject?=null
         for(round in 0..2) {
             val raw=job.optJSONObject("write$round")?.optJSONObject("data") ?: return null
@@ -28,13 +37,15 @@ internal object CreativePostRecovery {
             else if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize("post",current)
             draft=current
         }
-        return draft?.let { Base(CreativeMode.digest(bytes),it) }
+        return draft?.let { Base(CreativeMode.digest(bytes),it,novelty,noveltyRejected) }
     }
     private fun validate(base:Base,draft:JSONObject):Preview {
         val fields=PublicContentPolicy.fields("post").filter { PublicContentPolicy.issue(it,draft.optString(it)) }
         val issue=runCatching {
             CreativeSocial.validatePost(draft)
             PublicContentPolicy.requireValid("post",draft)
+            if(base.noveltyRejected) error(SocialPostContract.NOVELTY_FAILURE)
+            if(base.novelty!=null) SocialPostContract.requireNovel(draft,base.novelty)
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
         return Preview(draft,issue,fields,base.draft.toString()!=draft.toString())
     }

@@ -266,12 +266,17 @@ internal object CreativeSocial {
         }
         SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))
     }
-    fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String):JSONObject {
+    fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String,previous:List<JSONObject>?=null):JSONObject {
+        val novelty=previous?.let { director.stablePostNovelty(it) }
         val keys=SocialPostContract.fields+"image_prompt"
         val prompt=CreativeContract.brief(topic)+"\nเขียนโพสต์ไทย นายเปีย บ้านคลองขุด "+
             SocialPostContract.dimensions(size)+" คำคมและ caption 5–320 อักษร แฮชแท็กแยกต่างหาก "+
             "ปรับ facebook tiktok youtube instagram ให้เหมาะกับแพลตฟอร์ม สร้าง image_prompt ภาษาอังกฤษใส่ quote ไทยทุกตัวอักษร ใช้ MASTER นายเปีย ประวัติ: "+history
-        val data=director.create("post",prompt,obj(keys.associateWith { type() }),::validatePost)
+        val noveltyGuidance=if(novelty!=null) "\nสร้างมุมมองใหม่จริง ไม่ใช้คำคม แคปชั่น หรือมุกซ้ำกับประวัติ แม้เปลี่ยนคำเล็กน้อย ห้ามวนมุก Wi-Fi และสัญญาณหัวเราะหากเคยใช้แล้ว" else ""
+        val data=director.create("post",prompt+noveltyGuidance,obj(keys.associateWith { type() })) {
+            validatePost(it)
+            if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
+        }
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)
             .put("savedCaption",data.getString("caption")+"\n"+data.getString("hashtags")).put("independentReview",director.lastReview)
     }

@@ -802,6 +802,52 @@ class CreativeDirectorTest {
         assertNull(CreativePostRecovery.edit(dir,"youtube",line).draft.optString("youtube").takeIf { it!=line })
         assertEquals(legacy.toString(),journal.readText())
     }
+    private fun wifiPost()=metadataPost().put("quote","ไม่มี Wi-Fi? อย่าห่วง... เรามีสัญญาณหัวเราะฟรีทุกวัน")
+        .put("caption","ชีวิตคนบ้านคลองขุดเหมือนสัญญาณ Wi-Fi ที่หายไป... แต่เรายังมีสัญญาณหัวเราะฟรี")
+        .apply { put("image_prompt",getString("quote")) }
+    @Test fun postNoveltyRejectsObservedWifiMotifBeforeIndependentReview() {
+        val old=wifiPost().put("quote","ไม่มีไวไฟ แต่เสียงหัวเราะฟรีทุกวัน")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> wifiPost()
+            2 -> {
+                assertTrue(prompt.contains("เปลี่ยนแนวคิดและเหตุการณ์หลักใหม่จริง"))
+                metadataPost()
+            }
+            else -> review()
+        } }
+        val result=CreativeSocial.post(engine(api),"novelty",0,"old quote","id",listOf(old))
+        assertEquals(line,result.getString("quote"))
+        assertEquals(3,api.sent.size)
+        val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
+        assertFalse(JSONObject(journal.readText()).has("review0"))
+    }
+    @Test fun postNoveltyExhaustedKeepsDraftAndFrozenHistoryWithoutExtraRequests() {
+        val old=wifiPost()
+        val api=Fake { _,_->wifiPost() }
+        repeat(2) { n ->
+            val previous=if(n==0) listOf(old) else emptyList()
+            val error=runCatching { CreativeSocial.post(engine(api),"novelty exhausted",0,"same frozen context","id",previous) }.exceptionOrNull()
+            assertTrue(error is CreativeRejected)
+            assertTrue(error!!.message.orEmpty().contains(SocialPostContract.NOVELTY_FAILURE))
+        }
+        assertEquals(3,api.sent.size)
+        val preview=CreativePostRecovery.editable(dir)!!
+        assertEquals(old.getString("quote"),preview.draft.getString("quote"))
+        assertEquals(SocialPostContract.NOVELTY_FAILURE,preview.issue)
+    }
+    @Test fun postNoveltyLegacyBindingAndLiveConflictRemainPrivate() {
+        val api=Fake { n,_->if(n==1) metadataPost() else review() }
+        val director=engine(api)
+        val draft=CreativeSocial.post(director,"legacy novelty",0,"history","id")
+        assertEquals(2,api.sent.size)
+        val replay=CreativeSocial.post(engine(api),"legacy novelty",0,"history","id",listOf(draft))
+        assertEquals(draft.getString("quote"),replay.getString("quote"))
+        assertEquals(2,api.sent.size)
+        assertTrue(runCatching { SocialPostContract.requireNovel(replay,listOf(draft)) }.isFailure)
+        director.retainPostNoveltyConflict(replay)
+        assertEquals(SocialPostContract.NOVELTY_FAILURE,CreativePostRecovery.editable(dir)!!.issue)
+        assertEquals(2,api.sent.size)
+    }
     @Test fun postAndSeo() {
         SocialPostContract.shareCategories.forEach { topic ->
             val api=Fake { n,_-> if(n==1) JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line }) else review() }

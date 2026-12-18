@@ -7809,8 +7809,17 @@ $context"""
             val history=SocialPostContract.read(socialHistory)
             history.firstOrNull { it.optString("id")==id } ?: run {
                 val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
-                val draft=CreativeSocial.post(director,topic,size,context,id)
-                SocialPostContract.validate(draft,history)
+                val draft=CreativeSocial.post(director,topic,size,context,id,history)
+                // Recheck live history just before the save, including posts that arrived while paused.
+                val latestHistory=SocialPostContract.read(socialHistory).filter { it.optString("id")!=id }
+                try {
+                    SocialPostContract.validate(draft,latestHistory)
+                    SocialPostContract.requireNovel(draft,latestHistory)
+                } catch(e:IllegalArgumentException) {
+                    director.retainPostNoveltyConflict(draft)
+                    throw CreativeRejected(JSONObject().put("stage","post").put("kind","SCHEMA")
+                        .put("reason",SocialPostContract.NOVELTY_FAILURE))
+                }
                 require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash)
                 persistNewSocialPost(draft)
                 draft
