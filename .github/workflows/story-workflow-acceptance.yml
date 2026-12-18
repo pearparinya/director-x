@@ -40,6 +40,15 @@ jobs:
             grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/read.txt
             adb shell am instrument -w -e class 'com.pearparinya.automovie.StoryWorkflowProcessAcceptanceTest#stepThreeVerifiedMasterRecovery' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/step-three.txt
             grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/step-three.txt
+            fixture="$(cat /proc/sys/kernel/random/uuid)"
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.HybridShortProcessAcceptanceTest#reservationSurvivesProcessDeath' -e hybrid_fixture "$fixture" -e hybrid_phase write com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/hybrid-write.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/hybrid-write.txt
+            adb shell am force-stop com.pearparinya.automovie
+            if adb shell pidof com.pearparinya.automovie; then exit 1; fi
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.HybridShortProcessAcceptanceTest#reservationSurvivesProcessDeath' -e hybrid_fixture "$fixture" -e hybrid_phase read com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/hybrid-read.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/hybrid-read.txt
+            adb shell am instrument -w -e class 'com.pearparinya.automovie.HybridShortProcessAcceptanceTest#localDialogueEditPreservesOtherScenesAndSource' com.pearparinya.automovie.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/outputs/androidTest-results/process/hybrid-manual.txt
+            grep -F 'OK (1 test)' app/build/outputs/androidTest-results/process/hybrid-manual.txt
       - name: Verify expected tests actually executed
         run: |
           python3 - <<'PY'

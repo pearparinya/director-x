@@ -7812,7 +7812,9 @@ $context"""
                     setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f)
                 }
         }
-        choiceMenu("HYBRID • ร่างรอตรวจ",ShortReviewText.menu(saved),recoveryDetails=ShortReviewText.header(job),cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
+        val manual=ShortManualDialogue.fields(post).isNotEmpty() && job.optInt("budgetVersion")==1
+        val options=ShortReviewText.menu(saved).let { if(manual) it.dropLast(1)+listOf("แก้บทพูดเฉพาะจุด • ไม่ใช้ API",it.last()) else it }
+        choiceMenu("HYBRID • ร่างรอตรวจ",options,recoveryDetails=ShortReviewText.header(job),cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> open("ร่างที่เลือก รอบ "+post.optInt("attempts")+" • ให้ความสำคัญกับความต่อเนื่องและความซ้ำก่อนคะแนนรวม หากเท่ากันเก็บร่างแรก\n"+
                     ShortRecovery.report(q)+"\n\nเปรียบเทียบแต่ละรอบ\n"+job.optString("trace"))
@@ -7825,8 +7827,63 @@ $context"""
                         shortStore.save(updated)
                     }.onSuccess { shortReview(updated) }.onFailure { open("งานเปลี่ยนแล้ว หรือบันทึกไม่ได้") }
                 }
+                4 -> if(manual) shortManualDialogue(job) else socialShortMenu()
                 else -> socialShortMenu()
             }
+        }
+    }
+
+    private fun shortManualDialogue(job:JSONObject) {
+        val post=job.getJSONObject("candidate")
+        val fields=ShortManualDialogue.fields(post)
+        val input=post.getJSONObject("writerInput")
+        choiceMenu("แก้บทพูดเฉพาะจุด",fields.map { "จังหวะ "+it.last()+" • "+input.getString(it) },
+            cancel="ย้อนกลับ",onCancel={ shortReview(job) }) { index ->
+            val field=fields.getOrNull(index) ?: return@choiceMenu
+            val previous=input.getString(field)
+            val edit=android.widget.EditText(this).apply {
+                setText(previous.substringAfter(":").trim())
+                setSelection(text.length)
+                setSingleLine(false)
+                setTextColor(ice)
+                setPadding(dp(16),dp(12),dp(16),dp(12))
+            }
+            AlertDialog.Builder(this).setTitle("บทพูด • จังหวะ "+field.last()+" • "+previous.substringBefore(":"))
+                .setView(edit).setPositiveButton("ตรวจและบันทึก",null)
+                .setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
+                .showNavigationDirector { shortReview(job) }.apply {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if(!HybridShortRecovery.start()) { notice("มีงานกำลังประมวลผล"); return@setOnClickListener }
+                        val saved=runCatching {
+                            val id=job.getString("jobId")
+                            check(shortStore.read(id)?.toString()==job.toString()) { "งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่" }
+                            val master=File(shortStore.folder(id),"master")
+                            check(master.isFile && MasterLibrary.digest(master.readBytes())==job.getString("masterHash")) { "MASTER เดิมเปลี่ยนหรือสูญหาย" }
+                            val rows=socialShortDrafts()
+                            val original=rows.find { it.optString("id")==job.optString("originalId") }
+                            check(original!=null || job.optString("originalId").isBlank()) { "ไม่พบต้นฉบับ" }
+                            val history=ShortRecovery.history(rows,original)
+                            val candidate=ShortManualDialogue.revise(post,field,edit.text.toString(),history)
+                            val before=SocialShortVideo.quality(post,history)
+                            val after=candidate.getJSONObject("quality")
+                            check(after.optInt("criticalSemanticErrors")<=before.optInt("criticalSemanticErrors") &&
+                                after.getJSONObject("criteria").getInt("continuity")>=before.getJSONObject("criteria").getInt("continuity") &&
+                                after.getDouble("maxActionTokenSimilarity")<=before.getDouble("maxActionTokenSimilarity") &&
+                                after.getInt("score")>=before.getInt("score")) { "คุณภาพลดลง • เก็บร่างเดิม" }
+                            val updated=JSONObject(job.toString()).put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                                .put("timestamp",System.currentTimeMillis()).put("status","QUALITY_REPAIR_REQUIRED")
+                                .put("diagnostic","แก้บทพูดแล้ว • ไม่ส่ง API เพิ่ม • รอตรวจขั้นสุดท้าย")
+                                .put("trace",job.optString("trace")+"\nแก้บทพูดจังหวะ "+field.last()+" ด้วยผู้ใช้ • ไม่ส่ง API")
+                            updated.remove("repairCandidate"); updated.remove("repair"); updated.remove("advice")
+                            shortStore.archive(id,post)
+                            shortStore.save(updated)
+                            updated
+                        }
+                        HybridShortRecovery.finish()
+                        saved.onSuccess { dismiss(); shortReview(it) }
+                            .onFailure { notice(it.message ?: "แก้ไขไม่ได้ • เก็บร่างเดิม") }
+                    }
+                }
         }
     }
 
