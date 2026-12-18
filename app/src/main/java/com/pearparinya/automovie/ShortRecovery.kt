@@ -271,12 +271,17 @@ internal class ShortDraftStore(private val root:File) {
         require(candidate.getString("structuralValidation")=="PASS")
         GeminiStoryFiles.write(File(folder(job),"round-"+UUID.fromString(candidate.getString("id"))+".json"),candidate)
     }
+    // New journals use an fsynced atomic rename and can be read in both JVM and Android.
+    // An interrupted legacy AtomicFile write may leave a .bak; retain its original recovery semantics.
+    private fun readState(file:File):JSONObject =
+        if(File(file.path+".bak").isFile) GeminiStoryFiles.read(file)
+        else JSONObject(file.readText(Charsets.UTF_8))
     /** Reservation must reach disk before any API request. Atomic replace retains the last good state. */
     @Synchronized fun saveState(record:JSONObject) {
         val dir=folder(record.getString("jobId"))
         check(dir.isDirectory || dir.mkdirs())
         val target=File(dir,"job.json")
-        val previous=if(target.isFile) GeminiStoryFiles.read(target) else null
+        val previous=if(target.isFile || File(target.path+".bak").isFile) readState(target) else null
         if(record.optInt("budgetVersion")==1) {
             require(record.optInt("calls",-1) in 0..5 && record.optInt("recoveries",-1) in 0..2 &&
                 record.optInt("attempt",-1) in 0..3 && record.optLong("apiRemainingMs",-1L) in 0L..30_000L &&
@@ -307,7 +312,7 @@ internal class ShortDraftStore(private val root:File) {
         saveState(record)
     }
     fun read(id:String):JSONObject?=runCatching {
-        val row=GeminiStoryFiles.read(File(folder(id),"job.json"))
+        val row=readState(File(folder(id),"job.json"))
         require(row.getString("jobId")==id)
         row
     }.getOrNull()
