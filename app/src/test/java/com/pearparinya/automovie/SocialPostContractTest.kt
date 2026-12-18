@@ -14,6 +14,15 @@ class SocialPostContractTest {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
         put("quote",quote); put("topic","คำคมชีวิต"); put("size",0); put("id",UUID.randomUUID().toString())
     }
+    @Test fun publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost() {
+        val row=post().put("title","วันใหม่").put("caption","วันนี้ขอพักใจบ้าง")
+            .put("facebook","นายเปีย บ้านคลองขุด ขอพักใจ").put("tiktok","วันนี้ขอพัก #นายเปีย #พักใจ")
+        SocialPostContract.repairCaptionBeforeReview(row)
+        assertTrue(SocialPostContract.editorialIssues(row).contains("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่"))
+        assertEquals("วันนี้ขอพัก #พักใจ",row.getString("tiktok"))
+        row.put("facebook","วันนี้ขอพักใจบ้าง")
+        assertFalse(SocialPostContract.editorialIssues(row).contains("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่"))
+    }
     @Test fun allTwelveCategories() {
         assertEquals(12,SocialPostContract.categories.distinct().size)
         (0..9).forEach { assertEquals(SocialPostContract.categories[it],SocialPostContract.topic(it)) }

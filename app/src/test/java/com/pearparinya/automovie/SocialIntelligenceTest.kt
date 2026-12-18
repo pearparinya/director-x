@@ -500,7 +500,8 @@ class SocialIntelligenceTest {
             val initial=SocialPostContract.read(dir).single()
             val caption=SocialPostContract.savedCaption(initial)
             val created=initial.getLong("createdAt")
-            assertTrue(caption.contains(SocialPostContract.channelTag))
+            assertFalse(caption.contains(SocialPostContract.channelTag))
+            assertTrue(caption.contains("#ข้อคิด"))
             assertTrue(caption.contains("อยู่กับวันนี้ให้ดีที่สุด"))
             initial.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
             SocialPostContract.save(dir,initial)
@@ -508,6 +509,30 @@ class SocialIntelligenceTest {
             assertEquals(caption,SocialPostContract.savedCaption(reopened))
             assertEquals(created,reopened.getLong("createdAt"))
             assertEquals(1,dir.listFiles()!!.size)
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun previouslySavedOwnerHashtagIsRetainedWithoutRegeneratingCaption() {
+        val dir=java.nio.file.Files.createTempDirectory("social-old-caption").toFile()
+        try {
+            val row=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียด") }
+                put("quote","เวลาที่ผ่านไปแล้วไม่ย้อนกลับ")
+                put("caption","อยู่กับวันนี้ให้ดีที่สุด")
+                put("hashtags","#ข้อคิด")
+                put("topic","ชีวิต").put("size",0)
+                put("id",java.util.UUID.randomUUID().toString())
+                put("savedCaption","อยู่กับวันนี้ให้ดีที่สุด\n\n#นายเปียบ้านคลองขุด #ข้อคิด")
+                put("createdAt",1234L)
+            }
+            SocialPostContract.save(dir,row)
+            val saved=SocialPostContract.read(dir).single()
+            val original=saved.getString("savedCaption")
+            saved.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
+            SocialPostContract.save(dir,saved)
+            val reopened=SocialPostContract.read(dir).single()
+            assertEquals(original,SocialPostContract.savedCaption(reopened))
+            assertEquals(1234L,reopened.getLong("createdAt"))
+            assertTrue(original.contains(SocialPostContract.channelTag))
         } finally { dir.deleteRecursively() }
     }
     @Test fun legacyCaptionRemainsReadableWithoutMetadata() {

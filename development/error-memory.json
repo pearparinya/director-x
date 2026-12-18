@@ -97,5 +97,11 @@
     "evidence": "dc1646c1, Smart Workflow run 50230456148: Invalid userId -2 after empty hybrid_fixture argument; SmartFlowBridgeTest 3/3 and StoryWorkflow write/read/step-three succeeded.",
     "fix": "Run the HYBRID write/force-stop/read/manual sequence in one strict Bash script with a checked UUID and explicit Android user; retain assertions and test output.",
     "status": "Exact-head Android verification pending."
+  },
+  {
+    "lesson": "When changing public identity policy, distinguish legacy saved captions and AI-authored metadata from new publication text. An old owner-tag assertion is not a retention invariant.",
+    "evidence": "2d32ccd05dfd68d5172bb806cd76f68865cd3598; On-demand Android verification 50252384547 job 154990647620: 1437 tests, one failing SocialIntelligenceTest.savedCaptionAndCreationTimeSurviveMetadataUpdateAndReopen line 503; both signed candidate jobs also failed the same assertion.",
+    "fix": "Require no automatic owner hashtag for new content, independently assert legacy saved owner hashtag and creation time remain unchanged. Add publication-only edit sidecar without changing draft/job/history or claiming new AI approval.",
+    "status": "Exact-head regression and Android acceptance pending."
   }
 ]

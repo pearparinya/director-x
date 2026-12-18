@@ -173,6 +173,9 @@ internal object SocialPostContract {
         val caption=post.optString("caption").trim()
         val combined="$quote $caption"
         return buildList {
+            val publicFields=listOf("title","quote","caption","facebook","tiktok","youtube","instagram")
+            if(publicFields.any { PublicContentPolicy.issue(it,PublicContentPolicy.withoutOwnerTags(post.optString(it))) })
+                add("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่")
             if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
             if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด|น้ำที่ไหลผ่านไปแล้ว.{0,45}(?:ย้อนกลับ|ไหลกลับ).{0,30}หมุนกังหันซ้ำ").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
             if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
@@ -321,6 +324,7 @@ internal object SocialPostContract {
     }
     fun repairCaptionBeforeReview(post:JSONObject) {
         if(post.opt("caption") !is String) return
+        PublicContentPolicy.normalize("post",post)
         val ready=readyCaption(post)
         val body=hashtagPattern.replace(ready,"").trim()
         val repaired=shortenCaption(body) ?: return
