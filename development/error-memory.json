@@ -115,5 +115,11 @@
     "evidence": "2692355032cd1edc4008249894f6c35582c08ecb source inspection: CreativeDirector records public_fields, but CreativeShortRecovery.preview did not read it and only replayed audio-specific bindings.",
     "fix": "Replay only bound public fields, apply opted-in public validation to local preview, and allow private manual title/caption edit with existing bound local recovery sidecar and no API or independent approval.",
     "status": "New exact-head acceptance pending."
+  },
+  {
+    "lesson": "Persisted legacy posts predating materialized savedCaption must retain the historical render contract even when newly generated posts use a different owner-tag policy. Metadata-only saves must not replace that historical caption or invent a creation time.",
+    "evidence": "a59e0a193ee1ad893a861785f75b82c220bb26c8 signed candidate run 50255087776 API 34/35 jobs 154999541892 and 154999541550: V2/V3 and prior certificate comparison passed; 129 files' fingerprints matched on each emulator; NavigationUpgradeTest.retainsSocialPostHistoryAcrossSignedUpgrade:108 failed because the old rendered owner tag disappeared.",
+    "fix": "Use one shared caption formatter with separate legacy and new generation tag policies, preserve legacy rendered caption on metadata save, retain unknown creation time, exercise old and upgraded signed runtime and add JVM byte-preservation/legacy/new-post regression.",
+    "status": "New exact-head CI and signed upgrade acceptance pending."
   }
 ]

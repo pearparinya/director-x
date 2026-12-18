@@ -278,12 +278,14 @@ internal object SocialPostContract {
         return java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
-    fun savedCaption(post:JSONObject):String = post.optString("savedCaption").takeIf { it.isNotBlank() } ?: readyCaption(post)
+    // Only persisted historical records lacking a materialized caption use the old rendering contract.
+    fun savedCaption(post:JSONObject):String = post.optString("savedCaption").takeIf { it.isNotBlank() } ?: formatCaption(post,legacy=true)
     fun historyDate(post:JSONObject):String = post.optLong("createdAt",0L).takeIf { it>0L }?.let {
         java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale("th","TH")).format(java.util.Date(it))
     } ?: "ไม่ทราบเวลาสร้าง"
     fun historyLabel(post:JSONObject):String = post.optString("quote").ifBlank { post.optString("title") }+"\n"+historyDate(post)+" • "+post.optString("id").take(8)
-    fun readyCaption(post: JSONObject): String {
+    fun readyCaption(post: JSONObject): String = formatCaption(post,legacy=false)
+    private fun formatCaption(post:JSONObject,legacy:Boolean):String {
         val raw=post.optString("caption")
         val body=hashtagPattern.replace(raw,"").trim().replace(Regex("[ \\t]+")," ")
         val content=post.optString("quote")+" "+body
@@ -297,10 +299,11 @@ internal object SocialPostContract {
             "พัก|เหนื่อย|กำลังใจ" to "#กำลังใจ",
             "โทรศัพท์|ออนไลน์|รหัสผ่าน" to "#สาระไอที"
         ).filter { Regex(it.first).containsMatchIn(content) }.map { it.second }
-        val tags=(hashtagPattern.findAll(raw+" "+post.optString("hashtags")).map { it.value }.toList()+suggested)
-            .filterNot(PublicContentPolicy::isOwnerTag)
+        val candidates=(hashtagPattern.findAll(raw+" "+post.optString("hashtags")).map { it.value }.toList()+suggested)
+            .filterNot { if(legacy) it.equals(channelTag,ignoreCase=true) else PublicContentPolicy.isOwnerTag(it) }
             .distinctBy { java.text.Normalizer.normalize(it,java.text.Normalizer.Form.NFC).lowercase() }
-            .take(5).ifEmpty { listOf("#ภาพโพสต์") }
+        // Match the published legacy renderer exactly, including reserving the fifth tag.
+        val tags=if(legacy) candidates.take(4)+channelTag else candidates.take(5).ifEmpty { listOf("#ภาพโพสต์") }
         return listOf(body,tags.joinToString(" ")).filter { it.isNotBlank() }.joinToString("\n\n")
     }
     private val repeatedGesture=Regex("ชี้.{0,20}(ขมับ|ศีรษะ|หัว|หน้าผาก)|แตะ.{0,12}(ขมับ|หน้าผาก)|คิดมุ[กข]|คิดดวง")
@@ -427,8 +430,8 @@ internal object SocialPostContract {
         if(target.exists()) {
             val existing=JSONObject(target.readText())
             check(contentFingerprint(existing)==contentFingerprint(post)) { "รหัสโพสต์เดิมมีข้อมูลต่างกัน" }
-            if(existing.has("savedCaption")) post.put("savedCaption",existing.getString("savedCaption"))
-            if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt"))
+            post.put("savedCaption",savedCaption(existing))
+            if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt")) else post.remove("createdAt")
             if(existing.has("referenceSha256")) {
                 require(!post.has("referenceSha256") || post.optString("referenceSha256")==existing.optString("referenceSha256")) { "ห้ามเปลี่ยน MASTER ของโพสต์เดิม" }
                 post.put("referenceSha256",existing.getString("referenceSha256"))
@@ -436,7 +439,7 @@ internal object SocialPostContract {
             }
             if(existing.toString()==post.toString()) return
         }
-        if(!post.has("savedCaption")) post.put("savedCaption",readyCaption(post))
+        if(post.optString("savedCaption").isBlank()) post.put("savedCaption",readyCaption(post))
         if(!post.has("createdAt") && !target.exists()) post.put("createdAt",System.currentTimeMillis())
         val tmp=File.createTempFile(id+"-", ".tmp",directory)
         try {
