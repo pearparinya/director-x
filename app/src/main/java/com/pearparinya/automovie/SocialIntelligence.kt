@@ -182,12 +182,30 @@ internal class SocialIntelligence(private val context:Context,
     // One budget per short job, shared across all quality revisions.
     class ShortApiBudget(private val clock:()->Long={android.os.SystemClock.elapsedRealtime()}) {
         private var jobStart:Long?=null
-        fun remainingMillis():Long=jobStart?.let { (30_000L-(clock()-it)).coerceIn(0L,30_000L) } ?: 30_000L
+        private var startingAllowance=30_000L
+        private var reservedTimeout=0L
+        private var durable:(()->Unit)?=null
+        /** Restore the same lifetime counters and remaining API time.
+         * If a request was interrupted, its full reserved timeout is already charged.
+         */
+        fun restore(calls:Int,retries:Int,remaining:Long,persist:()->Unit) {
+            require(calls in 0..5 && retries in 0..2 && remaining in 0L..30_000L)
+            this.calls=calls; this.retries=retries; startingAllowance=remaining; durable=persist
+            jobStart=null; reservedTimeout=0
+        }
+        fun remainingMillis():Long=jobStart?.let { (startingAllowance-(clock()-it)).coerceIn(0L,startingAllowance) } ?: startingAllowance
+        fun remainingForRecovery():Long=(remainingMillis()-reservedTimeout).coerceAtLeast(0L)
         fun timeoutMillis(provider:StoryProvider):Int {
             if(jobStart==null) jobStart=clock()
             val left=remainingMillis()
             check(left>=500L) { "ครบเวลารอ API 30 วินาที • เก็บร่างที่ดีที่สุดไว้" }
-            return minOf(left,ShortModelRouting.timeoutCap(provider)).toInt()
+            reservedTimeout=minOf(left,ShortModelRouting.timeoutCap(provider))
+            return reservedTimeout.toInt()
+        }
+        fun settleCall() {
+            // The return/exception is known; refund only time not actually used.
+            reservedTimeout=0
+            durable?.invoke()
         }
         val used=mutableListOf<Route>()
         var metric:String?=null
@@ -200,10 +218,21 @@ internal class SocialIntelligence(private val context:Context,
             (responseMs?.let { " • "+it+" ms" } ?: "")
 
 
-        var calls=0; private set
-        var retries=0; private set
-        fun takeCall() { check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }; calls++ }
-        fun takeRecovery():Boolean { if(retries>=2 || calls>=5) return false; retries++; return true }
+        @Volatile var calls=0; private set
+        @Volatile var retries=0; private set
+        fun takeCall(route:Route?=null) {
+            check(calls<5) { "ครบงบ API 5 คำขอต่อคลิป" }
+            calls++
+            if(route!=null) used.add(route)
+            // Fail closed: no provider call after a failed durable reservation.
+            durable?.invoke()
+        }
+        fun takeRecovery():Boolean {
+            if(retries>=2 || calls>=5) return false
+            retries++
+            durable?.invoke()
+            return true
+        }
     }
     fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
         val role=if(base==null) "writer" else "reviewer"
@@ -217,9 +246,8 @@ internal class SocialIntelligence(private val context:Context,
         while(true) {
             requireReady(route,stopped)
             val timeout=budget.timeoutMillis(route.provider)
-            budget.takeCall()
+            budget.takeCall(route)
             budget.responseMs=null
-            budget.used.add(route)
             budget.started=android.os.SystemClock.elapsedRealtime()
             budget.metric="short_"+role+"_"+healthKey(route)
             val secret=key(route)
@@ -238,6 +266,7 @@ internal class SocialIntelligence(private val context:Context,
                     throw e
                 } finally {
                     budget.responseMs=(android.os.SystemClock.elapsedRealtime()-budget.started).coerceAtLeast(0)
+                    budget.settleCall()
                 }
                 if(stopped()) throw CancellationException()
                 val raw=try { request.expand(result) } catch(e:IllegalArgumentException) {

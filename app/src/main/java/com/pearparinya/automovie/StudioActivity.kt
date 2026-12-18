@@ -7321,14 +7321,8 @@ $context"""
             rows.add(RecoveryHubRow("ภาพโพสต์ HYBRID • อ่านจุดกู้คืนไม่ได้",true) { notice("ข้อมูลกู้คืนอ่านไม่ได้ • เก็บไฟล์เดิมไว้ ไม่ส่ง API ใหม่") })
         }
         shortStore.pending().forEach { saved ->
-            val candidate=saved.optJSONObject("candidate")
             val id=saved.optString("jobId")
-            if(candidate!=null && candidate.optJSONObject("quality")!=null && id.isNotBlank()) {
-                rows.add(RecoveryHubRow("คลิปสั้น HYBRID • "+candidate.optString("title")+" • "+ShortReviewText.status(saved.optString("status")),true) {
-                    val fresh=shortStore.pending().firstOrNull { it.optString("jobId")==id }
-                    if(fresh==null) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่") else shortReview(fresh)
-                })
-            }
+            rows.add(RecoveryHubRow("คลิปสั้น HYBRID • "+hybridShortLabel(saved),true) { openHybridShort(id) })
         }
         creativeJobIndex().rows().forEach { saved ->
             val identity=saved.optString("identity")
@@ -7749,10 +7743,9 @@ $context"""
     private fun socialShortDrafts():List<JSONObject> = socialShortDir.listFiles()?.mapNotNull { folder ->
         runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrNull()
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
-    private val socialShortBusy=java.util.concurrent.atomic.AtomicBoolean(false)
     private fun socialShortCreate(seconds:Int,topic:String) {
         if(apiCreative) return creativeShort(seconds,topic)
-        if(!socialShortBusy.compareAndSet(false,true)) return
+        if(!HybridShortRecovery.start()) return
         socialShortHybrid(seconds,topic)
     }
     private val shortStore get()=ShortDraftStore(File(filesDir,"short_recovery_v1"))
@@ -7760,8 +7753,43 @@ $context"""
     private fun shortRecoveryList() {
         val rows=shortStore.pending()
         if(rows.isEmpty()) return showMenuNotice("ไม่มีร่างรอตรวจ") { socialShortMenu() }
-        choiceMenu("ร่างรอตรวจ HYBRID",rows.map { it.getJSONObject("candidate").getString("title")+" • "+ShortReviewText.status(it.getString("status")) },
-            onCancel={ socialShortMenu() }) { shortReview(rows[it]) }
+        choiceMenu("ร่างรอตรวจ HYBRID",rows.map { hybridShortLabel(it) },
+            onCancel={ socialShortMenu() }) { openHybridShort(rows[it].getString("jobId")) }
+    }
+    private fun hybridShortLabel(job:JSONObject):String =
+        (job.optJSONObject("candidate")?.optString("title") ?: job.optString("topic","คลิปสั้นเดิม"))+" • "+
+            (if(HybridShortRecovery.running()) "มีงาน HYBRID กำลังทำงาน" else ShortReviewText.status(job.optString("status")))+
+            (if(job.optInt("budgetVersion")==1) " • API "+job.optInt("calls")+"/5" else " • ประวัติงบเดิมไม่ครบ")
+    private fun openHybridShort(id:String) {
+        if(HybridShortRecovery.running()) return notice("มีงาน HYBRID กำลังทำงาน กรุณาพักงานเดิมก่อน")
+        val job=shortStore.read(id) ?: return notice("ไม่พบจุดทำต่อเดิม")
+        if(job.optString("status")=="QUALITY_PASSED") {
+            val saved=socialShortDrafts().firstOrNull { it.optString("jobId")==id }
+            if(saved!=null) socialShortShow(saved) else notice("ไม่พบผลงานที่บันทึกไว้")
+            return
+        }
+        if(job.optJSONObject("candidate")?.optJSONObject("quality")!=null) shortReview(job) else resumeHybridShort(job)
+    }
+    private fun resumeHybridShort(saved:JSONObject) {
+        if(HybridShortRecovery.running()) return notice("มีงานกำลังประมวลผล")
+        val id=saved.optString("jobId")
+        val job=shortStore.read(id) ?: return notice("ไม่พบจุดทำต่อเดิม")
+        val source=socialShortDrafts().find { it.optString("id")==job.optString("originalId") }
+        if(source==null && job.optString("originalId").isNotBlank()) return notice("ไม่พบต้นฉบับ • ไม่ส่ง API ใหม่")
+        val post=job.optJSONObject("candidate")
+        val seconds=job.optInt("seconds",post?.optInt("seconds") ?: 0)
+        val topic=job.optString("topic",post?.optString("topic").orEmpty())
+        if(seconds !in SocialShortVideo.durations || topic.isBlank()) return notice("ข้อมูลเดิมไม่สมบูรณ์ • เก็บร่างไว้")
+        val message=if(job.optInt("budgetVersion")==1)
+            "ทำต่อด้วย Job ID เดิม • API "+job.optInt("calls")+"/5 • กู้คืน "+job.optInt("recoveries")+"/2 • รอบ "+job.optInt("attempt")+"/3\nตรวจร่างเดิมก่อน หากครบงบจะไม่เรียก API เพิ่ม"
+            else "ร่างก่อนระบบบันทึกงบถาวร • ตรวจและกู้คืนในเครื่องเท่านั้น ไม่ส่ง API เพิ่ม"
+        AlertDialog.Builder(this).setTitle("ทำงานต่อ • HYBRID").setMessage(message)
+            .setPositiveButton("ทำต่อ") { _,_ ->
+                val fresh=shortStore.read(id)
+                if(fresh==null || fresh.toString()!=job.toString()) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่")
+                else if(HybridShortRecovery.start()) socialShortHybrid(seconds,topic,source,fresh)
+                else notice("มีงานกำลังประมวลผล")
+            }.setNegativeButton("ย้อนกลับ") { _,_-> shortRecoveryList() }.showNavigationDirector { shortRecoveryList() }
     }
 
     private fun shortReview(job:JSONObject) {
@@ -7788,18 +7816,14 @@ $context"""
             when(n) {
                 0 -> open("ร่างที่เลือก รอบ "+post.optInt("attempts")+" • ให้ความสำคัญกับความต่อเนื่องและความซ้ำก่อนคะแนนรวม หากเท่ากันเก็บร่างแรก\n"+
                     ShortRecovery.report(q)+"\n\nเปรียบเทียบแต่ละรอบ\n"+job.optString("trace"))
-                1 -> AlertDialog.Builder(this).setMessage("เริ่มงบใหม่ สูงสุด 3 รอบคุณภาพ • API 5 ครั้งรวมการกู้คืนไม่เกิน 2 ครั้ง")
-                    .setPositiveButton("ปรับปรุง") { _,_ ->
-                        val source=socialShortDrafts().find { it.optString("id")==job.optString("originalId") }
-                        if(source==null && job.optString("originalId").isNotBlank()) open("ไม่พบต้นฉบับ")
-                        else if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),source,job)
-                        else open("มีงานกำลังประมวลผล")
-                    }.setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }.showDirector().apply { window?.setDimAmount(1f); setOnCancelListener { shortReview(job) } }
+                1 -> resumeHybridShort(job)
                 2 -> open(ShortReviewText.draft(post))
                 3 -> if(saved) open("บันทึกร่างแล้ว รอปรับปรุง") else {
                     val updated=JSONObject(job.toString()).put("status","QUALITY_REPAIR_REQUIRED")
-                    runCatching { shortStore.save(updated) }.onSuccess { shortReview(updated) }
-                        .onFailure { open("บันทึกไม่ได้") }
+                    runCatching {
+                        check(!HybridShortRecovery.running() && shortStore.read(job.getString("jobId"))?.toString()==job.toString())
+                        shortStore.save(updated)
+                    }.onSuccess { shortReview(updated) }.onFailure { open("งานเปลี่ยนแล้ว หรือบันทึกไม่ได้") }
                 }
                 else -> socialShortMenu()
             }
@@ -7817,7 +7841,10 @@ $context"""
             if(original!=null) post.put("recoveryOf",original.getString("id"))
             val id=post.getString("id")
             val folder=File(socialShortDir,id)
-            check(folder.mkdirs() || (post.optString("engine")==CreativeMode.API && folder.isDirectory && !File(folder,"draft.json").exists()))
+            check(folder.mkdirs() || (folder.isDirectory && !File(folder,"draft.json").exists() &&
+                (post.optString("engine")==CreativeMode.API || runCatching {
+                    shortStore.read(post.getString("jobId"))?.optJSONObject("candidate")?.optString("id")==id
+                }.getOrDefault(false))))
             val name=masterExportName(master,false) ?: error("อ่าน MASTER ไม่ได้")
             val snapshot=File(folder,"MASTER."+name.substringAfterLast('.'))
             ReferenceSnapshot.copyVerified(master,snapshot,hash)
@@ -7856,7 +7883,7 @@ $context"""
         dialog.window?.setDimAmount(1f)
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         panel.addView(Button(this).apply {
-            text="ยกเลิก"; isAllCaps=false; setTextColor(Color.WHITE)
+            text="พักงาน"; isAllCaps=false; setTextColor(Color.WHITE)
             backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
             setOnClickListener {
                 if(!committing.compareAndSet(false,true)) return@setOnClickListener
@@ -7865,45 +7892,92 @@ $context"""
             }
         },LinearLayout.LayoutParams(-1,-2))
         val started=android.os.SystemClock.elapsedRealtime()
+        val budget=SocialIntelligence.ShortApiBudget()
+        val jobId=resume?.getString("jobId") ?: UUID.randomUUID().toString()
+        val job=resume?.let { JSONObject(it.toString()) } ?: JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
+            .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
+            .put("budgetVersion",1).put("calls",0).put("recoveries",0).put("attempt",0).put("apiRemainingMs",30_000L).put("httpPosts",0L)
+        val durable=job.optInt("budgetVersion")==1
+        val actualPosts=java.util.concurrent.atomic.AtomicLong(job.optLong("httpPosts"))
+        val initialCalls=job.optInt("calls")
+        val budgetReady=java.util.concurrent.atomic.AtomicBoolean(false)
+        var assessed=job.optInt("assessed")
+        val elapsedBefore=job.optLong("elapsed")
+        round.set(job.optInt("attempt"))
         val timer=object:Runnable { override fun run() {
             if(!dialog.isShowing) return
-            provider.text=engine.get()
+            provider.text=engine.get()+"\n"+(if(durable) "API "+(if(budgetReady.get()) budget.calls else initialCalls)+"/5 • HTTP POST "+actualPosts.get() else "งบเดิมไม่ครบ • ตรวจในเครื่อง")
             stage.text=phase.get()+" • "+done.get()+"/4 • "+(done.get()*25)+"% • รอบ "+round.get()+"/3"
             bar.show(done.get()*25,done.get()<4)
             assessment.text="คะแนน: "+qualityStatus.get()
-            elapsed.text=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
+            elapsed.text=(elapsedBefore+(android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,250)
         } }
         storyUiHandler.post(timer)
-        val budget=SocialIntelligence.ShortApiBudget()
-        val jobId=UUID.randomUUID().toString()
-        val job=JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
-            .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
-        var assessed=0
+        fun metrics() {
+            if(durable && budgetReady.get()) {
+                job.put("calls",budget.calls).put("recoveries",budget.retries).put("apiRemainingMs",budget.remainingForRecovery())
+                    .put("httpPosts",actualPosts.get()).put("attempt",round.get())
+                    .put("usedRoutes",JSONArray(budget.used.map { JSONObject().put("provider",it.provider.id).put("slot",it.slot).put("model",it.model) }))
+            }
+            job.put("elapsed",elapsedBefore+(android.os.SystemClock.elapsedRealtime()-started)/1000).put("timestamp",System.currentTimeMillis())
+        }
         fun checkpoint(status:String,diagnostic:String) {
-            job.put("assessed",assessed).put("recoveries",budget.retries)
+            job.put("assessed",assessed)
             if(budget.failures.isNotEmpty()) {
                 job.put("trace",job.optString("trace")+"\n"+budget.failures.joinToString("\n"))
                 budget.failures.clear()
             }
-            job.put("status",status).put("done",done.get()).put("diagnostic",diagnostic).put("calls",budget.calls).put("attempt",round.get())
-                .put("timestamp",System.currentTimeMillis()).put("route",engine.get().substringBefore(" • API "))
-                .put("elapsed",(android.os.SystemClock.elapsedRealtime()-started)/1000)
+            job.put("status",status).put("done",done.get()).put("diagnostic",diagnostic)
+                .put("route",engine.get().substringBefore(" • API "))
+            metrics()
             shortStore.save(job)
         }
         Thread {
             val result=runCatching {
-                val history=ShortRecovery.history(socialShortDrafts(),original)
-                val category=if(original==null && resume==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
+                val savedPosts=socialShortDrafts()
+                val existing=savedPosts.firstOrNull { it.optString("jobId")==jobId && it.optString("id")==job.optJSONObject("candidate")?.optString("id") }
+                if(existing!=null) {
+                    SocialShortVideo.validate(existing)
+                    check(existing.optString("qualityStatus")=="QUALITY_PASSED" && ShortRecovery.passes(existing.getJSONObject("quality")))
+                    check(MasterLibrary.digest(shortMaster(existing).readBytes())==job.optString("masterHash"))
+                    job.put("status","QUALITY_PASSED").put("done",4)
+                    shortStore.saveState(job)
+                    done.set(4)
+                    return@runCatching existing
+                }
+                val history=ShortRecovery.history(savedPosts,original)
+                val historyKey=HybridShortRecovery.historyKey(history)
+                val category=if(resume!=null) job.optString("topic",topic)
+                    else if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
                 job.put("topic",category)
-                val source=if(resume==null) shortMaster(original) else File(shortStore.folder(resume.getString("jobId")),"master")
-                val hash=resume?.getString("masterHash") ?: MasterLibrary.digest(source.readBytes())
-                val master=File(shortStore.folder(jobId).apply { check(mkdirs()) },"master")
-                ReferenceSnapshot.copyVerified(source,master,hash)
+                val master=File(shortStore.folder(jobId),"master")
+                val hash=if(resume==null) {
+                    val source=shortMaster(original)
+                    MasterLibrary.digest(source.readBytes()).also { ReferenceSnapshot.copyVerified(source,master,it) }
+                } else job.getString("masterHash").also { check(master.isFile && MasterLibrary.digest(master.readBytes())==it) { "MASTER เดิมเปลี่ยนหรือสูญหาย" } }
                 job.put("masterHash",hash)
+                if(resume==null) job.put("historyKey",historyKey)
+                val permitApi=HybridShortRecovery.canUseApi(job,historyKey)
+                if(durable) {
+                    repeat(job.optJSONArray("usedRoutes")?.length() ?: 0) { i ->
+                        val row=job.getJSONArray("usedRoutes").getJSONObject(i)
+                        val provider=StoryProvider.activeProviders.firstOrNull { it.id==row.optString("provider") }
+                        if(provider!=null) budget.used.add(SocialIntelligence.Route(provider,row.optInt("slot"),row.getString("model")))
+                    }
+                    budget.restore(job.getInt("calls"),job.getInt("recoveries"),job.getLong("apiRemainingMs")) {
+                        job.put("status","QUALITY_PENDING").put("diagnostic","จองคำขอ API แล้ว")
+                        metrics()
+                        shortStore.saveState(job)
+                    }
+                    budgetReady.set(true)
+                    // Before first request, persist original MASTER, identity, input, history and zero budget.
+                    shortStore.saveState(job)
+                    StoryHttpAttempts.bind(actualPosts) { metrics(); shortStore.saveState(job) }
+                }
                 val previous=history.map { it.optString("title") }
                 val brain=SocialIntelligence(this)
-                var best=resume?.getJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                var best=resume?.optJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
                 var base=best ?: original?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
                 val origin=resume?.optJSONObject("origin") ?: base
                 if(origin!=null && origin.has("quality")) job.put("origin",origin)
@@ -7914,22 +7988,33 @@ $context"""
                     if(base!==best) job.put("repairCandidate",base)
                 }
                 budget.revisionContext=ShortRevision.context(origin,best,base,null)
-                if(best!=null) job.put("candidate",best).put("revisionId",best.getString("id"))
-                if(base!=null) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
+                if(best!=null) {
+                    job.put("candidate",best).put("revisionId",best.getString("id"))
+                    qualityStatus.set(ShortRecovery.summary(best.getJSONObject("quality")))
+                }
+                if(base!=null && !job.has("trace")) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
                 done.set(1)
-                var repair=""
-                var advice=""
+                var repair=job.optString("repair")
+                var advice=job.optString("advice")
                 // A saved AI draft may already qualify under the current bilingual rules.
                 // Save a new revision; never mutate the old candidate or spend an API call.
                 var accepted:JSONObject?=best?.takeIf { ShortRecovery.allowsLocalResume(it,previous) }?.let {
                     engine.set("ประเมินร่างเดิม • ไม่ใช้ API เพิ่ม")
-                    JSONObject(it.toString()).put("id",UUID.randomUUID().toString()).put("jobId",jobId)
-                        .put("createdAt",System.currentTimeMillis()).put("attempts",0)
+                    JSONObject(it.toString()).apply {
+                        if(optString("jobId")!=jobId) put("id",UUID.randomUUID().toString())
+                        put("jobId",jobId).put("createdAt",optLong("createdAt",System.currentTimeMillis()))
+                    }
                 }
                 if(accepted!=null) job.put("candidate",accepted).put("revisionId",accepted.getString("id"))
-                for(attempt in 1..3) {
+                if(accepted==null && (!permitApi || budget.remainingMillis()<500L)) {
+                    job.put("diagnostic","ครบงบหรือข้อมูลเดิมไม่ตรง • ตรวจในเครื่องแล้ว ยังต้องแก้ร่างเฉพาะจุด • ไม่ส่ง API เพิ่ม")
+                    if(durable) checkpoint("QUALITY_FAILED",job.getString("diagnostic"))
+                    error(job.getString("diagnostic"))
+                }
+                for(attempt in (round.get()+1)..3) {
                     if(accepted!=null) break
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    val callsBefore=budget.calls
                     round.set(attempt)
                     phase.set(if(base==null) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
                     val candidate=try {
@@ -7939,7 +8024,8 @@ $context"""
                     } catch(e:Exception) {
                         if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
                         if(e !is IllegalArgumentException && e !is org.json.JSONException) {
-                            val reason=Regex("HTTP [0-9]{3}|Timeout|คำตอบ API ว่าง|ผู้ให้บริการปฏิเสธคำขอ|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
+                            if(budget.calls==callsBefore) round.set(attempt-1)
+                            val reason=Regex("ครบงบ API[^•]*|ครบเวลารอ API[^•]*|HTTP [0-9]{3}|Timeout|คำตอบ API ว่าง|ผู้ให้บริการปฏิเสธคำขอ|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
                             checkpoint("QUALITY_FAILED","API ERROR • "+reason)
                             error(job.getString("diagnostic"))
                         }
@@ -7947,13 +8033,14 @@ $context"""
                         repair=if(e is org.json.JSONException || e.message=="JSON ไม่ครบ") "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
                             it.startsWith("แยกบทพูดออกจากภาพ") || it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
                         } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
+                        job.put("repair",repair)
                         qualityStatus.set("STRUCTURAL ERROR • "+repair)
                         job.put("trace",job.optString("trace")+"\nรอบ $attempt • API "+budget.calls+" • "+budget.trace()+" • โครงสร้างไม่ผ่าน "+repair)
                         checkpoint("QUALITY_FAILED",qualityStatus.get())
                         continue
                     }
-                    if(stopped.get()) throw java.util.concurrent.CancellationException()
                     repair=""
+                    job.remove("repair")
                     assessed++
                     candidate.put("attempts",attempt).put("jobId",jobId).put("originalId",job.getString("originalId"))
                     val quality=candidate.getJSONObject("quality")
@@ -7961,6 +8048,7 @@ $context"""
                     brain.recordShortResult(budget,base,quality)
                     qualityStatus.set(ShortRecovery.summary(quality))
                     advice=ShortRecovery.nextAdvice(base,candidate)
+                    job.put("advice",advice)
                     job.put("trace",job.optString("trace")+"\n\nรอบ $attempt • API "+budget.calls+" • "+budget.trace()+" • "+qualityStatus.get()+
                         "\n"+candidate.optString("repairChanges")+"\n"+ShortRecovery.compare(base,candidate))
                     if(ShortRecovery.better(candidate,best)) {
@@ -7981,6 +8069,7 @@ $context"""
                         break
                     }
                     checkpoint(if(attempt==3) "QUALITY_FAILED" else "QUALITY_PENDING","QUALITY ERROR • ไม่ผ่านเกณฑ์")
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
                 }
                 val post=accepted ?: error(job.optString("diagnostic"))
                 done.set(2)
@@ -7990,25 +8079,31 @@ $context"""
                 done.set(3)
                 phase.set("บันทึกงานและ MASTER")
                 post.put("viralStrategy",ShortViralStrategy.analyze(post,history)).put("qualityStatus","QUALITY_PASSED")
-                    .put("qualityTrace",job.optString("trace")).put("apiCalls",budget.calls)
+                    .put("qualityTrace",job.optString("trace")).put("apiCalls",if(durable) budget.calls else job.optInt("calls"))
+                if(durable) post.put("httpPosts",actualPosts.get())
+                job.put("candidate",post)
+                checkpoint("QUALITY_PENDING","ผ่านการตรวจ • รอบันทึกผล")
                 if(!committing.compareAndSet(false,true) || stopped.get()) throw java.util.concurrent.CancellationException()
                 socialShortSave(post,original,master,hash).also {
                     done.set(4)
                     checkpoint("QUALITY_PASSED","ผ่าน")
                 }
             }
-            socialShortBusy.set(false)
+            StoryHttpAttempts.unbind()
+            if(stopped.get() && job.optString("status")!="QUALITY_PASSED" && job.has("masterHash") && shortStore.read(jobId)!=null)
+                runCatching { checkpoint("QUALITY_PAUSED","พักงาน • เก็บงบและ Job ID เดิม") }
+            HybridShortRecovery.finish()
             runOnUiThread {
                 if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 dialog.dismiss()
                 result.onSuccess { socialShortShow(it) }.onFailure {
                     if(done.get()==4 && job.has("candidate")) socialShortShow(job.getJSONObject("candidate"))
-                    else if(job.has("candidate")) {
-                        if(job.optString("status")=="QUALITY_PENDING") job.put("diagnostic","ยังไม่บันทึกงานสำเร็จ ตรวจ MASTER หรือพื้นที่จัดเก็บ")
-                        shortReview(job)
+                    else if(shortStore.read(jobId)?.optJSONObject("candidate")!=null) {
+                        shortStore.read(jobId)?.let { shortReview(it) }
                     }
                     else AlertDialog.Builder(this).setMessage("FAILED • HYBRID • $topic\n"+job.optString("diagnostic","ตรวจสอบ MASTER หรือพื้นที่จัดเก็บ")+"\nรอบ "+round.get()+"/3 • "+engine.get()+" • API "+budget.calls+"/5 • "+done.get()+"/4 • "+done.get()*25+"% • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
-                        .setPositiveButton("ย้อนกลับ") { _,_-> if(original==null) socialShortMenu() else socialShortShow(original) }.showDirector().window?.setDimAmount(1f)
+                        .setPositiveButton("ทำงานต่อ") { _,_-> openHybridShort(jobId) }
+                        .setNegativeButton("ย้อนกลับ") { _,_-> if(original==null) socialShortMenu() else socialShortShow(original) }.showDirector().window?.setDimAmount(1f)
                 }
             }
         }.start()
@@ -8040,7 +8135,7 @@ $context"""
                         .setPositiveButton("คัดลอก") { _,_ -> copyCommand(details,false); socialShortShow(post) }
                         .setNeutralButton("ประมวลผลใหม่ • "+creativeMode) { _,_ ->
                             if(apiCreative) creativeShort(post.getInt("seconds"),post.getString("topic"),post)
-                            else if(socialShortBusy.compareAndSet(false,true)) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
+                            else if(HybridShortRecovery.start()) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
                             else showMenuNotice("มีงานกำลังประมวลผล") { socialShortShow(post) }
                         }
                         .setNegativeButton("ย้อนกลับ",null).showNavigationDirector { socialShortShow(post) }

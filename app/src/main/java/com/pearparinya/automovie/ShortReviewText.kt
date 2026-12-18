@@ -6,6 +6,7 @@ import java.util.Locale
 internal object ShortReviewText {
     fun status(code:String)=when(code) {
         "QUALITY_FAILED" -> "คุณภาพยังไม่ผ่านเกณฑ์"
+        "QUALITY_PAUSED" -> "พักงาน • มีจุดทำต่อ"
         "QUALITY_REPAIR_REQUIRED" -> "บันทึกร่างแล้ว รอปรับปรุง"
         "QUALITY_PASSED" -> "ผ่านเกณฑ์คุณภาพ"
         else -> "รอตรวจสอบคุณภาพ"
@@ -39,7 +40,7 @@ internal object ShortReviewText {
         return post.getString("title")+" • "+status(job.optString("status"))+"\n"+ShortRecovery.summary(q)+"\n"+decision(q)+
             (if(need>0) "\nต้องเพิ่มอีก $need คะแนน" else "")+
             (if(selected==null) "" else "\nผู้เขียนร่างที่เลือก • "+selected)+
-            "\nประเมินแล้ว "+job.optInt("assessed",job.optInt("attempt"))+"/3 • API "+job.optInt("calls")+"/5 • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
+            "\nประเมินแล้ว "+job.optInt("assessed",job.optInt("attempt"))+"/3 • API "+job.optInt("calls")+"/5"+(if(job.optInt("budgetVersion")==1) " • HTTP POST "+job.optLong("httpPosts") else " (ประวัติงบก่อนเริ่มนับไม่ครบ)")+" • ใช้เวลา "+job.optLong("elapsed")+" วินาที"+
             "\nล่าสุด • "+job.optString("route")+" • กู้คืน "+job.optInt("recoveries")+"/2"+if(diagnostic.isEmpty()) "" else "\n"+diagnostic
     }
     fun audio(scene:JSONObject):String {

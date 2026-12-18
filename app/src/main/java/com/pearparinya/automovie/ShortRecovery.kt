@@ -271,16 +271,61 @@ internal class ShortDraftStore(private val root:File) {
         require(candidate.getString("structuralValidation")=="PASS")
         GeminiStoryFiles.write(File(folder(job),"round-"+UUID.fromString(candidate.getString("id"))+".json"),candidate)
     }
+    /** Reservation must reach disk before any API request. Atomic replace retains the last good state. */
+    @Synchronized fun saveState(record:JSONObject) {
+        val dir=folder(record.getString("jobId"))
+        check(dir.isDirectory || dir.mkdirs())
+        val target=File(dir,"job.json")
+        val previous=if(target.isFile) GeminiStoryFiles.read(target) else null
+        if(record.optInt("budgetVersion")==1) {
+            require(record.optInt("calls",-1) in 0..5 && record.optInt("recoveries",-1) in 0..2 &&
+                record.optInt("attempt",-1) in 0..3 && record.optLong("apiRemainingMs",-1L) in 0L..30_000L &&
+                record.optLong("httpPosts",-1L)>=0L)
+            if(previous!=null) {
+                require(previous.optInt("budgetVersion")==1)
+                for(key in listOf("jobId","seconds","topic","originalId","masterHash","historyKey"))
+                    require(previous.optString(key)==record.optString(key)) { "ข้อมูลต้นฉบับเปลี่ยน" }
+                for(key in listOf("calls","recoveries","attempt","httpPosts"))
+                    require(record.optLong(key)>=previous.optLong(key)) { "ไม่อนุญาตให้คืนงบ API" }
+            }
+        } else require(previous?.optInt("budgetVersion")!=1) { "ไม่อนุญาตให้ถอยรุ่นงบ API" }
+        val temp=File.createTempFile("job-", ".pending",dir)
+        try {
+            java.io.FileOutputStream(temp).use { out ->
+                out.write(record.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            check(temp.renameTo(target)) { "บันทึกจุดกู้คืนไม่ได้" }
+        } finally { temp.delete() }
+    }
     fun save(record:JSONObject) {
-        val folder=folder(record.getString("jobId"))
         val candidate=record.optJSONObject("candidate")
         if(candidate!=null) {
             require(candidate.getString("structuralValidation")=="PASS")
             archive(record.getString("jobId"),candidate)
         }
-        GeminiStoryFiles.write(File(folder,"job.json"),record)
+        saveState(record)
     }
-    fun pending()=root.listFiles().orEmpty().mapNotNull { dir ->
-        runCatching { GeminiStoryFiles.read(File(dir,"job.json")) }.getOrNull()
-    }.filter { it.has("candidate") && it.optString("status")!="QUALITY_PASSED" }.sortedByDescending { it.optLong("timestamp") }
+    fun read(id:String):JSONObject?=runCatching {
+        val row=GeminiStoryFiles.read(File(folder(id),"job.json"))
+        require(row.getString("jobId")==id)
+        row
+    }.getOrNull()
+    fun pending()=root.listFiles().orEmpty().mapNotNull { dir -> read(dir.name) }
+        .filter { (it.has("candidate") || it.optInt("budgetVersion")==1) && it.optString("status")!="QUALITY_PASSED" }
+        .sortedByDescending { it.optLong("timestamp") }
+}
+
+/** Keep legacy drafts readable but never infer an unrecorded network reservation. */
+internal object HybridShortRecovery {
+    private val active=java.util.concurrent.atomic.AtomicBoolean(false)
+    fun start()=active.compareAndSet(false,true)
+    fun running()=active.get()
+    fun finish() { active.set(false) }
+    fun historyKey(history:List<JSONObject>)=CreativeMode.digest(org.json.JSONArray(history.map { it.toString() }).toString())
+    fun canUseApi(row:JSONObject,history:String):Boolean =
+        row.optInt("budgetVersion")==1 && row.optString("historyKey")==history &&
+            row.optInt("calls", -1) in 0..4 && row.optInt("recoveries",-1) in 0..2 &&
+            row.optInt("attempt",-1) in 0..2 &&
+            row.optLong("apiRemainingMs",-1L) in 500L..30_000L
 }
