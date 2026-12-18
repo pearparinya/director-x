@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.*
 import android.view.Gravity
+import android.view.View
 import android.content.res.ColorStateList
 import android.graphics.PorterDuff
 import androidx.core.view.ViewCompat
@@ -6983,9 +6984,9 @@ $context"""
                 (!intelligentHybridEnabled() && verifiedFlowFile(number))
         }
         listOf(
-            "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
+            "ชุดตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
             "ภาพฉาก $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
-            "Flow $flowReady/${expectedFlow.size}" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
+            "Flow $flowReady/${expectedFlow.size} ตอน" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
         ).forEachIndexed { index,item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
@@ -6996,6 +6997,10 @@ $context"""
             },LinearLayout.LayoutParams(0,dp(28),if(index==2) 1.2f else if(index==1) 1.1f else 0.9f))
         }
         card.addView(progress)
+        card.addView(TextView(this).apply {
+            text="สถานะบทที่บันทึก • ไม่ใช่สถานะงาน AI ล่าสุดหรือวิดีโอสำเร็จ"
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
+        })
         root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
         root.addView(LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
@@ -7031,6 +7036,36 @@ $context"""
             addView(TextView(this@StudioActivity).apply { text="›"; textSize=DirectorUiMetrics.CHEVRON; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
             setOnClickListener { socialContentMenu(true) }
         },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        val creativePanel=progressPanel()
+        val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
+        val creativeUpdate=object:Runnable {
+            override fun run() {
+                val latest=runCatching { GeminiStoryFiles.read(creativeStatusFile()) }.getOrNull()
+                creativePanel.visibility=if(latest==null) View.GONE else View.VISIBLE
+                if(latest!=null) {
+                    val kind=latest.optString("kind")
+                    val name=when(kind) { "short" -> "คลิปสั้น"; "post" -> "ภาพโพสต์"; "seo" -> "ข้อมูลเผยแพร่"; "cast" -> "ตัวละคร"; else -> "งานสร้างสรรค์" }
+                    val state=when(latest.optString("state")) {
+                        "running" -> if(creativeBusy.get()) "กำลังทำงาน" else "หยุดก่อนเสร็จ • เลือกงานเดิมเพื่อทำต่อ"
+                        "paused" -> "พักงาน • มีจุดทำต่อ"
+                        "exhausted" -> "ยังไม่ผ่าน • ครบงบซ่อมแล้ว"
+                        "failed" -> "ยังไม่ผ่าน • เลือกงานเดิมเพื่อทำต่อ"
+                        "complete" -> "งานเสร็จแล้ว"
+                        else -> "ไม่ทราบสถานะ"
+                    }
+                    creativeLine.text="งาน AI ล่าสุด • $name\nAI API ONLY • $state"+
+                        if(kind in listOf("short","post")) "\nแตะเพื่อเปิดเมนูงานเดิม" else ""
+                    creativePanel.setOnClickListener(if(kind=="short") View.OnClickListener { socialShortMenu() }
+                        else if(kind=="post") View.OnClickListener { socialPostMenu() } else null)
+                }
+                creativePanel.postDelayed(this,1000L)
+            }
+        }
+        creativePanel.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) { creativeUpdate.run() }
+            override fun onViewDetachedFromWindow(v:View) { creativePanel.removeCallbacks(creativeUpdate) }
+        })
+        root.addView(creativePanel)
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
         val exportStamp=File(project,"flow_pack_exported.sha256").takeIf { it.isFile }?.let {
@@ -7265,8 +7300,17 @@ $context"""
         }
     }
     private val creativeBusy=java.util.concurrent.atomic.AtomicBoolean()
+    private fun creativeStatusFile()=File(noBackupFilesDir,"creative/latest-status.json")
+    private fun creativeTaskStatus(identity:String,state:String) {
+        runCatching {
+            val file=creativeStatusFile()
+            file.parentFile?.mkdirs()
+            GeminiStoryFiles.write(file,JSONObject().put("kind",identity.substringBefore("/")).put("state",state))
+        }
+    }
     private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Unit) {
         if(!creativeBusy.compareAndSet(false,true)) return notice("กำลังสร้างงาน AI")
+        creativeTaskStatus(identity,"running")
         val stopped=java.util.concurrent.atomic.AtomicBoolean()
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
         fun pause() { stopped.set(true); active.get()?.cancel() }
@@ -7358,6 +7402,12 @@ $context"""
                 if(stopped.get()) throw java.util.concurrent.CancellationException()
                 value to pointer
             }
+            creativeTaskStatus(identity,when {
+                stopped.get() -> "paused"
+                result.isSuccess -> "complete"
+                result.exceptionOrNull() is CreativeRejected -> "exhausted"
+                else -> "failed"
+            })
             runOnUiThread {
                 creativeBusy.set(false)
                 timerHandler.removeCallbacks(ticker)
@@ -7367,7 +7417,14 @@ $context"""
                     if(dialog.isShowing && !isDestroyed && !isFinishing) refreshClock()
                 }
                 if(dialog.isShowing) dialog.dismiss()
-                if(stopped.get() || isDestroyed || isFinishing) return@runOnUiThread
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                if(stopped.get()) {
+                    AlertDialog.Builder(this).setTitle("พักงานแล้ว")
+                        .setMessage("กลับไปทำงานเดิมจากจุดที่บันทึกไว้ โดยไม่เพิ่มงบ API")
+                        .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                        .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+                    return@runOnUiThread
+                }
                 result.onSuccess { (value,pointer) ->
                     success(value)
                     pointer.delete()
@@ -7383,6 +7440,21 @@ $context"""
                     val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
                         if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                     if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจเวลาเสียงในเครื่อง") { _,_->
+                        val preview=runCatching {
+                            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+                            val seconds=identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
+                            CreativeShortRecovery.preview(File(parent,id),seconds)
+                        }.getOrNull()
+                        if(preview==null) notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม") else {
+                            val status=if(preview.issue==null) "โครงสร้างผ่านในเครื่อง • ยังไม่ผ่านการตรวจ AI อิสระ จึงยังไม่เผยแพร่"
+                                else "ยังไม่ผ่าน: "+preview.issue
+                            val body="$status\n${if(preview.changed) "มีการจัดเวลาใหม่" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
+                            AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
+                                .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
+                                .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+                        }
+                    }
                     builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
                         .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }

@@ -248,6 +248,57 @@ class CreativeDirectorTest {
         assertEquals(2,api.sent.size)
     }
 
+    @Test fun windowedRepairFitsLateSixthAudioEventWithoutMovingAnchors() {
+        val events=JSONArray()
+        repeat(5) { index ->
+            events.put(JSONObject().put("start",index.toDouble()).put("end",index+1.0)
+                .put("type","effect").put("speaker","").put("text","เสียงประกอบ").put("level","low").put("lipSync",false))
+        }
+        val spoken="ก".repeat(27)
+        events.put(JSONObject(audio(scene()).toString()).put("start",7.0).put("end",8.0).put("text",spoken))
+        val original=events.toString()
+        assertEquals(2.45,ShortAudioDirector.speechSeconds(spoken),0.00001)
+        assertSame(events,ShortAudioDirector.scheduleSpeech(events))
+        val repaired=ShortAudioDirector.scheduleSpeechWindowed(events)
+        assertNotSame(events,repaired)
+        ShortAudioDirector.validate(repaired)
+        assertEquals(5.55,repaired.getJSONObject(5).getDouble("start"),0.00001)
+        assertEquals(8.0,repaired.getJSONObject(5).getDouble("end"),0.00001)
+        assertEquals(spoken,repaired.getJSONObject(5).getString("text"))
+        repeat(5) { assertEquals(events.getJSONObject(it).toString(),repaired.getJSONObject(it).toString()) }
+        assertEquals(original,events.toString())
+        events.getJSONObject(4).put("end",6.0)
+        assertSame(events,ShortAudioDirector.scheduleSpeechWindowed(events))
+    }
+
+    @Test fun newShortJournalRepairsLateSpeechBeforeIndependentReview() {
+        val broken=scene().also { audio(it).put("start",7.0).put("end",8.0).put("text","ก".repeat(27)) }
+        val api=Fake { n,_-> if(n==1) broken else review(false,"เวลาที่ให้กัน") }
+        val result=engine(api).create("short","late speech test",schema) { CreativeSocial.validateShort(it,8) }
+        assertEquals(5.55,audio(result).getDouble("start"),0.00001)
+        assertEquals(8.0,audio(result).getDouble("end"),0.00001)
+        assertEquals("ก".repeat(27),audio(result).getString("text"))
+        assertEquals(2,api.sent.size)
+        assertNotEquals(api.sent[0],api.sent[1])
+    }
+
+    @Test fun exhaustedLegacyAudioPreviewDoesNotModifyJournalOrGrantRequestBudget() {
+        val candidate=scene().also { audio(it).put("start",7.0).put("end",8.0).put("text","ก".repeat(27)) }
+        val job=JSONObject().put("audio_schedule_v1",true)
+        repeat(3) { round ->
+            job.put("write$round",JSONObject().put("data",candidate))
+            job.put("failure$round",JSONObject().put("kind","SCHEMA").put("audio_timing_scene",0))
+        }
+        val file=java.io.File(dir,"short-legacy.json")
+        file.writeText(job.toString())
+        val original=file.readText()
+        val preview=CreativeShortRecovery.preview(dir,8)!!
+        assertTrue(preview.changed)
+        assertNull(preview.issue)
+        assertEquals(5.55,audio(preview.draft).getDouble("start"),0.00001)
+        assertEquals(original,file.readText())
+    }
+
     @Test fun timelineRepairKeepsCaptionAndRejectsImpossibleLocalTiming() {
         val broken=scene().also { audio(it).put("end",9) }
         val events=broken.getJSONArray("scenes").getJSONObject(0).getJSONArray("audio_timeline")

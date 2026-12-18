@@ -66,13 +66,13 @@ internal object CreativeSocial {
     internal class AudioTimelineFailure(val scene:Int,val problem:ShortAudioDirector.TimelineFailure):IllegalArgumentException(
         "ฉาก ${scene+1}: ${problem.message} • scenes[$scene].audio_timeline[${problem.event}].${problem.field}",problem)
 
-    fun scheduleShort(value:JSONObject) {
+    fun scheduleShort(value:JSONObject,windowed:Boolean=false) {
         if(audioTextIssues(value).isNotEmpty()) return
         val rows=value.optJSONArray("scenes") ?: return
         for(i in 0 until rows.length()) {
             val row=rows.optJSONObject(i) ?: continue
             val audio=row.optJSONArray("audio_timeline") ?: continue
-            val scheduled=runCatching { ShortAudioDirector.scheduleSpeech(audio) }.getOrNull() ?: continue
+            val scheduled=runCatching { if(windowed) ShortAudioDirector.scheduleSpeechWindowed(audio) else ShortAudioDirector.scheduleSpeech(audio) }.getOrNull() ?: continue
             if(scheduled!==audio) row.put("audio_timeline",scheduled)
         }
     }

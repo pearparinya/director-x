@@ -225,7 +225,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         require(stage.matches(Regex("[A-Za-z0-9_.-]+")))
         check(directory.isDirectory || directory.mkdirs())
         val file=File(directory,stage+"-"+CreativeMode.digest(context+schema.toString())+".json")
-        val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short")
+        val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
         }
@@ -261,7 +261,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     else -> CreativeSocial.repairAudioText(base,raw)
                 }
             } ?: JSONObject(raw.toString())
-            if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft)
+            if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft,job.optBoolean("audio_schedule_v2"))
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
             val issue=try { validate(draft); null } catch(e:Exception) {
@@ -324,6 +324,43 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 " รักษาทุกส่วนที่ถูกต้อง ตรวจรอยต่อก่อนและหลัง สถานะ บทพูด เสียง IMAGE FLOW caption SEO พร้อมกัน ส่งข้อมูลครบ\n$reason\nร่างเดิม\n$draft"
         }
         throw CreativeRejected(lastFailure)
+    }
+}
+/** Reconstruct an exhausted short journal without sending any request or changing its bindings. */
+internal object CreativeShortRecovery {
+    data class Preview(val draft:JSONObject,val issue:String?,val changed:Boolean)
+    fun preview(directory:File,seconds:Int):Preview? {
+        val journal=directory.listFiles()?.filter { it.isFile && it.name.startsWith("short-") && it.name.endsWith(".json") }
+            ?.singleOrNull() ?: return null
+        val job=JSONObject(journal.readText())
+        if(!job.has("failure2") || seconds !in SocialShortVideo.durations) return null
+        var draft:JSONObject?=null
+        for(round in 0..2) {
+            val raw=job.optJSONObject("write$round")?.optJSONObject("data") ?: return null
+            val prior=if(round>0) job.optJSONObject("failure${round-1}") ?: return null else null
+            val before=draft
+            val field=prior?.optString("audio_field_name").orEmpty()
+            draft=when {
+                before!=null && field in setOf("type","speaker","lipSync","text","level") ->
+                    CreativeSocial.repairAudioField(before,raw,prior!!.optInt("audio_field_scene"),prior.optInt("audio_field_event"),field)
+                before!=null && (prior?.optInt("audio_timing_scene",-1) ?: -1)>=0 ->
+                    CreativeSocial.repairAudioTimeline(before,raw,prior!!.optInt("audio_timing_scene"))
+                before!=null && prior?.optBoolean("audio_text_repair")==true ->
+                    CreativeSocial.repairAudioText(before,raw)
+                else -> JSONObject(raw.toString())
+            }
+            val current=draft ?: return null
+            if(job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(current,job.optBoolean("audio_schedule_v2"))
+            // The original validation normalizes the exact duration contract, even on rejected drafts.
+            runCatching { CreativeSocial.normalizeShort(current,seconds); CreativeSocial.validateShort(current,seconds) }
+        }
+        val recovered=JSONObject(draft?.toString() ?: return null)
+        val original=recovered.toString()
+        CreativeSocial.scheduleShort(recovered,true)
+        val changed=original!=recovered.toString()
+        val issue=runCatching { CreativeSocial.normalizeShort(recovered,seconds); CreativeSocial.validateShort(recovered,seconds) }
+            .exceptionOrNull()?.let { (it.message ?: it.javaClass.simpleName).take(500) }
+        return Preview(recovered,issue,changed)
     }
 }
 internal class CreativeRejected(val diagnostic:JSONObject):IllegalStateException(

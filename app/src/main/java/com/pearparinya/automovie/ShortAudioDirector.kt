@@ -219,6 +219,72 @@ internal object ShortAudioDirector {
         }
         return try { validate(candidate); candidate } catch(_:IllegalArgumentException) { events }
     }
+    /**
+     * V2 preserves the V1 forward-only solution when possible. Otherwise reallocate
+     * speech within its original effect/laughter-bounded window, including unused
+     * time before the authored start. Never move an anchor, shorten a line, change
+     * text, transfer a line across an anchor, or publish an invalid candidate.
+     */
+    fun scheduleSpeechWindowed(events:JSONArray):JSONArray {
+        val forward=scheduleSpeech(events)
+        if(forward!==events) return forward
+        val failure=try { validate(events); return events } catch(e:TimelineFailure) { e }
+        if(failure.field !in setOf("start","end")) return events
+        val candidate=JSONArray(events.toString())
+        val rows=(0 until candidate.length()).map { candidate.optJSONObject(it) ?: return events }
+        val bounds=rows.map { row ->
+            val start=(row.opt("start") as? Number)?.toDouble() ?: return events
+            val end=(row.opt("end") as? Number)?.toDouble() ?: return events
+            if(!start.isFinite() || !end.isFinite() || start<0 || start>=8 || end<=start || end>8) return events
+            start to end
+        }
+        val anchors=rows.indices.filter { rows[it].optString("type") in setOf("effect","laughter") }
+            .map { bounds[it] }.sortedBy { it.first }
+        val windows=mutableListOf<Pair<Double,Double>>()
+        var edge=0.0
+        for(anchor in anchors) {
+            if(anchor.first>edge) windows.add(edge to anchor.first)
+            edge=maxOf(edge,anchor.second)
+        }
+        if(edge<8.0) windows.add(edge to 8.0)
+        val groups=linkedMapOf<Int,MutableList<Int>>()
+        var previousWindow=-1
+        for(i in rows.indices) {
+            if(rows[i].optString("type") !in setOf("dialogue","narration")) continue
+            val (start,end)=bounds[i]
+            val window=windows.indexOfFirst { start>=it.first && end<=it.second }
+            // Ambiguous authored positioning that overlaps a sound anchor is not safe to repair.
+            if(window<0 || window<previousWindow) return events
+            previousWindow=window
+            groups.getOrPut(window) { mutableListOf() }.add(i)
+        }
+        for((window,indices) in groups) {
+            val (left,right)=windows[window]
+            val lengths=indices.map { i ->
+                val content=rows[i].opt("text") as? String ?: return events
+                if(content.isBlank()) return events
+                maxOf(bounds[i].second-bounds[i].first,speechSeconds(content))
+            }
+            if(lengths.sum()>right-left+0.0000001) return events
+            val latest=DoubleArray(indices.size)
+            var limit=right
+            for(j in indices.indices.reversed()) {
+                latest[j]=limit-lengths[j]
+                limit=latest[j]
+            }
+            var cursor=left
+            for(j in indices.indices) {
+                if(cursor>latest[j]+0.0000001) return events
+                val i=indices[j]
+                val start=maxOf(cursor,minOf(bounds[i].first,latest[j]))
+                val end=start+lengths[j]
+                if(end>right+0.0000001) return events
+                rows[i].put("start",start).put("end",minOf(end,right))
+                cursor=minOf(end,right)
+            }
+        }
+        return try { validate(candidate); candidate } catch(_:IllegalArgumentException) { events }
+    }
     fun fromHybrid(base:Plan,answer:JSONObject):Plan {
         val lines=(1..4).map { i ->
             val raw=answer.optString("speech"+i).trim()
