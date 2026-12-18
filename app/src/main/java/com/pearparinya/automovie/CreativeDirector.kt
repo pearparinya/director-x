@@ -346,6 +346,37 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
 /** Reconstruct an exhausted short journal without sending any request or changing its bindings. */
 internal object CreativeShortRecovery {
     data class Preview(val draft:JSONObject,val issue:String?,val changed:Boolean)
+    /** Manual timing edits are a private recovery draft, not a new AI request or acceptance. */
+    fun editable(directory:File,seconds:Int):Preview? {
+        val base=preview(directory,seconds) ?: return null
+        val saved=runCatching { JSONObject(File(directory,"local-timing.json").readText()) }.getOrNull()
+        if(saved==null || saved.optString("binding")!=CreativeMode.digest(base.draft.toString())) return base
+        val draft=saved.optJSONObject("draft") ?: return base
+        return validateLocal(draft,seconds,true)
+    }
+    fun editTiming(directory:File,seconds:Int,scene:Int,event:Int,start:Double,end:Double):Preview {
+        require(start.isFinite() && end.isFinite() && start>=0 && end<=8 && end>start) { "เวลาเสียงต้องอยู่ในช่วง 0–8 วินาที และเวลาจบมากกว่าเวลาเริ่ม" }
+        val base=preview(directory,seconds) ?: error("ไม่พบร่างเดิม")
+        val draft=JSONObject((editable(directory,seconds) ?: base).draft.toString())
+        val row=draft.getJSONArray("scenes").getJSONObject(scene).getJSONArray("audio_timeline").getJSONObject(event)
+        row.put("start",start).put("end",end)
+        val result=validateLocal(draft,seconds,true)
+        val target=File(directory,"local-timing.json")
+        val tmp=File.createTempFile("timing-", ".pending",directory)
+        try {
+            java.io.FileOutputStream(tmp).use { stream ->
+                stream.write(JSONObject().put("binding",CreativeMode.digest(base.draft.toString())).put("draft",result.draft).toString().toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            check(tmp.renameTo(target)) { "บันทึกร่างซ่อมเวลาไม่สำเร็จ" }
+        } finally { tmp.delete() }
+        return result
+    }
+    private fun validateLocal(draft:JSONObject,seconds:Int,changed:Boolean):Preview {
+        val issue=runCatching { CreativeSocial.normalizeShort(draft,seconds); CreativeSocial.validateShort(draft,seconds) }
+            .exceptionOrNull()?.let { (it.message ?: it.javaClass.simpleName).take(500) }
+        return Preview(draft,issue,changed)
+    }
     fun preview(directory:File,seconds:Int):Preview? {
         val journal=directory.listFiles()?.filter { it.isFile && it.name.startsWith("short-") && it.name.endsWith(".json") }
             ?.singleOrNull() ?: return null

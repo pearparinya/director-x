@@ -299,6 +299,32 @@ class CreativeDirectorTest {
         assertEquals(original,file.readText())
     }
 
+    @Test fun manualTimingDraftPersistsWithoutChangingOriginalJournalOrSpeech() {
+        val candidate=scene().also { audio(it).put("start",7.0).put("end",8.0).put("text","ก".repeat(27)) }
+        val job=JSONObject().put("audio_schedule_v1",true)
+        repeat(3) { round ->
+            job.put("write$round",JSONObject().put("data",candidate))
+            job.put("failure$round",JSONObject().put("kind","SCHEMA").put("audio_timing_scene",0))
+        }
+        val file=java.io.File(dir,"short-legacy.json")
+        file.writeText(job.toString())
+        val original=file.readText()
+        val initial=CreativeShortRecovery.preview(dir,8)!!
+        val invalid=CreativeShortRecovery.editTiming(dir,8,0,0,7.0,8.0)
+        assertNotNull(invalid.issue)
+        val edited=CreativeShortRecovery.editTiming(dir,8,0,0,5.3,8.0)
+        assertNull(edited.issue)
+        val reopened=CreativeShortRecovery.editable(dir,8)!!
+        assertEquals(5.3,audio(reopened.draft).getDouble("start"),0.00001)
+        assertEquals("ก".repeat(27),audio(reopened.draft).getString("text"))
+        val restored=JSONObject(reopened.draft.toString())
+        audio(restored).put("start",audio(initial.draft).getDouble("start"))
+        assertEquals(initial.draft.toString(),restored.toString())
+        assertEquals(original,file.readText())
+        assertTrue(runCatching { CreativeShortRecovery.editTiming(dir,8,0,0,0.0,9.0) }.isFailure)
+        assertEquals(5.3,audio(CreativeShortRecovery.editable(dir,8)!!.draft).getDouble("start"),0.00001)
+    }
+
     @Test fun persistedInputAndStrictStagePreventRepeatedRequestsAfterContextChange() {
         val api=Fake { n,_-> if(n==1) text() else review() }
         val first=engine(api).apply { strictStages=true }
