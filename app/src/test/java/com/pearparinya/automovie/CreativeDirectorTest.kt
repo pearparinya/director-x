@@ -351,6 +351,30 @@ class CreativeDirectorTest {
         assertEquals(original,file.readText())
     }
 
+    @Test fun exhaustedPublicMetadataReplayAndManualRepairPreserveOriginalScenes() {
+        val first=scene().put("title","เปียกับไก่ชิงชาม")
+        val offered=scene().put("title","นายเปียกับไก่").put("cast","OTHER").put("caption","ต้องไม่ใช้")
+        offered.getJSONArray("scenes").getJSONObject(0).put("action","do not use")
+        val job=JSONObject().put("public_identity_v1",true)
+        repeat(3) { round ->
+            job.put("write$round",JSONObject().put("data",if(round==0) first else offered))
+            job.put("failure$round",JSONObject().put("kind","SCHEMA").put("public_fields",JSONArray(listOf("title"))))
+        }
+        val file=java.io.File(dir,"short-public.json")
+        file.writeText(job.toString())
+        val source=file.readText()
+        val preview=CreativeShortRecovery.preview(dir,8)!!
+        assertNotNull(preview.issue)
+        assertEquals(first.getString("cast"),preview.draft.getString("cast"))
+        assertEquals(first.getString("caption"),preview.draft.getString("caption"))
+        assertEquals(first.getJSONArray("scenes").toString(),preview.draft.getJSONArray("scenes").toString())
+        val revised=CreativeShortRecovery.editMetadata(dir,8,"ยังไม่ทันได้กินเลย","มื้อเที่ยงอลเวง")
+        assertNull(revised.issue)
+        assertEquals("ยังไม่ทันได้กินเลย",CreativeShortRecovery.editable(dir,8)!!.draft.getString("title"))
+        assertEquals(first.getJSONArray("scenes").toString(),revised.draft.getJSONArray("scenes").toString())
+        assertEquals(source,file.readText())
+    }
+
     @Test fun manualTimingDraftPersistsWithoutChangingOriginalJournalOrSpeech() {
         val candidate=scene().also { audio(it).put("start",7.0).put("end",8.0).put("text","ก".repeat(27)) }
         val job=JSONObject().put("audio_schedule_v1",true)

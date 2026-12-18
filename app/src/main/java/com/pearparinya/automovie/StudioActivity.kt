@@ -7460,11 +7460,35 @@ $context"""
             ?: return notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม")
         val status=if(preview.issue==null) "โครงสร้างผ่านในเครื่อง • ยังไม่ผ่านการตรวจ AI อิสระ จึงยังไม่เผยแพร่"
             else "ยังไม่ผ่าน: "+preview.issue
-        val body="$status\n${if(preview.changed) "มีการจัดเวลาใหม่" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
+        val body="$status\n${if(preview.changed) "มีการแก้ไขเฉพาะจุด" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
         AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
             .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
-            .setNeutralButton("แก้เวลาเสียง") { _,_-> creativeEditTiming(identity,folder,seconds,preview.draft) }
+            .setNeutralButton("แก้เฉพาะจุด") { _,_->
+                choiceMenu("แก้ร่างในเครื่อง • API เพิ่ม 0",listOf("แก้เวลาเสียง","แก้ชื่อเรื่องและแคปชั่น"),onCancel={ creativeLocalPreview(identity) }) {
+                    if(it==0) creativeEditTiming(identity,folder,seconds,preview.draft)
+                    else creativeEditPublicMetadata(identity,folder,seconds,preview.draft)
+                }
+            }
             .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeEditPublicMetadata(identity:String,folder:File,seconds:Int,draft:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        panel.addView(TextView(this).apply { text="แก้ร่างส่วนตัว • ไม่ใช้ API และยังไม่ผ่านการตรวจ AI อิสระ" })
+        panel.addView(TextView(this).apply { text="ชื่อเรื่อง" })
+        val title=EditText(this).apply { setSingleLine(true); setText(draft.optString("title")) }
+        panel.addView(title)
+        panel.addView(TextView(this).apply { text="แคปชั่น" })
+        val caption=EditText(this).apply { setSingleLine(false); minLines=3; setText(draft.optString("caption")) }
+        panel.addView(caption)
+        val dialog=AlertDialog.Builder(this).setTitle("แก้ชื่อเรื่องและแคปชั่นของร่าง")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึกร่าง",null).setNegativeButton("ย้อนกลับ") { _,_-> creativeLocalPreview(identity) }.showDirector()
+        styleCreativeDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching { CreativeShortRecovery.editMetadata(folder,seconds,title.text.toString(),caption.text.toString()) }
+                .onSuccess { dialog.dismiss(); creativeLocalPreview(identity) }
+                .onFailure { caption.error=it.message ?: "ตรวจข้อความอีกครั้ง" }
+        }
     }
     private fun creativeEditTiming(identity:String,folder:File,seconds:Int,draft:JSONObject) {
         val events=mutableListOf<Triple<Int,Int,JSONObject>>()

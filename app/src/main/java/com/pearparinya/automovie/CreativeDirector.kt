@@ -361,14 +361,14 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
 }
 /** Reconstruct an exhausted short journal without sending any request or changing its bindings. */
 internal object CreativeShortRecovery {
-    data class Preview(val draft:JSONObject,val issue:String?,val changed:Boolean)
+    data class Preview(val draft:JSONObject,val issue:String?,val changed:Boolean,val publicIdentity:Boolean=false)
     /** Manual timing edits are a private recovery draft, not a new AI request or acceptance. */
     fun editable(directory:File,seconds:Int):Preview? {
         val base=preview(directory,seconds) ?: return null
         val saved=runCatching { JSONObject(File(directory,"local-timing.json").readText()) }.getOrNull()
         if(saved==null || saved.optString("binding")!=CreativeMode.digest(base.draft.toString())) return base
         val draft=saved.optJSONObject("draft") ?: return base
-        return validateLocal(draft,seconds,true)
+        return validateLocal(draft,seconds,true,base.publicIdentity)
     }
     fun editTiming(directory:File,seconds:Int,scene:Int,event:Int,start:Double,end:Double):Preview {
         require(start.isFinite() && end.isFinite() && start>=0 && end<=8 && end>start) { "เวลาเสียงต้องอยู่ในช่วง 0–8 วินาที และเวลาจบมากกว่าเวลาเริ่ม" }
@@ -376,7 +376,19 @@ internal object CreativeShortRecovery {
         val draft=JSONObject((editable(directory,seconds) ?: base).draft.toString())
         val row=draft.getJSONArray("scenes").getJSONObject(scene).getJSONArray("audio_timeline").getJSONObject(event)
         row.put("start",start).put("end",end)
-        val result=validateLocal(draft,seconds,true)
+        return saveLocal(directory,base,draft,seconds)
+    }
+    fun editMetadata(directory:File,seconds:Int,title:String,caption:String):Preview {
+        val cleanedTitle=title.trim(); val cleanedCaption=caption.trim()
+        require(cleanedTitle.length in 1..120 && cleanedCaption.length in 1..1000) { "ตรวจความยาวชื่อเรื่องและแคปชั่น" }
+        val base=preview(directory,seconds) ?: error("ไม่พบร่างเดิม")
+        val draft=JSONObject((editable(directory,seconds) ?: base).draft.toString())
+        draft.put("title",cleanedTitle).put("caption",cleanedCaption)
+        PublicContentPolicy.requireValid("short",draft)
+        return saveLocal(directory,base,draft,seconds)
+    }
+    private fun saveLocal(directory:File,base:Preview,draft:JSONObject,seconds:Int):Preview {
+        val result=validateLocal(draft,seconds,true,base.publicIdentity)
         val target=File(directory,"local-timing.json")
         val tmp=File.createTempFile("timing-", ".pending",directory)
         try {
@@ -384,14 +396,17 @@ internal object CreativeShortRecovery {
                 stream.write(JSONObject().put("binding",CreativeMode.digest(base.draft.toString())).put("draft",result.draft).toString().toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
             }
-            check(tmp.renameTo(target)) { "บันทึกร่างซ่อมเวลาไม่สำเร็จ" }
+            check(tmp.renameTo(target)) { "บันทึกร่างซ่อมเฉพาะจุดไม่สำเร็จ" }
         } finally { tmp.delete() }
         return result
     }
-    private fun validateLocal(draft:JSONObject,seconds:Int,changed:Boolean):Preview {
-        val issue=runCatching { CreativeSocial.normalizeShort(draft,seconds); CreativeSocial.validateShort(draft,seconds) }
+    private fun validateLocal(draft:JSONObject,seconds:Int,changed:Boolean,publicIdentity:Boolean):Preview {
+        val issue=runCatching {
+            CreativeSocial.normalizeShort(draft,seconds); CreativeSocial.validateShort(draft,seconds)
+            if(publicIdentity) PublicContentPolicy.requireValid("short",draft)
+        }
             .exceptionOrNull()?.let { (it.message ?: it.javaClass.simpleName).take(500) }
-        return Preview(draft,issue,changed)
+        return Preview(draft,issue,changed,publicIdentity)
     }
     fun preview(directory:File,seconds:Int):Preview? {
         val journal=directory.listFiles()?.filter { it.isFile && it.name.startsWith("short-") && it.name.endsWith(".json") }
@@ -404,7 +419,11 @@ internal object CreativeShortRecovery {
             val prior=if(round>0) job.optJSONObject("failure${round-1}") ?: return null else null
             val before=draft
             val field=prior?.optString("audio_field_name").orEmpty()
+            val publicFields=prior?.optJSONArray("public_fields")?.let { fields ->
+                (0 until fields.length()).map { fields.optString(it) }.filter { it in setOf("title","caption") }
+            }.orEmpty()
             draft=when {
+                before!=null && publicFields.isNotEmpty() -> PublicContentPolicy.repairShort(before,raw,publicFields)
                 before!=null && field in setOf("type","speaker","lipSync","text","level") ->
                     CreativeSocial.repairAudioField(before,raw,prior!!.optInt("audio_field_scene"),prior.optInt("audio_field_event"),field)
                 before!=null && (prior?.optInt("audio_timing_scene",-1) ?: -1)>=0 ->
@@ -415,6 +434,7 @@ internal object CreativeShortRecovery {
             }
             val current=draft ?: return null
             if(job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(current,job.optBoolean("audio_schedule_v2"))
+            if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize("short",current)
             // The original validation normalizes the exact duration contract, even on rejected drafts.
             runCatching { CreativeSocial.normalizeShort(current,seconds); CreativeSocial.validateShort(current,seconds) }
         }
@@ -422,9 +442,7 @@ internal object CreativeShortRecovery {
         val original=recovered.toString()
         CreativeSocial.scheduleShort(recovered,true)
         val changed=original!=recovered.toString()
-        val issue=runCatching { CreativeSocial.normalizeShort(recovered,seconds); CreativeSocial.validateShort(recovered,seconds) }
-            .exceptionOrNull()?.let { (it.message ?: it.javaClass.simpleName).take(500) }
-        return Preview(recovered,issue,changed)
+        return validateLocal(recovered,seconds,changed,job.optBoolean("public_identity_v1"))
     }
 }
 internal class CreativeRejected(val diagnostic:JSONObject):IllegalStateException(

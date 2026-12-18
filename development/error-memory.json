@@ -109,5 +109,11 @@
     "evidence": "f34df18dd2068a409d7753471ba8e32062d3b912 On-demand Android verification run 50254269680 job 154996861249: 1442 JVM tests, only SocialPostContractTest.publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost line 22 comparison failure.",
     "fix": "Collapse repeated horizontal whitespace after an actual owner-tag removal; preserve line breaks and do not touch strings without removed tags. Add direct regression and retain original failing assertion.",
     "status": "New HEAD CI pending."
+  },
+  {
+    "lesson": "A local exhausted-job replay must honor the same targeted metadata repair binding as the original orchestrator; a provider repair response may contain unrelated changed scenes.",
+    "evidence": "2692355032cd1edc4008249894f6c35582c08ecb source inspection: CreativeDirector records public_fields, but CreativeShortRecovery.preview did not read it and only replayed audio-specific bindings.",
+    "fix": "Replay only bound public fields, apply opted-in public validation to local preview, and allow private manual title/caption edit with existing bound local recovery sidecar and no API or independent approval.",
+    "status": "New exact-head acceptance pending."
   }
 ]
