@@ -43,15 +43,13 @@ class CreativeProgressDeviceTest {
         val entered=CountDownLatch(1)
         val identity="short/progress-test/"+UUID.randomUUID()
         val parent=File(context.noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
-        val busy=StudioActivity::class.java.getDeclaredField("creativeBusy").run {
-            isAccessible=true
-            get(activity) as java.util.concurrent.atomic.AtomicBoolean
-        }
+        // The production lock is process-wide, not tied to one Activity instance.
+        fun busy()=CreativeExecution.running(identity)
         val completed=java.util.concurrent.atomic.AtomicBoolean(false)
         var legacyId:String?=null
         fun waitForWorker() {
             val deadline=android.os.SystemClock.uptimeMillis()+10000L
-            while(busy.get() && android.os.SystemClock.uptimeMillis()<deadline) {
+            while(busy() && android.os.SystemClock.uptimeMillis()<deadline) {
                 ins.waitForIdleSync()
                 android.os.SystemClock.sleep(50)
             }
@@ -78,7 +76,7 @@ class CreativeProgressDeviceTest {
                     check(release.await(30,TimeUnit.SECONDS))
                     JSONObject()
                 }
-                val success:(JSONObject)->Unit={ completed.set(true) }
+                val success:(JSONObject)->Boolean={ completed.set(true); true }
                 task.invoke(activity,identity,work,success)
             }
             assertTrue("Worker entered",entered.await(10,TimeUnit.SECONDS))
@@ -114,9 +112,14 @@ class CreativeProgressDeviceTest {
             ins.waitForIdleSync()
             release.countDown()
             waitForWorker()
-            assertFalse("Paused worker stopped",busy.get())
+            assertFalse("Paused worker stopped",busy())
             assertFalse("Pause must not deliver a completed result",completed.get())
+            val job=CreativeJobIndex(File(context.noBackupFilesDir,"creative")).rows().single { it.optString("identity")==identity }
+            assertEquals("paused",job.getString("state"))
+            assertEquals(0L,job.getLong("posts"))
+            assertEquals(legacy,job.getBoolean("incomplete"))
             val pending=GeminiStoryFiles.read(File(parent,"pending.json"))
+            assertEquals(pending.getString("id"),job.getString("jobId"))
             if(legacy) assertEquals(legacyId,pending.getString("id"))
             else assertNotNull(UUID.fromString(pending.getString("id")))
         } finally {
@@ -124,6 +127,7 @@ class CreativeProgressDeviceTest {
             waitForWorker()
             ins.runOnMainSync { activity.finish() }
             parent.deleteRecursively()
+            File(context.noBackupFilesDir,"creative/status-v2/"+CreativeMode.digest(identity)+".json").delete()
         }
     }
 }

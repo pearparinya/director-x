@@ -7515,6 +7515,7 @@ $context"""
                 }
                 val value=try { work(director,id) } finally { StoryHttpAttempts.unbind() }
                 GeminiStoryFiles.write(File(jobFolder,"result.json"),value)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
                 value to pointer
             }
             val durableResult=identity.startsWith("short/") || identity.startsWith("post/")
@@ -7537,10 +7538,6 @@ $context"""
                 if(dialog.isShowing) dialog.dismiss()
                 if(isDestroyed || isFinishing) return@runOnUiThread
                 if(stopped.get()) {
-                    if(result.isSuccess) {
-                        notice("บันทึกผลที่เสร็จแล้ว • เปิดได้จากรายการงาน AI")
-                        return@runOnUiThread
-                    }
                     AlertDialog.Builder(this).setTitle("พักงานแล้ว")
                         .setMessage("กลับไปทำงานเดิมจากจุดที่บันทึกไว้ โดยไม่เพิ่มงบ API")
                         .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
