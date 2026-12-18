@@ -7310,6 +7310,12 @@ $context"""
         val kind=row.optString("kind")
         val state=row.optString("state")
         if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        if(kind=="legacy-short") {
+            choiceMenu("เลือกระยะเวลาเดิมของร่าง • ตรวจในเครื่องเท่านั้น",SocialShortVideo.durations.map { "$it วินาที" }) { n ->
+                creativeLocalPreview(identity+"/"+SocialShortVideo.durations[n])
+            }
+            return
+        }
         if(state in setOf("running","paused","failed")) {
             if(kind=="seo") return creativeResumeSeo(identity)
             if(kind=="cast") return creativeResumeCast(identity)
@@ -7375,10 +7381,17 @@ $context"""
             .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
     }
     private fun creativeLocalPreview(identity:String) {
-        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
         val input=runCatching {
-            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
-            File(parent,id) to identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
+            if(identity.startsWith("legacy-short/")) {
+                val folder=CreativeJobIndex.legacyFolder(File(noBackupFilesDir,"creative"),identity.substringBeforeLast("/")) ?: error("ไม่พบร่างเดิม")
+                val seconds=identity.substringAfterLast("/").toInt()
+                require(seconds in SocialShortVideo.durations)
+                folder to seconds
+            } else {
+                val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+                val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+                File(parent,id) to identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
+            }
         }.getOrNull() ?: return notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม")
         val (folder,seconds)=input
         val preview=runCatching { CreativeShortRecovery.editable(folder,seconds) }.getOrNull()

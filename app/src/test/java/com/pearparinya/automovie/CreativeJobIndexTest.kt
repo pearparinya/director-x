@@ -44,6 +44,31 @@ class CreativeJobIndexTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun unindexedOldShortJournalIsDiscoveredWithoutGuessingItsIdentityOrBudget() {
+        val root=Files.createTempDirectory("creative-orphan").toFile()
+        try {
+            val original="short/หัวข้อเดิม/16/hash/"
+            val parent=java.io.File(root,CreativeMode.digest(original)).apply { mkdirs() }
+            val id=java.util.UUID.randomUUID().toString()
+            val folder=java.io.File(parent,id).apply { mkdirs() }
+            java.io.File(parent,"pending.json").writeText(JSONObject().put("id",id).toString())
+            val journal=java.io.File(folder,"short-legacy.json")
+            journal.writeText(JSONObject().put("failure2",JSONObject()).toString())
+            val before=journal.readText()
+            val index=CreativeJobIndex(root)
+            val row=index.rows().single()
+            assertEquals("legacy-short",row.getString("kind"))
+            assertEquals("legacy",row.getString("state"))
+            assertFalse(row.has("posts"))
+            assertEquals(folder.canonicalFile,CreativeJobIndex.legacyFolder(root,row.getString("identity")))
+            assertNull(CreativeJobIndex.legacyFolder(root,"legacy-short/../"+id))
+            assertNull(CreativeJobIndex.legacyFolder(root,"legacy-short/"+parent.name+"/"+java.util.UUID.randomUUID()))
+            index.record(original,"paused",id,3,false)
+            assertEquals(original,index.rows().single().getString("identity"))
+            assertEquals(before,journal.readText())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun processLockPreventsAnotherActivityStartingAndIgnoresWrongOwner() {
         val a="job-a-"+java.util.UUID.randomUUID()
         val b="job-b-"+java.util.UUID.randomUUID()

@@ -2,6 +2,7 @@ package com.pearparinya.automovie
 
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 /** Process-wide start lock, independent of Activity recreation. */
@@ -25,7 +26,17 @@ internal class CreativeJobIndex(private val root:File) {
         val entries=index.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }?.mapNotNull(::read).orEmpty()
         val legacy=read(File(root,"latest-status.json"))
         val old=legacy?.takeIf { l -> l.optString("identity").isNotBlank() && entries.none { it.optString("identity")==l.optString("identity") } }
-        return (entries+listOfNotNull(old)).sortedByDescending { it.optLong("updatedAt") }
+        val known=entries+listOfNotNull(old)
+        val indexed=known.map { CreativeMode.digest(it.optString("identity")) }.toSet()
+        // Old 7.59 journals predate the status index; never guess their original identity or duration.
+        val unindexed=root.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("[a-f0-9]{64}")) && it.name !in indexed }
+            ?.mapNotNull { parent ->
+                val id=read(File(parent,"pending.json"))?.optString("id") ?: return@mapNotNull null
+                val folder=legacyFolder(root,"legacy-short/"+parent.name+"/"+id) ?: return@mapNotNull null
+                JSONObject().put("kind","legacy-short").put("identity","legacy-short/"+parent.name+"/"+id)
+                    .put("jobId",id).put("state","legacy").put("updatedAt",File(parent,"pending.json").lastModified())
+            }.orEmpty()
+        return (known+unindexed).sortedByDescending { it.optLong("updatedAt") }
     }
     @Synchronized fun record(identity:String,state:String,jobId:String?=null,posts:Long?=null,incomplete:Boolean?=null) {
         require(identity.isNotBlank() && state in setOf("running","paused","failed","exhausted","ready","complete"))
@@ -50,8 +61,23 @@ internal class CreativeJobIndex(private val root:File) {
         } finally { tmp.delete() }
     }
     companion object {
+        fun legacyFolder(root:File,identity:String):File?=runCatching {
+            val parts=identity.split("/")
+            require(parts.size==3 && parts[0]=="legacy-short" && parts[1].matches(Regex("[a-f0-9]{64}")))
+            val id=UUID.fromString(parts[2]).toString()
+            require(id==parts[2])
+            val parent=File(root,parts[1]).canonicalFile
+            require(parent.parentFile==root.canonicalFile)
+            val pointer=JSONObject(File(parent,"pending.json").readText())
+            require(pointer.getString("id")==id)
+            val folder=File(parent,id).canonicalFile
+            require(folder.parentFile==parent && folder.isDirectory)
+            require(folder.listFiles()?.any { it.isFile && it.name.startsWith("short-") && it.name.endsWith(".json") }==true)
+            folder
+        }.getOrNull()
         fun label(row:JSONObject,active:Boolean):String=when(row.optString("state")) {
             "running" -> if(active) "กำลังทำงาน" else "หยุดก่อนเสร็จ • เลือกงานเดิมเพื่อทำต่อ"
+            "legacy" -> "ร่างเดิมก่อนมีทะเบียน • ตรวจในเครื่อง"
             "paused" -> "พักงาน • มีจุดทำต่อ"
             "exhausted" -> "ยังไม่ผ่าน • ครบงบซ่อมแล้ว"
             "failed" -> "ยังไม่ผ่าน • เลือกงานเดิมเพื่อทำต่อ"
@@ -60,6 +86,7 @@ internal class CreativeJobIndex(private val root:File) {
             else -> "ไม่ทราบสถานะ"
         }
         fun name(row:JSONObject):String=when(row.optString("kind")) {
+            "legacy-short" -> "คลิปสั้นเดิม"
             "short" -> "คลิปสั้น"
             "post" -> "ภาพโพสต์"
             "seo" -> "ข้อมูลเผยแพร่"
