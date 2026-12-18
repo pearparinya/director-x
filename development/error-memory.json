@@ -91,5 +91,11 @@
     "lesson": "Use existing debug-only Groq connection injection with real loopback HTTP server; compare server-observed POSTs against StoryHttpAttempts and verify exact HTTP status. Do not confuse provider-client tests with full social pipeline or signed-device acceptance.",
     "evidence": "01a798b CI 9/9. Existing StoryClientFactory debugGroqConnection and story process reopen fixture.",
     "status": "11 HTTP status cases added to Android StoryClientFactoryTest; execution and coverage of other providers, timeout, social process death and 100 E2E pending."
+  },
+  {
+    "lesson": "android-emulator-runner invokes each YAML script line in its own /usr/bin/sh; a shell-local fixture variable does not survive between lines.",
+    "evidence": "dc1646c1, Smart Workflow run 50230456148: Invalid userId -2 after empty hybrid_fixture argument; SmartFlowBridgeTest 3/3 and StoryWorkflow write/read/step-three succeeded.",
+    "fix": "Run the HYBRID write/force-stop/read/manual sequence in one strict Bash script with a checked UUID and explicit Android user; retain assertions and test output.",
+    "status": "Exact-head Android verification pending."
   }
 ]
