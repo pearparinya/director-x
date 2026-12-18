@@ -131,5 +131,9 @@ class Hybrid744Test {
         val q=story(data()).getJSONObject("quality")
         val msg=ShortReviewText.decision(q)
         assertTrue(msg.contains("การเปิดเรื่อง 5/15") && msg.contains("บทสรุป 7/15") && msg.contains("อารมณ์ 2/5"))
+        val blocked=ShortReviewText.decision(JSONObject(q.toString()).put("criticalSemanticErrors",1))
+        assertTrue(blocked.contains("ข้อผิดพลาดทางความหมาย 1 จุด") && blocked.contains("ต้องแก้ไขก่อนผลิต"))
+        assertTrue(blocked.contains("การเปิดเรื่อง 5/15") && blocked.contains("บทสรุป 7/15") && blocked.contains("อารมณ์ 2/5"))
+        assertFalse(blocked.contains("ผ่านคะแนน รอตรวจการบันทึก"))
     }
 }

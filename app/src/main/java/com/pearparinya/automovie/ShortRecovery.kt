@@ -271,9 +271,13 @@ internal object ShortRecovery {
 
 internal class ShortDraftStore(private val root:File) {
     fun folder(job:String)=File(root,UUID.fromString(job).toString())
-    fun archive(job:String,candidate:JSONObject) {
+    @Synchronized fun archive(job:String,candidate:JSONObject) {
         require(candidate.getString("structuralValidation")=="PASS")
-        GeminiStoryFiles.write(File(folder(job),"round-"+UUID.fromString(candidate.getString("id"))+".json"),candidate)
+        val target=File(folder(job),"round-"+UUID.fromString(candidate.getString("id"))+".json")
+        // Preserve recovery of a legacy interrupted Android AtomicFile transaction.
+        // New archives use the same JVM/Android fsynced atomic writer as job.json.
+        if(File(target.path+".bak").isFile) GeminiStoryFiles.write(target,candidate)
+        else writeState(target,candidate)
     }
     // New journals use an fsynced atomic rename and can be read in both JVM and Android.
     // An interrupted legacy AtomicFile write may leave a .bak; retain its original recovery semantics.
@@ -298,6 +302,11 @@ internal class ShortDraftStore(private val root:File) {
                     require(record.optLong(key)>=previous.optLong(key)) { "ไม่อนุญาตให้คืนงบ API" }
             }
         } else require(previous?.optInt("budgetVersion")!=1) { "ไม่อนุญาตให้ถอยรุ่นงบ API" }
+        writeState(target,record)
+    }
+    private fun writeState(target:File,record:JSONObject) {
+        val dir=requireNotNull(target.parentFile)
+        check(dir.isDirectory || dir.mkdirs())
         val temp=File.createTempFile("job-", ".pending",dir)
         try {
             java.io.FileOutputStream(temp).use { out ->
@@ -307,7 +316,7 @@ internal class ShortDraftStore(private val root:File) {
             check(temp.renameTo(target)) { "บันทึกจุดกู้คืนไม่ได้" }
         } finally { temp.delete() }
     }
-    fun save(record:JSONObject) {
+    @Synchronized fun save(record:JSONObject) {
         val candidate=record.optJSONObject("candidate")
         if(candidate!=null) {
             require(candidate.getString("structuralValidation")=="PASS")

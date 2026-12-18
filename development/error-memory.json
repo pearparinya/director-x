@@ -139,5 +139,11 @@
     "evidence": "Owner phone 7.60/1376 18:51 ICT: round 1 structure failed; round 2 87/100 and 27.59% similarity; selected round 3 84/100 and 23.33% similarity, both continuity 5/5; observed rice bowl draft and UNRESOLVED_PAYOFF. PR comments 7839563050 and 7839585809. Round 2 full source and critical count unavailable.",
     "fix": "Protect passed candidate; re-assess archived, same-job/identity/context drafts offline, only select strictly better, create new revision with original archive untouched and retain budget. Explicit local inspection/recovery menu; detect linked spill from explicitly empty prop and incomplete reach transfer. Add observed score-pair and narrow semantic regression plus archive/no-write regression. Retain owner-free new-generation policy and existing public metadata editor.",
     "status": "Code and regression added; exact-head CI and physical-device acceptance pending. No release authorization from test fixture."
+  },
+  {
+    "lesson": "Semantic blockers must supplement, not replace, actionable rubric evidence. New archive regression must exercise real persistence without invoking an unmocked Android AtomicFile in plain JVM.",
+    "evidence": "00115433 On-demand unit artifact 17225409548 SHA-256 3f029532735a1ab258af64379be9d73c63ba9ed2b55170522717eeeb9ee27fec; Hybrid744Test.scoreEvidence line 133 assertion and ShortRecoveryTest.retainedArchiveRecheckedWithoutChangingJobOrBudget line 96 Android AtomicFile.startWrite not mocked. 1454 tests, 2 failures.",
+    "fix": "Append rubric gaps to blocker display; keep critical error gate. Share existing fsynced same-directory rename writer for new round archives and job journal; preserve legacy .bak AtomicFile handling and actual disk regression; extend scoreEvidence to verify both error and rubric details. No tests bypassed.",
+    "status": "Prepared corrective source and regression; new exact-head CI pending."
   }
 ]

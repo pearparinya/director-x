@@ -21,13 +21,12 @@ internal object ShortReviewText {
             issues.add(q.optJSONObject("reasons")?.optString("continuity").orEmpty().ifBlank { "ตรวจความต่อเนื่อง" })
         if(q.getDouble("maxActionTokenSimilarity")>=0.6) issues.add("ความคล้ายต้องต่ำกว่า 60%")
         if(q.optInt("criticalSemanticErrors",0)>0) issues.add("ข้อผิดพลาดทางความหมาย "+q.optInt("criticalSemanticErrors")+" จุด • ต้องแก้ก่อนผลิต")
+        val gaps=ShortRecovery.gaps(q)
+        val details=if(gaps.isBlank()) "" else "\n"+gaps
         return when {
-            issues.isNotEmpty()->"ต้องแก้ไขก่อนผลิต\n"+issues.joinToString("\n")
+            issues.isNotEmpty()->"ต้องแก้ไขก่อนผลิต\n"+issues.joinToString("\n")+details
             ShortRecovery.passes(q)->"ผ่านคะแนน รอตรวจการบันทึก"
-            else->{
-                val gaps=ShortRecovery.gaps(q)
-                "โครงสร้างผ่าน • รอปรับคุณภาพ"+(if(gaps.isBlank()) "" else "\n"+gaps)
-            }
+            else->"โครงสร้างผ่าน • รอปรับคุณภาพ"+details
         }
     }
     fun header(job:JSONObject):String {
