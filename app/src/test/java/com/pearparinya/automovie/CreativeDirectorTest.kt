@@ -299,6 +299,18 @@ class CreativeDirectorTest {
         assertEquals(original,file.readText())
     }
 
+    @Test fun persistedInputAndStrictStagePreventRepeatedRequestsAfterContextChange() {
+        val api=Fake { n,_-> if(n==1) text() else review() }
+        val first=engine(api).apply { strictStages=true }
+        assertEquals("old history",first.stableInput("history") { "old history" })
+        first.create("plan","old context",schema) {}
+        val reopened=engine(api).apply { strictStages=true }
+        assertEquals("old history",reopened.stableInput("history") { "new history" })
+        reopened.create("plan","old context",schema) {}
+        assertTrue(runCatching { reopened.create("plan","changed context",schema) {} }.isFailure)
+        assertEquals(2,api.sent.size)
+    }
+
     @Test fun timelineRepairKeepsCaptionAndRejectsImpossibleLocalTiming() {
         val broken=scene().also { audio(it).put("end",9) }
         val events=broken.getJSONArray("scenes").getJSONObject(0).getJSONArray("audio_timeline")

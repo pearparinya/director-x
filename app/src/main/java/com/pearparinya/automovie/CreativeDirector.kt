@@ -116,6 +116,7 @@ blocking=true เฉพาะข้อผิดพลาดร้ายแรง
 internal class CreativeDirector(private val directory:File,private val api:CreativeTransport,
     private val stopped:()->Boolean,private val status:(String)->Unit,
     private val wait:(Long)->Unit={ Thread.sleep(it) }) {
+    var strictStages:Boolean=false
     private fun checkActive() { if(stopped()) throw CancellationException() }
     // Same-directory rename commits one complete journal on Android and the JVM.
     private fun checkpoint(file:File,value:JSONObject) {
@@ -127,6 +128,19 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             }
             check(temporary.renameTo(file)) { "บันทึกจุดทำต่อไม่สำเร็จ" }
         } finally { temporary.delete() }
+    }
+    /** Pin history/context inputs to the original job before its first request. */
+    fun stableInput(name:String,value:()->String):String {
+        checkActive()
+        require(name.matches(Regex("[A-Za-z0-9_-]+")))
+        check(directory.isDirectory || directory.mkdirs())
+        val file=File(directory,"input-$name.json")
+        if(file.isFile) return JSONObject(file.readText()).getString("value")
+        val input=value()
+        // Legacy jobs have no frozen input: verify their stage binding before any new request.
+        if(directory.listFiles()?.any { it.isFile && it.name.endsWith(".json") && !it.name.startsWith("input-") && it.name!="http-metrics.json" }==true) return input
+        checkpoint(file,JSONObject().put("value",input))
+        return input
     }
     private val rejectedProviders=mutableSetOf<String>()
     var lastReview=JSONObject()
@@ -225,6 +239,9 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         require(stage.matches(Regex("[A-Za-z0-9_.-]+")))
         check(directory.isDirectory || directory.mkdirs())
         val file=File(directory,stage+"-"+CreativeMode.digest(context+schema.toString())+".json")
+        if(strictStages && !file.isFile) require(directory.listFiles()?.none { it.isFile && it.name.startsWith("$stage-") && it.name.endsWith(".json") }!=false) {
+            "บริบทงานเดิมเปลี่ยน • เก็บจุดทำต่อไว้และไม่ส่ง API ซ้ำ"
+        }
         val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"

@@ -7053,10 +7053,12 @@ $context"""
                         "complete" -> "งานเสร็จแล้ว"
                         else -> "ไม่ทราบสถานะ"
                     }
+                    val canResume=kind in listOf("short","post") && latest.optString("identity").isNotBlank() && latest.optString("state")!="complete"
                     creativeLine.text="งาน AI ล่าสุด • $name\nAI API ONLY • $state"+
-                        if(kind in listOf("short","post")) "\nแตะเพื่อเปิดเมนูงานเดิม" else ""
-                    creativePanel.setOnClickListener(if(kind=="short") View.OnClickListener { socialShortMenu() }
-                        else if(kind=="post") View.OnClickListener { socialPostMenu() } else null)
+                        when { canResume -> "\nแตะเพื่อเปิดจุดทำต่อ"; kind in listOf("short","post") -> "\nแตะเพื่อเปิดคลังงาน"; else -> "" }
+                    creativePanel.setOnClickListener(if(canResume) View.OnClickListener { creativeResumeLatest(latest) }
+                        else if(kind=="short") View.OnClickListener { socialShortHistory(false) }
+                        else if(kind=="post") View.OnClickListener { socialPostHistory() } else null)
                 }
                 creativePanel.postDelayed(this,1000L)
             }
@@ -7305,8 +7307,60 @@ $context"""
         runCatching {
             val file=creativeStatusFile()
             file.parentFile?.mkdirs()
-            GeminiStoryFiles.write(file,JSONObject().put("kind",identity.substringBefore("/")).put("state",state))
+            GeminiStoryFiles.write(file,JSONObject().put("kind",identity.substringBefore("/")).put("identity",identity).put("state",state))
         }
+    }
+    private fun creativeLocalPreview(identity:String) {
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        val preview=runCatching {
+            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+            val seconds=identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
+            CreativeShortRecovery.preview(File(parent,id),seconds)
+        }.getOrNull()
+        if(preview==null) notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม") else {
+            val status=if(preview.issue==null) "โครงสร้างผ่านในเครื่อง • ยังไม่ผ่านการตรวจ AI อิสระ จึงยังไม่เผยแพร่"
+                else "ยังไม่ผ่าน: "+preview.issue
+            val body="$status\n${if(preview.changed) "มีการจัดเวลาใหม่" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
+            AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
+                .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
+                .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+        }
+    }
+    private fun creativeResumeLatest(latest:JSONObject) {
+        if(creativeBusy.get()) return notice("กำลังสร้างงาน AI")
+        val identity=latest.optString("identity")
+        val kind=latest.optString("kind")
+        if(kind=="short" && latest.optString("state")=="exhausted") return creativeLocalPreview(identity)
+        val resolved=runCatching {
+            val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+            require(File(parent,"pending.json").isFile) { "ไม่พบจุดทำต่อ" }
+            if(kind=="short") {
+                val originalId=identity.substringAfterLast("/")
+                val args=identity.removePrefix("short/").substringBeforeLast("/")
+                val hash=args.substringAfterLast("/")
+                val info=args.substringBeforeLast("/")
+                val seconds=info.substringAfterLast("/").toInt()
+                val topic=info.substringBeforeLast("/")
+                val original=if(originalId.isBlank()) null else socialShortDrafts().firstOrNull { it.optString("id")==originalId }
+                require(originalId.isBlank() || original!=null) { "ไม่พบร่างต้นฉบับ" }
+                require(MasterLibrary.digest(shortMaster(original).readBytes())==hash) { "MASTER เปลี่ยน • เก็บจุดเดิมไว้" }
+                val resume:()->Unit={ creativeShort(seconds,topic,original) }
+                resume
+            } else {
+                require(kind=="post")
+                val args=identity.removePrefix("post/")
+                val hash=args.substringAfterLast("/")
+                val info=args.substringBeforeLast("/")
+                val size=info.substringAfterLast("/").toInt()
+                val topic=info.substringBeforeLast("/")
+                require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash) { "MASTER เปลี่ยน • เก็บจุดเดิมไว้" }
+                val resume:()->Unit={ creativePost(topic,size) }
+                resume
+            }
+        }.getOrElse { return notice(it.message ?: "ไม่พบจุดทำต่อ") }
+        AlertDialog.Builder(this).setTitle("งาน AI เดิม").setMessage("ใช้โหมดและจุดทำต่อของงานเดิม • ไม่เพิ่มงบ API")
+            .setPositiveButton("ทำต่อ") { _,_-> resolved() }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
     }
     private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Unit) {
         if(!creativeBusy.compareAndSet(false,true)) return notice("กำลังสร้างงาน AI")
@@ -7394,7 +7448,7 @@ $context"""
                         } else label
                         refreshClock()
                     } }
-                })
+                }).apply { strictStages=true }
                 StoryHttpAttempts.bind(actualPosts) {
                     GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
                 }
@@ -7440,21 +7494,7 @@ $context"""
                     val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
                         if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                     if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
-                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจเวลาเสียงในเครื่อง") { _,_->
-                        val preview=runCatching {
-                            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
-                            val seconds=identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
-                            CreativeShortRecovery.preview(File(parent,id),seconds)
-                        }.getOrNull()
-                        if(preview==null) notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม") else {
-                            val status=if(preview.issue==null) "โครงสร้างผ่านในเครื่อง • ยังไม่ผ่านการตรวจ AI อิสระ จึงยังไม่เผยแพร่"
-                                else "ยังไม่ผ่าน: "+preview.issue
-                            val body="$status\n${if(preview.changed) "มีการจัดเวลาใหม่" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
-                            AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
-                                .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
-                                .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
-                        }
-                    }
+                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจเวลาเสียงในเครื่อง") { _,_-> creativeLocalPreview(identity) }
                     builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
                         .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }
@@ -7467,7 +7507,7 @@ $context"""
         creativeTask("short/$topic/$seconds/$hash/"+original?.optString("id").orEmpty(),{ director,id ->
             val saved=File(File(socialShortDir,id),"draft.json")
             if(saved.isFile) GeminiStoryFiles.read(saved) else {
-                val history=socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) }
+                val history=director.stableInput("history") { socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) } }
                 val draft=CreativeSocial.short(director,topic,seconds,history,id)
                 require(MasterLibrary.digest(source.readBytes())==hash)
                 socialShortSave(draft,original,source,hash)
@@ -7480,7 +7520,8 @@ $context"""
         creativeTask("post/$topic/$size/$hash",{ director,id ->
             val history=SocialPostContract.read(socialHistory)
             history.firstOrNull { it.optString("id")==id } ?: run {
-                val draft=CreativeSocial.post(director,topic,size,history.take(20).joinToString(" | ") { it.optString("quote") },id)
+                val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
+                val draft=CreativeSocial.post(director,topic,size,context,id)
                 SocialPostContract.validate(draft,history)
                 require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash)
                 persistNewSocialPost(draft)
