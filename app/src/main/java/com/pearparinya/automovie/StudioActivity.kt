@@ -8253,10 +8253,16 @@ $context"""
         val caption=EditText(this).apply { setSingleLine(false); minLines=3; setText(original.caption); contentDescription="แคปชั่นและแฮชแท็ก" }
         panel.addView(caption)
         val dialog=AlertDialog.Builder(this).setTitle("แก้ชื่อเรื่องและแคปชั่น")
-            .setView(ScrollView(this).apply { addView(panel) })
+            .setView(ScrollView(this).apply { isFillViewport=true; addView(panel) })
             .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
             .showNavigationDirector { socialShortShow(post) }
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        // Keep the genuine save action reachable above the IME on compact screens.
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        val saveButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        saveButton.contentDescription="บันทึกข้อมูลเผยแพร่"
+        saveButton.minimumHeight=dp(48)
+        saveButton.setOnClickListener {
             runCatching {
                 check(!CreativeExecution.busy() && !HybridShortRecovery.running()) { "มีงานกำลังทำ กรุณาพักงานก่อน" }
                 val latest=GeminiStoryFiles.read(File(folder,"draft.json"))

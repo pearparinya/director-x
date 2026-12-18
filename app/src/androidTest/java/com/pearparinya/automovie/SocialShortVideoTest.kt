@@ -21,7 +21,10 @@ class SocialShortVideoTest {
                 assertTrue(scene.getString("flow_prompt").contains("exactly 8 seconds"))
                 assertTrue(scene.getString("flow_prompt").contains("9:16"))
             }
-            assertTrue(draft.getString("caption").contains("#นายเปียบ้านคลองขุด"))
+            val caption=draft.getString("caption")
+            assertTrue("New short retains a relevant topic hashtag",caption.contains("#เรื่องตลก"))
+            assertTrue("New short retains the short-video hashtag",caption.contains("#คลิปสั้น"))
+            assertFalse("No automatic owner name in a new public caption",PublicContentPolicy.issue("caption",caption))
             assertEquals(draft.toString(),JSONObject(draft.toString()).toString())
         }
     }

@@ -121,5 +121,11 @@
     "evidence": "a59e0a193ee1ad893a861785f75b82c220bb26c8 signed candidate run 50255087776 API 34/35 jobs 154999541892 and 154999541550: V2/V3 and prior certificate comparison passed; 129 files' fingerprints matched on each emulator; NavigationUpgradeTest.retainsSocialPostHistoryAcrossSignedUpgrade:108 failed because the old rendered owner tag disappeared.",
     "fix": "Use one shared caption formatter with separate legacy and new generation tag policies, preserve legacy rendered caption on metadata save, retain unknown creation time, exercise old and upgraded signed runtime and add JVM byte-preservation/legacy/new-post regression.",
     "status": "New exact-head CI and signed upgrade acceptance pending."
+  },
+  {
+    "lesson": "Device UI acceptance must target the visible enabled production save control using its stable accessible label, not exact presentation text which can be styled. Keep the save action reachable when the keyboard is shown. Offline generation tests must distinguish new public owner-free captions from historical caption retention.",
+    "evidence": "1c7543b279293af5a561aff69423ef88127909e1 Studio run 50257401911/job 155007339688: XML artifact 17208759390 reported ShortPublicMetadataDeviceTest line 60 Save button assertion, and SocialShortVideoTest line 24 obsolete mandatory owner hashtag. Signed upgrade API 34/35 both passed including legacy caption seed/verify and 129-file fingerprint.",
+    "fix": "Adjust editor resize/accessibility, test actual visible enabled save action by stable ID/description with keyboard dismissal, replace only obsolete owner-tag expectation with topical/short tags and owner-free policy. Retain all saved draft, MASTER, HTTP count and visible title assertions.",
+    "status": "Exact-head CI and Android acceptance pending."
   }
 ]

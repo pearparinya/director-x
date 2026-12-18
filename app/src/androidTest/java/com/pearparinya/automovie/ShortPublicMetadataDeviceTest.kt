@@ -37,7 +37,8 @@ class ShortPublicMetadataDeviceTest {
             }
             val automation=ins.uiAutomation
             val info=automation.serviceInfo
-            info.flags=info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            info.flags=info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             automation.serviceInfo=info
             fun action(label:String,perform:(AccessibilityNodeInfo)->Boolean):Boolean {
                 val deadline=SystemClock.uptimeMillis()+10000
@@ -57,9 +58,32 @@ class ShortPublicMetadataDeviceTest {
             }
             assertTrue("Title field",replace("เปียกับไก่ชิงชาม","ยังไม่ทันได้กินเลย"))
             assertTrue("Caption field",replace("คลิปเดิม #นายเปีย","มื้อเที่ยงอลเวง #ตลก"))
-            assertTrue("Save button",action("บันทึก") { node ->
-                node.text?.toString()=="บันทึก" && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            })
+            // Close only an actually visible keyboard, never cancel the editor itself.
+            if(automation.windows.any { it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                ins.waitForIdleSync()
+            }
+            fun clickSave():Boolean {
+                val deadline=SystemClock.uptimeMillis()+10000
+                while(SystemClock.uptimeMillis()<deadline) {
+                    val roots=listOfNotNull(automation.rootInActiveWindow)+automation.windows.mapNotNull { it.root }
+                    for(root in roots) {
+                        val candidates=root.findAccessibilityNodeInfosByViewId("android:id/button1")+
+                            root.findAccessibilityNodeInfosByText("บันทึกข้อมูลเผยแพร่")
+                        for(node in candidates) {
+                            if(!node.isVisibleToUser || !node.isEnabled || !node.isClickable) continue
+                            if(node.contentDescription?.toString()!="บันทึกข้อมูลเผยแพร่") continue
+                            val bounds=android.graphics.Rect()
+                            node.getBoundsInScreen(bounds)
+                            if(bounds.width()>0 && bounds.height()>0 &&
+                                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                        }
+                    }
+                    SystemClock.sleep(100)
+                }
+                return false
+            }
+            assertTrue("Visible publication Save button",clickSave())
             ins.waitForIdleSync()
             val saved=ShortPublicMetadata.read(folder,draft)
             assertTrue(saved.edited)
