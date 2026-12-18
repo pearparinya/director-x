@@ -147,6 +147,37 @@ class CreativeDirectorTest {
         }
         assertEquals(6,api.sent.size)
     }
+    @Test fun resumedSeoTargetReusesAcceptedReviewerWithoutNewRequests() {
+        val story=JSONObject().put(CreativeMode.KEY,CreativeMode.API).put("title","เรื่องเดิม")
+            .put("episodes",JSONArray().put(JSONObject().put("id","ep-1")))
+        val field=SocialPostText.Field.FACEBOOK
+        val key=CreativeRecoveryRoute.seoKey("/project/a",story,0,field)
+        val context=CreativeSocial.seoContext(story,0)
+        val old="ข้อความเดิม"
+        val identity=CreativeRecoveryRoute.seoIdentity(key,context,old)
+        val api=Fake { n,_-> if(n==1) text() else review() }
+        assertEquals(line,CreativeSocial.seo(engine(api),context,field,old))
+        val target=CreativeRecoveryRoute.seo(identity,"/project/a",story) { old }!!
+        assertEquals(line,CreativeSocial.seo(engine(api),CreativeSocial.seoContext(story,target.index),target.field,old))
+        assertEquals(2,api.sent.size)
+    }
+
+    @Test fun exhaustedNonShortStagesDoNotReplayValidationOrCallApi() {
+        for(stage in listOf("seo","cast","post","plan","scene")) {
+            val api=Fake { _,_-> JSONObject() }
+            var validations=0
+            repeat(2) {
+                val failure=runCatching { engine(api).create(stage,"exhausted $stage",schema) {
+                    validations++
+                    require(it.has("text")) { "ขาด text" }
+                } }.exceptionOrNull()
+                assertTrue(failure is CreativeRejected)
+                assertEquals(stage,(failure as CreativeRejected).diagnostic.getString("stage"))
+            }
+            assertEquals(3,validations)
+            assertEquals(3,api.sent.size)
+        }
+    }
     @Test fun rejectedSchemaReportsWithoutIndependentReview() {
         val api=Fake { _,_-> JSONObject() }
         val failure=runCatching { engine(api).create("short","ชีวิตประจำวัน",schema) {

@@ -246,10 +246,10 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
         }
-        // Exhausted short drafts are retained, not replayed or granted a fresh request budget.
-        if(stage=="short") job.optJSONObject("failure2")?.let { failed ->
+        // Exhausted jobs are retained; changing local validation cannot grant a new request budget.
+        job.optJSONObject("failure2")?.let { failed ->
             val diagnostic=JSONObject(failed.toString())
-            if(failed.optString("kind")=="SCHEMA" && failed.optString("reason")=="ขาด text") {
+            if(stage=="short" && failed.optString("kind")=="SCHEMA" && failed.optString("reason")=="ขาด text") {
                 val data=job.optJSONObject("write2")?.optJSONObject("data")
                 val issues=data?.let { CreativeSocial.audioTextIssues(it) }.orEmpty()
                 if(issues.isNotEmpty()) diagnostic.put("reason",issues.joinToString(" • ") { it.label }.take(800))

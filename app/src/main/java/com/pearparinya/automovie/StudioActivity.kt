@@ -7310,6 +7310,10 @@ $context"""
         val kind=row.optString("kind")
         val state=row.optString("state")
         if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        if(state in setOf("running","paused","failed")) {
+            if(kind=="seo") return creativeResumeSeo(identity)
+            if(kind=="cast") return creativeResumeCast(identity)
+        }
         if(state=="complete" || state=="ready") {
             val id=row.optString("jobId")
             if(state=="complete" && id.isNotBlank()) {
@@ -7321,10 +7325,13 @@ $context"""
                 GeminiStoryFiles.read(File(File(File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity)),safe),"result.json"))
             }.getOrNull()
             if(result!=null) {
-                AlertDialog.Builder(this).setTitle("ผลที่ผ่านการตรวจ AI")
-                    .setMessage(result.toString(2)+"\n\nตรวจสอบและนำไปใช้ในเมนูต้นทางด้วยตนเอง")
+                val builder=AlertDialog.Builder(this).setTitle("ผลที่ผ่านการตรวจ AI")
+                    .setMessage(result.toString(2)+"\n\nตรวจสอบและนำไปใช้ในเมนูต้นทาง")
                     .setPositiveButton("คัดลอกผล") { _,_-> copyCommand(result.optString("text").ifBlank { result.toString(2) },false) }
-                    .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+                    .setNegativeButton("ปิด",null)
+                if(state=="ready" && kind=="seo") builder.setNeutralButton("นำไปใช้") { _,_-> creativeResumeSeo(identity) }
+                if(state=="ready" && kind=="cast") builder.setNeutralButton("นำไปใช้") { _,_-> creativeResumeCast(identity) }
+                builder.showDirector().also { styleCreativeDialog(it) }
                 return
             }
             if(kind=="short" && state=="complete") return socialShortHistory(false)
@@ -7332,6 +7339,40 @@ $context"""
         }
         if(kind in listOf("short","post")) return creativeResumeLatest(row)
         notice("เปิดเมนูต้นทางและเลือกข้อมูลเดิมเพื่อทำต่อ • ไม่เริ่มคำขอใหม่จากหน้าหลัก")
+    }
+    private fun creativeResumeSeo(identity:String) {
+        val story=plan ?: return notice("เปิดโครงการต้นทางก่อนทำต่อ")
+        val store=getSharedPreferences("social_post_drafts",MODE_PRIVATE)
+        val target=CreativeRecoveryRoute.seo(identity,project.absolutePath,story) { store.getString(it,"").orEmpty() }
+            ?: return notice("โครงการ ตอน หรือข้อความเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่")
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        if(!File(parent,"pending.json").isFile) return notice("ไม่พบจุดทำต่อเดิม")
+        AlertDialog.Builder(this).setTitle("ทำต่อ • ข้อมูลเผยแพร่")
+            .setMessage("เปิดตอนและแพลตฟอร์มเดิม • ใช้ Checkpoint เดิม")
+            .setPositiveButton("ทำต่อ") { _,_->
+                val verified=if(plan===story) CreativeRecoveryRoute.seo(identity,project.absolutePath,story) { store.getString(it,"").orEmpty() } else null
+                if(verified==target) postDetailsRecovery(story,target) else notice("ข้อมูลต้นทางเปลี่ยน • ไม่ส่ง API ใหม่")
+            }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeCastOrigin(identity:String)=File(File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity)),"cast-origin.json")
+    private fun creativeResumeCast(identity:String) {
+        if(!apiCreative) return notice("งานเดิมใช้ AI API ONLY • กรุณาเลือกโหมดเดิมก่อนทำต่อ")
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        if(!File(parent,"pending.json").isFile) return notice("ไม่พบจุดทำต่อเดิม")
+        val origin=runCatching { GeminiStoryFiles.read(creativeCastOrigin(identity)) }.getOrNull()
+            ?: return notice("งานเดิมยังไม่มีข้อมูลเมนูต้นทาง • เปิดร่างสร้างบทเดิมและวิเคราะห์ด้วยข้อมูลเดิม")
+        val draft=CreativeRecoveryRoute.castDraft(origin) { prefs.getString("story_workflow_draft_"+it,null) }
+            ?: return notice("ร่างสร้างบทเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่")
+        if(draft.optInt("category",-1) !in categories.indices) return notice("ไม่พบหมวดเดิม")
+        AlertDialog.Builder(this).setTitle("ทำต่อ • เสนอตัวละคร")
+            .setMessage("เปิดร่างสร้างบทเดิมและตรวจ MASTER อีกครั้งก่อนใช้ Checkpoint")
+            .setPositiveButton("ทำต่อ") { _,_->
+                val verified=CreativeRecoveryRoute.castDraft(origin) { prefs.getString("story_workflow_draft_"+it,null) }
+                if(apiCreative && verified!=null) flowPlanningRecovery(origin.getBoolean("autoDirector"),null,null,identity,verified)
+                else notice("ข้อมูลหรือโหมดต้นทางเปลี่ยน • ไม่ส่ง API ใหม่")
+            }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
     }
     private fun creativeLocalPreview(identity:String) {
         val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
@@ -9854,15 +9895,17 @@ $context"""
             }
         }
     }
-    private fun postDetails(story: JSONObject): AlertDialog {
+    private fun postDetails(story:JSONObject):AlertDialog=postDetailsRecovery(story,null)
+    private fun postDetailsRecovery(story: JSONObject,recovery:CreativeRecoveryRoute.SeoTarget?): AlertDialog {
         // The mode belongs to the project. A legacy project keeps its saved drafts and editor.
         val useCreativeSeo=CreativeMode.api(story)
         val episodes=story.optJSONArray("episodes")
         val count=episodes?.length() ?: 0
         val projectKey=project.absolutePath
         val store=getSharedPreferences("social_post_drafts", MODE_PRIVATE)
-        var index=if(count>0) 0 else -1
-        var field=SocialPostText.Field.FACEBOOK
+        var index=recovery?.index ?: if(count>0) 0 else -1
+        var field=recovery?.field ?: SocialPostText.Field.FACEBOOK
+        var recoveryGuard=recovery?.identity
         var loading=false
         var dirty=false
         val platformButtons=mutableMapOf<SocialPostText.Field,Button>()
@@ -9901,10 +9944,7 @@ $context"""
         val cyan=Color.rgb(0,100,125)
         val red=Color.rgb(175,35,50)
         val purple=Color.rgb(115,55,150)
-        fun key():String {
-            val ep=if(index>=0) episodes?.optJSONObject(index) else null
-            return JSONArray().put(projectKey).put(if(index<0) "whole" else ep?.optString("id")?.takeIf { it.isNotBlank() } ?: ("ep:"+ (ep?.optInt("ep",index+1) ?: index+1))).put(field.name).toString()
-        }
+        fun key():String=CreativeRecoveryRoute.seoKey(projectKey,story,index,field)
         fun save() { if(!loading && dirty) { store.edit().putString(key(),edit.text.toString()).apply(); dirty=false } }
         fun updateCounter() { counter.text=edit.text.length.toString()+" / "+field.limit+" ตัวอักษร"; val target=when(field) { SocialPostText.Field.FACEBOOK,SocialPostText.Field.DESCRIPTION -> 280; SocialPostText.Field.TIKTOK -> 150; SocialPostText.Field.TITLE -> 60; SocialPostText.Field.INSTAGRAM -> 200; else -> 1 }; val color=if(edit.text.length>field.limit) Color.rgb(255,90,90) else if(edit.text.length>=target) Color.rgb(80,210,140) else Color.rgb(80,180,255); counter.setTextColor(color); progress.max=field.limit; progress.progress=edit.text.length.coerceAtMost(field.limit); progress.progressTintList=ColorStateList.valueOf(color) }
         lateinit var prev:Button
@@ -9955,10 +9995,15 @@ $context"""
                     val selectedField=field
                     val selectedKey=key()
                     val old=edit.text.toString()
-                    creativeTask("seo/"+selectedKey+CreativeMode.digest(context+old),{ director,_ ->
+                    val identity=CreativeRecoveryRoute.seoIdentity(selectedKey,context,old)
+                    if(recoveryGuard!=null && (recoveryGuard!=identity || project.absolutePath!=projectKey || plan!==story || !CreativeMode.api(story))) {
+                        notice("บริบทเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่"); return
+                    }
+                    recoveryGuard=null
+                    creativeTask(identity,{ director,_ ->
                         JSONObject().put("text",CreativeSocial.seo(director,context,selectedField,old))
                     },{ result ->
-                        if(edit.isAttachedToWindow && key()==selectedKey && edit.text.toString()==old) { edit.setText(result.getString("text")); true } else false
+                        if(edit.isAttachedToWindow && key()==selectedKey && edit.text.toString()==old && project.absolutePath==projectKey && plan===story && CreativeSocial.seoContext(story,index)==context) { edit.setText(result.getString("text")); true } else false
                     })
                     return
                 }
@@ -9990,6 +10035,7 @@ $context"""
         dialog.window?.setBackgroundDrawable(surface(intArrayOf(Color.rgb(12,24,41),Color.rgb(12,24,41))))
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply { setTextColor(Color.WHITE); background=surface(intArrayOf(Color.rgb(12,24,41),Color.rgb(20,40,65))); (parent as? android.view.View)?.setBackgroundColor(Color.rgb(12,24,41)) }
         dialog.setOnDismissListener { save() }
+        if(recovery!=null) regenerateButton.post { if(dialog.isShowing) regenerateButton.performClick() }
         return dialog
     }
     private fun savedChannelNames(): List<String> = runCatching {
@@ -10835,13 +10881,15 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             choiceMenu("เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==300) " • แนะนำเริ่มต้น" else "") }) { index -> done("long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null)
+    private fun flowPlanningRecovery(autoDirector:Boolean,directCategory:Int?,onDialog:((AlertDialog)->Unit)?,resumeCastIdentity:String?,resumeDraft:JSONObject?) {
         piaStoryMasterOverride=null
         reconcilePendingKotlinProject()
         if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         val directId = directCategory?.let { ChannelCatalog.allCategories[it].id }
-        var chosenChannel = if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
+        var castResumeGuard=resumeCastIdentity
+        var chosenChannel = resumeDraft?.optString("channel") ?: if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
             "นายเปีย บ้านคลองขุด" else originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
             val openPlan: (String,Int) -> Unit = { format, seconds ->
@@ -10998,6 +11046,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 setOnClickListener {
                     val automatic=automaticCastPending
                     automaticCastPending=false
+                    if(castResumeGuard!=null && !apiCreative) { notice("งานเดิมใช้ AI API ONLY • ไม่เปลี่ยนโหมดอัตโนมัติ"); return@setOnClickListener }
                     val catalog=runCatching {
                         val all=storyCastingCatalog()
                         JSONArray().apply {
@@ -11054,7 +11103,23 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             "\nเลือก MASTER ตามรหัสจริงจาก catalog เท่านั้น คงชื่อและตัวตน เขียน story_concept และบทบาทภาษาไทยใน role ระบุ library_id และ name ของทุกคน"+
                             AutoCast.castingBrief(category,presenterId,required)+(if(ensemble) StoryCastPolicy.direction else "")+
                             "\nจำเป็นต้องมี $required \n"+candidates
-                        creativeTask("cast/"+CreativeMode.digest(prompt),{ director,_ ->
+                        val identity="cast/"+CreativeMode.digest(prompt)
+                        if(castResumeGuard!=null && castResumeGuard!=identity) {
+                            notice("บริบทหรือ MASTER เปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่"); return@setOnClickListener
+                        }
+                        if(CreativeExecution.busy()) { notice("กำลังสร้างงาน AI"); return@setOnClickListener }
+                        persistWorkflowDraft()
+                        val origin=runCatching {
+                            val raw=prefs.getString(draftKey,null) ?: error("ไม่พบร่างสร้างบท")
+                            val file=creativeCastOrigin(identity)
+                            file.parentFile?.mkdirs()
+                            val pending=File(file.parentFile,"pending.json")
+                            if(pending.isFile && file.isFile) require(CreativeRecoveryRoute.sameCatalog(GeminiStoryFiles.read(file),catalog)) { "MASTER เปลี่ยนจากงานเดิม" }
+                            GeminiStoryFiles.write(file,CreativeRecoveryRoute.castOrigin(autoDirector,raw,catalog))
+                        }
+                        if(origin.isFailure) { notice((origin.exceptionOrNull()?.message ?: "บันทึกจุดทำต่อไม่ได้")+" • ไม่ส่ง API"); return@setOnClickListener }
+                        castResumeGuard=null
+                        creativeTask(identity,{ director,_ ->
                             director.create("cast",prompt,AutoCast.schema()) { answer ->
                                 AutoCast.validate(answer,catalog)
                                 AutoCast.requirePresenter(answer,presenterId)
@@ -11063,7 +11128,19 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 if(ensemble) StoryCastPolicy.requireCast((0 until cast.length()).map { cast.getJSONObject(it).getString("library_id") })
                             }
                         },{ answer ->
-                            if(castSummary.isAttachedToWindow && detail==premise.text.toString() && pinned==selectedActors.toSet()) {
+                            val currentCatalog=runCatching { storyCastingCatalog() }.getOrNull()
+                            val mastersUnchanged=runCatching {
+                                val current=currentCatalog ?: error("ไม่พบ MASTER")
+                                val cast=answer.getJSONArray("cast")
+                                (0 until cast.length()).all { n ->
+                                    val id=cast.getJSONObject(n).getString("library_id")
+                                    val before=(0 until catalog.length()).map { catalog.getJSONObject(it) }.single { it.optString("id")==id }
+                                    val now=(0 until current.length()).map { current.getJSONObject(it) }.single { it.optString("id")==id }
+                                    val file=castingSource(now)
+                                    file.isFile && before.getString("sha256")==now.getString("sha256") && MasterLibrary.digest(file.readBytes())==before.getString("sha256")
+                                }
+                            }.getOrDefault(false)
+                            if(castSummary.isAttachedToWindow && detail==premise.text.toString() && pinned==selectedActors.toSet() && mastersUnchanged) {
                                 creativeConcept=answer.getString("story_concept")
                                 acceptCast(answer)
                                 true
@@ -11708,7 +11785,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }.onFailure { workflow.retry(); readyToCreate=false; autoRunning=false; refreshStepLock(); showMenuNotice(it.message ?: "เริ่มงานไม่ได้",null); android.util.Log.e("StoryWorkflow","Create failed",it) }
                 }
             onDialog?.invoke(createDialog)
+            if(resumeCastIdentity!=null) analyzeCast.post { if(createDialog.isShowing) analyzeCast.performClick() }
         }
+            if(resumeDraft!=null) {
+                openPlan(resumeDraft.getString("format"),resumeDraft.getInt("seconds"))
+                return@configure
+            }
             if(directCategory!=null) {
                 val directDraft=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
                 val directSeconds=directDraft.optInt("seconds",30)
@@ -11718,7 +11800,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
             if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format")=="long") openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
-        if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
+        if(resumeDraft!=null) {
+            selectedStoryTopic=resumeDraft.getString("topic")
+            configure(resumeDraft.getInt("category"))
+        } else if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
     }
     private fun flowPlanningShare() {
         chooseStoryChannel { channel ->
