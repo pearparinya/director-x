@@ -271,14 +271,15 @@ internal object CreativeSocial {
         val prompt=CreativeContract.brief(topic)+"\nเขียนโพสต์ไทย นายเปีย บ้านคลองขุด "+
             SocialPostContract.dimensions(size)+" คำคมและ caption 5–320 อักษร แฮชแท็กแยกต่างหาก "+
             "ปรับ facebook tiktok youtube instagram ให้เหมาะกับแพลตฟอร์ม สร้าง image_prompt ภาษาอังกฤษใส่ quote ไทยทุกตัวอักษร ใช้ MASTER นายเปีย ประวัติ: "+history
-        val data=director.create("post",prompt,obj(keys.associateWith { type() })) {
-            validateText(it,keys)
-            require(thai(it.getString("quote")) && thai(it.getString("caption")) && it.getString("caption").length in 5..320)
-            require(it.getString("image_prompt").contains(it.getString("quote")))
-            SocialPostContract.validate(it,emptyList())
-        }
+        val data=director.create("post",prompt,obj(keys.associateWith { type() }),::validatePost)
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)
             .put("savedCaption",data.getString("caption")+"\n"+data.getString("hashtags")).put("independentReview",director.lastReview)
+    }
+    fun validatePost(value:JSONObject) {
+        validateText(value,SocialPostContract.fields+"image_prompt")
+        require(thai(value.getString("quote")) && thai(value.getString("caption")) && value.getString("caption").length in 5..320)
+        require(value.getString("image_prompt").contains(value.getString("quote")))
+        SocialPostContract.validate(value,emptyList())
     }
     fun seoContext(story:JSONObject,index:Int):String {
         val episodes=story.getJSONArray("episodes")

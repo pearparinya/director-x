@@ -248,6 +248,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         }
         val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
             .put("public_identity_v1",stage in setOf("short","post","seo"))
+            .put("post_metadata_v1",stage=="post")
             .put("flow_label_v1",stage=="short").put("short_owner_prefix_v2",stage=="short")
         normalizeFlowLabels=job.optBoolean("flow_label_v1")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
@@ -281,14 +282,15 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val draft=audioRepairBase?.let { base ->
                 val field=fieldRepair
                 when {
-                    publicRepairFields.isNotEmpty() -> PublicContentPolicy.repairShort(base,raw,publicRepairFields)
+                    publicRepairFields.isNotEmpty() -> PublicContentPolicy.repairFields(stage,base,raw,publicRepairFields)
                     field!=null -> CreativeSocial.repairAudioField(base,raw,field.first,field.second,field.third)
                     timingRepairScene!=null -> CreativeSocial.repairAudioTimeline(base,raw,timingRepairScene!!)
                     else -> CreativeSocial.repairAudioText(base,raw)
                 }
             } ?: JSONObject(raw.toString())
             if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft,job.optBoolean("audio_schedule_v2"))
-            if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize(stage,draft)
+            if(stage=="post" && job.optBoolean("post_metadata_v1")) PublicContentPolicy.repairPostLocally(draft)
+            else if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize(stage,draft)
             var metadataFailure:PublicContentPolicy.MetadataFailure?=null
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
@@ -337,9 +339,10 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             } else timelineFailure?.takeIf { stage=="short" && it.problem.field in setOf("type","speaker","lipSync","text","level") }?.let {
                 Triple(it.scene,it.problem.event,it.problem.field)
             }
-            val publicFields=if(prior!=null) prior.optJSONArray("public_fields")?.let { fields ->
-                (0 until fields.length()).map { fields.optString(it) }.filter { it in setOf("title","caption") }
-            }.orEmpty() else if(stage=="short") metadataFailure?.fields.orEmpty() else emptyList()
+            val targetedMetadata=stage=="short" || (stage=="post" && job.optBoolean("post_metadata_v1"))
+            val publicFields=if(!targetedMetadata) emptyList() else if(prior!=null) prior.optJSONArray("public_fields")?.let { fields ->
+                (0 until fields.length()).map { fields.optString(it) }.filter { it in PublicContentPolicy.fields(stage) }
+            }.orEmpty() else metadataFailure?.fields.orEmpty()
             if(publicFields.isNotEmpty()) lastFailure.put("public_fields",JSONArray(publicFields))
             if(targeted) lastFailure.put("audio_text_repair",true)
             if(field!=null) lastFailure.put("audio_field_scene",field.first).put("audio_field_event",field.second).put("audio_field_name",field.third)

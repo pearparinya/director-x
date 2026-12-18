@@ -681,6 +681,62 @@ class CreativeDirectorTest {
         }
         assertEquals(3,api.sent.size)
     }
+    private fun metadataPost()=JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line })
+    @Test fun postLocalAttributionRepairAllPlatformsBeforeReview() {
+        val platforms=listOf("facebook","tiktok","youtube","instagram")
+        val original=metadataPost().apply { for(key in platforms) put(key,line+"\nชื่อช่อง: นายเปีย บ้านคลองขุด") }
+        val api=Fake { n,_-> if(n==1) original else review() }
+        val result=CreativeSocial.post(engine(api),"metadata attribution",0,"","id")
+        for(key in platforms) assertEquals(line,result.getString(key))
+        assertEquals(original.getString("image_prompt"),result.getString("image_prompt"))
+        assertEquals(2,api.sent.size)
+    }
+    @Test fun postYoutubeRepairPreservesUnrelatedFieldsAndRequiresReview() {
+        val original=metadataPost().put("youtube","นายเปียเล่าเรื่องในหมู่บ้าน")
+        val api=Fake { n,prompt-> when(n) {
+            1 -> original
+            2 -> {
+                assertTrue(prompt.contains("แก้เฉพาะ youtube"))
+                metadataPost().put("caption","ข้อความอื่นที่ไม่ควรถูกเปลี่ยน").put("image_prompt","not the original")
+            }
+            else -> review()
+        } }
+        val result=CreativeSocial.post(engine(api),"metadata targeted",0,"","id")
+        assertEquals(line,result.getString("youtube"))
+        assertEquals(line,result.getString("caption"))
+        assertEquals(line,result.getString("image_prompt"))
+        assertEquals(3,api.sent.size)
+    }
+    @Test fun postExhaustionLocalRecoveryDoesNotResetJournalOrBudget() {
+        val original=metadataPost().put("youtube","นายเปียเล่าเรื่องในหมู่บ้าน").put("facebook","PIA visits the village")
+        val api=Fake { _,_-> original }
+        val failed=runCatching { CreativeSocial.post(engine(api),"metadata recovery",0,"","id") }.exceptionOrNull()
+        assertTrue(failed is CreativeRejected)
+        assertEquals(3,api.sent.size)
+        val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
+        val before=journal.readText()
+        assertEquals(listOf("facebook","youtube"),CreativePostRecovery.editable(dir)!!.fields)
+        assertTrue(runCatching { CreativePostRecovery.edit(dir,"caption","ข้อความใหม่") }.isFailure)
+        assertTrue(runCatching { CreativePostRecovery.edit(dir,"youtube","นายเปีย") }.isFailure)
+        CreativePostRecovery.edit(dir,"youtube",line)
+        val result=CreativePostRecovery.edit(dir,"facebook",line)
+        assertNull(result.issue)
+        assertTrue(result.fields.isEmpty())
+        assertEquals(line,CreativePostRecovery.editable(dir)!!.draft.getString("youtube"))
+        assertEquals(line,result.draft.getString("image_prompt"))
+        assertEquals(before,journal.readText())
+        assertTrue(runCatching { CreativeSocial.post(engine(api),"metadata recovery",0,"","id") }.exceptionOrNull() is CreativeRejected)
+        assertEquals(3,api.sent.size)
+        // An older exhausted journal has no new policy flag or targeted fields.
+        val legacy=JSONObject(before).apply {
+            remove("post_metadata_v1")
+            for(i in 0..2) getJSONObject("failure$i").remove("public_fields")
+        }
+        journal.writeText(legacy.toString())
+        assertTrue(CreativePostRecovery.editable(dir)!!.fields.contains("youtube"))
+        assertNull(CreativePostRecovery.edit(dir,"youtube",line).draft.optString("youtube").takeIf { it!=line })
+        assertEquals(legacy.toString(),journal.readText())
+    }
     @Test fun postAndSeo() {
         SocialPostContract.shareCategories.forEach { topic ->
             val api=Fake { n,_-> if(n==1) JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line }) else review() }

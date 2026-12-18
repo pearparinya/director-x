@@ -7546,11 +7546,48 @@ $context"""
             }
         }
     }
+    private fun creativePostLocalPreview(identity:String) {
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        val folder=runCatching {
+            require(identity.startsWith("post/"))
+            val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+            File(parent,id)
+        }.getOrNull() ?: return notice("ไม่พบจุดทำต่อเดิม • ไม่ส่ง API เพิ่ม")
+        val preview=runCatching { CreativePostRecovery.editable(folder) }.getOrNull()
+            ?: return notice("ไม่พบร่างโพสต์ที่ซ่อมชื่อผู้ใช้ได้ • เก็บร่างเดิมไว้ • ไม่ส่ง API เพิ่ม")
+        val status=if(preview.issue==null) "โครงสร้างและชื่อผู้ใช้ผ่านในเครื่อง • ยังไม่ผ่าน AI อิสระ จึงยังไม่เผยแพร่"
+            else "ยังไม่ผ่าน: "+preview.issue
+        val builder=AlertDialog.Builder(this).setTitle("กู้คืนข้อมูลพร้อมโพสต์")
+            .setMessage(status+"\nAPI เพิ่ม 0 • ร่างส่วนตัว • "+(if(preview.changed) "แก้เฉพาะจุดแล้ว" else "เก็บร่างเดิม")+"\n\n"+preview.draft.toString(2))
+            .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
+            .setNegativeButton("ปิด",null)
+        if(preview.fields.isNotEmpty()) builder.setNeutralButton("แก้เฉพาะจุด") { _,_->
+            choiceMenu("เลือกฟิลด์ที่ไม่ผ่าน",preview.fields,onCancel={ creativePostLocalPreview(identity) }) { index ->
+                val field=preview.fields[index]
+                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+                panel.addView(TextView(this).apply { text="แก้ร่างส่วนตัว • API เพิ่ม 0 • ต้องตรวจคุณภาพก่อนเผยแพร่" })
+                val input=EditText(this).apply { setSingleLine(false); minLines=4; setText(preview.draft.optString(field)) }
+                panel.addView(input)
+                val dialog=AlertDialog.Builder(this).setTitle("แก้ $field").setView(ScrollView(this).apply { addView(panel) })
+                    .setPositiveButton("บันทึกร่าง",null)
+                    .setNegativeButton("ย้อนกลับ") { _,_-> creativePostLocalPreview(identity) }.showDirector()
+                styleCreativeDialog(dialog)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    runCatching { CreativePostRecovery.edit(folder,field,input.text.toString()) }
+                        .onSuccess { dialog.dismiss(); creativePostLocalPreview(identity) }
+                        .onFailure { input.error=it.message ?: "ตรวจข้อความอีกครั้ง" }
+                }
+            }
+        }
+        builder.showDirector().also { styleCreativeDialog(it) }
+    }
     private fun creativeResumeLatest(latest:JSONObject) {
         if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
         val identity=latest.optString("identity")
         val kind=latest.optString("kind")
         if(kind=="short" && latest.optString("state")=="exhausted") return creativeLocalPreview(identity)
+        if(kind=="post" && latest.optString("state")=="exhausted") return creativePostLocalPreview(identity)
         val resolved=runCatching {
             val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
             require(File(parent,"pending.json").isFile) { "ไม่พบจุดทำต่อ" }
@@ -7729,6 +7766,7 @@ $context"""
                         if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                     if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
                     else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจและซ่อมร่างในเครื่อง") { _,_-> creativeLocalPreview(identity) }
+                    else if(identity.startsWith("post/")) builder.setPositiveButton("กู้คืนข้อมูลโพสต์") { _,_-> creativePostLocalPreview(identity) }
                     builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
                         .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }

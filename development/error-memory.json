@@ -145,5 +145,11 @@
     "evidence": "00115433 On-demand unit artifact 17225409548 SHA-256 3f029532735a1ab258af64379be9d73c63ba9ed2b55170522717eeeb9ee27fec; Hybrid744Test.scoreEvidence line 133 assertion and ShortRecoveryTest.retainedArchiveRecheckedWithoutChangingJobOrBudget line 96 Android AtomicFile.startWrite not mocked. 1454 tests, 2 failures.",
     "fix": "Append rubric gaps to blocker display; keep critical error gate. Share existing fsynced same-directory rename writer for new round archives and job journal; preserve legacy .bak AtomicFile handling and actual disk regression; extend scoreEvidence to verify both error and rubric details. No tests bypassed.",
     "status": "Prepared corrective source and regression; new exact-head CI pending."
+  },
+  {
+    "lesson": "API ONLY post public metadata failure must permit targeted all-platform private recovery after repair budget exhaustion.",
+    "evidence": "Real device 7.60 Build 1376 at 20:40: post • SCHEMA • ชื่อผู้ใช้ในข้อมูลสาธารณะ: youtube; only restart/close. Exact rejected YouTube value not supplied.",
+    "fix": "New post journals target only rejected metadata fields; deterministic standalone owner attribution cleanup; fsynced bound private field edits; recovery center entry. Original validator, review, journal and request budgets retained. Synthetic platform and legacy journal regression.",
+    "status": "Code/regression prepared; exact-head CI and real device Acceptance pending; no release."
   }
 ]
