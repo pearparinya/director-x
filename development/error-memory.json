@@ -103,5 +103,11 @@
     "evidence": "2d32ccd05dfd68d5172bb806cd76f68865cd3598; On-demand Android verification 50252384547 job 154990647620: 1437 tests, one failing SocialIntelligenceTest.savedCaptionAndCreationTimeSurviveMetadataUpdateAndReopen line 503; both signed candidate jobs also failed the same assertion.",
     "fix": "Require no automatic owner hashtag for new content, independently assert legacy saved owner hashtag and creation time remain unchanged. Add publication-only edit sidecar without changing draft/job/history or claiming new AI approval.",
     "status": "Exact-head regression and Android acceptance pending."
+  },
+  {
+    "lesson": "Removing a public owner hashtag between other words must not leave duplicate horizontal whitespace; paragraph breaks and text without owner tags must stay unchanged.",
+    "evidence": "f34df18dd2068a409d7753471ba8e32062d3b912 On-demand Android verification run 50254269680 job 154996861249: 1442 JVM tests, only SocialPostContractTest.publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost line 22 comparison failure.",
+    "fix": "Collapse repeated horizontal whitespace after an actual owner-tag removal; preserve line breaks and do not touch strings without removed tags. Add direct regression and retain original failing assertion.",
+    "status": "New HEAD CI pending."
   }
 ]

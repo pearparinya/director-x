@@ -6,6 +6,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PublicContentPolicyTest {
+    @Test fun removingOwnerTagKeepsCleanSpacingAndParagraphs() {
+        assertEquals("วันนี้ขอพัก #พักใจ",PublicContentPolicy.withoutOwnerTags("วันนี้ขอพัก #นายเปีย #พักใจ"))
+        assertEquals("หนึ่ง\n\nสอง #อาหาร",PublicContentPolicy.withoutOwnerTags("หนึ่ง\n\nสอง #PIA #อาหาร"))
+        assertEquals("ไม่แก้  ช่องว่างเดิม",PublicContentPolicy.withoutOwnerTags("ไม่แก้  ช่องว่างเดิม"))
+    }
     @Test fun observedOwnerTitleFailsButNaturalThaiWordsRemain() {
         assertTrue(PublicContentPolicy.issue("title","เปียกับไก่ชิงชาม"))
         assertTrue(PublicContentPolicy.issue("title","นายเปีย บ้านคลองขุด"))

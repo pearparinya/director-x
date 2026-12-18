@@ -16,7 +16,8 @@ internal object PublicContentPolicy {
     }
     fun withoutOwnerTags(value:String):String =
         if(tag.findAll(value).any { isOwnerTag(it.value) })
-            tag.replace(value) { if(isOwnerTag(it.value)) "" else it.value }.trim() else value
+            tag.replace(value) { if(isOwnerTag(it.value)) "" else it.value }
+                .replace(Regex("[ \\t]{2,}")," ").trim() else value
     fun issue(field:String,value:String):Boolean =
         owner.containsMatchIn(value) || (field=="title" && titlePrefix.containsMatchIn(value)) ||
             tag.findAll(value).any { isOwnerTag(it.value) }
