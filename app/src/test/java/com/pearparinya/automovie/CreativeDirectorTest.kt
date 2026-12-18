@@ -552,6 +552,90 @@ class CreativeDirectorTest {
             assertTrue(invalid,runCatching { CreativeSocial.normalizeShort(draft,8) }.isFailure)
         }
     }
+    private fun ownerFlowFixture():JSONObject=JSONObject("""{
+      "title":"เปียต่อสู้ไก่ชิงชาม","caption":"เปียมาขู่ไก่ให้ยอมให้ชามข้าว แต่ไก่กลับทำให้เรื่องพลิกเป็นฮา #ตลกหักมุม #ไทยหมู่บ้าน","cast":"PIA, SUPPORT",
+      "scenes":[
+        {"scene":1,"action":"PIA เดินเข้ามาใกล้ชามข้าว ทำหน้าดุขู่ไก่ให้หนี","start_state":"PIA: neutral; SUPPORT (ไก่): perched on bowl; ambient: village sounds","end_state":"PIA: surprised; SUPPORT (ไก่): still perched, eyes fixed","image_prompt":"FACE-ONLY MASTER PIA 9:16 portrait, neutral expression, no text","flow_prompt":"0-2s ambient village chatter, 2-4s dialogue PIA \"ไก่! อย่าเข้ามา!\", 4-5s effect chicken cluck, 5-6s ambient rustle of rice, 6-8s laughter crowd giggle","prop_state":"bowl of rice on low table, wooden chair nearby","duration_seconds":8,
+        "audio_timeline":[{"type":"ambient","speaker":"","text":"เสียงคนพูดคุยในหมู่บ้านเบาๆ","level":"medium","start":0,"end":2,"lipSync":false},{"type":"dialogue","speaker":"PIA","text":"ไก่! อย่าเข้ามา!","level":"high","start":2,"end":4,"lipSync":true},{"type":"effect","speaker":"","text":"เสียงไก่ร้องแหลม","level":"high","start":4,"end":5,"lipSync":false},{"type":"ambient","speaker":"","text":"เสียงขยี้ข้าวเบา","level":"low","start":5,"end":6,"lipSync":false},{"type":"laughter","speaker":"","text":"หัวเราะของผู้ชม","level":"low","start":6,"end":8,"lipSync":false}]},
+        {"scene":2,"action":"PIA พุ่งลงหยิบชาม แต่ไก่พุ่งกลับและครองชามเต็มที่","start_state":"PIA: surprised; SUPPORT (ไก่): still perched, eyes fixed","end_state":"PIA: sitting, eyes wide, resigned; SUPPORT (ไก่): eating rice happily","image_prompt":"FACE-ONLY MASTER PIA 9:16 portrait, shocked expression, no text","flow_prompt":"0-1s effect rustle of rice, 1-3s dialogue PIA \"หยุด!\", 3-5s effect chicken flapping, 5-7s ambient clatter of bowl, 7-8s laughter audience burst","prop_state":"bowl now mostly empty, rice scattered, wooden chair unchanged","duration_seconds":8,
+        "audio_timeline":[{"type":"effect","speaker":"","text":"เสียงขยี้ข้าว","level":"medium","start":0,"end":1,"lipSync":false},{"type":"dialogue","speaker":"PIA","text":"หยุด!","level":"high","start":1,"end":3,"lipSync":true},{"type":"effect","speaker":"","text":"เสียงไก่ตีตีน","level":"high","start":3,"end":5,"lipSync":false},{"type":"ambient","speaker":"","text":"เสียงกระแทกชาม","level":"low","start":5,"end":7,"lipSync":false},{"type":"laughter","speaker":"","text":"หัวเราะกึกกักของผู้ชม","level":"low","start":7,"end":8,"lipSync":false}]}
+      ]}""")
+    @Test fun ownerFlowFixtureNormalizesOnlyMatchedAudioLabels() {
+        val original=ownerFlowFixture()
+        val draft=JSONObject(original.toString())
+        assertTrue(runCatching { CreativeSocial.normalizeShort(JSONObject(original.toString()),16,false) }.isFailure)
+        CreativeSocial.normalizeShort(draft,16)
+        CreativeSocial.validateShort(draft,16)
+        for(i in 0..1) {
+            val row=draft.getJSONArray("scenes").getJSONObject(i)
+            val prior=original.getJSONArray("scenes").getJSONObject(i)
+            val expected=prior.getString("flow_prompt").replace(Regex("""(\d+-\d+s) """),"$1: ")
+            assertEquals("Video duration: exactly 8 seconds.\n"+expected,row.getString("flow_prompt"))
+            row.put("flow_prompt",prior.getString("flow_prompt"))
+        }
+        assertEquals(original.toString(),draft.toString())
+        val policy=runCatching { PublicContentPolicy.requireValid("short",draft) }.exceptionOrNull() as PublicContentPolicy.MetadataFailure
+        assertEquals(listOf("title","caption"),policy.fields)
+        PublicContentPolicy.requireValid("short",draft,false)
+        PublicContentPolicy.requireValid("short",JSONObject().put("title","ข้าวเปียกฝน").put("caption","ผมเปียสวย"))
+    }
+    @Test fun matchedFlowLabelsNeedNoWriterRepairOrRepeatedReview() {
+        val candidate=ownerFlowFixture().put("title","ศึกชิงชามข้าว").put("caption","ไก่ไม่ยอมถอย")
+        val api=Fake { n,_ -> if(n==1) candidate else review(quote="ไก่! อย่าเข้ามา!") }
+        repeat(2) {
+            val director=engine(api)
+            val accepted=director.create("short","owner flow fixture",schema) {
+                CreativeSocial.normalizeShort(it,16,director.normalizeFlowLabels)
+                CreativeSocial.validateShort(it,16)
+            }
+            assertTrue(accepted.getJSONArray("scenes").getJSONObject(1).getString("flow_prompt").contains("0-1s:"))
+        }
+        assertEquals(2,api.sent.size)
+    }
+    @Test fun unboundOrConflictingAudioBeatLabelsStayRejected() {
+        for(change in listOf("time","type","extra","total","missing","quote")) {
+            val draft=ownerFlowFixture()
+            val row=draft.getJSONArray("scenes").getJSONObject(0)
+            val flow=row.getString("flow_prompt")
+            when(change) {
+                "time" -> row.put("flow_prompt",flow.replace("2-4s","2-3s"))
+                "type" -> row.put("flow_prompt",flow.replace("4-5s effect","4-5s music"))
+                "extra" -> row.put("flow_prompt",flow+", 7-9s effect")
+                "total" -> row.put("flow_prompt","Video duration: 12 seconds. "+flow)
+                "missing" -> row.remove("audio_timeline")
+                else -> row.put("flow_prompt","\""+flow+"\"")
+            }
+            assertTrue(change,runCatching { CreativeSocial.normalizeShort(draft,16) }.isFailure)
+        }
+    }
+    @Test fun exhaustedFlowRecoveryKeepsLegacySidecarJournalAndBudget() {
+        val candidate=ownerFlowFixture()
+        val job=JSONObject().put("public_identity_v1",true).put("write2_calls",3)
+        repeat(3) { round ->
+            job.put("write$round",JSONObject().put("data",candidate))
+            job.put("failure$round",JSONObject().put("kind","SCHEMA").put("reason","flow_prompt"))
+        }
+        val journal=java.io.File(dir,"short-real-flow.json")
+        journal.writeText(job.toString())
+        val source=journal.readText()
+        // Legacy sidecar was bound before normalization and must remain usable after upgrade.
+        val oldEdit=JSONObject(candidate.toString()).put("title","ศึกชิงชามข้าว").put("caption","ไก่ไม่ยอมถอย")
+        val sidecar=java.io.File(dir,"local-timing.json")
+        sidecar.writeText(JSONObject().put("binding",CreativeMode.digest(candidate.toString())).put("draft",oldEdit).toString())
+        val priorSidecar=sidecar.readText()
+        val preview=CreativeShortRecovery.editable(dir,16)!!
+        assertNull(preview.issue)
+        assertEquals("ศึกชิงชามข้าว",preview.draft.getString("title"))
+        assertTrue(preview.draft.getJSONArray("scenes").getJSONObject(0).getString("flow_prompt").contains("0-2s:"))
+        assertEquals(source,journal.readText())
+        assertEquals(priorSidecar,sidecar.readText())
+        val second=preview.draft.getJSONArray("scenes").getJSONObject(1).toString()
+        val revised=CreativeShortRecovery.editFlow(dir,16,0,"exactly 8 seconds. PIA approaches the bowl.")
+        assertNull(revised.issue)
+        assertEquals(second,revised.draft.getJSONArray("scenes").getJSONObject(1).toString())
+        assertEquals(revised.draft.toString(),CreativeShortRecovery.editable(dir,16)!!.draft.toString())
+        assertEquals(source,journal.readText())
+    }
     @Test fun rejectExplicitImageIdentityConflictEvenWithMasterToken() {
         for(image in listOf("FACE-ONLY MASTER PIA; replace the face","FACE-ONLY MASTER PIA; use another MASTER","FACE-ONLY MASTER PIA; change skin tone")) {
             val draft=scene()

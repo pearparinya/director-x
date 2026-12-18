@@ -127,5 +127,11 @@
     "evidence": "1c7543b279293af5a561aff69423ef88127909e1 Studio run 50257401911/job 155007339688: XML artifact 17208759390 reported ShortPublicMetadataDeviceTest line 60 Save button assertion, and SocialShortVideoTest line 24 obsolete mandatory owner hashtag. Signed upgrade API 34/35 both passed including legacy caption seed/verify and 129-file fingerprint.",
     "fix": "Adjust editor resize/accessibility, test actual visible enabled save action by stable ID/description with keyboard dismissal, replace only obsolete owner-tag expectation with topical/short tags and owner-free policy. Retain all saved draft, MASTER, HTTP count and visible title assertions.",
     "status": "Exact-head CI and Android acceptance pending."
+  },
+  {
+    "lesson": "A typed Flow audio interval without a colon is not an ambiguous clip duration when every event label exactly matches its structured audio timeline. Do not relax the total-duration validator or regenerate an exhausted draft.",
+    "evidence": "Owner 7.60 Build 1376 phone at 17:05 ICT and two-scene JSON; 877386f4 CreativeSocial beatRange expects colon, both actual prompts had five unmatched intervals. PR discussion 7837160295 and 7837218662.",
+    "fix": "Kotlin normalizes only complete matching typed audio intervals; original duration validation still runs, old checkpoint semantics remain pinned, existing local sidecar binding remains reproducible, add private per-scene Flow edit and short owner-action metadata checks. Real two-scene regression and negative cases added.",
+    "status": "Implementation prepared; exact-head CI and owner phone recovery pending."
   }
 ]

@@ -7464,12 +7464,36 @@ $context"""
         AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
             .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
             .setNeutralButton("แก้เฉพาะจุด") { _,_->
-                choiceMenu("แก้ร่างในเครื่อง • API เพิ่ม 0",listOf("แก้เวลาเสียง","แก้ชื่อเรื่องและแคปชั่น"),onCancel={ creativeLocalPreview(identity) }) {
-                    if(it==0) creativeEditTiming(identity,folder,seconds,preview.draft)
-                    else creativeEditPublicMetadata(identity,folder,seconds,preview.draft)
+                choiceMenu("แก้ร่างในเครื่อง • API เพิ่ม 0",listOf("แก้เวลาเสียง","แก้ชื่อเรื่องและแคปชั่น","แก้คำสั่ง Flow เฉพาะฉาก"),onCancel={ creativeLocalPreview(identity) }) {
+                    when(it) {
+                        0 -> creativeEditTiming(identity,folder,seconds,preview.draft)
+                        1 -> creativeEditPublicMetadata(identity,folder,seconds,preview.draft)
+                        else -> creativeEditFlow(identity,folder,seconds,preview.draft)
+                    }
                 }
             }
             .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeEditFlow(identity:String,folder:File,seconds:Int,draft:JSONObject) {
+        val rows=draft.optJSONArray("scenes") ?: return notice("ไม่พบฉาก")
+        if(rows.length()==0) return notice("ไม่พบฉาก")
+        choiceMenu("เลือกฉากที่จะแก้คำสั่ง Flow",(0 until rows.length()).map { "ฉาก ${it+1} • 8 วินาที" },
+            onCancel={ creativeLocalPreview(identity) }) { scene ->
+            val row=rows.optJSONObject(scene) ?: return@choiceMenu
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+            panel.addView(TextView(this).apply { text="ร่างส่วนตัว • ระยะเวลา 8 วินาที • ไม่ส่ง API • ต้องตรวจคุณภาพก่อนเผยแพร่" })
+            val flow=EditText(this).apply { setSingleLine(false); minLines=6; setText(row.optString("flow_prompt")) }
+            panel.addView(flow)
+            val dialog=AlertDialog.Builder(this).setTitle("แก้คำสั่ง Flow ฉาก ${scene+1}")
+                .setView(ScrollView(this).apply { addView(panel) })
+                .setPositiveButton("บันทึกร่าง",null).setNegativeButton("ย้อนกลับ") { _,_->creativeLocalPreview(identity) }.showDirector()
+            styleCreativeDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching { CreativeShortRecovery.editFlow(folder,seconds,scene,flow.text.toString()) }
+                    .onSuccess { dialog.dismiss(); creativeLocalPreview(identity) }
+                    .onFailure { flow.error=it.message ?: "ตรวจคำสั่ง Flow อีกครั้ง" }
+            }
+        }
     }
     private fun creativeEditPublicMetadata(identity:String,folder:File,seconds:Int,draft:JSONObject) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
@@ -7704,7 +7728,7 @@ $context"""
                     val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
                         if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
                     if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
-                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจเวลาเสียงในเครื่อง") { _,_-> creativeLocalPreview(identity) }
+                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจและซ่อมร่างในเครื่อง") { _,_-> creativeLocalPreview(identity) }
                     builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
                         .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
                 }

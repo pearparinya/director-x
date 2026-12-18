@@ -37,14 +37,20 @@ internal object PublicContentPolicy {
             if(filtered!=value) draft.put(key,if(key=="hashtags" && filtered.isBlank()) "#ภาพโพสต์" else filtered)
         }
     }
-    fun requireValid(stage:String,draft:JSONObject) {
+    // Focused short-content subject forms; do not reject ordinary words like เปียก or ผมเปีย.
+    private val shortOwnerAction=Regex("""^\s*["“‘']?เปีย\s*(?:ต่อสู้|มาขู่|เดิน|วิ่ง|พยายาม|พุ่ง|ยืน|นั่ง|หยิบ|ขู่|แย่ง|ต่อรอง|ตกใจ|สู้)""")
+    fun requireValid(stage:String,draft:JSONObject,expandedShort:Boolean=true) {
         val keys=when(stage) {
             "short" -> listOf("title","caption")
             "post" -> listOf("title","quote","caption","hashtags","facebook","tiktok","youtube","instagram")
             "seo" -> listOf("text")
             else -> emptyList()
         }
-        val failures=keys.filter { issue(it,draft.optString(it)) }
+        val failures=keys.filter { field ->
+            val value=draft.optString(field)
+            issue(field,value) || (stage=="short" && expandedShort &&
+                (shortOwnerAction.containsMatchIn(value) || (field=="caption" && titlePrefix.containsMatchIn(value))))
+        }
         if(failures.isNotEmpty()) throw MetadataFailure(failures)
     }
     // Only replace offending public fields. New content still requires the original validator/reviewer.
