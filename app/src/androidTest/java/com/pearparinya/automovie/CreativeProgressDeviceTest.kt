@@ -35,6 +35,58 @@ class CreativeProgressDeviceTest {
         }
     }
 
+    @Test fun homeContinueOpensSavedHybridDraftWithoutNetwork() {
+        val ins=InstrumentationRegistry.getInstrumentation()
+        val ctx=ins.targetContext
+        val id=UUID.randomUUID().toString()
+        val store=ShortDraftStore(File(ctx.filesDir,"short_recovery_v1"))
+        val title="Recovery hub "+id.take(8)
+        val input=JSONObject().put("title",title).put("location","pier").put("outfit","shirt").put("caption","ร่าง")
+        for(i in 1..4) input.put("start$i","state $i").put("beat$i","walks")
+        val post=SocialShortVideo.assess(SocialShortVideo.fromHybrid(8,"ตลก",input),emptyList())
+        store.save(JSONObject().put("candidate",post).put("jobId",id).put("status","QUALITY_FAILED").put("timestamp",Long.MAX_VALUE))
+        val before=StoryHttpAttempts.total()
+        val activity=ins.startActivitySync(Intent(ctx,StudioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
+        try {
+            ins.runOnMainSync {
+                fun find(v:android.view.View):android.widget.Button? {
+                    if(v is android.widget.Button && v.text.toString()=="▶ ทำงานต่อ") return v
+                    if(v is android.view.ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
+                    return null
+                }
+                assertTrue("Home Continue button",requireNotNull(find(activity.window.decorView)).performClick())
+            }
+            ins.waitForIdleSync()
+            val automation=ins.uiAutomation
+            val info=automation.serviceInfo
+            info.flags=info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo=info
+            fun waitNode(label:String,click:Boolean=false):Boolean {
+                val deadline=android.os.SystemClock.uptimeMillis()+10000
+                while(android.os.SystemClock.uptimeMillis()<deadline) {
+                    val roots=listOfNotNull(automation.rootInActiveWindow)+automation.windows.mapNotNull { it.root }
+                    for(root in roots) for(node in root.findAccessibilityNodeInfosByText(label)) {
+                        if(!node.isVisibleToUser) continue
+                        if(!click) return true
+                        var target:android.view.accessibility.AccessibilityNodeInfo?=node
+                        while(target!=null && !target.isClickable) target=target.parent
+                        if(target?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true) return true
+                    }
+                    android.os.SystemClock.sleep(100)
+                }
+                return false
+            }
+            assertTrue("Recovery center opened",waitNode("ศูนย์ทำงานต่อ"))
+            assertTrue("Original Hybrid draft is selectable",waitNode(title,true))
+            assertTrue("Original review screen opened",waitNode("HYBRID • ร่างรอตรวจ"))
+            assertEquals("Opening recovery must not call API",before,StoryHttpAttempts.total())
+            assertEquals(id,store.pending().single { it.optString("jobId")==id }.getString("jobId"))
+        } finally {
+            ins.runOnMainSync { activity.finish() }
+            store.folder(id).deleteRecursively()
+        }
+    }
+
     private fun verifyProgress(legacy:Boolean) {
         val ins=InstrumentationRegistry.getInstrumentation()
         val context=ins.targetContext

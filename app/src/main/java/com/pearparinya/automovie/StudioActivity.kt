@@ -7040,16 +7040,12 @@ $context"""
         val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
         val creativeUpdate=object:Runnable {
             override fun run() {
-                val jobs=creativeJobIndex().rows()
-                val latest=jobs.firstOrNull()
+                val jobs=recoveryHubRows()
+                val latest=jobs.firstOrNull { it.pending } ?: jobs.firstOrNull()
                 creativePanel.visibility=if(latest==null) View.GONE else View.VISIBLE
                 if(latest!=null) {
-                    val state=CreativeJobIndex.label(latest,CreativeExecution.running(latest.optString("identity")))
-                    val pending=jobs.count { it.optString("state")!="complete" }
-                    val count=if(latest.has("posts") && !CreativeExecution.running(latest.optString("identity"))) " • HTTP POST "+latest.optLong("posts")+
-                        (if(latest.optBoolean("incomplete")) " (ไม่รวมประวัติก่อนเริ่มนับ)" else "") else ""
-                    creativeLine.text="งาน AI ล่าสุด • "+CreativeJobIndex.name(latest)+"\nAI API ONLY • $state$count"+
-                        "\nงานที่ยังค้าง $pending • แตะเพื่อเปิดรายการงาน"
+                    creativeLine.text="ศูนย์ทำงานต่อ • งานที่ยังค้าง "+jobs.count { it.pending }+
+                        "\n"+latest.label+"\nแตะเพื่อเปิดรายการงาน"
                     creativePanel.setOnClickListener { creativeJobMenu() }
                 }
                 creativePanel.postDelayed(this,1000L)
@@ -7268,7 +7264,11 @@ $context"""
         root.addView(DirectorHomeGrid.create(this,menuActions.map { action -> { if(!importing) action() } }),
             LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
-            { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
+            { 
+                val original={ if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu()
+                    else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() }
+                if(recoveryHubRows().any { it.pending }) creativeJobMenu(original) else original()
+            },
             { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
 
     }
@@ -7298,12 +7298,80 @@ $context"""
         runCatching { creativeJobIndex().record(identity,state,jobId,posts,incomplete) }
             .onFailure { android.util.Log.e("CreativeJobs","Unable to persist job status",it) }
     }
-    private fun creativeJobMenu() {
-        val jobs=creativeJobIndex().rows()
-        if(jobs.isEmpty()) return notice("ยังไม่มีงาน AI ที่บันทึกไว้")
-        choiceMenu("งาน AI ที่บันทึกไว้",jobs.map {
-            CreativeJobIndex.name(it)+" • "+CreativeJobIndex.label(it,CreativeExecution.running(it.optString("identity")))
-        }) { creativeOpenJob(jobs[it]) }
+    private class RecoveryHubRow(val label:String,val pending:Boolean,val open:()->Unit)
+    private fun recoveryHubRows():List<RecoveryHubRow> {
+        val rows=mutableListOf<RecoveryHubRow>()
+        val folder=project
+        val story=readGeminiStatus(folder)
+        if(File(folder,"gemini_job/spec.json").isFile && story?.optString("state")!="complete") {
+            val alive=GeminiStoryService.running && GeminiStoryService.projectId==folder.name
+            rows.add(RecoveryHubRow("เขียนบทโครงการปัจจุบัน • "+MiniStoryProgress.provider(story)+" • "+MiniStoryProgress.stage(story,alive),true) {
+                if(project.name==folder.name) geminiJobMenu() else notice("โครงการเปลี่ยนแล้ว กรุณาเปิดงานเดิม")
+            })
+        }
+        val postJob=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val postFile=File(filesDir,"social_recovery_1339/job.json")
+        val post=runCatching { postJob.read() }.getOrNull()
+        if(post!=null && post.optString("state")!="COMPLETED") {
+            val state=runCatching { SocialJobState.valueOf(post.optString("state")).label }.getOrDefault("ไม่ทราบสถานะ")
+            val label=if(HybridPostExecution.running()) "กำลังทำงาน" else
+                if(post.optJSONObject("final")!=null) "มีผลบันทึกไว้ • ตรวจและกู้คืน" else if(RecoveryHub.postBudgetExhausted(post)) "ครบงบ API • เก็บร่างเดิม" else "มีจุดกู้คืน • $state"
+            rows.add(RecoveryHubRow("ภาพโพสต์ HYBRID • "+post.optString("topic")+" • $label",true) { resumeHybridPost(post) })
+        } else if(post==null && postFile.isFile) {
+            rows.add(RecoveryHubRow("ภาพโพสต์ HYBRID • อ่านจุดกู้คืนไม่ได้",true) { notice("ข้อมูลกู้คืนอ่านไม่ได้ • เก็บไฟล์เดิมไว้ ไม่ส่ง API ใหม่") })
+        }
+        shortStore.pending().forEach { saved ->
+            val candidate=saved.optJSONObject("candidate")
+            val id=saved.optString("jobId")
+            if(candidate!=null && candidate.optJSONObject("quality")!=null && id.isNotBlank()) {
+                rows.add(RecoveryHubRow("คลิปสั้น HYBRID • "+candidate.optString("title")+" • "+ShortReviewText.status(saved.optString("status")),true) {
+                    val fresh=shortStore.pending().firstOrNull { it.optString("jobId")==id }
+                    if(fresh==null) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่") else shortReview(fresh)
+                })
+            }
+        }
+        creativeJobIndex().rows().forEach { saved ->
+            val identity=saved.optString("identity")
+            val active=CreativeExecution.running(identity)
+            val count=if(saved.has("posts") && !active) " • HTTP POST "+saved.optLong("posts")+
+                (if(saved.optBoolean("incomplete")) " (ไม่รวมประวัติก่อนเริ่มนับ)" else "") else ""
+            rows.add(RecoveryHubRow("AI API ONLY • "+CreativeJobIndex.name(saved)+" • "+CreativeJobIndex.label(saved,active)+count,saved.optString("state")!="complete") {
+                val fresh=creativeJobIndex().rows().firstOrNull { it.optString("identity")==identity }
+                if(fresh==null) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่") else creativeOpenJob(fresh)
+            })
+        }
+        return rows
+    }
+    private fun creativeJobMenu()=creativeJobMenu(null)
+    private fun creativeJobMenu(original:(()->Unit)?) {
+        val jobs=recoveryHubRows().sortedByDescending { it.pending }
+        if(jobs.isEmpty()) { if(original!=null) original() else notice("ยังไม่มีงานที่บันทึกไว้"); return }
+        val labels=jobs.map { it.label }+if(original!=null) listOf("ทำงานต่อในโครงการ / เปิดบทเดิม") else emptyList()
+        choiceMenu("ศูนย์ทำงานต่อ • งาน AI ที่บันทึกไว้",labels) { index ->
+            if(index<jobs.size) jobs[index].open() else original?.invoke()
+        }
+    }
+    private fun resumeHybridPost(saved:JSONObject) {
+        if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID กรุณารอหรือพักงานเดิม")
+        val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val fresh=runCatching { job.read() }.getOrNull()
+        val previous=SocialPostContract.read(socialHistory)
+        val history=SocialPostJob.historyKey(previous)
+        if(!RecoveryHub.samePost(saved,fresh)) return notice("งานเปลี่ยนแล้ว • ไม่ส่ง API ใหม่")
+        val row=fresh ?: return notice("ไม่พบจุดทำต่อเดิม")
+        val topic=row.optString("topic")
+        val size=row.optInt("size",-1)
+        if(topic.isBlank() || size !in 0..1) return notice("ข้อมูลหัวข้อหรือขนาดเดิมไม่สมบูรณ์ • ไม่ส่ง API ใหม่")
+        val final=runCatching { job.recoverFinal(topic,size,history,previous) }.getOrNull()
+        if(final==null && (row.optString("history")!=history || RecoveryHub.postBudgetExhausted(row)))
+            return notice("งานเดิมไม่ตรงข้อมูล หรือครบงบ API แล้ว • เก็บร่างเดิมไว้ ไม่ส่ง API ใหม่")
+        AlertDialog.Builder(this).setTitle("ทำงานต่อ • ภาพโพสต์ HYBRID")
+            .setMessage(topic+" • "+SocialPostContract.dimensions(size)+"\nใช้ Job ID และงบเดิม ไม่เริ่มงานใหม่")
+            .setPositiveButton("ทำต่อ") { _,_ ->
+                val now=runCatching { job.read() }.getOrNull()
+                if(!RecoveryHub.samePost(row,now)) notice("งานเปลี่ยนแล้ว • ไม่ส่ง API ใหม่")
+                else runSocialPostGeneration(topic,size,SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json")))
+            }.setNegativeButton("ย้อนกลับ") { _,_ -> creativeJobMenu() }.showNavigationDirector { creativeJobMenu() }
     }
     private fun creativeOpenJob(row:JSONObject) {
         val identity=row.optString("identity")
@@ -8367,6 +8435,7 @@ $context"""
     }
     private fun generateSocialPost(topic: String,size: Int) {
         if(apiCreative) return creativePost(topic,size)
+        if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID")
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
         val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
         val pending=runCatching { job.read()!=null }.getOrDefault(true)
@@ -8374,7 +8443,10 @@ $context"""
             AlertDialog.Builder(this).setTitle("พบผลผู้สร้างที่ยังตรวจไม่เสร็จ")
                 .setMessage("ทำต่อจะใช้ผลเดิมเฉพาะเมื่อหัวข้อ ขนาด ประวัติ และ API ตรงกัน หากไม่ตรงจะสร้างใหม่")
                 .setPositiveButton("ทำต่อ") { _,_ -> runSocialPostGeneration(topic,size,checkpoint) }
-                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                .setNeutralButton("สร้างใหม่") { _,_ ->
+                    if(HybridPostExecution.running()) notice("กำลังสร้างภาพโพสต์ HYBRID")
+                    else { checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
         } else runSocialPostGeneration(topic,size,checkpoint)
     }
@@ -8391,6 +8463,7 @@ $context"""
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
             return
         }
+        if(!HybridPostExecution.start()) return notice("กำลังสร้างภาพโพสต์ HYBRID")
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -8473,13 +8546,17 @@ $context"""
                 }
                 post
             }
+            HybridPostExecution.finish()
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); progress.dismiss()
                 result.onSuccess { showSocialPost(it) }.onFailure { error ->
                     val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
                     AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
-                        .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
+                        .setPositiveButton("ทำต่อ") { _,_ ->
+                            val saved=runCatching { SocialPostJob(File(filesDir,"social_recovery_1339/job.json")).read() }.getOrNull()
+                            if(saved!=null) resumeHybridPost(saved) else notice("ไม่พบจุดกู้คืนเดิม • กรุณาเลือกสร้างงานจากเมนูต้นทาง")
+                        }
                         .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
                 }
             }
