@@ -200,6 +200,27 @@ class CreativeDirectorTest {
         "audio_timeline":[{"start":2,"end":6,"speaker":"PIA","type":"dialogue","text":"$line","level":"normal","lipSync":true}]}]}""")
     private fun audio(value:JSONObject)=value.getJSONArray("scenes").getJSONObject(0)
         .getJSONArray("audio_timeline").getJSONObject(0)
+    @Test fun publicTitleRepairKeepsCastScenesAndCheckpointBudget() {
+        val original=scene().put("title","เปียกับไก่ชิงชาม")
+        val offered=scene().put("title","ยังไม่ทันได้กินเลย").put("cast","OTHER")
+        offered.getJSONArray("scenes").getJSONObject(0).put("action","เปลี่ยนฉากโดยไม่จำเป็น")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> original
+            2 -> {
+                assertTrue(prompt.contains("แก้เฉพาะ title"))
+                offered
+            }
+            else -> review()
+        } }
+        repeat(2) {
+            val accepted=engine(api).create("short","public title",schema) { CreativeSocial.validateShort(it,8) }
+            assertEquals("ยังไม่ทันได้กินเลย",accepted.getString("title"))
+            assertEquals(original.getString("cast"),accepted.getString("cast"))
+            assertEquals(original.getString("caption"),accepted.getString("caption"))
+            assertEquals(original.getJSONArray("scenes").toString(),accepted.getJSONArray("scenes").toString())
+        }
+        assertEquals(3,api.sent.size)
+    }
     @Test fun missingBlankAndWrongTypeAudioTextRepairsOnlyTheIdentifiedField() {
         for((index,invalid) in listOf(null,"  ",42).withIndex()) {
             val good=scene()

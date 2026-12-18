@@ -295,9 +295,9 @@ internal object SocialPostContract {
             "โทรศัพท์|ออนไลน์|รหัสผ่าน" to "#สาระไอที"
         ).filter { Regex(it.first).containsMatchIn(content) }.map { it.second }
         val tags=(hashtagPattern.findAll(raw+" "+post.optString("hashtags")).map { it.value }.toList()+suggested)
-            .filterNot { it.equals(channelTag,ignoreCase=true) }
+            .filterNot(PublicContentPolicy::isOwnerTag)
             .distinctBy { java.text.Normalizer.normalize(it,java.text.Normalizer.Form.NFC).lowercase() }
-            .take(4)+channelTag
+            .take(5).ifEmpty { listOf("#ภาพโพสต์") }
         return listOf(body,tags.joinToString(" ")).filter { it.isNotBlank() }.joinToString("\n\n")
     }
     private val repeatedGesture=Regex("ชี้.{0,20}(ขมับ|ศีรษะ|หัว|หน้าผาก)|แตะ.{0,12}(ขมับ|หน้าผาก)|คิดมุ[กข]|คิดดวง")
@@ -372,7 +372,7 @@ internal object SocialPostContract {
         val body=hashtagPattern.replace(caption,"").trim()
         require(validCaption(answer)) { "แคปชั่นต้องเป็นภาษาไทย 5–320 ตัวอักษร" }
         answer.put("caption",body)
-        answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
+        answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#ภาพโพสต์" })
         validateCreative(answer,previous)
     }
     fun v5ReviewAccepted(post:JSONObject):Boolean =

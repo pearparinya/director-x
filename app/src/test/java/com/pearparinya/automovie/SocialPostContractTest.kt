@@ -72,30 +72,30 @@ class SocialPostContractTest {
         SocialPostContract.save(dir,post("Legacy quote"))
         assertEquals("Legacy quote",SocialPostContract.read(dir).single().getString("quote"))
     }
-    @Test fun captionDeduplicatesThaiHashtags() {
+    @Test fun captionDeduplicatesThaiHashtagsAndOmitsOwner() {
         val value=post().apply { put("caption","วันนี้ไปตลาด #ตลาด #นายเปีย"); put("hashtags","#ตลาด #นายเปีย #ชีวิต") }
-        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #นายเปีย #ชีวิต #ชีวิตชุมชน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
+        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #ชีวิต #ชีวิตชุมชน",SocialPostContract.readyCaption(value))
     }
     @Test fun finalizeRepairsRepeatedGesture() {
         val value=post().apply { put("pose","ชี้ขมับ"); put("caption","วันนี้ไปตลาด #ตลาด"); put("hashtags","#ตลาด") }
         SocialPostContract.finalizeCreative(value,emptyList())
         assertFalse(value.getString("pose").contains("ชี้ขมับ"))
         assertEquals("วันนี้ไปตลาด",value.getString("caption"))
-        assertEquals("#ตลาด #ชีวิตชุมชน #นายเปียบ้านคลองขุด",value.getString("hashtags"))
+        assertEquals("#ตลาด #ชีวิตชุมชน",value.getString("hashtags"))
     }
-    @Test fun captionLimitReservesChannelTagAndPreservesBody() {
+    @Test fun captionLimitPreservesFiveRelevantTagsWithoutOwner() {
         val value=post("เงินเดือน").apply {
             put("caption","เงินเดือนมาแล้ว #หนึ่ง #สอง #หนึ่ง")
             put("hashtags","#สาม #สี่ #ห้า #หก #นายเปียบ้านคลองขุด")
         }
         val caption=SocialPostContract.readyCaption(value)
-        assertEquals("เงินเดือนมาแล้ว\n\n#หนึ่ง #สอง #สาม #สี่ #นายเปียบ้านคลองขุด",caption)
+        assertEquals("เงินเดือนมาแล้ว\n\n#หนึ่ง #สอง #สาม #สี่ #ห้า",caption)
         assertEquals(5,caption.count { it=='#' })
-        assertEquals(1,Regex("#นายเปียบ้านคลองขุด").findAll(caption).count())
+        assertEquals(0,Regex("#นายเปียบ้านคลองขุด").findAll(caption).count())
     }
-    @Test fun offlineCaptionAddsRelevantTagAndChannel() {
+    @Test fun offlineCaptionAddsRelevantTagWithoutChannel() {
         val value=post("เงินเดือน").apply { put("caption","วางแผนรายจ่าย"); put("hashtags","") }
-        assertEquals("วางแผนรายจ่าย\n\n#การเงิน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
+        assertEquals("วางแผนรายจ่าย\n\n#การเงิน",SocialPostContract.readyCaption(value))
     }
     @Test fun selectedModeAndRecordedEngineAreIndependent() {
         listOf(true,false).forEach { local ->
@@ -129,7 +129,8 @@ class SocialPostContractTest {
         val repaired=accepted.getJSONObject(0)
         assertEquals(first,repaired.getString("caption"))
         assertEquals("whole-sentence",repaired.getString("captionRepair"))
-        assertTrue(repaired.getString("hashtags").contains(SocialPostContract.channelTag))
+        assertFalse(repaired.getString("hashtags").contains(SocialPostContract.channelTag))
+        assertTrue(repaired.getString("hashtags").contains("#ครอบครัว"))
         assertEquals(snapshot,original.toString())
     }
     @Test fun finalizeRepairsLongCaptionAndRetainsCreativeFields() {

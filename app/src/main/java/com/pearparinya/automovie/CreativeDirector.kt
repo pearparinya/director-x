@@ -200,7 +200,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     else if(file.name.startsWith("short-"))
                     "\nทุก audio_timeline ใช้ตัวเลข start/end ภายใน 0–8 วินาที เรียงบทพูดตามเวลา ไม่ให้บทพูดทับกันหรือทับ effect/laughter ให้เวลาพูดเพียงพอ และต้องมี text เป็นข้อความไม่ว่าง: บทพูดและบรรยายใช้คำพูดภาษาไทย ส่วน ambient/music/effect/laughter ระบุเสียงที่ได้ยินจริงตามฉาก ห้ามใส่คำแทนหรือข้อความสมมติเพื่อผ่านการตรวจ แคปชั่นไทยกระชับ เปิดเรื่องน่าสนใจ ไม่เฉลยจบ แฮชแท็กตรงเรื่อง"
                     else "\nเนื้อหาโพสต์ภาษาไทยเป็นธรรมชาติ กระชับ ตรงเรื่อง ไม่ซ้ำ ไม่แต่งข้อเท็จจริง ไม่เฉลยตอนจบโดยไม่จำเป็น แฮชแท็กสัมพันธ์กับเนื้อหาและแพลตฟอร์ม"
-                api.request(route,prompt+guidance,schema)
+                api.request(route,prompt+guidance+(if(job.optBoolean("public_identity_v1")) "\n"+PublicContentPolicy.guidance else ""),schema)
             } catch(e:Exception) {
                 checkActive()
                 if(e is CancellationException) throw e
@@ -243,6 +243,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             "บริบทงานเดิมเปลี่ยน • เก็บจุดทำต่อไว้และไม่ส่ง API ซ้ำ"
         }
         val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
+            .put("public_identity_v1",stage in setOf("short","post","seo"))
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"
         }
@@ -261,6 +262,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         var audioRepairBase:JSONObject?=null
         var timingRepairScene:Int?=null
         var fieldRepair:Triple<Int,Int,String>?=null
+        var publicRepairFields:List<String> = emptyList()
         status("$stage • checkpoint_begin")
         status("$stage • checkpoint_requests • "+job.keys().asSequence().filter { it.endsWith("_calls") }.sumOf { job.optInt(it) })
         var lastFailure=JSONObject()
@@ -273,17 +275,25 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val draft=audioRepairBase?.let { base ->
                 val field=fieldRepair
                 when {
+                    publicRepairFields.isNotEmpty() -> PublicContentPolicy.repairShort(base,raw,publicRepairFields)
                     field!=null -> CreativeSocial.repairAudioField(base,raw,field.first,field.second,field.third)
                     timingRepairScene!=null -> CreativeSocial.repairAudioTimeline(base,raw,timingRepairScene!!)
                     else -> CreativeSocial.repairAudioText(base,raw)
                 }
             } ?: JSONObject(raw.toString())
             if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft,job.optBoolean("audio_schedule_v2"))
+            if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize(stage,draft)
+            var metadataFailure:PublicContentPolicy.MetadataFailure?=null
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
-            val issue=try { validate(draft); null } catch(e:Exception) {
+            val issue=try {
+                validate(draft)
+                if(job.optBoolean("public_identity_v1")) PublicContentPolicy.requireValid(stage,draft)
+                null
+            } catch(e:Exception) {
                 if(e is CancellationException) throw e
                 if(e !is IllegalArgumentException && e !is org.json.JSONException && e !is IllegalStateException) throw e
+                metadataFailure=e as? PublicContentPolicy.MetadataFailure
                 audioFailure=e as? CreativeSocial.AudioTextFailure
                 timelineFailure=e as? CreativeSocial.AudioTimelineFailure
                 (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(800)
@@ -321,16 +331,22 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             } else timelineFailure?.takeIf { stage=="short" && it.problem.field in setOf("type","speaker","lipSync","text","level") }?.let {
                 Triple(it.scene,it.problem.event,it.problem.field)
             }
+            val publicFields=if(prior!=null) prior.optJSONArray("public_fields")?.let { fields ->
+                (0 until fields.length()).map { fields.optString(it) }.filter { it in setOf("title","caption") }
+            }.orEmpty() else if(stage=="short") metadataFailure?.fields.orEmpty() else emptyList()
+            if(publicFields.isNotEmpty()) lastFailure.put("public_fields",JSONArray(publicFields))
             if(targeted) lastFailure.put("audio_text_repair",true)
             if(field!=null) lastFailure.put("audio_field_scene",field.first).put("audio_field_event",field.second).put("audio_field_name",field.third)
             if(timeline!=null) lastFailure.put("audio_timing_scene",timeline)
             status("$stage • checkpoint_repair")
             job.put("failure$round",lastFailure)
             checkpoint(file,job)
-            audioRepairBase=if(targeted || timeline!=null || field!=null) JSONObject(draft.toString()) else null
+            audioRepairBase=if(targeted || timeline!=null || field!=null || publicFields.isNotEmpty()) JSONObject(draft.toString()) else null
+            publicRepairFields=publicFields
             fieldRepair=field
             timingRepairScene=timeline
-            fix=if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
+            fix=if(publicFields.isNotEmpty()) "\nแก้เฉพาะ "+publicFields.joinToString(", ")+" ให้เป็นภาษาไทยธรรมชาติ ไม่ใส่ชื่อผู้ใช้ ส่ง JSON ครบตาม schema เดิม ห้ามแก้ฉาก เสียง ตัวละคร หรือภาพ\n$reason\nร่างเดิม\n$draft"
+                else if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +
                 "ห้ามแก้ตัวละคร บทพูดอื่น ภาพ คำสั่ง แคปชั่น หรือเนื้อหาที่ถูกต้อง\n$reason\nร่างเดิม\n$draft"
                 else if(field!=null) "\nซ่อมเฉพาะข้อมูลเสียงฉาก ${field.first+1} รายการ ${field.second+1} ช่อง ${field.third} ตามข้อผิดพลาด ส่ง JSON ครบตาม schema เดิม " +

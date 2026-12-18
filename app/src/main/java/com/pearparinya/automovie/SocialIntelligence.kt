@@ -275,6 +275,12 @@ internal class SocialIntelligence(private val context:Context,
                 }
                 val answer=ShortRecovery.response(raw,base,previous,routes().map { key(it) }+secret,advice.isNotBlank(),explicitEnds=true)
                 val candidate=SocialShortVideo.fromHybrid(seconds,topic,answer)
+                // Do not reject legacy metadata unless the writer changed it; the saved draft remains recoverable.
+                val metadata=JSONObject()
+                for(field in listOf("title","caption")) if(base==null || answer.optString(field)!=base.optJSONObject("writerInput")?.optString(field))
+                    metadata.put(field,answer.optString(field))
+                PublicContentPolicy.normalize("short",metadata)
+                PublicContentPolicy.requireValid("short",metadata)
                 require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
                 prefs.edit().putLong(ShortModelRouting.fingerprint(route,secret)+"_responded",System.currentTimeMillis()).apply()
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
@@ -420,7 +426,8 @@ internal class SocialIntelligence(private val context:Context,
             active.set(client)
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
-                return client.generate(prompt,schema)
+                return client.generate(prompt.replace("รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา",
+                    "และสัมพันธ์กับเนื้อหา ไม่เพิ่มชื่อเจ้าของ MASTER")+"\n"+PublicContentPolicy.guidance,schema)
             } catch(e:StoryHttpFailure) {
                 onHttpFailure(route,secret,e)
                 throw e
