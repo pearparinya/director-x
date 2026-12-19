@@ -59,6 +59,21 @@ class SocialPostContractTest {
         assertTrue(SocialPostContract.brandInstruction().contains("วางหนึ่งครั้ง"))
         assertFalse(SocialPostContract.readyCaption(post().put("caption","วันนี้ขอพักใจบ้าง").put("hashtags","#นายเปียบ้านคลองขุด")).contains("นายเปีย"))
     }
+    @Test fun newImagePickerKeepsOnlyPortraitSizesAndPreservesLegacyHistory() {
+        assertEquals(listOf(0,2),SocialPostContract.newImageSizes)
+        assertEquals(listOf(1080 to 1350,1080 to 1920),
+            SocialPostContract.newImageSizes.map { SocialPostContract.renderPixels(it) })
+        val history=folder.newFolder()
+        val square=post("คำคมเก่าหนึ่ง").put("size",1)
+        val dual=post("คำคมเก่าสอง").put("size",3)
+        SocialPostContract.save(history,square)
+        SocialPostContract.save(history,dual)
+        val restored=SocialPostContract.read(history).associateBy { it.getInt("size") }
+        assertEquals(setOf(1,3),restored.keys)
+        assertEquals(1080 to 1080,SocialPostContract.renderPixels(restored.getValue(1).getInt("size")))
+        assertEquals(listOf(0,2),SocialPostContract.imageSizes(restored.getValue(3).getInt("size")))
+        assertEquals(3,restored.getValue(3).getInt("size"))
+    }
     @Test fun sizes() {
         assertEquals("4:5 • 1080 × 1350",SocialPostContract.dimensions(0))
         assertEquals("1:1 • 1080 × 1080",SocialPostContract.dimensions(1))
