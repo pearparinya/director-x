@@ -34,4 +34,18 @@ class SocialResearchSourceSelectionTest {
             assertEquals(topic,poetry,SocialContentResearch.referenceUrl(topic))
         }
     }
+    @Test fun ambiguousFormsDoNotGuessAReference() {
+        for(topic in listOf("กลอนหรือโคลงสี่สุภาพ","โคลงสี่สุภาพและกาพย์ยานี 11",
+            "กาพย์ยานี 111","บทความเกี่ยวกับกลอน","โคลงสี่สุภาพกับกาพย์ฉบัง")) {
+            assertEquals(topic,"",SocialContentResearch.referenceUrl(topic))
+        }
+    }
+    @Test fun negatedFormsDoNotOverridePositiveIntent() {
+        val prose="https://dltv.ac.th/teachplan/episode/81533"
+        val narrative="https://dltv.ac.th/teachplan/episode/83161"
+        assertEquals(prose,SocialContentResearch.referenceUrl("เขียนบทความ ไม่เอากลอน"))
+        assertEquals(narrative,SocialContentResearch.referenceUrl("เล่าเรื่อง ไม่ต้องแต่งโคลงสี่สุภาพ"))
+        assertEquals("https://dltv.ac.th/teachplan/episode/108040",
+            SocialContentResearch.referenceUrl("กาพย์ยานี １１ ไม่ใช้กลอน"))
+    }
 }
