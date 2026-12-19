@@ -15,17 +15,31 @@ internal object SocialContentResearch {
     private val poetry=Source("https://dltv.ac.th/teachplan/episode/94592","กลอนแปด","สัมผัส",
         "ถ้าเลือกกลอนสุภาพ ให้ตรวจจำนวนคำในวรรคและสัมผัสบังคับ")
     private fun source(topic:String)=if(topic.contains("กลอน") || topic.contains("ธรรมะ") || topic.contains("วันวาน")) poetry else prose
+    private const val CACHE_TTL_MS = 60 * 60 * 1000L
+    private data class Cached(val json:String,val storedAt:Long)
+    private val cache = mutableMapOf<String,Cached>()
     fun unavailable(reason:String)=JSONObject().put("status","unavailable").put("reason",reason).put("modelRequests",0)
-    fun retrieve(topic:String,fetch:(String)->String = ::getHtml):JSONObject {
+    fun retrieve(topic:String,fetch:(String)->String = ::getHtml):JSONObject = retrieveCached(topic,fetch,System::currentTimeMillis)
+    internal fun retrieveCached(topic:String,fetch:(String)->String,now:()->Long):JSONObject {
         val src=source(topic)
+        synchronized(cache) {
+            val entry=cache[src.url]
+            if(entry!=null) {
+                val age=now()-entry.storedAt
+                if(age in 0 until CACHE_TTL_MS) return JSONObject(entry.json)
+                cache.remove(src.url)
+            }
+        }
         return try {
             val doc=Jsoup.parse(fetch(src.url))
             val lesson=doc.body().text().substringAfter("สาระสำคัญ/ความคิดรวมยอด","")
                 .substringBefore("ตัวชี้วัด/จุดประสงค์การเรียนรู้").trim()
             require(lesson.length in 20..4000 && lesson.contains(src.marker) && lesson.contains(src.check))
-            JSONObject().put("status","retrieved").put("url",src.url)
-                .put("retrievedAt",System.currentTimeMillis()).put("sha256",CreativeMode.digest(lesson))
+            val evidence=JSONObject().put("status","retrieved").put("url",src.url)
+                .put("retrievedAt",now()).put("sha256",CreativeMode.digest(lesson))
                 .put("guidance",src.guidance).put("scope","writing_reference").put("modelRequests",0)
+            synchronized(cache) { cache[src.url]=Cached(evidence.toString(),evidence.getLong("retrievedAt")) }
+            evidence
         } catch(e:Exception) { unavailable("reference_unavailable") }
     }
     fun guidance(evidence:JSONObject):String {
