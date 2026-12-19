@@ -8974,7 +8974,7 @@ $context"""
             dialog.dismiss()
             SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==post.optString("id") }?.let { showSocialPost(it) }
         }
-        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,post.optInt("parentSize",size)) }
+        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); val requested=post.optInt("parentSize",size); if(requested in SocialPostContract.newImageSizes) generateSocialPost(topic,requested) else socialPostSize(topic) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nจำนวนครั้งที่เรียก AI สร้างเนื้อหา: "+post.optInt("creativeCalls") else ""
