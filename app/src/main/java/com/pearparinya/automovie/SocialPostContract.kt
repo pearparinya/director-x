@@ -116,6 +116,43 @@ internal object SocialPostContract {
             .filter { it.optString("source")=="manual" && it.optLong("reach",0)>0 }
         return if(measured.isEmpty()) null else measured.sumOf { it.optLong("shares").toDouble() }/measured.sumOf { it.optLong("reach").toDouble() }
     }
+    // New records pin a visual approach; legacy records continue to use their original MASTER.
+    val visualKinds=listOf("MASTER","nature","daily-life","object","sign","symbolic","minimal","comedy")
+    fun visualKind(post:JSONObject):String = post.optString("visualKind").takeIf { it in visualKinds } ?: "MASTER"
+    fun chooseVisualKind(post:JSONObject,previous:List<JSONObject>):String {
+        val group=groupForLegacy(post.optString("topic"))
+        val choices=when(group?.let { postGroups.indexOf(it) } ?: -1) {
+            0 -> listOf("nature","symbolic","minimal","daily-life","MASTER")
+            1 -> listOf("symbolic","daily-life","MASTER","nature")
+            2 -> listOf("object","sign","daily-life","MASTER")
+            3 -> listOf("comedy","sign","object","MASTER")
+            4 -> listOf("nature","symbolic","minimal","MASTER")
+            5 -> listOf("daily-life","object","MASTER")
+            6 -> listOf("nature","minimal","symbolic")
+            7 -> listOf("daily-life","nature","object")
+            else -> listOf("MASTER")
+        }
+        return choices.minByOrNull { kind -> previous.take(30).count { visualKind(it)==kind } } ?: "MASTER"
+    }
+    fun visualDescription(kind:String):String=when(kind) {
+        "nature" -> "ธรรมชาติและแสงจริง"
+        "daily-life" -> "วิถีชีวิตและสถานที่ที่สัมพันธ์กับสาร ไม่ต้องมีบุคคล"
+        "object" -> "สิ่งของที่สื่อความหมาย"
+        "sign" -> "ข้อความบนป้ายหรือวัตถุที่อ่านชัด"
+        "symbolic" -> "ภาพเชิงสัญลักษณ์จากเนื้อหา"
+        "minimal" -> "กราฟิกมินิมอลและพื้นที่ตัวอักษร"
+        "comedy" -> "สถานการณ์หรือสิ่งของชวนขบขัน ไม่ล้อเลียนบุคคลจริง"
+        else -> "ภาพบุคคล MASTER"
+    }
+    fun visualDraftPrompt(post:JSONObject):String {
+        val kind=visualKind(post)
+        require(kind!="MASTER")
+        return "สร้างภาพต้นฉบับ 1 ภาพ "+dimensions(post.optInt("size"))+
+            " แนว "+visualDescription(kind)+" สร้างองค์ประกอบจากความหมายของข้อความเท่านั้น ไม่ใช้ MASTER หรือสร้างใบหน้าเจ้าของช่อง"+
+            "\nข้อความภาษาไทยบนภาพ (ตรงทุกตัวอักษร): "+post.getString("quote")+
+            "\nบริบทความหมาย: "+post.optString("caption")+
+            "\nจัดข้อความอ่านง่ายและสำรองพื้นที่ว่างด้านล่าง 9% สำหรับเครดิตที่แอปจะประทับเอง ห้ามใส่เครดิต ลายน้ำ หรือโลโก้ในภาพต้นฉบับ ไม่สร้างวิดีโอ"
+    }
     const val brandCredit="นายเปีย บ้านคลองขุด"
     fun brandInstruction():String = "เครดิตบนภาพเท่านั้น: $brandCredit สะกดตรง วางหนึ่งครั้งในพื้นที่ว่าง อ่านง่าย ไม่บดบังข้อความหลักหรือใบหน้า ห้ามลายน้ำเพจอื่น ไม่ใส่ชื่อในข้อความโพสต์หรือแฮชแท็ก"
     private val seedGroups=listOf(2,2,5,2,4,6,8,0,1,0,4,7,3,6,8)
@@ -321,7 +358,7 @@ internal object SocialPostContract {
     }
     // Stable local fingerprint binds the visible caption and image instructions to one post.
     fun contentFingerprint(post:JSONObject):String {
-        val payload=org.json.JSONArray(listOf("id","topic","size")+fields).let { keys ->
+        val payload=org.json.JSONArray(listOf("id","topic","size")+fields+(if(post.has("visualKind")) listOf("visualKind") else emptyList())).let { keys ->
             org.json.JSONArray().apply {
                 for(i in 0 until keys.length()) put(post.optString(keys.getString(i)))
             }

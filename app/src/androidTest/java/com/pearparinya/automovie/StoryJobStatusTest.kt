@@ -237,7 +237,9 @@ class StoryJobStatusTest {
                             if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
                         }
                         android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collect(it) }
-                        assertEquals("social menu rows $width/$scale",21,rows.size)
+                        assertEquals("social menu rows $width/$scale",6,rows.size)
+                        assertEquals(SocialPostContract.postMenuLabels,rows.map { it.contentDescription.toString().substringAfter(": ") })
+                        assertTrue(rows.none { it.contentDescription.toString().contains("กำหนดหัวข้อเอง") })
                         fun measure(v:android.view.View) {
                             if(v is android.widget.TextView) {
                                 val layout=requireNotNull(v.layout)
@@ -390,7 +392,7 @@ class StoryJobStatusTest {
                         val desc=view.contentDescription?.toString().orEmpty()
                         val text=(view as? android.widget.TextView)?.text?.toString().orEmpty()
                         if(view.isShown && view.isEnabled && view.isClickable &&
-                            (desc==label || desc.endsWith(": "+label) || text==label)) return view
+                            (desc==label || desc.endsWith(": "+label) || desc.substringAfter(": ").substringBefore("\n")==label || text==label)) return view
                         if(view is android.view.ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
                         return null
                     }
@@ -427,11 +429,11 @@ class StoryJobStatusTest {
             return contains(root)
         }
         for((route,title) in listOf(
-            listOf("กำหนดหัวข้อเอง") to "กำหนดหัวข้อเอง",
-            listOf("ตั้งค่าสมอง AI","เลือกผู้คิดเนื้อหา") to "เลือก AI",
-            listOf("ตั้งค่าสมอง AI","เลือกผู้ตรวจสอบ") to "เลือก AI",
-            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
-            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
+            listOf("เลือกหมวดหมู่") to "เลือกหมวดหมู่ภาพโพสต์",
+            listOf("ตั้งค่า AI และเครดิต","เลือกผู้คิดเนื้อหา") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","เลือกผู้ตรวจสอบ") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
+            listOf("ตั้งค่า AI และเครดิต","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
         )) {
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -447,10 +449,24 @@ class StoryJobStatusTest {
                     }
                 }
                 assertTrue("Wrong destination: "+route.joinToString(" / "),found)
+                if(route.size==1 && route.first()=="เลือกหมวดหมู่") {
+                    ins.runOnMainSync {
+                        val rows=mutableListOf<String>()
+                        fun collect(v:android.view.View) {
+                            if(v.isClickable && v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true)
+                                rows.add(v.contentDescription.toString().substringAfter(": "))
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .filter { it.isShown && it.hasWindowFocus() }.forEach { collect(it) }
+                        assertEquals(SocialPostContract.groupLabels(),rows)
+                        assertEquals(8,rows.size)
+                    }
+                }
                 // Back is asynchronous. Do not close the scenario while its parent
                 // dialog is being restored or let Back land in the next route.
                 assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "20. ตั้งค่าสมอง AI"
+                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "ตั้งค่า AI และเครดิต • "+SocialPostContract.brandCredit
                 val deadline=android.os.SystemClock.uptimeMillis()+8000
                 while(!visibleTitle(parentTitle) && android.os.SystemClock.uptimeMillis()<deadline) {
                     ins.waitForIdleSync()
@@ -468,6 +484,54 @@ class StoryJobStatusTest {
                 assertTrue("Back did not restore "+parentTitle+" after "+route.joinToString(" / ")+"; visible="+actualWindow,visibleTitle(parentTitle))
             }
         }
+    }
+
+    @Test fun actualPostCreditPixelsAndSourceArePreservedAcrossImports() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"brand-test-"+java.util.UUID.randomUUID())
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0).put("quote","ชีวิตเรียบง่าย")
+        val source=android.graphics.Bitmap.createBitmap(1080,1350,android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.BLUE)
+        val raw=java.io.ByteArrayOutputStream().use {
+            assertTrue(source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+        }
+        source.recycle()
+        try {
+            val out=PostBrandImage.render(root,post,raw.inputStream())
+            val original=java.io.File(out.parentFile,"original")
+            assertArrayEquals(raw,original.readBytes())
+            assertEquals(out,PostBrandImage.verified(root,post))
+            assertEquals(out,PostBrandImage.render(root,post,raw.inputStream()))
+            val bitmap=android.graphics.BitmapFactory.decodeFile(out.path)
+            try {
+                assertEquals(1080,bitmap.width); assertEquals(1350,bitmap.height)
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(50,50))
+                assertEquals(android.graphics.Color.rgb(16,22,31),bitmap.getPixel(10,1340))
+                var glyphPixels=0
+                for(y in 1230..1340) for(x in 270..810)
+                    if(bitmap.getPixel(x,y)==android.graphics.Color.WHITE) glyphPixels++
+                assertTrue("credit glyph pixels not rendered",glyphPixels>50)
+            } finally { bitmap.recycle() }
+            assertTrue(runCatching { out.inputStream().use { PostBrandImage.render(root,post,it) } }.isFailure)
+            assertEquals(out,PostBrandImage.verified(root,post))
+            out.appendBytes(byteArrayOf(42))
+            assertTrue(runCatching { PostBrandImage.verified(root,post) }.isFailure)
+            assertArrayEquals(raw,original.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun smartVisualDraftUsesNoMasterWhenNatureSelected() {
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0)
+            .put("topic",SocialPostContract.shareCategories[12]).put("quote","ใจสงบ")
+            .put("caption","พักใจในธรรมชาติ")
+        val kind=SocialPostContract.chooseVisualKind(post,emptyList())
+        assertEquals("nature",kind)
+        post.put("visualKind",kind)
+        val prompt=SocialPostContract.visualDraftPrompt(post)
+        assertTrue(prompt.contains("ไม่ใช้ MASTER"))
+        assertTrue(prompt.contains("ใจสงบ"))
+        assertTrue(prompt.contains("ห้ามใส่เครดิต"))
+        assertEquals("MASTER",SocialPostContract.visualKind(JSONObject()))
     }
 
     @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {

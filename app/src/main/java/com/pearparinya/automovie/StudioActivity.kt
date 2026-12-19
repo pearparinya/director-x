@@ -8893,8 +8893,9 @@ $context"""
         val dimensions=SocialPostContract.dimensions(size)
         val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
-        val prompt=(if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
-            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\n"+SocialPostContract.brandInstruction()
+        val kind=SocialPostContract.visualKind(post)
+        val prompt=if(kind!="MASTER") SocialPostContract.visualDraftPrompt(post) else (if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
+            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\nคำสั่งสุดท้ายสำหรับภาพต้นฉบับ: เว้นพื้นที่ด้านล่าง 9% ห้ามใส่เครดิตหรือลายน้ำ เพราะ DIRECTOR X จะประทับเครดิตลงไฟล์จริงภายหลัง"
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(16),dp(16),dp(16),dp(12))
@@ -8923,14 +8924,29 @@ $context"""
         }
         label("ภาพโพสต์และแคปชั่น",true)
         label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
-        if(post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
+        label("แนวภาพ: "+SocialPostContract.visualDescription(kind))
+        if(kind=="MASTER" && post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
-        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=post.optString("referenceSha256").isNotBlank()) {
+        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=kind!="MASTER" || post.optString("referenceSha256").isNotBlank()) {
             runCatching { SocialPostContract.save(socialHistory,post) }.onSuccess {
                 dialog.dismiss()
                 chooseSocialImageApp(post,prompt)
             }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
+        }
+        action("นำเข้าภาพต้นฉบับและประทับเครดิต",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
+            AlertDialog.Builder(this).setTitle("ประทับเครดิตบนไฟล์ภาพ")
+                .setMessage("เลือกภาพที่ตรงกับโพสต์นี้และยังไม่มีเครดิตหรือลายน้ำด้านล่าง แอปจะรักษาไฟล์ต้นฉบับและเพิ่มเครดิต "+SocialPostContract.brandCredit+" หนึ่งครั้ง คุณต้องตรวจภาพก่อนส่งออก")
+                .setPositiveButton("เลือกภาพที่ยังไม่มีเครดิต") { _,_ ->
+                    val pending=post.getString("id")+":"+fingerprint
+                    if(prefs.edit().putString("post_brand_import",pending).commit()) postBrandPicker.launch(arrayOf("image/*"))
+                    else notice("บันทึกงานนำเข้าไม่สำเร็จ")
+                }.setNegativeButton("ย้อนกลับ",null).show()
+        }
+        val branded=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),post) }.getOrNull()
+        if(branded!=null) {
+            label("ไฟล์ภาพพร้อมเครดิต • ตรวจสอบภาพก่อนส่งออก")
+            action("เปิดภาพพร้อมเครดิตและบันทึก",Color.rgb(11,118,105),Color.rgb(6,65,77)) { inspectBrandImage(post,branded) }
         }
         action("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
             if(copyCommand(caption,false)) Toast.makeText(this,"คัดลอกแคปชั่นแล้ว",Toast.LENGTH_SHORT).show()
@@ -9079,7 +9095,8 @@ $context"""
     }
     // Bind the selected MASTER before the generated post becomes visible or durable.
     private fun persistNewSocialPost(post: JSONObject) {
-        prepareSocialMaster(post)
+        if(!post.has("visualKind")) post.put("visualKind",SocialPostContract.chooseVisualKind(post,SocialPostContract.read(socialHistory).filter { it.optString("id")!=post.optString("id") }))
+        if(SocialPostContract.visualKind(post)=="MASTER") prepareSocialMaster(post)
         SocialPostContract.save(socialHistory,post)
     }
     private fun prepareSocialMaster(post: JSONObject): Triple<File,String,String> {
@@ -9124,24 +9141,28 @@ $context"""
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val fingerprint=SocialPostContract.contentFingerprint(post)
         val selected=runCatching {
+            if(SocialPostContract.visualKind(post)!="MASTER") return@runCatching null
             require(post.optString("referenceSha256").isNotBlank()) { "โพสต์เก่านี้ไม่มีหลักฐาน MASTER ต้นฉบับ กรุณาสร้างโพสต์ใหม่ ไม่ส่งภาพแทน" }
             prepareSocialMaster(post)
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
         run {
             runCatching {
                 require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
-                val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+selected.third)
-                ReferenceSnapshot.copyVerified(selected.first,out,selected.second)
-                val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
+                val uris=arrayListOf<Uri>()
+                if(selected!=null) {
+                    val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+selected.third)
+                    ReferenceSnapshot.copyVerified(selected.first,out,selected.second)
+                    uris.add(FileProvider.getUriForFile(this,"$packageName.fileprovider",out))
+                }
                 val provider="ChatGPT"
-                val intent=buildChatShareIntent(prompt,arrayListOf(uri))
+                val intent=buildChatShareIntent(prompt,uris)
                 val targets=listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
                 val handoffId=post.getString("id")
                 check(prefs.edit().putString("social_handoff_post",handoffId).commit()) { "บันทึกการกลับมาเปิดโพสต์ไม่สำเร็จ" }
                 var opened=false
                 for(target in targets) {
                     try {
-                        grantUriPermission(target,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        uris.forEach { grantUriPermission(target,it,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         startActivity(Intent(intent).setPackage(target))
                         opened=true
                         break
@@ -9154,6 +9175,56 @@ $context"""
                 prefs.edit().remove("social_handoff_post").apply()
                 showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) }
             }
+        }
+    }
+    private fun brandPending(key:String):JSONObject? {
+        val pending=prefs.getString(key,null) ?: return null
+        val parts=pending.split(":",limit=2)
+        if(parts.size!=2) return null
+        return SocialPostContract.read(socialHistory).firstOrNull {
+            it.optString("id")==parts[0] && SocialPostContract.contentFingerprint(it)==parts[1]
+        }
+    }
+    private val postBrandPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val post=brandPending("post_brand_import")
+        prefs.edit().remove("post_brand_import").commit()
+        if(uri!=null && post!=null) {
+            Thread {
+                val result=runCatching {
+                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it) }
+                        ?: error("อ่านภาพไม่ได้")
+                }
+                runOnUiThread {
+                    if(!isFinishing && !isDestroyed) result.onSuccess { inspectBrandImage(post,it) }.onFailure { notice(it.message ?: "ประทับเครดิตไม่สำเร็จ") }
+                }
+            }.start()
+        } else if(uri!=null) notice("โพสต์เปลี่ยนแล้ว กรุณาเปิดโพสต์เดิมและเลือกภาพอีกครั้ง")
+    }
+    private fun inspectBrandImage(post:JSONObject,file:File) {
+        val verified=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),post) }.getOrNull()
+        if(verified!=file) return notice("ไฟล์เครดิตไม่ตรงกับโพสต์")
+        val preview=ImageView(this).apply {
+            adjustViewBounds=true
+            setImageBitmap(android.graphics.BitmapFactory.decodeFile(file.path,android.graphics.BitmapFactory.Options().apply { inSampleSize=2 }))
+            contentDescription="ภาพพร้อมเครดิต "+SocialPostContract.brandCredit
+        }
+        AlertDialog.Builder(this).setTitle("ตรวจข้อความและเครดิตก่อนบันทึก")
+            .setView(ScrollView(this).apply { addView(preview) })
+            .setPositiveButton("บันทึกไฟล์ PNG") { _,_ ->
+                if(prefs.edit().putString("post_brand_export",post.getString("id")+":"+SocialPostContract.contentFingerprint(post)).commit())
+                    postBrandExport.launch("DIRECTOR-X-"+post.getString("id").take(8)+".png")
+                else notice("บันทึกงานส่งออกไม่สำเร็จ")
+            }.setNegativeButton("ย้อนกลับ") { _,_ -> showSocialPost(post) }.show()
+    }
+    private val postBrandExport=registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val post=brandPending("post_brand_export")
+        prefs.edit().remove("post_brand_export").commit()
+        if(uri!=null && post!=null) {
+            val result=runCatching {
+                val file=PostBrandImage.verified(File(filesDir,"social_brand_images"),post) ?: error("ไม่พบภาพพร้อมเครดิต")
+                contentResolver.openOutputStream(uri,"wt")?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("เขียนไฟล์ไม่ได้")
+            }
+            notice(if(result.isSuccess) "บันทึกภาพพร้อมเครดิตแล้ว" else result.exceptionOrNull()?.message ?: "บันทึกไม่สำเร็จ")
         }
     }
     private fun restoreSocialPostAfterHandoff() {
