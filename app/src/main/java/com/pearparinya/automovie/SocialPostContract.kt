@@ -15,6 +15,8 @@ internal object SocialPostContract {
         in 0..9 -> categories[index]
         else -> error("Invalid category")
     }
+    // New creation choices only; historical size codes remain readable and renderable.
+    val newImageSizes: List<Int> = listOf(0,2)
     fun dimensions(size: Int): String = when(size) {
         0 -> "4:5 • 1080 × 1350"
         1 -> "1:1 • 1080 × 1080"
