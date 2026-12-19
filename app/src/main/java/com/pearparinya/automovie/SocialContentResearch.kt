@@ -19,10 +19,12 @@ internal object SocialContentResearch {
     private data class Cached(val json:String,val storedAt:Long)
     private val cache = mutableMapOf<String,Cached>()
     fun unavailable(reason:String)=JSONObject().put("status","unavailable").put("reason",reason).put("modelRequests",0)
-    fun retrieve(topic:String,fetch:(String)->String = ::getHtml):JSONObject = retrieveCached(topic,fetch,System::currentTimeMillis)
-    internal fun retrieveCached(topic:String,fetch:(String)->String,now:()->Long):JSONObject {
+    fun retrieve(topic:String):JSONObject = retrieveCached(topic,::getHtml,System::currentTimeMillis)
+    // Injected fetchers must not read or contaminate the production cache.
+    fun retrieve(topic:String,fetch:(String)->String):JSONObject = retrieveCached(topic,fetch,System::currentTimeMillis,false)
+    internal fun retrieveCached(topic:String,fetch:(String)->String,now:()->Long,useCache:Boolean=true):JSONObject {
         val src=source(topic)
-        synchronized(cache) {
+        if(useCache) synchronized(cache) {
             val entry=cache[src.url]
             if(entry!=null) {
                 val age=now()-entry.storedAt
@@ -38,7 +40,7 @@ internal object SocialContentResearch {
             val evidence=JSONObject().put("status","retrieved").put("url",src.url)
                 .put("retrievedAt",now()).put("sha256",CreativeMode.digest(lesson))
                 .put("guidance",src.guidance).put("scope","writing_reference").put("modelRequests",0)
-            synchronized(cache) { cache[src.url]=Cached(evidence.toString(),evidence.getLong("retrievedAt")) }
+            if(useCache) synchronized(cache) { cache[src.url]=Cached(evidence.toString(),evidence.getLong("retrievedAt")) }
             evidence
         } catch(e:Exception) { unavailable("reference_unavailable") }
     }
