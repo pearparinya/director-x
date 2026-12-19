@@ -8,9 +8,16 @@ class SocialResearchSourceSelectionTest {
         val prose="https://dltv.ac.th/teachplan/episode/81533"
         for(topic in listOf("ชีวิตและข้อคิด","ความรักและความรู้สึก","งานและการเงิน",
             "ตลกและเสียดสี","กำลังใจและความสำเร็จ","ครอบครัวและสังคม",
-            "ธรรมะและปรัชญา","วิถีชีวิตและวันวาน","คำคมธรรมะ","คิดถึงวันวานและวิถีชีวิต")) {
+            "ธรรมะและปรัชญา","คำคมธรรมะ")) {
             assertEquals(topic,prose,SocialContentResearch.referenceUrl(topic))
         }
+    }
+    @Test fun narrativeTopicsSelectVerifiedWritingReference() {
+        val narrative="https://dltv.ac.th/teachplan/episode/83161"
+        for(topic in listOf("วิถีชีวิตและวันวาน","คิดถึงวันวานและวิถีชีวิต","เรื่องสั้นกินใจ","เล่าเรื่อง","ชีวิตและชุมชน")) {
+            assertEquals(topic,narrative,SocialContentResearch.referenceUrl(topic))
+        }
+        assertEquals("https://dltv.ac.th/teachplan/episode/94592",SocialContentResearch.referenceUrl("กลอนวันวาน"))
     }
     @Test fun explicitVerseSelectsPoetryReference() {
         val poetry="https://dltv.ac.th/teachplan/episode/94592"
