@@ -35,7 +35,7 @@ internal object SocialContentResearch {
         val isKap=kapIntent.containsMatchIn(positive)
         val remaining=kapIntent.replace(khlongIntent.replace(positive," ")," ")
         val isPoetry=verseIntent.containsMatchIn(remaining)
-        val unsupported=unsupportedIntent.containsMatchIn(remaining)
+        val unsupported=unsupportedIntent.containsMatchIn(remaining.replace("คำประพันธ์"," "))
         val explicitProse=proseIntent.containsMatchIn(positive)
         if(unsupported || listOf(isKhlong,isKap,isPoetry,explicitProse).count { it }>1) return null
         return when {
