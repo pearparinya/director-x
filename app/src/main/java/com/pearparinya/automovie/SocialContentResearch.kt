@@ -29,13 +29,15 @@ internal object SocialContentResearch {
     private val proseIntent=Regex("ร้อยแก้ว|บทความ|แสดงความคิดเห็น")
     private val negativeForm=Regex("(?:ไม่ต้อง|ไม่เอา|ไม่ใช่|ไม่แต่ง|ไม่เขียน|ห้าม|ไม่ใช้)\\s*(?:เป็น|แบบ|แต่ง|เขียน|ใช้)?\\s*(?:โคลงสี่สุภาพ|กาพย์ยานี\\s*(?:11|๑๑)|กลอนสุภาพ|กลอนแปด|กลอน|บทกวี|คำประพันธ์|กาพย์|โคลง|ฉันท์|ร่าย)")
     private fun source(topic:String):Source? {
-        val normalized=java.text.Normalizer.normalize(topic,java.text.Normalizer.Form.NFKC)
+        val normalized=java.text.Normalizer.normalize(topic,java.text.Normalizer.Form.NFC)
+            .replace("\u0E4D\u0E32","\u0E33")
+            .map { if(it in '０'..'９') ('0'.code + it.code - '０'.code).toChar() else it }.joinToString("")
         val positive=negativeForm.replace(normalized," ")
         val isKhlong=khlongIntent.containsMatchIn(positive)
         val isKap=kapIntent.containsMatchIn(positive)
         val remaining=kapIntent.replace(khlongIntent.replace(positive," ")," ")
         val isPoetry=verseIntent.containsMatchIn(remaining)
-        val unsupported=unsupportedIntent.containsMatchIn(remaining.replace("คำประพันธ์"," "))
+        val unsupported=unsupportedIntent.containsMatchIn(remaining)
         val explicitProse=proseIntent.containsMatchIn(positive)
         if(unsupported || listOf(isKhlong,isKap,isPoetry,explicitProse).count { it }>1) return null
         return when {
