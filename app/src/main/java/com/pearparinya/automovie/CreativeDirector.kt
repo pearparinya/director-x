@@ -116,6 +116,7 @@ blocking=true เฉพาะข้อผิดพลาดร้ายแรง
 internal class CreativeDirector(private val directory:File,private val api:CreativeTransport,
     private val stopped:()->Boolean,private val status:(String)->Unit,
     private val wait:(Long)->Unit={ Thread.sleep(it) }) {
+    var postResearchEnabled:Boolean=false
     var strictStages:Boolean=false
     var normalizeFlowLabels:Boolean=false
         private set
@@ -146,6 +147,16 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
     }
     // Preserve the exact prompt binding of an older in-progress post. New jobs
     // persist the richer writing context before the first reservation.
+    fun postResearchContext(topic:String):String {
+        if(!postResearchEnabled) return ""
+        val evidence=JSONObject(stableInput("post-research") { SocialContentResearch.retrieve(topic).toString() })
+        checkActive()
+        return SocialContentResearch.guidance(evidence)
+    }
+    fun postResearchEvidence():JSONObject? {
+        val file=File(directory,"input-post-research.json")
+        return if(file.isFile) JSONObject(JSONObject(file.readText()).getString("value")) else null
+    }
     fun postWritingContext(legacy:String,enhanced:()->String):String {
         val saved=File(directory,"input-post-writing.json")
         if(!saved.isFile && directory.listFiles()?.any { it.isFile && it.name.startsWith("post-") && it.name.endsWith(".json") }==true) return legacy

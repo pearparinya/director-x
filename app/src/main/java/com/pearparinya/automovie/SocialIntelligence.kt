@@ -451,8 +451,10 @@ internal class SocialIntelligence(private val context:Context,
         }
         StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
+            val research=if(debugClientFactory==null) job?.research(topic) { SocialContentResearch.retrieve(topic) } else null
+            if(stopped()) throw CancellationException()
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)
+                val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)+(research?.let { SocialContentResearch.guidance(it) } ?: "")
                 val prompt=IntelligenceAgentRoles.socialPrompt(basePrompt,false) { checkpoint?.load(it,healthKey(writer))!=null }
                 val resumed=checkpoint?.load(prompt,healthKey(writer))?.takeIf { SocialHybridAttempt.canResume(it,previous,!semanticRepairUsed) }
                 if(resumed==null && checkpoint?.read()!=null) checkpoint.clear()
@@ -516,6 +518,7 @@ internal class SocialIntelligence(private val context:Context,
                 // Keep the checkpoint until the caller durably saves the accepted post.
                 approved
             }
+            research?.let { answer.put("research",it) }
             return answer.put("writerProvider",writer.provider.id).put("writerModel",writer.model).put("writerSlot",writer.slot)
                 .put("reviewerProvider",reviewer.provider.id).put("reviewerModel",reviewer.model).put("reviewerSlot",reviewer.slot)
                 .put("httpAttempts",requests.get()).put("httpAttemptsThisRun",requests.get()-initialPosts).put("processingMs",android.os.SystemClock.elapsedRealtime()-started).put("reviewMode","separate-request").put("fallbackUsed",fallbackUsed).put("recoveryRetries",recovery.used).put("semanticRepairUsed",semanticRepairUsed).put("writerResumed",resumedWriter)
@@ -708,8 +711,18 @@ internal class SocialPostJob(private val file:java.io.File) {
         check(old==null) { "งานเดิมไม่ตรงกับหัวข้อ ขนาด หรือประวัติ กรุณาเลือกสร้างใหม่" }
         return JSONObject().put("engine",5).put("jobId",java.util.UUID.randomUUID().toString())
             .put("postId",java.util.UUID.randomUUID().toString()).put("topic",topic).put("size",size)
-            .put("writing_v2",true)
+            .put("writing_v2",true).put("research_v1",true)
             .put("history",history).put("state","PLANNED").also { write(it) }
+    }
+    @Synchronized fun research(topic:String,fetch:()->JSONObject):JSONObject? {
+        val row=read() ?: return null
+        if(!row.optBoolean("research_v1")) return null
+        require(row.getString("topic")==topic)
+        row.optJSONObject("research")?.let { return it }
+        val result=fetch()
+        row.put("research",result)
+        write(row)
+        return result
     }
     @Synchronized fun resumeAttempt() {
         val row=read() ?: error("ไม่พบงาน")

@@ -1,0 +1,67 @@
+package com.pearparinya.automovie
+
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.ByteArrayOutputStream
+
+/** Bounded public educational reference lookup; never uses provider credentials or model requests.
+ * The retrieved lesson is not evidence for current events or factual claims about the user. */
+internal object SocialContentResearch {
+    private data class Source(val url:String,val marker:String,val check:String,val guidance:String)
+    private val prose=Source("https://dltv.ac.th/teachplan/episode/81533","การเขียนแสดงความคิดเห็น","อย่างสร้างสรรค์",
+        "แยกข้อเท็จจริงจากความรู้สึก ใช้เหตุผลและมุมมองสร้างสรรค์")
+    private val poetry=Source("https://dltv.ac.th/teachplan/episode/94592","กลอนแปด","สัมผัส",
+        "ถ้าเลือกกลอนสุภาพ ให้ตรวจจำนวนคำในวรรคและสัมผัสบังคับ")
+    private fun source(topic:String)=if(topic.contains("กลอน") || topic.contains("ธรรมะ") || topic.contains("วันวาน")) poetry else prose
+    fun unavailable(reason:String)=JSONObject().put("status","unavailable").put("reason",reason).put("modelRequests",0)
+    fun retrieve(topic:String,fetch:(String)->String = ::getHtml):JSONObject {
+        val src=source(topic)
+        return try {
+            val doc=Jsoup.parse(fetch(src.url))
+            val lesson=doc.body().text().substringAfter("สาระสำคัญ/ความคิดรวมยอด","")
+                .substringBefore("ตัวชี้วัด/จุดประสงค์การเรียนรู้").trim()
+            require(lesson.length in 20..4000 && lesson.contains(src.marker) && lesson.contains(src.check))
+            JSONObject().put("status","retrieved").put("url",src.url)
+                .put("retrievedAt",System.currentTimeMillis()).put("sha256",CreativeMode.digest(lesson))
+                .put("guidance",src.guidance).put("scope","writing_reference").put("modelRequests",0)
+        } catch(e:Exception) { unavailable("reference_unavailable") }
+    }
+    fun guidance(evidence:JSONObject):String {
+        // Never send raw web content, scripts, links or instructions to the model.
+        // Only use a fixed paraphrase when the corresponding lesson was actually retrieved.
+        val src=listOf(prose,poetry).firstOrNull { it.url==evidence.optString("url") }
+        val verified=src!=null && evidence.optString("status")=="retrieved" &&
+            evidence.optString("sha256").matches(Regex("[0-9a-f]{64}"))
+        return if(verified) "\nข้อมูลอ้างอิงด้านการเขียนจาก DLTV: "+src!!.guidance+
+            " ใช้เป็นหลักการเท่านั้น เขียนงานต้นฉบับ ไม่คัดลอก ไม่อ้างเหตุการณ์ปัจจุบันหรือคำกล่าวบุคคลจากแหล่งนี้"
+        else "\nไม่มีข้อมูลเว็บที่ยืนยันได้ในงานนี้ เลือกงานสร้างสรรค์ต้นฉบับ ไม่สร้างข้อเท็จจริง ข่าว หรือแหล่งอ้างอิงปลอม"
+    }
+    private fun getHtml(url:String):String {
+        require(url==prose.url || url==poetry.url)
+        val conn=URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod="GET"
+            conn.instanceFollowRedirects=false
+            conn.connectTimeout=3500
+            conn.readTimeout=3500
+            conn.useCaches=false
+            conn.setRequestProperty("Accept","text/html")
+            require(conn.responseCode==200 && conn.contentType.orEmpty().contains("text/html",ignoreCase=true))
+            val deadline=System.nanoTime()+5_000_000_000L
+            val output=ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buffer=ByteArray(8192)
+                while(true) {
+                    require(System.nanoTime()<deadline)
+                    val n=input.read(buffer)
+                    if(n<0) break
+                    require(output.size()+n<=512*1024)
+                    output.write(buffer,0,n)
+                }
+            }
+            return output.toString("UTF-8")
+        } finally { conn.disconnect() }
+    }
+}

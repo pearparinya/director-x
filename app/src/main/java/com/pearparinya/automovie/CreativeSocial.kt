@@ -277,12 +277,13 @@ internal object CreativeSocial {
         val context=director.postWritingContext(legacy) {
             legacy.replace("เขียนโพสต์ไทย นายเปีย บ้านคลองขุด","เขียนโพสต์ภาษาไทยสำหรับผู้อ่านทั่วไป")
                 .replace("ใช้ MASTER นายเปีย","วางแผนภาพตามความหมาย ไม่ใส่ชื่อเจ้าของช่องในข้อความสาธารณะ")+
-                SocialPostContract.writingGuidance()
+                SocialPostContract.writingGuidance()+director.postResearchContext(topic)
         }
         val data=director.create("post",context,obj(keys.associateWith { type() })) {
             validatePost(it)
             if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
         }
+        director.postResearchEvidence()?.let { data.put("research",it) }
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)
             .put("savedCaption",data.getString("caption")+"\n"+data.getString("hashtags")).put("independentReview",director.lastReview)
     }

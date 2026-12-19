@@ -309,7 +309,7 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
+        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 4)
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -348,6 +348,7 @@ class StoryJobStatusTest {
                         ins.runOnMainSync {
                             val rows=collectRows()
                             assertEquals("$menu $width/$scale",count,rows.size)
+                            if(menu=="socialPostSize") assertEquals(listOf("4:5 • 1080 × 1350","9:16 • 1080 × 1920","4:5 + 9:16 • สร้างแยกสองภาพ","1:1 • 1080 × 1080"),rows.map { it.contentDescription.toString().substringAfter(": ") })
                             assertTrue("Dialog rows not measured: $menu $width/$scale",ready)
                             fun measure(v:android.view.View) {
                                 if(v is android.widget.TextView) {
@@ -538,6 +539,87 @@ class StoryJobStatusTest {
             out.appendBytes(byteArrayOf(42))
             assertTrue(runCatching { PostBrandImage.verified(root,post) }.isFailure)
             assertArrayEquals(raw,original.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun contentResearchPersistsOnlyRealReferenceEvidenceWithoutModelBudget() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"research-"+java.util.UUID.randomUUID())
+        val journal=java.io.File(root,"job.json")
+        val topic="ชีวิตและข้อคิด"
+        try {
+            val job=SocialPostJob(journal)
+            val initial=job.begin(topic,3,"history")
+            var fetches=0
+            val result=requireNotNull(job.research(topic) {
+                SocialContentResearch.retrieve(topic) { url ->
+                    fetches++
+                    assertEquals("https://dltv.ac.th/teachplan/episode/81533",url)
+                    "<html><body><h3>สาระสำคัญ/ความคิดรวมยอด</h3><p>การเขียนแสดงความคิดเห็นอย่างมีเหตุผล ใช้ภาษาอย่างสร้างสรรค์</p><h3>ตัวชี้วัด/จุดประสงค์การเรียนรู้</h3></body></html>"
+                }
+            })
+            assertEquals("retrieved",result.getString("status"))
+            assertEquals(0,result.getInt("modelRequests"))
+            assertTrue(SocialContentResearch.guidance(result).contains("DLTV"))
+            val reopened=SocialPostJob(journal)
+            assertEquals(result.toString(),reopened.research(topic) { error("must not repeat lookup") }.toString())
+            assertEquals(1,fetches)
+            val row=requireNotNull(reopened.read())
+            assertEquals(initial.getString("jobId"),row.getString("jobId"))
+            assertEquals(initial.optInt("clientCallsLifetime"),row.optInt("clientCallsLifetime"))
+            assertEquals(initial.optLong("httpPostsLifetime"),row.optLong("httpPostsLifetime"))
+            val unavailable=SocialContentResearch.retrieve(topic) { error("offline") }
+            assertEquals("unavailable",unavailable.getString("status"))
+            assertFalse(unavailable.has("url"))
+            assertEquals("unavailable",SocialContentResearch.retrieve(topic) { "<html>unrelated page</html>" }.getString("status"))
+            assertTrue(SocialContentResearch.guidance(unavailable).contains("ไม่มีข้อมูลเว็บ"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun dualAspectCreditFilesStayIndependentAndKeepParentIdentity() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"dual-brand-"+java.util.UUID.randomUUID())
+        val parent=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("jobId",java.util.UUID.randomUUID().toString())
+            .put("size",3).put("quote","ชีวิตเรียบง่าย").put("caption","พักให้ใจได้หายใจ")
+        val originalParent=parent.toString()
+        val first=SocialPostContract.imageVariant(parent,0)
+        val second=SocialPostContract.imageVariant(parent,2)
+        fun png(height:Int,color:Int):ByteArray {
+            val b=android.graphics.Bitmap.createBitmap(1080,height,android.graphics.Bitmap.Config.ARGB_8888)
+            return try {
+                b.eraseColor(color)
+                java.io.ByteArrayOutputStream().use {
+                    assertTrue(b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+                }
+            } finally { b.recycle() }
+        }
+        val rawFirst=png(1350,android.graphics.Color.BLUE)
+        val rawSecond=png(1920,android.graphics.Color.GREEN)
+        try {
+            val a=PostBrandImage.render(root,first,rawFirst.inputStream())
+            val savedFirst=a.readBytes()
+            assertTrue(runCatching { PostBrandImage.render(root,second,rawFirst.inputStream()) }.isFailure)
+            val b=PostBrandImage.render(root,second,rawSecond.inputStream())
+            assertNotEquals(a,b)
+            assertArrayEquals(savedFirst,a.readBytes())
+            assertEquals(a,PostBrandImage.verified(root,first))
+            assertEquals(b,PostBrandImage.verified(root,second))
+            assertArrayEquals(rawFirst,java.io.File(a.parentFile,"original").readBytes())
+            assertArrayEquals(rawSecond,java.io.File(b.parentFile,"original").readBytes())
+            for((file,height) in listOf(a to 1350,b to 1920)) {
+                val image=android.graphics.BitmapFactory.decodeFile(file.path)
+                try {
+                    assertEquals(1080,image.width); assertEquals(height,image.height)
+                    var glyphs=0
+                    for(y in (height*0.91).toInt() until height) for(x in 270..810)
+                        if(image.getPixel(x,y)==android.graphics.Color.WHITE) glyphs++
+                    assertTrue("missing credit at height "+height,glyphs>50)
+                } finally { image.recycle() }
+            }
+            assertEquals(parent.getString("id"),first.getString("id"))
+            assertEquals(parent.getString("jobId"),second.getString("jobId"))
+            assertEquals(first.getString("caption"),second.getString("caption"))
+            assertEquals(originalParent,parent.toString())
         } finally { root.deleteRecursively() }
     }
 

@@ -7723,7 +7723,7 @@ $context"""
                         } else label
                         refreshClock()
                     } }
-                }).apply { strictStages=true }
+                }).apply { strictStages=true; postResearchEnabled=identity.startsWith("post/") }
                 StoryHttpAttempts.bind(actualPosts) {
                     GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
                 }
@@ -8934,6 +8934,9 @@ $context"""
         label("ภาพโพสต์และแคปชั่น",true)
         label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
         label("แนวภาพ: "+SocialPostContract.visualDescription(kind))
+        post.optJSONObject("research")?.let { evidence ->
+            label(if(evidence.optString("status")=="retrieved") "ข้อมูลประกอบการเขียน: DLTV\n"+evidence.optString("url") else "ข้อมูลประกอบการเขียน: ไม่สามารถดึงข้อมูลเว็บได้")
+        }
         if(kind=="MASTER" && post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
