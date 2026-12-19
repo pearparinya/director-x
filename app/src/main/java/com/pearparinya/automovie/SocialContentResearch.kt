@@ -20,15 +20,32 @@ internal object SocialContentResearch {
         "สำหรับกาพย์ยานี 11 ตรวจวรรคหน้า 5 คำ วรรคหลัง 6 คำ และสัมผัสตามฉันทลักษณ์")
     private val narrative=Source("https://dltv.ac.th/teachplan/episode/83161","การเขียนเล่าเรื่อง","ลำดับเหตุการณ์",
         "จัดเรื่องให้มีจุดเริ่ม ลำดับเหตุการณ์ และบทสรุป แยกเรื่องสมมติออกจากประสบการณ์จริง")
-    // A subject category is not a writing form. Only explicit verse intent selects poetry.
-    private val verseIntent=Regex("กลอน|บทกวี|โคลงสี่สุภาพ|กาพย์|คำประพันธ์")
-    private fun source(topic:String)=when {
-        topic.contains("โคลงสี่สุภาพ") -> khlong
-        Regex("กาพย์ยานี\\s*(11|๑๑)").containsMatchIn(topic) -> kap
-        Regex("กาพย์|โคลง|ฉันท์|ร่าย").containsMatchIn(topic) -> null
-        verseIntent.containsMatchIn(topic) -> poetry
-        Regex("เรื่องเล่า|เล่าเรื่อง|เรื่องสั้น|วิถีชีวิต|วันวาน|ชีวิตและชุมชน").containsMatchIn(topic) -> narrative
-        else -> prose
+    // Conservative local intent routing: specific forms, negation and ambiguity precede topic keywords.
+    private val verseIntent=Regex("กลอน|บทกวี|คำประพันธ์")
+    private val narrativeIntent=Regex("เรื่องเล่า|เล่าเรื่อง|เรื่องสั้น|วิถีชีวิต|วันวาน|ชีวิตและชุมชน")
+    private val khlongIntent=Regex("โคลงสี่สุภาพ")
+    private val kapIntent=Regex("กาพย์ยานี\\s*(11|๑๑)(?![0-9๐-๙])")
+    private val unsupportedIntent=Regex("กาพย์|โคลง|ฉันท์|ร่าย")
+    private val proseIntent=Regex("ร้อยแก้ว|บทความ|แสดงความคิดเห็น")
+    private val negativeForm=Regex("(?:ไม่ต้อง|ไม่เอา|ไม่ใช่|ไม่แต่ง|ไม่เขียน|ห้าม|ไม่ใช้)\\s*(?:เป็น|แบบ|แต่ง|เขียน|ใช้)?\\s*(?:โคลงสี่สุภาพ|กาพย์ยานี\\s*(?:11|๑๑)|กลอนสุภาพ|กลอนแปด|กลอน|บทกวี|คำประพันธ์|กาพย์|โคลง|ฉันท์|ร่าย)")
+    private fun source(topic:String):Source? {
+        val normalized=java.text.Normalizer.normalize(topic,java.text.Normalizer.Form.NFKC)
+        val positive=negativeForm.replace(normalized," ")
+        val isKhlong=khlongIntent.containsMatchIn(positive)
+        val isKap=kapIntent.containsMatchIn(positive)
+        val remaining=kapIntent.replace(khlongIntent.replace(positive," ")," ")
+        val isPoetry=verseIntent.containsMatchIn(remaining)
+        val unsupported=unsupportedIntent.containsMatchIn(remaining)
+        val explicitProse=proseIntent.containsMatchIn(positive)
+        if(unsupported || listOf(isKhlong,isKap,isPoetry,explicitProse).count { it }>1) return null
+        return when {
+            isKhlong -> khlong
+            isKap -> kap
+            isPoetry -> poetry
+            explicitProse -> prose
+            narrativeIntent.containsMatchIn(positive) -> narrative
+            else -> prose
+        }
     }
     internal fun referenceUrl(topic:String):String=source(topic)?.url.orEmpty()
     private const val CACHE_TTL_MS = 60 * 60 * 1000L
