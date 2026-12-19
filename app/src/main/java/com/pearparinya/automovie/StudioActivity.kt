@@ -8752,7 +8752,7 @@ $context"""
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
-        val sizes=listOf(0,2,3,1)
+        val sizes=SocialPostContract.newImageSizes
         choiceMenu("เลือกขนาดภาพ • "+topic,sizes.map { SocialPostContract.dimensions(it) }) { index ->
             generateSocialPost(topic,sizes[index])
         }
