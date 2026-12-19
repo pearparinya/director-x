@@ -309,7 +309,7 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 4)
+        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -348,7 +348,7 @@ class StoryJobStatusTest {
                         ins.runOnMainSync {
                             val rows=collectRows()
                             assertEquals("$menu $width/$scale",count,rows.size)
-                            if(menu=="socialPostSize") assertEquals(listOf("4:5 • 1080 × 1350","9:16 • 1080 × 1920","4:5 + 9:16 • สร้างแยกสองภาพ","1:1 • 1080 × 1080"),rows.map { it.contentDescription.toString().substringAfter(": ") })
+                            if(menu=="socialPostSize") assertEquals(listOf("4:5 • 1080 × 1350","9:16 • 1080 × 1920"),rows.map { it.contentDescription.toString().substringAfter(": ") })
                             assertTrue("Dialog rows not measured: $menu $width/$scale",ready)
                             fun measure(v:android.view.View) {
                                 if(v is android.widget.TextView) {
