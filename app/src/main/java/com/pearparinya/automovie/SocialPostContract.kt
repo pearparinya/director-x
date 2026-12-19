@@ -18,13 +18,42 @@ internal object SocialPostContract {
     fun dimensions(size: Int): String = when(size) {
         0 -> "4:5 • 1080 × 1350"
         1 -> "1:1 • 1080 × 1080"
+        2 -> "9:16 • 1080 × 1920"
+        3 -> "4:5 + 9:16 • สร้างแยกสองภาพ"
         else -> error("Invalid size")
+    }
+    // Keep historical size codes; dual-size renders share one immutable post.
+    fun imageSizes(size:Int):List<Int> = when(size) {
+        0,1,2 -> listOf(size)
+        3 -> listOf(0,2)
+        else -> error("Invalid size")
+    }
+    fun imageVariant(post:JSONObject,size:Int):JSONObject {
+        require(size in imageSizes(post.getInt("size")))
+        return JSONObject(post.toString()).apply {
+            if(post.getInt("size")==3) put("parentSize",3)
+            put("size",size)
+        }
+    }
+    fun renderPixels(size:Int):Pair<Int,Int> = when(size) {
+        0 -> 1080 to 1350
+        1 -> 1080 to 1080
+        2 -> 1080 to 1920
+        else -> error("เลือกขนาดภาพเดียวก่อนนำเข้า")
     }
     private fun normalized(value: String) = value.trim().replace(Regex("\\s+")," ").lowercase()
     fun validate(answer: JSONObject, previous: List<JSONObject>) {
         require(fields.all { answer.opt(it) is String && answer.optString(it).isNotBlank() }) { "API ส่งข้อมูลไม่ครบ" }
         require(previous.none { normalized(it.optString("quote")) == normalized(answer.optString("quote")) }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
     }
+    val writingForms=listOf("คำคมชีวิต","คำคมความรัก","คำคมสะท้อนสังคม","กลอนสุภาพ","กลอนสั้นคล้องจอง","บทกวี",
+        "สุภาษิตและสำนวนไทย","ข้อคิดเตือนใจ","ธรรมะประยุกต์","ปรัชญาชีวิต","แรงบันดาลใจ","ตลกจากชีวิตจริง",
+        "มุกหักมุม","ประชดสร้างสรรค์","เสียดสีสังคม","เรื่องสั้นกินใจ","เรื่องเล่าวิถีชีวิต","ข้อความแทนความรู้สึก","เกร็ดความรู้","เหตุการณ์และกระแสสังคม")
+    fun writingGuidance():String = "\nเลือกรูปแบบที่เหมาะกับหมวดและความหมายจาก "+writingForms.joinToString(" / ")+
+        " ไม่ต้องใช้ทุกรูปแบบในโพสต์เดียว ไม่วนสำนวนเดิม ถ้าเลือกกลอนสุภาพให้ตรวจจำนวนพยางค์และสัมผัสบังคับก่อนส่ง ถ้าเป็นข้อเท็จจริงหรือคำอ้างต้องมีหลักฐานที่ได้รับจริง มิฉะนั้นเลือกข้อคิดหรือเรื่องสมมติทั่วไป ห้ามสร้างข่าว เหตุการณ์ส่วนตัว หรือแหล่งอ้างอิงปลอม แคปชั่นขยายความโดยไม่กล่าวซ้ำข้อความบนภาพ ไม่ใส่ชื่อบุคคลหรือเจ้าของช่องในข้อมูลสาธารณะ ใช้ภาพบุคคลเฉพาะเมื่อเหมาะสม"
+    fun enhanceWriting(brief:String):String = brief.replace("สำหรับนายเปีย บ้านคลองขุด","สำหรับผู้อ่านภาษาไทย")
+        .replace(brandInstruction(),"ห้ามสร้างเครดิตในข้อมูลข้อความหรือภาพต้นฉบับ แอปจะประทับเครดิตภายหลัง")+
+        writingGuidance()
     private val visualDirections = listOf(
         listOf("เสื้อเชิ้ตลินิน","เดินถือของอย่างเป็นธรรมชาติ","ตลาดชุมชน","ภาพครึ่งตัว","แสงเช้า","ข้อความในพื้นที่ว่าง"),
         listOf("เสื้อโปโล","นั่งพักมือบนตัก","ร้านกาแฟ","ภาพระดับสายตา","แสงหน้าต่าง","ตัวอักษรเรียบ"),
@@ -507,6 +536,7 @@ internal object SocialPostContract {
             .put("editorialReview","pending").put("categoryCounts",counts).put("posts",entries)
     }
     @Synchronized fun save(directory: File, post: JSONObject) {
+        require(!post.has("parentSize")) { "ห้ามบันทึกภาพย่อยเป็นโพสต์ใหม่" }
         validate(post,emptyList())
         dimensions(post.getInt("size"))
         require(post.getString("topic").isNotBlank())

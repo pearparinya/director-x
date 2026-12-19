@@ -8752,8 +8752,9 @@ $context"""
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
     private fun socialPostSize(topic: String) {
-        choiceMenu("เลือกขนาดภาพ • "+topic,listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
-            generateSocialPost(topic,size)
+        val sizes=listOf(0,2,3,1)
+        choiceMenu("เลือกขนาดภาพ • "+topic,sizes.map { SocialPostContract.dimensions(it) }) { index ->
+            generateSocialPost(topic,sizes[index])
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
@@ -8886,6 +8887,14 @@ $context"""
         }.start()
     }
     private fun showSocialPost(source: JSONObject) {
+        if(source.optInt("size")==3) {
+            val variants=SocialPostContract.imageSizes(3).map { SocialPostContract.imageVariant(source,it) }
+            choiceMenu("ภาพโพสต์ทั้งสองขนาด",variants.map { variant ->
+                val ready=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),variant)!=null }.getOrDefault(false)
+                SocialPostContract.dimensions(variant.getInt("size"))+" • "+(if(ready) "มีไฟล์พร้อมเครดิต" else "รอสร้างหรือนำเข้าภาพ")
+            },onCancel={ socialPostMenu() }) { index -> showSocialPost(variants[index]) }
+            return
+        }
         val post=JSONObject(source.toString())
         val fingerprint=SocialPostContract.contentFingerprint(post)
         val topic=post.optString("topic")
@@ -8894,7 +8903,7 @@ $context"""
         val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
         val kind=SocialPostContract.visualKind(post)
-        val prompt=if(kind!="MASTER") SocialPostContract.visualDraftPrompt(post) else (if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
+        val prompt=if(kind!="MASTER") SocialPostContract.visualDraftPrompt(post) else (if(post.optString("engine")==CreativeMode.API && !post.has("parentSize")) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
             listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\nคำสั่งสุดท้ายสำหรับภาพต้นฉบับ: เว้นพื้นที่ด้านล่าง 9% ห้ามใส่เครดิตหรือลายน้ำ เพราะ DIRECTOR X จะประทับเครดิตลงไฟล์จริงภายหลัง"
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -8929,7 +8938,12 @@ $context"""
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
         action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=kind!="MASTER" || post.optString("referenceSha256").isNotBlank()) {
-            runCatching { SocialPostContract.save(socialHistory,post) }.onSuccess {
+            runCatching {
+                if(post.has("parentSize")) {
+                    val parent=SocialPostContract.read(socialHistory).first { it.optString("id")==post.optString("id") }
+                    require(SocialPostContract.contentFingerprint(SocialPostContract.imageVariant(parent,size))==fingerprint)
+                } else SocialPostContract.save(socialHistory,post)
+            }.onSuccess {
                 dialog.dismiss()
                 chooseSocialImageApp(post,prompt)
             }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
@@ -8953,7 +8967,11 @@ $context"""
         }
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
-        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
+        if(post.has("parentSize")) action("เลือกอีกขนาด",Color.rgb(104,55,164),Color.rgb(54,29,105)) {
+            dialog.dismiss()
+            SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==post.optString("id") }?.let { showSocialPost(it) }
+        }
+        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,post.optInt("parentSize",size)) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
             text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nจำนวนครั้งที่เรียก AI สร้างเนื้อหา: "+post.optInt("creativeCalls") else ""
@@ -9181,9 +9199,10 @@ $context"""
         val pending=prefs.getString(key,null) ?: return null
         val parts=pending.split(":",limit=2)
         if(parts.size!=2) return null
-        return SocialPostContract.read(socialHistory).firstOrNull {
-            it.optString("id")==parts[0] && SocialPostContract.contentFingerprint(it)==parts[1]
-        }
+        val parent=SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==parts[0] } ?: return null
+        if(SocialPostContract.contentFingerprint(parent)==parts[1] && parent.optInt("size")!=3) return parent
+        return SocialPostContract.imageSizes(parent.getInt("size")).map { SocialPostContract.imageVariant(parent,it) }
+            .firstOrNull { SocialPostContract.contentFingerprint(it)==parts[1] }
     }
     private val postBrandPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val post=brandPending("post_brand_import")
@@ -9212,7 +9231,7 @@ $context"""
             .setView(ScrollView(this).apply { addView(preview) })
             .setPositiveButton("บันทึกไฟล์ PNG") { _,_ ->
                 if(prefs.edit().putString("post_brand_export",post.getString("id")+":"+SocialPostContract.contentFingerprint(post)).commit())
-                    postBrandExport.launch("DIRECTOR-X-"+post.getString("id").take(8)+".png")
+                    postBrandExport.launch("DIRECTOR-X-"+post.getString("id").take(8)+"-"+post.getInt("size")+".png")
                 else notice("บันทึกงานส่งออกไม่สำเร็จ")
             }.setNegativeButton("ย้อนกลับ") { _,_ -> showSocialPost(post) }.show()
     }

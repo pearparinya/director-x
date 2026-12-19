@@ -273,7 +273,13 @@ internal object CreativeSocial {
             SocialPostContract.dimensions(size)+" คำคมและ caption 5–320 อักษร แฮชแท็กแยกต่างหาก "+
             "ปรับ facebook tiktok youtube instagram ให้เหมาะกับแพลตฟอร์ม สร้าง image_prompt ภาษาอังกฤษใส่ quote ไทยทุกตัวอักษร ใช้ MASTER นายเปีย ประวัติ: "+history
         val noveltyGuidance=if(novelty!=null) "\nสร้างมุมมองใหม่จริง ไม่ใช้คำคม แคปชั่น หรือมุกซ้ำกับประวัติ แม้เปลี่ยนคำเล็กน้อย ห้ามวนมุก Wi-Fi และสัญญาณหัวเราะหากเคยใช้แล้ว" else ""
-        val data=director.create("post",prompt+noveltyGuidance,obj(keys.associateWith { type() })) {
+        val legacy=prompt+noveltyGuidance
+        val context=director.postWritingContext(legacy) {
+            legacy.replace("เขียนโพสต์ไทย นายเปีย บ้านคลองขุด","เขียนโพสต์ภาษาไทยสำหรับผู้อ่านทั่วไป")
+                .replace("ใช้ MASTER นายเปีย","วางแผนภาพตามความหมาย ไม่ใส่ชื่อเจ้าของช่องในข้อความสาธารณะ")+
+                SocialPostContract.writingGuidance()
+        }
+        val data=director.create("post",context,obj(keys.associateWith { type() })) {
             validatePost(it)
             if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
         }

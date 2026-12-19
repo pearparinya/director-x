@@ -43,6 +43,16 @@ class PublicContentPolicyTest {
         assertEquals(old.getJSONArray("scenes").toString(),repaired.getJSONArray("scenes").toString())
         assertEquals("เปียกับไก่ชิงชาม",old.getString("title"))
     }
+    @Test fun localPostRepairDoesNotDependOnUnrelatedInvalidField() {
+        val post=JSONObject()
+        CreativeSocial.postFields.forEach { post.put(it,"ข้อความภาษาไทย") }
+        post.put("quote","เรื่องเล็กในชีวิต").put("image_prompt","ภาพ เรื่องเล็กในชีวิต")
+        post.put("youtube","เรื่องเล็กในชีวิต #นายเปีย").put("caption","")
+        PublicContentPolicy.repairPostLocally(post)
+        assertEquals("เรื่องเล็กในชีวิต",post.getString("youtube"))
+        assertEquals("",post.getString("caption"))
+        assertTrue(runCatching { CreativeSocial.validatePost(post) }.isFailure)
+    }
     @Test fun knownPublicNameInPostAndSeoIsRejected() {
         val post=JSONObject().put("caption","นายเปียชวนกินข้าว").put("hashtags","#นายเปีย #อาหาร")
         PublicContentPolicy.normalize("post",post)

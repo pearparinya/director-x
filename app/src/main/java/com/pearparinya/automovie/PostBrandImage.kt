@@ -23,11 +23,7 @@ internal object PostBrandImage {
         val id=UUID.fromString(post.getString("id")).toString()
         return File(root,id+"/"+SocialPostContract.contentFingerprint(post))
     }
-    private fun dimensions(post:JSONObject):Pair<Int,Int> = when(post.getInt("size")) {
-        0 -> 1080 to 1350
-        1 -> 1080 to 1080
-        else -> error("ขนาดภาพไม่รองรับ")
-    }
+    private fun dimensions(post:JSONObject):Pair<Int,Int> = SocialPostContract.renderPixels(post.getInt("size"))
     private fun atomicWrite(file:File,text:String) {
         val atomic=AtomicFile(file)
         val out=atomic.startWrite()

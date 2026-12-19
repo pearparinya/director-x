@@ -62,7 +62,30 @@ class SocialPostContractTest {
     @Test fun sizes() {
         assertEquals("4:5 • 1080 × 1350",SocialPostContract.dimensions(0))
         assertEquals("1:1 • 1080 × 1080",SocialPostContract.dimensions(1))
-        assertTrue(runCatching { SocialPostContract.dimensions(2) }.isFailure)
+        assertEquals("9:16 • 1080 × 1920",SocialPostContract.dimensions(2))
+        assertEquals(listOf(0,2),SocialPostContract.imageSizes(3))
+        assertEquals(1080 to 1920,SocialPostContract.renderPixels(2))
+        assertTrue(runCatching { SocialPostContract.renderPixels(3) }.isFailure)
+        assertTrue(runCatching { SocialPostContract.dimensions(4) }.isFailure)
+    }
+    @Test fun enhancedWriterCoversTwentyFormsWithoutOwnerPrompt() {
+        assertEquals(20,SocialPostContract.writingForms.distinct().size)
+        val prompt=SocialPostContract.enhanceWriting(SocialPostContract.creativeBrief("คำคมชีวิต",0,emptyList()))
+        assertFalse(prompt.contains(SocialPostContract.brandCredit))
+        SocialPostContract.writingForms.forEach { assertTrue(it,prompt.contains(it)) }
+        assertTrue(prompt.contains("สัมผัสบังคับ"))
+        assertTrue(prompt.contains("ห้ามสร้างข่าว"))
+    }
+    @Test fun dualPostHasOneIdentityAndDistinctRenderFingerprints() {
+        val parent=post().put("size",3)
+        val a=SocialPostContract.imageVariant(parent,0)
+        val b=SocialPostContract.imageVariant(parent,2)
+        assertEquals(parent.getString("id"),a.getString("id"))
+        assertEquals(a.getString("id"),b.getString("id"))
+        assertEquals(a.getString("caption"),b.getString("caption"))
+        assertEquals(3,parent.getInt("size"))
+        assertNotEquals(SocialPostContract.contentFingerprint(a),SocialPostContract.contentFingerprint(b))
+        assertTrue(runCatching { SocialPostContract.imageVariant(parent,1) }.isFailure)
     }
     @Test fun requiredCaptionSeoAndVisualFields() {
         SocialPostContract.validate(post(),emptyList())

@@ -64,7 +64,8 @@ internal object PublicContentPolicy {
             // never silently change a visual instruction or empty a required field.
             if(field!="quote" && cleaned.isNotBlank() && !issue(field,cleaned)) {
                 val candidate=JSONObject(draft.toString()).put(field,cleaned)
-                if(runCatching { CreativeSocial.validatePost(candidate) }.isSuccess) draft.put(field,cleaned)
+                // Repair only this field; the final gate still validates every field.
+                if(CreativeSocial.postSchemaIssues(candidate).none { it.field==field }) draft.put(field,cleaned)
             }
         }
     }

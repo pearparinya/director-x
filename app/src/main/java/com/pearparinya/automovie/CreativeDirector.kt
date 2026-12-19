@@ -144,6 +144,13 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         checkpoint(file,JSONObject().put("value",input))
         return input
     }
+    // Preserve the exact prompt binding of an older in-progress post. New jobs
+    // persist the richer writing context before the first reservation.
+    fun postWritingContext(legacy:String,enhanced:()->String):String {
+        val saved=File(directory,"input-post-writing.json")
+        if(!saved.isFile && directory.listFiles()?.any { it.isFile && it.name.startsWith("post-") && it.name.endsWith(".json") }==true) return legacy
+        return stableInput("post-writing",enhanced)
+    }
     // New jobs freeze the full lightweight novelty history. Legacy journals retain their
     // original validator and prompt binding; do not regenerate already completed requests.
     fun stablePostNovelty(previous:List<JSONObject>):List<JSONObject>? {

@@ -452,7 +452,7 @@ internal class SocialIntelligence(private val context:Context,
         StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val basePrompt=brief+SocialEngagementLearning.guidance(previous,topic)
+                val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)
                 val prompt=IntelligenceAgentRoles.socialPrompt(basePrompt,false) { checkpoint?.load(it,healthKey(writer))!=null }
                 val resumed=checkpoint?.load(prompt,healthKey(writer))?.takeIf { SocialHybridAttempt.canResume(it,previous,!semanticRepairUsed) }
                 if(resumed==null && checkpoint?.read()!=null) checkpoint.clear()
@@ -708,6 +708,7 @@ internal class SocialPostJob(private val file:java.io.File) {
         check(old==null) { "งานเดิมไม่ตรงกับหัวข้อ ขนาด หรือประวัติ กรุณาเลือกสร้างใหม่" }
         return JSONObject().put("engine",5).put("jobId",java.util.UUID.randomUUID().toString())
             .put("postId",java.util.UUID.randomUUID().toString()).put("topic",topic).put("size",size)
+            .put("writing_v2",true)
             .put("history",history).put("state","PLANNED").also { write(it) }
     }
     @Synchronized fun resumeAttempt() {
