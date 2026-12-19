@@ -41,10 +41,10 @@ internal object SocialPostContract {
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
             เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
-            ใช้ภาษาพูดที่คนไทยใช้จริง หลีกเลี่ยงการยืดคำเปรียบเทียบ เช่น น้ำไหลย้อนกลับมาหมุนกังหันซ้ำ ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
+            ใช้ภาษาพูดที่คนไทยใช้จริง หลีกเลี่ยงการยืดคำเปรียบเทียบ เช่น น้ำไหลย้อนกลับมาหมุนกังหันซ้ำ ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ ไม่ใส่ชื่อหรือแฮชแท็กเจ้าของช่อง และสัมพันธ์กับเนื้อหา
             ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
-            ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
+            ห้ามเพิ่มโลโก้แพลตฟอร์ม ${brandInstruction()} ไม่เปลี่ยนใบหน้าเมื่อใช้ MASTER ไม่สร้างวิดีโอ
             หลีกเลี่ยงแนวคิดและองค์ประกอบล่าสุด:
             $recent
             ส่ง JSON ครบทุกช่อง: ${fields.joinToString()}
@@ -71,6 +71,53 @@ internal object SocialPostContract {
         else -> "โหมดที่สร้าง: ไม่ทราบ (ประวัติเดิม)"
     }
     val shareCategories=listOf("ความจริงของชีวิต","พูดแทนความรู้สึก","ความรักและความสัมพันธ์","เจ็บแล้วจำ","คนจริงใจและคนเห็นแก่ตัว","ครอบครัวและบุญคุณ","ชีวิตการทำงาน","เงินทองและปากท้อง","ตลกจากชีวิตจริง","กวน ๆ แสบ ๆ จุก ๆ","ประชดแบบมีชั้นเชิง","เหนื่อยได้ แต่อย่ายอมแพ้","ธรรมะและการปล่อยวาง","คิดถึงวันวานและวิถีชีวิต","เรื่องจริงและข้อคิดเตือนใจ")
+    // Display grouping is deliberately separate from persisted topic names and engine indexes.
+    data class PostGroup(val title:String,val description:String,val legacyIndices:List<Int>)
+    val postMenuLabels=listOf(
+        "สร้างโพสต์อัตโนมัติ\nให้ AI คิดหัวข้อใหม่ สร้างข้อความ ภาพ และแคปชั่น",
+        "เลือกหมวดหมู่\nเลือกแนวเนื้อหาที่ต้องการ",
+        "เปิดโพสต์ล่าสุด\nเปิดดู แก้ไข และส่งสร้างภาพ",
+        "คลังโพสต์\nค้นหาและจัดการผลงานย้อนหลัง",
+        "สถิติและผลตอบรับ\nตรวจคุณภาพ ความซ้ำ และผลตอบรับจริง",
+        "ตั้งค่า AI และเครดิต\nกำหนดรูปแบบเนื้อหาและเครดิต")
+    val postGroups=listOf(
+        PostGroup("ชีวิตและข้อคิด","ความจริงและบทเรียนชีวิต",listOf(0,14)),
+        PostGroup("ความรักและความรู้สึก","ความสัมพันธ์และความผิดหวัง",listOf(1,2,3,4)),
+        PostGroup("งานและการเงิน","อาชีพ รายรับ รายจ่าย และปากท้อง",listOf(6,7)),
+        PostGroup("ตลกและเสียดสี","เรื่องฮา กวน ๆ ประชดสร้างสรรค์",listOf(8,9,10)),
+        PostGroup("กำลังใจและความสำเร็จ","แรงบันดาลใจและพัฒนาตนเอง",listOf(11)),
+        PostGroup("ครอบครัวและสังคม","พ่อแม่ บุญคุณ มิตรภาพ และชุมชน",listOf(5)),
+        PostGroup("ธรรมะและปรัชญา","สติ ความสงบ และการปล่อยวาง",listOf(12)),
+        PostGroup("วิถีชีวิตและวันวาน","ธรรมชาติ ชนบท และความทรงจำ",listOf(13)))
+    fun groupForLegacy(topic:String):PostGroup? =
+        postGroups.firstOrNull { shareCategories.indexOf(topic) in it.legacyIndices }
+    fun groupLabels():List<String> = postGroups.map { it.title+"\n"+it.description }
+    fun chooseGroupTopic(index:Int,previous:List<JSONObject>,random:kotlin.random.Random=kotlin.random.Random.Default):String {
+        val choices=postGroups[index].legacyIndices.map { shareCategories[it] }
+        val recent=previous.take(30)
+        val weights=choices.map { topic ->
+            (1.0+(shareRate(previous,topic) ?: 0.0).coerceIn(0.0,1.0)*4.0)/(1+recent.count { it.optString("topic")==topic })
+        }
+        var pick=random.nextDouble(weights.sum())
+        for(i in weights.indices) { pick-=weights[i]; if(pick<0) return choices[i] }
+        return choices.last()
+    }
+    fun chooseAutomaticGroupTopic(previous:List<JSONObject>,random:kotlin.random.Random=kotlin.random.Random.Default):String {
+        val weights=postGroups.map { group ->
+            (1.0+(groupShareRate(previous,group) ?: 0.0).coerceIn(0.0,1.0)*4.0)/
+                (1+previous.take(30).count { groupForLegacy(it.optString("topic"))==group })
+        }
+        var pick=random.nextDouble(weights.sum())
+        for(i in weights.indices) { pick-=weights[i]; if(pick<0) return chooseGroupTopic(i,previous,random) }
+        return chooseGroupTopic(postGroups.lastIndex,previous,random)
+    }
+    fun groupShareRate(posts:List<JSONObject>,group:PostGroup):Double? {
+        val measured=posts.filter { groupForLegacy(it.optString("topic"))==group }.mapNotNull { it.optJSONObject("engagement") }
+            .filter { it.optString("source")=="manual" && it.optLong("reach",0)>0 }
+        return if(measured.isEmpty()) null else measured.sumOf { it.optLong("shares").toDouble() }/measured.sumOf { it.optLong("reach").toDouble() }
+    }
+    const val brandCredit="นายเปีย บ้านคลองขุด"
+    fun brandInstruction():String = "เครดิตบนภาพเท่านั้น: $brandCredit สะกดตรง วางหนึ่งครั้งในพื้นที่ว่าง อ่านง่าย ไม่บดบังข้อความหลักหรือใบหน้า ห้ามลายน้ำเพจอื่น ไม่ใส่ชื่อในข้อความโพสต์หรือแฮชแท็ก"
     private val seedGroups=listOf(2,2,5,2,4,6,8,0,1,0,4,7,3,6,8)
     private val themes=listOf(
         listOf("เวลา","ความเปลี่ยนแปลง","ความรับผิดชอบ","การตัดสินใจ","ความเรียบง่าย","ความผิดพลาด","การเติบโต","ความพอดี"),

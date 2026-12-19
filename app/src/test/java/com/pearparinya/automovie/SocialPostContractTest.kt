@@ -30,6 +30,35 @@ class SocialPostContractTest {
         (0..9).forEach { assertEquals(SocialPostContract.topic(it),SocialPostContract.topic(11,randomIndex=it)) }
         assertTrue(runCatching { SocialPostContract.topic(10," ") }.isFailure)
     }
+    @Test fun sixMenuEntriesAndEightGroupsPreserveEveryLegacyIndex() {
+        assertEquals(6,SocialPostContract.postMenuLabels.size)
+        assertTrue(SocialPostContract.postMenuLabels.all { it.substringAfter("\n","").isNotBlank() })
+        assertTrue(SocialPostContract.postMenuLabels.none { it.contains("กำหนดหัวข้อเอง") })
+        assertEquals(8,SocialPostContract.groupLabels().size)
+        assertEquals((0..14).toList(),SocialPostContract.postGroups.flatMap { it.legacyIndices }.sorted())
+        SocialPostContract.shareCategories.forEach { topic -> assertNotNull(SocialPostContract.groupForLegacy(topic)) }
+        assertNull(SocialPostContract.groupForLegacy("หัวข้อกำหนดเองเก่า"))
+    }
+    @Test fun groupedSelectionReusesLegacyTopicsAndAggregatesRealEngagement() {
+        val group=SocialPostContract.postGroups[2]
+        val first=post().put("topic",SocialPostContract.shareCategories[6])
+        val second=post().put("topic",SocialPostContract.shareCategories[7])
+        SocialPostContract.recordEngagement(first,100,0,10,0)
+        SocialPostContract.recordEngagement(second,300,0,30,0)
+        assertEquals(0.1,SocialPostContract.groupShareRate(listOf(first,second),group)!!,0.00001)
+        assertNull(SocialPostContract.groupShareRate(emptyList(),group))
+        val before=first.toString()
+        repeat(30) { n ->
+            assertTrue(SocialPostContract.chooseGroupTopic(2,listOf(first,second),kotlin.random.Random(n)) in group.legacyIndices.map { SocialPostContract.shareCategories[it] })
+            assertTrue(SocialPostContract.chooseAutomaticGroupTopic(listOf(first,second),kotlin.random.Random(n)) in SocialPostContract.shareCategories)
+        }
+        assertEquals(before,first.toString())
+    }
+    @Test fun brandCreditIsExplicitAndNotInjectedIntoNewCaption() {
+        assertEquals("นายเปีย บ้านคลองขุด",SocialPostContract.brandCredit)
+        assertTrue(SocialPostContract.brandInstruction().contains("วางหนึ่งครั้ง"))
+        assertFalse(SocialPostContract.readyCaption(post().put("caption","วันนี้ขอพักใจบ้าง").put("hashtags","#นายเปียบ้านคลองขุด")).contains("นายเปีย"))
+    }
     @Test fun sizes() {
         assertEquals("4:5 • 1080 × 1350",SocialPostContract.dimensions(0))
         assertEquals("1:1 • 1080 × 1080",SocialPostContract.dimensions(1))

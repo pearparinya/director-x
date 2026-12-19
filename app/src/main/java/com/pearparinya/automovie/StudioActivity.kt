@@ -484,7 +484,7 @@ class StudioActivity : AppCompatActivity() {
                 background=backdrop(palette[2],palette[0])
                 importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },LinearLayout.LayoutParams(dp(if(compactImageMenu) 32 else 38),dp(if(compactImageMenu) 32 else 38)).apply { marginEnd=dp(if(compactImageMenu) 8 else 12) })
-            if((title=="AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
+            if((title=="AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || title=="8. ภาพโพสต์และแคปชั่น" || title=="เลือกหมวดหมู่ภาพโพสต์" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 labels.addView(TextView(this).apply { text=parts[0]; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); })
@@ -8626,32 +8626,22 @@ $context"""
             .setNegativeButton("ย้อนกลับ") { _,_ -> back() }.showNavigationDirector { back() }
     }
     private fun socialPostMenu() {
-        val categories = SocialPostContract.shareCategories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI","เปิดโพสต์ล่าสุด")) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",SocialPostContract.postMenuLabels) { index ->
             when(index) {
-                17 -> socialPostHistory()
-                18 -> socialPostStats()
-                19 -> socialBrainMenu()
-                20 -> openLatestSocialPost()
-                15 -> {
-                    val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
-                    AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
-                        .setPositiveButton("ต่อไป") { _,_ ->
-                            val topic=input.text.toString().trim()
-                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
-                        }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
-                        .showNavigationDirector { socialPostMenu() }
+                0 -> socialPostSize(SocialPostContract.chooseAutomaticGroupTopic(SocialPostContract.read(socialHistory)))
+                1 -> choiceMenu("เลือกหมวดหมู่ภาพโพสต์",SocialPostContract.groupLabels(),onCancel={ socialPostMenu() }) { n ->
+                    socialPostSize(SocialPostContract.chooseGroupTopic(n,SocialPostContract.read(socialHistory)))
                 }
-                16 -> {
-                    socialPostSize(SocialPostContract.smartCategory(SocialPostContract.read(socialHistory)))
-                }
-                else -> socialPostSize(categories[index])
+                2 -> openLatestSocialPost()
+                3 -> socialPostHistory()
+                4 -> socialPostStats()
+                5 -> socialBrainMenu()
             }
         }
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะโครงการและโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API รายโครงการ","เปรียบเทียบประสิทธิภาพ AI ภาษาไทย","ดูผลเปรียบเทียบ AI","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("ตั้งค่า AI และเครดิต • "+SocialPostContract.brandCredit,listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะโครงการและโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API รายโครงการ","เปรียบเทียบประสิทธิภาพ AI ภาษาไทย","ดูผลเปรียบเทียบ AI","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -8903,8 +8893,8 @@ $context"""
         val dimensions=SocialPostContract.dimensions(size)
         val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
-        val prompt=if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
-            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
+        val prompt=(if(post.optString("engine")==CreativeMode.API) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
+            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\n"+SocialPostContract.brandInstruction()
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(16),dp(16),dp(16),dp(12))
@@ -8958,10 +8948,10 @@ $context"""
     }
     private fun socialPostStats() {
         val posts=SocialPostContract.read(socialHistory)
-        val counts=SocialPostContract.shareCategories.map { category ->
-            val rate=SocialPostContract.shareRate(posts,category)
-            category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
-        }
+        val counts=SocialPostContract.postGroups.map { group ->
+            val rate=SocialPostContract.groupShareRate(posts,group)
+            group.title+" : "+posts.count { SocialPostContract.groupForLegacy(it.optString("topic"))==group }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
+        } + listOf("หัวข้อเดิมอื่น ๆ : "+posts.count { SocialPostContract.groupForLegacy(it.optString("topic"))==null }+" โพสต์")
         val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)","ดูและส่งออกผลตรวจการทำงานจริงของ AI")
         choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
             if(index==0) {
