@@ -7556,7 +7556,7 @@ $context"""
             File(parent,id)
         }.getOrNull() ?: return notice("ไม่พบจุดทำต่อเดิม • ไม่ส่ง API เพิ่ม")
         val preview=runCatching { CreativePostRecovery.editable(folder) }.getOrNull()
-            ?: return notice("ไม่พบร่างโพสต์ที่ซ่อมชื่อผู้ใช้ได้ • เก็บร่างเดิมไว้ • ไม่ส่ง API เพิ่ม")
+            ?: return notice("ไม่พบร่างโพสต์ที่ตรวจได้ • เก็บร่างเดิมไว้ • ไม่ส่ง API เพิ่ม")
         val status=if(preview.issue==null) "โครงสร้างและชื่อผู้ใช้ผ่านในเครื่อง • ยังไม่ผ่าน AI อิสระ จึงยังไม่เผยแพร่"
             else "ยังไม่ผ่าน: "+preview.issue
         val builder=AlertDialog.Builder(this).setTitle("กู้คืนข้อมูลพร้อมโพสต์")

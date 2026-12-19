@@ -270,7 +270,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         }
         val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
             .put("public_identity_v1",stage in setOf("short","post","seo"))
-            .put("post_metadata_v1",stage=="post")
+            .put("post_metadata_v1",stage=="post").put("post_schema_v1",stage=="post")
             .put("flow_label_v1",stage=="short").put("short_owner_prefix_v2",stage=="short")
         normalizeFlowLabels=job.optBoolean("flow_label_v1")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
@@ -284,6 +284,9 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 val issues=data?.let { CreativeSocial.audioTextIssues(it) }.orEmpty()
                 if(issues.isNotEmpty()) diagnostic.put("reason",issues.joinToString(" • ") { it.label }.take(800))
             }
+            if(stage=="post" && failed.optString("kind")=="SCHEMA" && failed.optString("reason")=="Failed requirement.") {
+                CreativePostRecovery.editable(directory)?.issue?.let { diagnostic.put("reason",it.take(800)) }
+            }
             throw CreativeRejected(diagnostic)
         }
         val authors=mutableSetOf<String>()
@@ -292,6 +295,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         var timingRepairScene:Int?=null
         var fieldRepair:Triple<Int,Int,String>?=null
         var publicRepairFields:List<String> = emptyList()
+        var postRepairFields:List<String> = emptyList()
         status("$stage • checkpoint_begin")
         status("$stage • checkpoint_requests • "+job.keys().asSequence().filter { it.endsWith("_calls") }.sumOf { job.optInt(it) })
         var lastFailure=JSONObject()
@@ -304,6 +308,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val draft=audioRepairBase?.let { base ->
                 val field=fieldRepair
                 when {
+                    postRepairFields.isNotEmpty() -> CreativeSocial.repairPostFields(base,raw,postRepairFields)
                     publicRepairFields.isNotEmpty() -> PublicContentPolicy.repairFields(stage,base,raw,publicRepairFields)
                     field!=null -> CreativeSocial.repairAudioField(base,raw,field.first,field.second,field.third)
                     timingRepairScene!=null -> CreativeSocial.repairAudioTimeline(base,raw,timingRepairScene!!)
@@ -313,6 +318,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             if(stage=="short" && job.optBoolean("audio_schedule_v1")) CreativeSocial.scheduleShort(draft,job.optBoolean("audio_schedule_v2"))
             if(stage=="post" && job.optBoolean("post_metadata_v1")) PublicContentPolicy.repairPostLocally(draft)
             else if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize(stage,draft)
+            var postFailure:CreativeSocial.PostSchemaFailure?=null
             var metadataFailure:PublicContentPolicy.MetadataFailure?=null
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
@@ -323,6 +329,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             } catch(e:Exception) {
                 if(e is CancellationException) throw e
                 if(e !is IllegalArgumentException && e !is org.json.JSONException && e !is IllegalStateException) throw e
+                postFailure=e as? CreativeSocial.PostSchemaFailure
                 metadataFailure=e as? PublicContentPolicy.MetadataFailure
                 audioFailure=e as? CreativeSocial.AudioTextFailure
                 timelineFailure=e as? CreativeSocial.AudioTimelineFailure
@@ -376,6 +383,12 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             val publicFields=if(!targetedMetadata) emptyList() else if(prior!=null) prior.optJSONArray("public_fields")?.let { fields ->
                 (0 until fields.length()).map { fields.optString(it) }.filter { it in PublicContentPolicy.fields(stage) }
             }.orEmpty() else metadataFailure?.fields.orEmpty()
+            val postFields=if(stage!="post" || !job.optBoolean("post_schema_v1")) emptyList()
+                else if(prior!=null) prior.optJSONArray("post_fields")?.let { rows ->
+                    (0 until rows.length()).map { rows.optString(it) }.filter { it in CreativeSocial.postFields }
+                }.orEmpty()
+                else CreativeSocial.postRepairFields(postFailure?.issues.orEmpty().map { it.field })
+            if(postFields.isNotEmpty()) lastFailure.put("post_fields",JSONArray(postFields))
             if(publicFields.isNotEmpty()) lastFailure.put("public_fields",JSONArray(publicFields))
             if(targeted) lastFailure.put("audio_text_repair",true)
             if(field!=null) lastFailure.put("audio_field_scene",field.first).put("audio_field_event",field.second).put("audio_field_name",field.third)
@@ -383,11 +396,13 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             status("$stage • checkpoint_repair")
             job.put("failure$round",lastFailure)
             checkpoint(file,job)
-            audioRepairBase=if(targeted || timeline!=null || field!=null || publicFields.isNotEmpty()) JSONObject(draft.toString()) else null
+            audioRepairBase=if(targeted || timeline!=null || field!=null || publicFields.isNotEmpty() || postFields.isNotEmpty()) JSONObject(draft.toString()) else null
             publicRepairFields=publicFields
+            postRepairFields=postFields
             fieldRepair=field
             timingRepairScene=timeline
-            fix=if(publicFields.isNotEmpty()) "\nแก้เฉพาะ "+publicFields.joinToString(", ")+" ให้เป็นภาษาไทยธรรมชาติ ไม่ใส่ชื่อผู้ใช้ ส่ง JSON ครบตาม schema เดิม ห้ามแก้ฉาก เสียง ตัวละคร หรือภาพ\n$reason\nร่างเดิม\n$draft"
+            fix=if(postFields.isNotEmpty()) "\nแก้เฉพาะฟิลด์ "+postFields.joinToString(", ")+" ตามข้อผิดพลาด ห้ามแก้ฟิลด์อื่น รักษาเนื้อหา MASTER หมวด และขนาดเดิม หากแก้ quote ต้องให้ image_prompt ตรงทุกตัวอักษร ส่ง JSON ครบตาม schema เดิม\n$reason\nร่างเดิม\n$draft"
+                else if(publicFields.isNotEmpty()) "\nแก้เฉพาะ "+publicFields.joinToString(", ")+" ให้เป็นภาษาไทยธรรมชาติ ไม่ใส่ชื่อผู้ใช้ ส่ง JSON ครบตาม schema เดิม ห้ามแก้ฉาก เสียง ตัวละคร หรือภาพ\n$reason\nร่างเดิม\n$draft"
                 else if(stage=="post" && savedIssue==SocialPostContract.NOVELTY_FAILURE)
                     "\nเปลี่ยนแนวคิดและเหตุการณ์หลักใหม่จริง ไม่ใช่เพียงเปลี่ยนคำหรือวรรคตอน ห้ามใช้มุกเดิม เปลี่ยนข้อความบนภาพ แคปชั่น แพลตฟอร์มและ image_prompt ให้สอดคล้องกับเนื้อหาใหม่ รักษา MASTER ขนาดและหมวดเดิม ส่ง JSON ครบตาม schema เดิม\n$reason\nร่างเดิม\n$draft"
                 else if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +

@@ -163,5 +163,11 @@
     "evidence": "Owner 2026-12-19 06:21 screenshot: successful post e16dae862139, Wi-Fi/free laughter quote and caption, owner reports it had been generated before. Original prior post text and actual engine not visible; prior fixture is a constructed paraphrase.",
     "fix": "Reuse existing SocialPostContract near duplicate and meaning checks with frozen complete lightweight history for new API ONLY jobs, content-coherent repair within original round caps, recheck live history at save, retain blocked draft and legacy bindings. HYBRID existing checks retained.",
     "status": "Source and three synthetic regressions prepared; exact-head CI, signed candidate and physical novelty acceptance pending."
+  },
+  {
+    "lesson": "Post structural validation must report the failing field and open any exhausted schema draft, not only identity/novelty failures.",
+    "evidence": "Owner 2026-12-19 07:51 screenshot AI API ONLY: post SCHEMA Failed requirement after two repairs; 07:53 second job c58edf18f87b succeeded with money/rain caption unlike previous Wi-Fi. Exact failed JSON unavailable; cannot identify which unnamed requirement failed.",
+    "fix": "Preserve original rules, add field-specific diagnostics for nonblank fields, Thai quote/caption, 5–320 caption and exact image quote; targeted field repair within same round caps, replay old bindings, open generic schema drafts and permit sequential private field edits, no independent review bypass. Add 3 synthetic regression tests.",
+    "status": "Source/regression prepared; exact-head CI and actual phone first-run/recovery acceptance pending."
   }
 ]

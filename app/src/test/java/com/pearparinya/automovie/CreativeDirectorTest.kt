@@ -848,6 +848,62 @@ class CreativeDirectorTest {
         assertEquals(SocialPostContract.NOVELTY_FAILURE,CreativePostRecovery.editable(dir)!!.issue)
         assertEquals(2,api.sent.size)
     }
+    @Test fun postSchemaReportsSpecificFieldsWithoutWeakeningOriginalRules() {
+        val broken=metadataPost().put("quote","English only").put("caption","x".repeat(321)).put("image_prompt","different text")
+        val error=runCatching { CreativeSocial.validatePost(broken) }.exceptionOrNull() as CreativeSocial.PostSchemaFailure
+        assertEquals(setOf("quote","caption","image_prompt"),error.issues.map { it.field }.toSet())
+        assertTrue(error.message.orEmpty().contains("321"))
+        assertTrue(error.message.orEmpty().contains("ตรงทุกตัวอักษร"))
+        assertTrue(runCatching { CreativeSocial.validatePost(metadataPost().put("caption","ก")) }.isFailure)
+        CreativeSocial.validatePost(metadataPost())
+    }
+    @Test fun postSchemaRepairsOnlyInvalidImagePromptBeforeIndependentReview() {
+        val original=metadataPost().put("image_prompt","portrait without required quote")
+        val api=Fake { n,prompt -> when(n) {
+            1 -> original
+            2 -> {
+                assertTrue(prompt.contains("แก้เฉพาะฟิลด์ image_prompt"))
+                metadataPost().put("caption","ข้อความอื่นที่ไม่ควรถูกเปลี่ยน").put("outfit","ชุดอื่น")
+            }
+            else -> review()
+        } }
+        val result=CreativeSocial.post(engine(api),"schema target",0,"","id")
+        assertEquals(line,result.getString("image_prompt"))
+        assertEquals(line,result.getString("caption"))
+        assertEquals(line,result.getString("outfit"))
+        assertEquals(3,api.sent.size)
+    }
+    @Test fun postSchemaExhaustionSupportsSequentialPrivateEditsAndLegacyFailure() {
+        val raw=metadataPost().put("caption","English only").put("image_prompt","portrait without text")
+        val api=Fake { _,_->raw }
+        val failure=runCatching { CreativeSocial.post(engine(api),"schema exhausted",0,"","id") }.exceptionOrNull()
+        assertTrue(failure is CreativeRejected)
+        assertEquals(3,api.sent.size)
+        val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
+        val before=journal.readText()
+        assertEquals(setOf("caption","image_prompt"),CreativePostRecovery.editable(dir)!!.fields.toSet())
+        assertTrue(runCatching { CreativePostRecovery.edit(dir,"caption","English again") }.isFailure)
+        val partial=CreativePostRecovery.edit(dir,"caption",line)
+        assertEquals(listOf("image_prompt"),partial.fields)
+        assertNotNull(partial.issue)
+        val complete=CreativePostRecovery.edit(dir,"image_prompt","portrait, exact overlay: "+line)
+        assertNull(complete.issue)
+        assertEquals(line,complete.draft.getString("outfit"))
+        assertEquals(before,journal.readText())
+        val legacy=JSONObject(before).apply {
+            remove("post_schema_v1")
+            for(i in 0..2) getJSONObject("failure$i").remove("post_fields")
+            getJSONObject("failure2").put("reason","Failed requirement.")
+        }
+        journal.writeText(legacy.toString())
+        val recovered=CreativePostRecovery.editable(dir)!!
+        assertTrue(recovered.issue!!.contains("caption"))
+        assertTrue(recovered.issue!!.contains("image_prompt"))
+        assertEquals(legacy.toString(),journal.readText())
+        val again=runCatching { CreativeSocial.post(engine(api),"schema exhausted",0,"","id") }.exceptionOrNull()
+        assertTrue(again is CreativeRejected && again.message.orEmpty().contains("caption"))
+        assertEquals(3,api.sent.size)
+    }
     @Test fun postAndSeo() {
         SocialPostContract.shareCategories.forEach { topic ->
             val api=Fake { n,_-> if(n==1) JSONObject((SocialPostContract.fields+"image_prompt").associateWith { line }) else review() }

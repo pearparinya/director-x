@@ -17,7 +17,7 @@ internal object CreativePostRecovery {
             conflict.optJSONObject("draft")?.let { return Base(CreativeMode.digest(bytes),it,null,true) }
         val failure=job.optJSONObject("failure2") ?: return null
         val noveltyRejected=failure.optString("reason")==SocialPostContract.NOVELTY_FAILURE
-        if(failure.optString("kind")!="SCHEMA" || (!noveltyRejected && !failure.optString("reason").startsWith("ชื่อผู้ใช้ในข้อมูลสาธารณะ:"))) return null
+        if(failure.optString("kind")!="SCHEMA") return null
         val noveltyFile=File(folder,"input-post-novelty.json")
         val novelty=if(noveltyFile.isFile) {
             val rows=org.json.JSONArray(JSONObject(noveltyFile.readText()).getString("value"))
@@ -30,17 +30,27 @@ internal object CreativePostRecovery {
             val list=prior?.optJSONArray("public_fields")
             val fields=if(job.optBoolean("post_metadata_v1") && list!=null)
                 (0 until list.length()).map { list.optString(it) }.filter { it in PublicContentPolicy.fields("post") } else emptyList()
+            val schemaRows=prior?.optJSONArray("post_fields")
+            val schemaFields=if(job.optBoolean("post_schema_v1") && schemaRows!=null)
+                (0 until schemaRows.length()).map { schemaRows.optString(it) }.filter { it in CreativeSocial.postFields } else emptyList()
             val previous=draft
-            val current=if(previous!=null && fields.isNotEmpty()) PublicContentPolicy.repairFields("post",previous,raw,fields)
-                else JSONObject(raw.toString())
+            val current=when {
+                previous!=null && schemaFields.isNotEmpty() -> CreativeSocial.repairPostFields(previous,raw,schemaFields)
+                previous!=null && fields.isNotEmpty() -> PublicContentPolicy.repairFields("post",previous,raw,fields)
+                else -> JSONObject(raw.toString())
+            }
             if(job.optBoolean("post_metadata_v1")) PublicContentPolicy.repairPostLocally(current)
             else if(job.optBoolean("public_identity_v1")) PublicContentPolicy.normalize("post",current)
             draft=current
         }
         return draft?.let { Base(CreativeMode.digest(bytes),it,novelty,noveltyRejected) }
     }
+    private fun issues(draft:JSONObject):List<String> =
+        (CreativeSocial.postSchemaIssues(draft).map { it.field }+
+            PublicContentPolicy.fields("post").filter { PublicContentPolicy.issue(it,draft.optString(it)) }).distinct()
+    private fun allowed(base:Base):List<String> = CreativeSocial.postRepairFields(issues(base.draft))
     private fun validate(base:Base,draft:JSONObject):Preview {
-        val fields=PublicContentPolicy.fields("post").filter { PublicContentPolicy.issue(it,draft.optString(it)) }
+        val fields=issues(draft)
         val issue=runCatching {
             CreativeSocial.validatePost(draft)
             PublicContentPolicy.requireValid("post",draft)
@@ -55,9 +65,11 @@ internal object CreativePostRecovery {
         val saved=runCatching { JSONObject(File(folder,"local-post-metadata.json").readText()) }.getOrNull()
         if(saved!=null && saved.optString("binding")==base.binding) {
             val edits=saved.optJSONObject("edits") ?: JSONObject()
-            val fields=PublicContentPolicy.fields("post").filter { PublicContentPolicy.issue(it,draft.optString(it)) &&
-                (edits.opt(it) as? String)?.let { value -> value.isNotBlank() && !PublicContentPolicy.issue(it,value) }==true }
-            return validate(base,PublicContentPolicy.repairFields("post",draft,edits,fields))
+            val fields=allowed(base).filter { field ->
+                (edits.opt(field) as? String)?.let { value -> value.isNotBlank() &&
+                    (field !in PublicContentPolicy.fields("post") || !PublicContentPolicy.issue(field,value)) }==true
+            }
+            return validate(base,CreativeSocial.repairPostFields(draft,edits,fields))
         }
         return validate(base,draft)
     }
@@ -68,14 +80,14 @@ internal object CreativePostRecovery {
         val preview=current(folder,base)
         require(field in preview.fields) { "เลือกเฉพาะฟิลด์ที่ยังไม่ผ่าน" }
         val clean=value.trim()
-        require(clean.isNotBlank() && !PublicContentPolicy.issue(field,clean)) { "ข้อความว่างหรือยังมีชื่อผู้ใช้" }
-        val updated=PublicContentPolicy.repairFields("post",preview.draft,JSONObject().put(field,clean),listOf(field))
-        CreativeSocial.validatePost(updated)
-        // Store only validated owner-free field edits, never an arbitrary replacement draft.
+        require(clean.isNotBlank() && (field !in PublicContentPolicy.fields("post") || !PublicContentPolicy.issue(field,clean))) { "ข้อความว่างหรือยังมีชื่อผู้ใช้" }
+        val updated=CreativeSocial.repairPostFields(preview.draft,JSONObject().put(field,clean),listOf(field))
+        require(field !in issues(updated)) { CreativeSocial.postSchemaIssues(updated).filter { it.field==field }.joinToString(" • ") { it.label }.ifBlank { "ข้อมูลฟิลด์นี้ยังไม่ผ่าน" } }
+        // Allow sequential targeted edits while the overall draft stays blocked until all checks pass.
         val edits=JSONObject()
-        for(key in PublicContentPolicy.fields("post")) {
-            if(PublicContentPolicy.issue(key,base.draft.optString(key)) && !PublicContentPolicy.issue(key,updated.optString(key)) &&
-                updated.optString(key).isNotBlank()) edits.put(key,updated.optString(key))
+        for(key in allowed(base)) {
+            val value=updated.opt(key) as? String ?: continue
+            if(value.isNotBlank() && value!=base.draft.opt(key) && key !in issues(updated)) edits.put(key,value)
         }
         val target=File(folder,"local-post-metadata.json")
         val tmp=File.createTempFile("metadata-", ".pending",folder)

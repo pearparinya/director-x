@@ -280,11 +280,48 @@ internal object CreativeSocial {
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)
             .put("savedCaption",data.getString("caption")+"\n"+data.getString("hashtags")).put("independentReview",director.lastReview)
     }
+    val postFields get()=SocialPostContract.fields+"image_prompt"
+    data class PostSchemaIssue(val field:String,val reason:String) {
+        val label get()="$field: $reason"
+    }
+    class PostSchemaFailure(val issues:List<PostSchemaIssue>):IllegalArgumentException(
+        issues.joinToString(" • ") { it.label })
+    // Same existing requirements, but report exact field paths instead of Failed requirement.
+    fun postSchemaIssues(value:JSONObject):List<PostSchemaIssue> {
+        val issues=mutableListOf<PostSchemaIssue>()
+        for(field in postFields) {
+            val text=value.opt(field) as? String
+            if(text.isNullOrBlank()) { issues.add(PostSchemaIssue(field,"ต้องเป็นข้อความที่ไม่ว่าง")); continue }
+            if(field=="quote" && !thai(text)) issues.add(PostSchemaIssue(field,"ข้อความบนภาพต้องมีภาษาไทย"))
+            if(field=="caption") {
+                if(!thai(text)) issues.add(PostSchemaIssue(field,"แคปชั่นต้องมีภาษาไทย"))
+                if(text.length !in 5..320) issues.add(PostSchemaIssue(field,"ความยาว ${text.length} ต้องอยู่ในช่วง 5–320 ตัวอักษร"))
+            }
+            if(field=="image_prompt") {
+                val quote=value.opt("quote") as? String
+                if(!quote.isNullOrBlank() && !text.contains(quote))
+                    issues.add(PostSchemaIssue(field,"ต้องมีข้อความ quote ตรงทุกตัวอักษร"))
+            }
+        }
+        return issues
+    }
     fun validatePost(value:JSONObject) {
-        validateText(value,SocialPostContract.fields+"image_prompt")
-        require(thai(value.getString("quote")) && thai(value.getString("caption")) && value.getString("caption").length in 5..320)
-        require(value.getString("image_prompt").contains(value.getString("quote")))
+        val issues=postSchemaIssues(value)
+        if(issues.isNotEmpty()) throw PostSchemaFailure(issues)
         SocialPostContract.validate(value,emptyList())
+    }
+    fun postRepairFields(fields:List<String>):List<String> =
+        postFields.filter { it in fields || (it=="image_prompt" && "quote" in fields) }
+    fun repairPostFields(previous:JSONObject,response:JSONObject,fields:List<String>):JSONObject {
+        val permitted=fields.filter { it in postFields }
+        // Reuse the existing exact quote substitution; image_prompt may be changed only
+        // when it is itself invalid or dependent on a corrected quote.
+        val repaired=PublicContentPolicy.repairFields("post",previous,response,permitted)
+        for(field in permitted.filter { it !in PublicContentPolicy.fields("post") }) {
+            val value=response.opt(field) as? String ?: continue
+            if(value.isNotBlank()) repaired.put(field,value)
+        }
+        return repaired
     }
     fun seoContext(story:JSONObject,index:Int):String {
         val episodes=story.getJSONArray("episodes")
