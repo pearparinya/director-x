@@ -5,7 +5,8 @@ import org.junit.Test
 
 class SmartShortStoryTest {
     @Test fun allCategoriesAndDurationsHaveValidContinuity() {
-        assertEquals(14,ShortStoryIdeas.categories.size)
+        assertEquals(24,ShortStoryIdeas.categories.size)
+        assertEquals(24,ShortStoryIdeas.categories.map(ShortStoryIdeas::categoryId).toSet().size)
         assertFalse(ShortStoryIdeas.categories.any { it.contains("กำหนดหัวข้อเอง") })
         for(topic in ShortStoryIdeas.categories) for(seconds in SocialShortVideo.durations) {
             val draft=SocialShortVideo.procedural(seconds,topic,0,emptyList())
@@ -58,7 +59,7 @@ class SmartShortStoryTest {
         }
         assertEquals(topic,ShortStoryIdeas.resolveWithFeedback(ShortStoryIdeas.categories.last(),1,rows))
         assertEquals(ShortStoryIdeas.categories[0],ShortStoryIdeas.resolveWithFeedback(ShortStoryIdeas.categories[0],1,rows))
-        assertEquals(ShortStoryIdeas.categories[1],ShortStoryIdeas.resolveWithFeedback(ShortStoryIdeas.categories.last(),1,emptyList()))
+        assertEquals(ShortStoryIdeas.resolve(ShortStoryIdeas.categories.last(),1),ShortStoryIdeas.resolveWithFeedback(ShortStoryIdeas.categories.last(),1,emptyList()))
     }
     @Test fun threeDistinctMechanismsPerConcreteGenre() {
         for(topic in ShortStoryIdeas.categories.dropLast(1)) {

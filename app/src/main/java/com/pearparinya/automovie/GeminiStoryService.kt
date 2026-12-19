@@ -108,6 +108,25 @@ class GeminiStoryService : Service() {
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
                         require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
+                        if(CreativeMode.api(spec)) {
+                            require(!spec.optBoolean("kotlin_story"))
+                            val transport=SocialIntelligence(this).creativeTransport({cancelled}) { client ->
+                                clients=listOfNotNull(client)
+                                if(client!=null) { generationRequests.incrementAndGet(); projectMetrics.logical.incrementAndGet() }
+                            }
+                            val director=CreativeDirector(File(folder,"creative"),transport,{cancelled},{ message ->
+                                status("running",lastPercent,message,"requesting")
+                            })
+                            val story=GeminiStoryEngine(folder,{ _,_ -> error("ต้องผ่านผู้ตรวจอิสระ") },{cancelled}) { percent,message ->
+                                status("running",percent,message,"preparing")
+                            }.apply { creative=director }.run(spec)
+                            if(cancelled) throw CancellationException()
+                            val target=File(folder.parentFile,"story.json")
+                            if(target.exists()) require(GeminiStoryFiles.read(target).toString()==story.toString())
+                            else GeminiStoryFiles.write(target,story)
+                            status("complete",100,"AI API ONLY • ตรวจบทครบแล้ว")
+                            return@Thread
+                        }
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
                                 synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
@@ -233,7 +252,7 @@ class GeminiStoryService : Service() {
                 if (e is IllegalArgumentException) {
                     android.util.Log.e("StoryWorkflow", "Story validation failed at " + e.stackTrace.take(8).joinToString(" <- "))
                 }
-                if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused) "paused" else "failed",lastPercent,
+                if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused || e is CreativePause) "paused" else "failed",lastPercent,
                     if(e is AutoDirectorContent.AwaitingOutline) e.message.orEmpty() else if(cancelled || e is CancellationException) "หยุดแล้ว • บันทึกช่วงที่เสร็จไว้ กดทำต่อได้" else safeError(e))
             } finally {
                 StoryHttpAttempts.unbind()

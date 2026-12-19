@@ -14,6 +14,15 @@ class SocialPostContractTest {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
         put("quote",quote); put("topic","คำคมชีวิต"); put("size",0); put("id",UUID.randomUUID().toString())
     }
+    @Test fun publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost() {
+        val row=post().put("title","วันใหม่").put("caption","วันนี้ขอพักใจบ้าง")
+            .put("facebook","นายเปีย บ้านคลองขุด ขอพักใจ").put("tiktok","วันนี้ขอพัก #นายเปีย #พักใจ")
+        SocialPostContract.repairCaptionBeforeReview(row)
+        assertTrue(SocialPostContract.editorialIssues(row).contains("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่"))
+        assertEquals("วันนี้ขอพัก #พักใจ",row.getString("tiktok"))
+        row.put("facebook","วันนี้ขอพักใจบ้าง")
+        assertFalse(SocialPostContract.editorialIssues(row).contains("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่"))
+    }
     @Test fun allTwelveCategories() {
         assertEquals(12,SocialPostContract.categories.distinct().size)
         (0..9).forEach { assertEquals(SocialPostContract.categories[it],SocialPostContract.topic(it)) }
@@ -21,10 +30,62 @@ class SocialPostContractTest {
         (0..9).forEach { assertEquals(SocialPostContract.topic(it),SocialPostContract.topic(11,randomIndex=it)) }
         assertTrue(runCatching { SocialPostContract.topic(10," ") }.isFailure)
     }
+    @Test fun sixMenuEntriesAndEightGroupsPreserveEveryLegacyIndex() {
+        assertEquals(6,SocialPostContract.postMenuLabels.size)
+        assertTrue(SocialPostContract.postMenuLabels.all { it.substringAfter("\n","").isNotBlank() })
+        assertTrue(SocialPostContract.postMenuLabels.none { it.contains("กำหนดหัวข้อเอง") })
+        assertEquals(8,SocialPostContract.groupLabels().size)
+        assertEquals((0..14).toList(),SocialPostContract.postGroups.flatMap { it.legacyIndices }.sorted())
+        SocialPostContract.shareCategories.forEach { topic -> assertNotNull(SocialPostContract.groupForLegacy(topic)) }
+        assertNull(SocialPostContract.groupForLegacy("หัวข้อกำหนดเองเก่า"))
+    }
+    @Test fun groupedSelectionReusesLegacyTopicsAndAggregatesRealEngagement() {
+        val group=SocialPostContract.postGroups[2]
+        val first=post().put("topic",SocialPostContract.shareCategories[6])
+        val second=post().put("topic",SocialPostContract.shareCategories[7])
+        SocialPostContract.recordEngagement(first,100,0,10,0)
+        SocialPostContract.recordEngagement(second,300,0,30,0)
+        assertEquals(0.1,SocialPostContract.groupShareRate(listOf(first,second),group)!!,0.00001)
+        assertNull(SocialPostContract.groupShareRate(emptyList(),group))
+        val before=first.toString()
+        repeat(30) { n ->
+            assertTrue(SocialPostContract.chooseGroupTopic(2,listOf(first,second),kotlin.random.Random(n)) in group.legacyIndices.map { SocialPostContract.shareCategories[it] })
+            assertTrue(SocialPostContract.chooseAutomaticGroupTopic(listOf(first,second),kotlin.random.Random(n)) in SocialPostContract.shareCategories)
+        }
+        assertEquals(before,first.toString())
+    }
+    @Test fun brandCreditIsExplicitAndNotInjectedIntoNewCaption() {
+        assertEquals("นายเปีย บ้านคลองขุด",SocialPostContract.brandCredit)
+        assertTrue(SocialPostContract.brandInstruction().contains("วางหนึ่งครั้ง"))
+        assertFalse(SocialPostContract.readyCaption(post().put("caption","วันนี้ขอพักใจบ้าง").put("hashtags","#นายเปียบ้านคลองขุด")).contains("นายเปีย"))
+    }
     @Test fun sizes() {
         assertEquals("4:5 • 1080 × 1350",SocialPostContract.dimensions(0))
         assertEquals("1:1 • 1080 × 1080",SocialPostContract.dimensions(1))
-        assertTrue(runCatching { SocialPostContract.dimensions(2) }.isFailure)
+        assertEquals("9:16 • 1080 × 1920",SocialPostContract.dimensions(2))
+        assertEquals(listOf(0,2),SocialPostContract.imageSizes(3))
+        assertEquals(1080 to 1920,SocialPostContract.renderPixels(2))
+        assertTrue(runCatching { SocialPostContract.renderPixels(3) }.isFailure)
+        assertTrue(runCatching { SocialPostContract.dimensions(4) }.isFailure)
+    }
+    @Test fun enhancedWriterCoversTwentyFormsWithoutOwnerPrompt() {
+        assertEquals(20,SocialPostContract.writingForms.distinct().size)
+        val prompt=SocialPostContract.enhanceWriting(SocialPostContract.creativeBrief("คำคมชีวิต",0,emptyList()))
+        assertFalse(prompt.contains(SocialPostContract.brandCredit))
+        SocialPostContract.writingForms.forEach { assertTrue(it,prompt.contains(it)) }
+        assertTrue(prompt.contains("สัมผัสบังคับ"))
+        assertTrue(prompt.contains("ห้ามสร้างข่าว"))
+    }
+    @Test fun dualPostHasOneIdentityAndDistinctRenderFingerprints() {
+        val parent=post().put("size",3)
+        val a=SocialPostContract.imageVariant(parent,0)
+        val b=SocialPostContract.imageVariant(parent,2)
+        assertEquals(parent.getString("id"),a.getString("id"))
+        assertEquals(a.getString("id"),b.getString("id"))
+        assertEquals(a.getString("caption"),b.getString("caption"))
+        assertEquals(3,parent.getInt("size"))
+        assertNotEquals(SocialPostContract.contentFingerprint(a),SocialPostContract.contentFingerprint(b))
+        assertTrue(runCatching { SocialPostContract.imageVariant(parent,1) }.isFailure)
     }
     @Test fun requiredCaptionSeoAndVisualFields() {
         SocialPostContract.validate(post(),emptyList())
@@ -72,30 +133,30 @@ class SocialPostContractTest {
         SocialPostContract.save(dir,post("Legacy quote"))
         assertEquals("Legacy quote",SocialPostContract.read(dir).single().getString("quote"))
     }
-    @Test fun captionDeduplicatesThaiHashtags() {
+    @Test fun captionDeduplicatesThaiHashtagsAndOmitsOwner() {
         val value=post().apply { put("caption","วันนี้ไปตลาด #ตลาด #นายเปีย"); put("hashtags","#ตลาด #นายเปีย #ชีวิต") }
-        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #นายเปีย #ชีวิต #ชีวิตชุมชน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
+        assertEquals("วันนี้ไปตลาด\n\n#ตลาด #ชีวิต #ชีวิตชุมชน",SocialPostContract.readyCaption(value))
     }
     @Test fun finalizeRepairsRepeatedGesture() {
         val value=post().apply { put("pose","ชี้ขมับ"); put("caption","วันนี้ไปตลาด #ตลาด"); put("hashtags","#ตลาด") }
         SocialPostContract.finalizeCreative(value,emptyList())
         assertFalse(value.getString("pose").contains("ชี้ขมับ"))
         assertEquals("วันนี้ไปตลาด",value.getString("caption"))
-        assertEquals("#ตลาด #ชีวิตชุมชน #นายเปียบ้านคลองขุด",value.getString("hashtags"))
+        assertEquals("#ตลาด #ชีวิตชุมชน",value.getString("hashtags"))
     }
-    @Test fun captionLimitReservesChannelTagAndPreservesBody() {
+    @Test fun captionLimitPreservesFiveRelevantTagsWithoutOwner() {
         val value=post("เงินเดือน").apply {
             put("caption","เงินเดือนมาแล้ว #หนึ่ง #สอง #หนึ่ง")
             put("hashtags","#สาม #สี่ #ห้า #หก #นายเปียบ้านคลองขุด")
         }
         val caption=SocialPostContract.readyCaption(value)
-        assertEquals("เงินเดือนมาแล้ว\n\n#หนึ่ง #สอง #สาม #สี่ #นายเปียบ้านคลองขุด",caption)
+        assertEquals("เงินเดือนมาแล้ว\n\n#หนึ่ง #สอง #สาม #สี่ #ห้า",caption)
         assertEquals(5,caption.count { it=='#' })
-        assertEquals(1,Regex("#นายเปียบ้านคลองขุด").findAll(caption).count())
+        assertEquals(0,Regex("#นายเปียบ้านคลองขุด").findAll(caption).count())
     }
-    @Test fun offlineCaptionAddsRelevantTagAndChannel() {
+    @Test fun offlineCaptionAddsRelevantTagWithoutChannel() {
         val value=post("เงินเดือน").apply { put("caption","วางแผนรายจ่าย"); put("hashtags","") }
-        assertEquals("วางแผนรายจ่าย\n\n#การเงิน #นายเปียบ้านคลองขุด",SocialPostContract.readyCaption(value))
+        assertEquals("วางแผนรายจ่าย\n\n#การเงิน",SocialPostContract.readyCaption(value))
     }
     @Test fun selectedModeAndRecordedEngineAreIndependent() {
         listOf(true,false).forEach { local ->
@@ -105,7 +166,8 @@ class SocialPostContractTest {
         }
         val value=post()
         assertTrue(SocialPostContract.engineLabel(value).contains("ไม่ทราบ"))
-        assertTrue(SocialPostContract.engineLabel(value.put("engine","Kotlin")).contains("Kotlin"))
+        assertEquals("งานเดิม • ไม่ใช้ API",SocialPostContract.engineLabel(value.put("engine","Kotlin")))
+        assertEquals("Kotlin",value.getString("engine"))
         assertTrue(SocialPostContract.engineLabel(value.put("engine","AI")).contains("AI"))
     }
     private fun alternatives(vararg rows:JSONObject)=JSONObject().put("candidates",org.json.JSONArray(rows.toList()))
@@ -128,7 +190,8 @@ class SocialPostContractTest {
         val repaired=accepted.getJSONObject(0)
         assertEquals(first,repaired.getString("caption"))
         assertEquals("whole-sentence",repaired.getString("captionRepair"))
-        assertTrue(repaired.getString("hashtags").contains(SocialPostContract.channelTag))
+        assertFalse(repaired.getString("hashtags").contains(SocialPostContract.channelTag))
+        assertTrue(repaired.getString("hashtags").contains("#ครอบครัว"))
         assertEquals(snapshot,original.toString())
     }
     @Test fun finalizeRepairsLongCaptionAndRetainsCreativeFields() {
@@ -168,7 +231,7 @@ class SocialPostContractTest {
         assertEquals("Hybrid",result.getString("engine"))
         assertEquals(1,result.getInt("creativeCalls"))
         assertTrue(result.getBoolean("qualityValidated"))
-        assertTrue(SocialPostContract.engineLabel(result).contains("Hybrid"))
+        assertEquals("สร้างด้วย HYBRID",SocialPostContract.engineLabel(result))
     }
     @Test fun hybridCustomTopicAndFailureNeverSilentlyFallback() {
         var calls=0

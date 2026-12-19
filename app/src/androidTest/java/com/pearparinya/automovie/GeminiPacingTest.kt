@@ -32,4 +32,18 @@ class GeminiPacingTest {
             assertEquals(1L,acquired.count)
         } finally { GeminiPacing.release(); thread.join(2000) }
     }
+    @Test fun expiredDeadlineDoesNotAcquireSlot() {
+        val error=runCatching { GeminiPacing.acquire("deadline-expired",{false},android.os.SystemClock.elapsedRealtime()) }.exceptionOrNull()
+        assertTrue(error is java.net.SocketTimeoutException)
+    }
+    @Test fun occupiedSlotHonorsDeadlineWithoutReleasingOwner() {
+        GeminiPacing.acquire("deadline-owner") { false }
+        try {
+            val started=android.os.SystemClock.elapsedRealtime()
+            val error=runCatching { GeminiPacing.acquire("deadline-waiter",{false},started+150L) }.exceptionOrNull()
+            assertTrue(error is java.net.SocketTimeoutException)
+            assertTrue(android.os.SystemClock.elapsedRealtime()-started<2000L)
+            assertTrue(GeminiPacing.delayMillis("deadline-third")>=1000L)
+        } finally { GeminiPacing.release() }
+    }
 }

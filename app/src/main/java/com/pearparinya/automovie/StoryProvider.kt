@@ -83,5 +83,6 @@ internal interface StoryTextClient {
     fun generate(prompt: String,schema: JSONObject): JSONObject
     fun cancel()
     fun useProposalTimeouts() {}
+    fun useShortTimeouts(totalMillis:Int) {}
     fun availableDelayMillis(): Long = 0L
 }

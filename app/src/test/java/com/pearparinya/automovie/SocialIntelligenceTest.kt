@@ -500,7 +500,8 @@ class SocialIntelligenceTest {
             val initial=SocialPostContract.read(dir).single()
             val caption=SocialPostContract.savedCaption(initial)
             val created=initial.getLong("createdAt")
-            assertTrue(caption.contains(SocialPostContract.channelTag))
+            assertFalse(caption.contains(SocialPostContract.channelTag))
+            assertTrue(caption.contains("#ข้อคิด"))
             assertTrue(caption.contains("อยู่กับวันนี้ให้ดีที่สุด"))
             initial.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
             SocialPostContract.save(dir,initial)
@@ -510,9 +511,66 @@ class SocialIntelligenceTest {
             assertEquals(1,dir.listFiles()!!.size)
         } finally { dir.deleteRecursively() }
     }
+    @Test fun previouslySavedOwnerHashtagIsRetainedWithoutRegeneratingCaption() {
+        val dir=java.nio.file.Files.createTempDirectory("social-old-caption").toFile()
+        try {
+            val row=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียด") }
+                put("quote","เวลาที่ผ่านไปแล้วไม่ย้อนกลับ")
+                put("caption","อยู่กับวันนี้ให้ดีที่สุด")
+                put("hashtags","#ข้อคิด")
+                put("topic","ชีวิต").put("size",0)
+                put("id",java.util.UUID.randomUUID().toString())
+                put("savedCaption","อยู่กับวันนี้ให้ดีที่สุด\n\n#นายเปียบ้านคลองขุด #ข้อคิด")
+                put("createdAt",1234L)
+            }
+            SocialPostContract.save(dir,row)
+            val saved=SocialPostContract.read(dir).single()
+            val original=saved.getString("savedCaption")
+            saved.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
+            SocialPostContract.save(dir,saved)
+            val reopened=SocialPostContract.read(dir).single()
+            assertEquals(original,SocialPostContract.savedCaption(reopened))
+            assertEquals(1234L,reopened.getLong("createdAt"))
+            assertTrue(original.contains(SocialPostContract.channelTag))
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun preSnapshotLegacyFileRendersExactlyAndSurvivesMetadataSave() {
+        val dir=java.nio.file.Files.createTempDirectory("legacy-pre-snapshot").toFile()
+        try {
+            val row=JSONObject().apply {
+                SocialPostContract.fields.forEach { put(it,"รายละเอียด") }
+                put("quote","เวลาที่ผ่านไปเป็นบทเรียน")
+                put("caption","วันนี้ยังมีโอกาสเริ่มต้นใหม่")
+                put("hashtags","#ข้อคิด #หนึ่ง #สอง #สาม #สี่")
+                put("topic","ข้อคิดชีวิต").put("size",0)
+                put("id",java.util.UUID.randomUUID().toString())
+            }
+            val file=java.io.File(dir,row.getString("id")+".json")
+            file.writeText(row.toString())
+            val original=file.readBytes()
+            val loaded=SocialPostContract.read(dir).single()
+            val legacy="วันนี้ยังมีโอกาสเริ่มต้นใหม่\n\n#ข้อคิด #หนึ่ง #สอง #สาม #นายเปียบ้านคลองขุด"
+            assertEquals(legacy,SocialPostContract.savedCaption(loaded))
+            assertFalse(loaded.has("savedCaption"))
+            assertArrayEquals(original,file.readBytes())
+            loaded.put("savedCaption","changed").put("createdAt",1L).put("metadata",true)
+            SocialPostContract.save(dir,loaded)
+            val reopened=SocialPostContract.read(dir).single()
+            assertEquals(legacy,SocialPostContract.savedCaption(reopened))
+            assertEquals(legacy,reopened.getString("savedCaption"))
+            assertFalse(reopened.has("createdAt"))
+            SocialPostContract.fields.forEach { assertEquals(row.getString(it),reopened.getString(it)) }
+            val fresh=JSONObject(row.toString()).put("id",java.util.UUID.randomUUID().toString())
+            SocialPostContract.save(dir,fresh)
+            assertFalse(SocialPostContract.savedCaption(fresh).contains(SocialPostContract.channelTag))
+            assertTrue(SocialPostContract.savedCaption(fresh).contains("#สี่"))
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun legacyCaptionRemainsReadableWithoutMetadata() {
         val row=JSONObject().put("caption","วันนี้เป็นวันใหม่").put("hashtags","#ข้อคิด")
-        assertEquals(SocialPostContract.readyCaption(row),SocialPostContract.savedCaption(row))
+        assertEquals("วันนี้เป็นวันใหม่\n\n#ข้อคิด #นายเปียบ้านคลองขุด",SocialPostContract.savedCaption(row))
+        assertEquals("วันนี้เป็นวันใหม่\n\n#ข้อคิด",SocialPostContract.readyCaption(row))
         assertEquals("ไม่ทราบเวลาสร้าง",SocialPostContract.historyDate(row))
     }
     @Test fun homeCardPolicySupportsRequestedWidthAndFontMatrix() {

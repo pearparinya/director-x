@@ -91,5 +91,83 @@
     "lesson": "Use existing debug-only Groq connection injection with real loopback HTTP server; compare server-observed POSTs against StoryHttpAttempts and verify exact HTTP status. Do not confuse provider-client tests with full social pipeline or signed-device acceptance.",
     "evidence": "01a798b CI 9/9. Existing StoryClientFactory debugGroqConnection and story process reopen fixture.",
     "status": "11 HTTP status cases added to Android StoryClientFactoryTest; execution and coverage of other providers, timeout, social process death and 100 E2E pending."
+  },
+  {
+    "lesson": "android-emulator-runner invokes each YAML script line in its own /usr/bin/sh; a shell-local fixture variable does not survive between lines.",
+    "evidence": "dc1646c1, Smart Workflow run 50230456148: Invalid userId -2 after empty hybrid_fixture argument; SmartFlowBridgeTest 3/3 and StoryWorkflow write/read/step-three succeeded.",
+    "fix": "Run the HYBRID write/force-stop/read/manual sequence in one strict Bash script with a checked UUID and explicit Android user; retain assertions and test output.",
+    "status": "Exact-head Android verification pending."
+  },
+  {
+    "lesson": "When changing public identity policy, distinguish legacy saved captions and AI-authored metadata from new publication text. An old owner-tag assertion is not a retention invariant.",
+    "evidence": "2d32ccd05dfd68d5172bb806cd76f68865cd3598; On-demand Android verification 50252384547 job 154990647620: 1437 tests, one failing SocialIntelligenceTest.savedCaptionAndCreationTimeSurviveMetadataUpdateAndReopen line 503; both signed candidate jobs also failed the same assertion.",
+    "fix": "Require no automatic owner hashtag for new content, independently assert legacy saved owner hashtag and creation time remain unchanged. Add publication-only edit sidecar without changing draft/job/history or claiming new AI approval.",
+    "status": "Exact-head regression and Android acceptance pending."
+  },
+  {
+    "lesson": "Removing a public owner hashtag between other words must not leave duplicate horizontal whitespace; paragraph breaks and text without owner tags must stay unchanged.",
+    "evidence": "f34df18dd2068a409d7753471ba8e32062d3b912 On-demand Android verification run 50254269680 job 154996861249: 1442 JVM tests, only SocialPostContractTest.publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost line 22 comparison failure.",
+    "fix": "Collapse repeated horizontal whitespace after an actual owner-tag removal; preserve line breaks and do not touch strings without removed tags. Add direct regression and retain original failing assertion.",
+    "status": "New HEAD CI pending."
+  },
+  {
+    "lesson": "A local exhausted-job replay must honor the same targeted metadata repair binding as the original orchestrator; a provider repair response may contain unrelated changed scenes.",
+    "evidence": "2692355032cd1edc4008249894f6c35582c08ecb source inspection: CreativeDirector records public_fields, but CreativeShortRecovery.preview did not read it and only replayed audio-specific bindings.",
+    "fix": "Replay only bound public fields, apply opted-in public validation to local preview, and allow private manual title/caption edit with existing bound local recovery sidecar and no API or independent approval.",
+    "status": "New exact-head acceptance pending."
+  },
+  {
+    "lesson": "Persisted legacy posts predating materialized savedCaption must retain the historical render contract even when newly generated posts use a different owner-tag policy. Metadata-only saves must not replace that historical caption or invent a creation time.",
+    "evidence": "a59e0a193ee1ad893a861785f75b82c220bb26c8 signed candidate run 50255087776 API 34/35 jobs 154999541892 and 154999541550: V2/V3 and prior certificate comparison passed; 129 files' fingerprints matched on each emulator; NavigationUpgradeTest.retainsSocialPostHistoryAcrossSignedUpgrade:108 failed because the old rendered owner tag disappeared.",
+    "fix": "Use one shared caption formatter with separate legacy and new generation tag policies, preserve legacy rendered caption on metadata save, retain unknown creation time, exercise old and upgraded signed runtime and add JVM byte-preservation/legacy/new-post regression.",
+    "status": "New exact-head CI and signed upgrade acceptance pending."
+  },
+  {
+    "lesson": "Device UI acceptance must target the visible enabled production save control using its stable accessible label, not exact presentation text which can be styled. Keep the save action reachable when the keyboard is shown. Offline generation tests must distinguish new public owner-free captions from historical caption retention.",
+    "evidence": "1c7543b279293af5a561aff69423ef88127909e1 Studio run 50257401911/job 155007339688: XML artifact 17208759390 reported ShortPublicMetadataDeviceTest line 60 Save button assertion, and SocialShortVideoTest line 24 obsolete mandatory owner hashtag. Signed upgrade API 34/35 both passed including legacy caption seed/verify and 129-file fingerprint.",
+    "fix": "Adjust editor resize/accessibility, test actual visible enabled save action by stable ID/description with keyboard dismissal, replace only obsolete owner-tag expectation with topical/short tags and owner-free policy. Retain all saved draft, MASTER, HTTP count and visible title assertions.",
+    "status": "Exact-head CI and Android acceptance pending."
+  },
+  {
+    "lesson": "A typed Flow audio interval without a colon is not an ambiguous clip duration when every event label exactly matches its structured audio timeline. Do not relax the total-duration validator or regenerate an exhausted draft.",
+    "evidence": "Owner 7.60 Build 1376 phone at 17:05 ICT and two-scene JSON; 877386f4 CreativeSocial beatRange expects colon, both actual prompts had five unmatched intervals. PR discussion 7837160295 and 7837218662.",
+    "fix": "Kotlin normalizes only complete matching typed audio intervals; original duration validation still runs, old checkpoint semantics remain pinned, existing local sidecar binding remains reproducible, add private per-scene Flow edit and short owner-action metadata checks. Real two-scene regression and negative cases added.",
+    "status": "Implementation prepared; exact-head CI and owner phone recovery pending."
+  },
+  {
+    "lesson": "Retained HYBRID selection must be rechecked against actually archived same-job candidates using current rules and history, not inferred from a historical score report. An empty vessel cannot spill its contents without an established refill; reaching to pick up is not completed possession.",
+    "evidence": "Owner phone 7.60/1376 18:51 ICT: round 1 structure failed; round 2 87/100 and 27.59% similarity; selected round 3 84/100 and 23.33% similarity, both continuity 5/5; observed rice bowl draft and UNRESOLVED_PAYOFF. PR comments 7839563050 and 7839585809. Round 2 full source and critical count unavailable.",
+    "fix": "Protect passed candidate; re-assess archived, same-job/identity/context drafts offline, only select strictly better, create new revision with original archive untouched and retain budget. Explicit local inspection/recovery menu; detect linked spill from explicitly empty prop and incomplete reach transfer. Add observed score-pair and narrow semantic regression plus archive/no-write regression. Retain owner-free new-generation policy and existing public metadata editor.",
+    "status": "Code and regression added; exact-head CI and physical-device acceptance pending. No release authorization from test fixture."
+  },
+  {
+    "lesson": "Semantic blockers must supplement, not replace, actionable rubric evidence. New archive regression must exercise real persistence without invoking an unmocked Android AtomicFile in plain JVM.",
+    "evidence": "00115433 On-demand unit artifact 17225409548 SHA-256 3f029532735a1ab258af64379be9d73c63ba9ed2b55170522717eeeb9ee27fec; Hybrid744Test.scoreEvidence line 133 assertion and ShortRecoveryTest.retainedArchiveRecheckedWithoutChangingJobOrBudget line 96 Android AtomicFile.startWrite not mocked. 1454 tests, 2 failures.",
+    "fix": "Append rubric gaps to blocker display; keep critical error gate. Share existing fsynced same-directory rename writer for new round archives and job journal; preserve legacy .bak AtomicFile handling and actual disk regression; extend scoreEvidence to verify both error and rubric details. No tests bypassed.",
+    "status": "Prepared corrective source and regression; new exact-head CI pending."
+  },
+  {
+    "lesson": "API ONLY post public metadata failure must permit targeted all-platform private recovery after repair budget exhaustion.",
+    "evidence": "Real device 7.60 Build 1376 at 20:40: post • SCHEMA • ชื่อผู้ใช้ในข้อมูลสาธารณะ: youtube; only restart/close. Exact rejected YouTube value not supplied.",
+    "fix": "New post journals target only rejected metadata fields; deterministic standalone owner attribution cleanup; fsynced bound private field edits; recovery center entry. Original validator, review, journal and request budgets retained. Synthetic platform and legacy journal regression.",
+    "status": "Code/regression prepared; exact-head CI and real device Acceptance pending; no release."
+  },
+  {
+    "lesson": "Per-step API budget exhaustion is terminal for that step, not an ordinary resumable failure; malformed independent review must never be treated as accepted.",
+    "evidence": "Real device screenshot 21:30 after 75df898a candidate delivery, AI API ONLY, review1 REVIEW_SCHEMA groq dependencies must be nonblank; dialog offered ทำต่อ despite exhausted budget. Rejected raw reviewer response and exact job identity not supplied.",
+    "fix": "Typed budget-exhausted exception, derived recovery state for legacy indexed jobs, read-only exact validated draft snapshot for review exhaustion, raw-only legacy preview, explicit UI without false resume, reviewer retry feedback within existing three-call cap. No validator or acceptance bypass.",
+    "status": "Code and synthetic regressions prepared; exact-head CI and physical acceptance pending."
+  },
+  {
+    "lesson": "API ONLY post novelty must be verified before independent review and against live history before storage, not just exact quote comparison after generation.",
+    "evidence": "Owner 2026-12-19 06:21 screenshot: successful post e16dae862139, Wi-Fi/free laughter quote and caption, owner reports it had been generated before. Original prior post text and actual engine not visible; prior fixture is a constructed paraphrase.",
+    "fix": "Reuse existing SocialPostContract near duplicate and meaning checks with frozen complete lightweight history for new API ONLY jobs, content-coherent repair within original round caps, recheck live history at save, retain blocked draft and legacy bindings. HYBRID existing checks retained.",
+    "status": "Source and three synthetic regressions prepared; exact-head CI, signed candidate and physical novelty acceptance pending."
+  },
+  {
+    "lesson": "Post structural validation must report the failing field and open any exhausted schema draft, not only identity/novelty failures.",
+    "evidence": "Owner 2026-12-19 07:51 screenshot AI API ONLY: post SCHEMA Failed requirement after two repairs; 07:53 second job c58edf18f87b succeeded with money/rain caption unlike previous Wi-Fi. Exact failed JSON unavailable; cannot identify which unnamed requirement failed.",
+    "fix": "Preserve original rules, add field-specific diagnostics for nonblank fields, Thai quote/caption, 5–320 caption and exact image quote; targeted field repair within same round caps, replay old bindings, open generic schema drafts and permit sequential private field edits, no independent review bypass. Add 3 synthetic regression tests.",
+    "status": "Source/regression prepared; exact-head CI and actual phone first-run/recovery acceptance pending."
   }
 ]

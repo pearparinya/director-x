@@ -98,17 +98,17 @@ class NavigationUpgradeTest {
         } else {
             assertEquals("verify",phase)
             assertArrayEquals(expected,file.readBytes())
-            // Reflection avoids linking new production methods when the seed phase
-            // runs against the previous published APK.
-            val contract=Class.forName("com.pearparinya.automovie.SocialPostContract")
-            val instance=contract.getField("INSTANCE").get(null)
-            val posts=contract.getMethod("read",File::class.java).invoke(instance,history) as List<*>
-            val saved=posts.filterIsInstance<org.json.JSONObject>().single { it.optString("id")==id }
-            val caption=contract.getMethod("savedCaption",org.json.JSONObject::class.java).invoke(instance,saved) as String
-            assertEquals("วันนี้ยังมีโอกาสเริ่มต้นใหม่\n\n#ข้อคิด #นายเปียบ้านคลองขุด",caption)
-            assertArrayEquals(expected,file.readBytes())
-            assertTrue(file.delete())
         }
+        // Verify the same rendered caption on the old signed seed APK and the new APK.
+        // Reflection keeps the fixture linked to each runtime, not the instrumentation APK.
+        val contract=Class.forName("com.pearparinya.automovie.SocialPostContract")
+        val instance=contract.getField("INSTANCE").get(null)
+        val posts=contract.getMethod("read",File::class.java).invoke(instance,history) as List<*>
+        val saved=posts.filterIsInstance<org.json.JSONObject>().single { it.optString("id")==id }
+        val caption=contract.getMethod("savedCaption",org.json.JSONObject::class.java).invoke(instance,saved) as String
+        assertEquals("วันนี้ยังมีโอกาสเริ่มต้นใหม่\n\n#ข้อคิด #นายเปียบ้านคลองขุด",caption)
+        assertArrayEquals(expected,file.readBytes())
+        if(phase=="verify") assertTrue(file.delete())
         android.util.Log.i("SocialHistoryUpgrade","PASS phase=$phase id=$id build=$expectedBuild")
     }
 

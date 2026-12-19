@@ -328,7 +328,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                         method.isAccessible = true
                         method.invoke(activity, project)
                     }
-                    clickVisible("✅ สร้างบท AI + Kotlin")
+                    clickVisible("✅ สร้างบท HYBRID")
                     clickVisible("✅ ดำเนินการ")
                     clickVisible("ORIGIN")
                     clickVisible("Austria • Vienna")
@@ -385,19 +385,36 @@ class StoryWorkflowRecoveryInstrumentedTest {
             assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
+                        activity.installStandTestResponse { expected, schema ->
+                            check(schema.getJSONArray("required").toString().contains("current_location"))
+                            val location = requireNotNull(expected.currentLocation)
+                            val vitals = org.json.JSONObject()
+                            expected.vitals.forEach { (id, v) -> vitals.put(id, org.json.JSONObject().put("health", v.health).put("energy", v.energy)) }
+                            val scenes = org.json.JSONArray()
+                            expected.beats.forEachIndexed { index, beat ->
+                                scenes.put(org.json.JSONObject().put("number", index + 1).put("narrative", beat.narrative))
+                            }
+                            org.json.JSONObject().put("episode", expected.number).put("text", "Mock narrative in " + location.city)
+                                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                                .put("current_location", org.json.JSONObject().put("country", location.country).put("city", location.city).put("environment", location.environment))
+                                .put("goals", org.json.JSONArray()).put("plots", org.json.JSONArray())
+                                .put("scenes", scenes).put("weapon_events", org.json.JSONArray())
+                        }
                     val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
                     method.isAccessible = true
                     method.invoke(activity, project)
                 }
-                clickVisible("✅ สร้างบท Kotlin")
+                clickVisible("✅ สร้างบท HYBRID")
+                    clickVisible("✅ ดำเนินการ")
                 clickVisible("ORIGIN")
                 clickVisible("Austria • Vienna")
-                clickVisible("✅ บันทึก EP และคัดลอกบท")
+                clickVisible("✅ บันทึก EP")
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 val saved = StandUniverseArchive(prefs).history(project).single()
                 assertEquals("Vienna", saved.currentLocation?.city)
                 assertEquals("Austria", saved.currentLocation?.country)
                 assertTrue(saved.beats.all { it.narrative.startsWith("สถานที่: Vienna, Austria") })
+                assertEquals("Mock narrative in Vienna", saved.narrative)
             }
         } finally {
             if (original == null) catalog.delete() else catalog.writeBytes(original)
@@ -420,11 +437,27 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 assertTrue(prefs.edit().putString("writing:" + suffix, StandWritingMode.KOTLIN.name).commit())
                 androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                     scenario.onActivity { activity ->
+                        activity.installStandTestResponse { expected, schema ->
+                            check(schema.getJSONArray("required").toString().contains("current_location"))
+                            val location = requireNotNull(expected.currentLocation)
+                            val vitals = org.json.JSONObject()
+                            expected.vitals.forEach { (id, v) -> vitals.put(id, org.json.JSONObject().put("health", v.health).put("energy", v.energy)) }
+                            val scenes = org.json.JSONArray()
+                            expected.beats.forEachIndexed { index, beat ->
+                                scenes.put(org.json.JSONObject().put("number", index + 1).put("narrative", beat.narrative))
+                            }
+                            org.json.JSONObject().put("episode", expected.number).put("text", "Mock narrative in " + location.city)
+                                .put("owners", org.json.JSONObject(expected.owners)).put("vitals", vitals)
+                                .put("current_location", org.json.JSONObject().put("country", location.country).put("city", location.city).put("environment", location.environment))
+                                .put("goals", org.json.JSONArray()).put("plots", org.json.JSONArray())
+                                .put("scenes", scenes).put("weapon_events", org.json.JSONArray())
+                        }
                         val method = StudioActivity::class.java.getDeclaredMethod("standOwnerMenu", StandProject::class.java)
                         method.isAccessible = true
                         method.invoke(activity, project)
                     }
-                    clickVisible("✅ สร้างบท Kotlin")
+                    clickVisible("✅ สร้างบท HYBRID")
+                    clickVisible("✅ ดำเนินการ")
                     clickVisible("ORIGIN")
                     clickVisible("↩️ ยกเลิก")
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -797,8 +830,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 scenario.onActivity { a -> a.javaClass.getDeclaredMethod("libraryMenu").apply { isAccessible = true }.invoke(a) }
                 clickVisible("โครงการและเจ้าของสแตนด์")
                 clickVisible(com.pearparinya.automovie.stand.StandChannel.PIA.title)
-                clickVisible("Kotlin")
-                clickVisible("ลงทะเบียน COSTUME MASTER")
+                clickVisible("ลงทะเบียน MASTER เครื่องแต่งกาย")
                 clickVisible("PIAROS • CST-001 • รอภาพ")
                 clickVisible("Show roots")
                 clickVisible("Downloads")
@@ -871,7 +903,6 @@ class StoryWorkflowRecoveryInstrumentedTest {
                 }
                 clickVisible("โครงการและเจ้าของสแตนด์")
                 clickVisible(project.channel.title)
-                clickVisible("Kotlin")
                 instrumentation.waitForIdleSync()
                 fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
                     listOf(node.text?.toString().orEmpty()) + (0 until node.childCount).flatMap { index ->
@@ -1074,7 +1105,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
                     val timeout = android.os.SystemClock.uptimeMillis() + 15000
                     var auditVisible = false
                     while (!auditVisible && android.os.SystemClock.uptimeMillis() < timeout) {
-                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("MASTER Asset Verification").orEmpty().isNotEmpty()
+                        auditVisible = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("ตรวจไฟล์ MASTER").orEmpty().isNotEmpty()
                         if (!auditVisible) android.os.SystemClock.sleep(100)
                     }
                     assertTrue("Missing audit for $channel", auditVisible)
@@ -1475,12 +1506,15 @@ class StoryWorkflowRecoveryInstrumentedTest {
     // Deterministic provider responses exercise the real AI router and story validators.
     // No network credentials or generation bypass; the service override is debug-only.
     private fun withHybridProvider(context: android.content.Context, work: () -> Unit) {
+        val modePrefs=context.getSharedPreferences("studio",0)
+        val oldMode=modePrefs.getString(CreativeMode.KEY,null)
         val settings=ExtraApiSettings(context,ExtraApiProvider.OPENROUTER)
         val previousKey=settings.key()
         val previousModel=settings.model()
         val allowed=StoryProvider.allowedIds(context)
         val calls=java.util.concurrent.atomic.AtomicInteger()
         try {
+            check(modePrefs.edit().putString(CreativeMode.KEY,CreativeMode.HYBRID).commit())
             settings.save("ci-fixture-not-a-real-key","openrouter/free")
             StoryProvider.setAllowed(context,setOf(StoryProvider.OPENROUTER.id))
             GeminiStoryService.debugStoryClient={ folder,provider ->
@@ -1514,6 +1548,7 @@ class StoryWorkflowRecoveryInstrumentedTest {
             work()
             assertTrue("Hybrid must invoke the mocked provider",calls.get()>0)
         } finally {
+            modePrefs.edit().putString(CreativeMode.KEY,oldMode).commit()
             GeminiStoryService.debugStoryClient=null
             if(previousKey.isBlank()) settings.clear() else settings.save(previousKey,previousModel)
             StoryProvider.setAllowed(context,allowed.ifEmpty { StoryProvider.activeProviders.map { it.id }.toSet() })

@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   candidate:
@@ -52,7 +53,39 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
       - name: Unit tests and release build
-        run: gradle :app:testDebugUnitTest :app:assembleRelease
+        run: |
+          gradle :app:testDebugUnitTest :app:assembleRelease
+          python3 - <<'PYTEST'
+          import xml.etree.ElementTree as ET
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid741Test.xml").getroot()
+          print("HYBRID 741", result.attrib)
+          assert len(result.findall("testcase")) >= 61 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid742Test.xml").getroot()
+          print("HYBRID 742", result.attrib)
+          assert len(result.findall("testcase")) >= 25 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid743Test.xml").getroot()
+          print("HYBRID 743", result.attrib)
+          assert len(result.findall("testcase")) >= 24 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid744Test.xml").getroot()
+          print("HYBRID 744", result.attrib)
+          assert len(result.findall("testcase")) >= 32 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid745Test.xml").getroot()
+          print("HYBRID 745", result.attrib)
+          assert len(result.findall("testcase")) >= 110 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid746Test.xml").getroot()
+          print("HYBRID 746", result.attrib)
+          assert len(result.findall("testcase")) >= 98 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid747Test.xml").getroot()
+          print("HYBRID 747", result.attrib)
+          assert len(result.findall("testcase")) >= 100 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortOutcomeTest.xml").getroot()
+          print("Causal acceptance", result.attrib)
+          assert len(result.findall("testcase")) >= 26 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortReclaimedPropTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 10 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortContentChangeTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 14 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          PYTEST
       - name: Sign and verify candidate
         shell: bash
         env:
@@ -119,6 +152,54 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           script: bash scripts/verify_navigation_upgrade.sh
+      - name: Verify pinned 7.47 candidate baseline for 1365
+        if: env.CANDIDATE_BUILD == '1365'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v747"
+          cd "$RUNNER_TEMP/v747"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16884652343/zip" > baseline.zip
+          echo "64cc288138ef8b838577cdb23f282b2e43a1497d7f8f9f719ffc7ab967f97165  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk candidate.apk.sha256
+          sha256sum --check candidate.apk.sha256
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/aapt" dump badging candidate.apk | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='1363' versionName='7.47'"
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > old.cert
+          diff old.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/first1364"
+          cd "$RUNNER_TEMP/first1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16893517418/zip" > baseline.zip
+          echo "440230f07bbdb459f2615e500e4bc51ae1e6829fecbd498888aef7d513a701ab  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "d714c8f9a3c26489228d2ee808e56ac3b59ac08d9116c3a4aae92a501bdb657f  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > first.cert
+          diff first.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/second1364"
+          cd "$RUNNER_TEMP/second1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16914798014/zip" > baseline.zip
+          echo "d066a4a17c8250df008e405603d1296e39362d1b422f37554f5e70115a3ba7a3  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "95292184f3b213b6f3281f94bcbe6feb1850537b319e417e677c9fdc4378825a  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > second.cert
+          diff second.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/third1364"
+          cd "$RUNNER_TEMP/third1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16943777343/zip" > baseline.zip
+          echo "54d4d3ce22e1b90b5ce32810f19ac8990c274706c8c4c37c8e491f7cef7a4d13  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "6c4a6ee767c0fd3d2da63ee66299bc8b4c4999925da751a2792e9df6e24c2348  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > third.cert
+          diff third.cert "$RUNNER_TEMP/candidate.apk.cert"
+      - name: Verify 1363 and 1364 to 1365 and recovery checkpoints
+        if: env.CANDIDATE_BUILD == '1365'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          force-avd-creation: true
+          script: bash scripts/verify_short_recovery.sh
       - name: Publish historical menu evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -18,13 +18,42 @@ internal object SocialPostContract {
     fun dimensions(size: Int): String = when(size) {
         0 -> "4:5 • 1080 × 1350"
         1 -> "1:1 • 1080 × 1080"
+        2 -> "9:16 • 1080 × 1920"
+        3 -> "4:5 + 9:16 • สร้างแยกสองภาพ"
         else -> error("Invalid size")
+    }
+    // Keep historical size codes; dual-size renders share one immutable post.
+    fun imageSizes(size:Int):List<Int> = when(size) {
+        0,1,2 -> listOf(size)
+        3 -> listOf(0,2)
+        else -> error("Invalid size")
+    }
+    fun imageVariant(post:JSONObject,size:Int):JSONObject {
+        require(size in imageSizes(post.getInt("size")))
+        return JSONObject(post.toString()).apply {
+            if(post.getInt("size")==3) put("parentSize",3)
+            put("size",size)
+        }
+    }
+    fun renderPixels(size:Int):Pair<Int,Int> = when(size) {
+        0 -> 1080 to 1350
+        1 -> 1080 to 1080
+        2 -> 1080 to 1920
+        else -> error("เลือกขนาดภาพเดียวก่อนนำเข้า")
     }
     private fun normalized(value: String) = value.trim().replace(Regex("\\s+")," ").lowercase()
     fun validate(answer: JSONObject, previous: List<JSONObject>) {
         require(fields.all { answer.opt(it) is String && answer.optString(it).isNotBlank() }) { "API ส่งข้อมูลไม่ครบ" }
         require(previous.none { normalized(it.optString("quote")) == normalized(answer.optString("quote")) }) { "คำคมซ้ำ กรุณาสร้างใหม่" }
     }
+    val writingForms=listOf("คำคมชีวิต","คำคมความรัก","คำคมสะท้อนสังคม","กลอนสุภาพ","กลอนสั้นคล้องจอง","บทกวี",
+        "สุภาษิตและสำนวนไทย","ข้อคิดเตือนใจ","ธรรมะประยุกต์","ปรัชญาชีวิต","แรงบันดาลใจ","ตลกจากชีวิตจริง",
+        "มุกหักมุม","ประชดสร้างสรรค์","เสียดสีสังคม","เรื่องสั้นกินใจ","เรื่องเล่าวิถีชีวิต","ข้อความแทนความรู้สึก","เกร็ดความรู้","เหตุการณ์และกระแสสังคม")
+    fun writingGuidance():String = "\nเลือกรูปแบบที่เหมาะกับหมวดและความหมายจาก "+writingForms.joinToString(" / ")+
+        " ไม่ต้องใช้ทุกรูปแบบในโพสต์เดียว ไม่วนสำนวนเดิม ถ้าเลือกกลอนสุภาพให้ตรวจจำนวนพยางค์และสัมผัสบังคับก่อนส่ง ถ้าเป็นข้อเท็จจริงหรือคำอ้างต้องมีหลักฐานที่ได้รับจริง มิฉะนั้นเลือกข้อคิดหรือเรื่องสมมติทั่วไป ห้ามสร้างข่าว เหตุการณ์ส่วนตัว หรือแหล่งอ้างอิงปลอม แคปชั่นขยายความโดยไม่กล่าวซ้ำข้อความบนภาพ ไม่ใส่ชื่อบุคคลหรือเจ้าของช่องในข้อมูลสาธารณะ ใช้ภาพบุคคลเฉพาะเมื่อเหมาะสม"
+    fun enhanceWriting(brief:String):String = brief.replace("สำหรับนายเปีย บ้านคลองขุด","สำหรับผู้อ่านภาษาไทย")
+        .replace(brandInstruction(),"ห้ามสร้างเครดิตในข้อมูลข้อความหรือภาพต้นฉบับ แอปจะประทับเครดิตภายหลัง")+
+        writingGuidance()
     private val visualDirections = listOf(
         listOf("เสื้อเชิ้ตลินิน","เดินถือของอย่างเป็นธรรมชาติ","ตลาดชุมชน","ภาพครึ่งตัว","แสงเช้า","ข้อความในพื้นที่ว่าง"),
         listOf("เสื้อโปโล","นั่งพักมือบนตัก","ร้านกาแฟ","ภาพระดับสายตา","แสงหน้าต่าง","ตัวอักษรเรียบ"),
@@ -41,10 +70,10 @@ internal object SocialPostContract {
         return """
             เขียนโพสต์ภาษาไทยธรรมชาติสำหรับนายเปีย บ้านคลองขุด หมวด $topic ขนาด ${dimensions(size)}
             เริ่มจากแนวคิดเดียวที่คนไทยเข้าใจทันที แล้วคิดคำคมสั้น กระชับ มีความหมายหรือมุกหักมุมตรงหมวด ไม่แปลตรงตัว ไม่ใช้คำเปรียบเทียบไร้ความหมาย ไม่ใช้สำนวนประดิษฐ์ เช่น หัวเราะจนฟ้าเต็ม หรือ ชีวิตต้องมีมุขเป็นส่วนผสม
-            ใช้ภาษาพูดที่คนไทยใช้จริง หลีกเลี่ยงการยืดคำเปรียบเทียบ เช่น น้ำไหลย้อนกลับมาหมุนกังหันซ้ำ ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ รวม #นายเปียบ้านคลองขุด และสัมพันธ์กับเนื้อหา
+            ใช้ภาษาพูดที่คนไทยใช้จริง หลีกเลี่ยงการยืดคำเปรียบเทียบ เช่น น้ำไหลย้อนกลับมาหมุนกังหันซ้ำ ตรวจทานภาษาไทยและความสมเหตุสมผลก่อนตอบ ใช้รายละเอียดชีวิตจริงที่สัมพันธ์กับข้อคิด ไม่เปรียบเทียบเงินที่หายไปกับเหงื่อที่หยด ไม่ใช้ภาพจำลอย ๆ เช่น รอยเท้าคือความสบาย ให้แคปชั่นเสริมความหมายด้วยเหตุและผลที่ชัดเจน คำคมไม่เกิน 120 ตัวอักษร แคปชั่น 1–2 ประโยค เป้าหมาย 80–180 ตัวอักษร เพดาน 320 ตัวอักษร ไม่ใส่แฮชแท็กใน caption ให้ใส่เฉพาะช่อง hashtags จำนวนไม่เกิน 5 รายการ ไม่ใส่ชื่อหรือแฮชแท็กเจ้าของช่อง และสัมพันธ์กับเนื้อหา
             ออกแบบเสื้อผ้า ท่าทาง สีหน้า สถานที่ มุมกล้อง แสง และตัวอักษรให้สื่อคำคมเดียวกัน ท่าทางเป็นไปได้จริง ห้ามชี้ขมับหรือแตะหน้าผาก ให้สีหน้าตรงกับคำคม หากกล่าวว่าหัวเราะต้องเห็นการหัวเราะจริง ไม่วนสวนมะม่วง
             แนวทางหมุนเวียนจาก Kotlin: ${direction.joinToString(" / ")} เป็นแรงบันดาลใจเท่านั้น ปรับตามเนื้อหาได้ ไม่จำกัดความคิดสร้างสรรค์
-            ห้ามเพิ่มโลโก้แพลตฟอร์ม ลายน้ำใช้ชื่อ นายเปีย บ้านคลองขุด เท่านั้น ไม่เปลี่ยนใบหน้า ไม่สร้างวิดีโอ
+            ห้ามเพิ่มโลโก้แพลตฟอร์ม ${brandInstruction()} ไม่เปลี่ยนใบหน้าเมื่อใช้ MASTER ไม่สร้างวิดีโอ
             หลีกเลี่ยงแนวคิดและองค์ประกอบล่าสุด:
             $recent
             ส่ง JSON ครบทุกช่อง: ${fields.joinToString()}
@@ -64,12 +93,97 @@ internal object SocialPostContract {
         "Hybrid • Kotlin + AI"+if(!local) " ✅ กำลังใช้งาน" else ""
     )
     fun engineLabel(post:JSONObject):String = when(post.optString("engine")) {
-        "Kotlin" -> "สร้างด้วย Kotlin • Offline"
+        "Kotlin" -> "งานเดิม • ไม่ใช้ API"
+        CreativeMode.API -> CreativeMode.API
         "AI" -> "สร้างด้วย AI"
-        "Hybrid" -> "สร้างด้วย Hybrid • Kotlin + AI"
+        "Hybrid" -> "สร้างด้วย HYBRID"
         else -> "โหมดที่สร้าง: ไม่ทราบ (ประวัติเดิม)"
     }
     val shareCategories=listOf("ความจริงของชีวิต","พูดแทนความรู้สึก","ความรักและความสัมพันธ์","เจ็บแล้วจำ","คนจริงใจและคนเห็นแก่ตัว","ครอบครัวและบุญคุณ","ชีวิตการทำงาน","เงินทองและปากท้อง","ตลกจากชีวิตจริง","กวน ๆ แสบ ๆ จุก ๆ","ประชดแบบมีชั้นเชิง","เหนื่อยได้ แต่อย่ายอมแพ้","ธรรมะและการปล่อยวาง","คิดถึงวันวานและวิถีชีวิต","เรื่องจริงและข้อคิดเตือนใจ")
+    // Display grouping is deliberately separate from persisted topic names and engine indexes.
+    data class PostGroup(val title:String,val description:String,val legacyIndices:List<Int>)
+    val postMenuLabels=listOf(
+        "สร้างโพสต์อัตโนมัติ\nให้ AI คิดหัวข้อใหม่ สร้างข้อความ ภาพ และแคปชั่น",
+        "เลือกหมวดหมู่\nเลือกแนวเนื้อหาที่ต้องการ",
+        "เปิดโพสต์ล่าสุด\nเปิดดู แก้ไข และส่งสร้างภาพ",
+        "คลังโพสต์\nค้นหาและจัดการผลงานย้อนหลัง",
+        "สถิติและผลตอบรับ\nตรวจคุณภาพ ความซ้ำ และผลตอบรับจริง",
+        "ตั้งค่า AI และเครดิต\nกำหนดรูปแบบเนื้อหาและเครดิต")
+    val postGroups=listOf(
+        PostGroup("ชีวิตและข้อคิด","ความจริงและบทเรียนชีวิต",listOf(0,14)),
+        PostGroup("ความรักและความรู้สึก","ความสัมพันธ์และความผิดหวัง",listOf(1,2,3,4)),
+        PostGroup("งานและการเงิน","อาชีพ รายรับ รายจ่าย และปากท้อง",listOf(6,7)),
+        PostGroup("ตลกและเสียดสี","เรื่องฮา กวน ๆ ประชดสร้างสรรค์",listOf(8,9,10)),
+        PostGroup("กำลังใจและความสำเร็จ","แรงบันดาลใจและพัฒนาตนเอง",listOf(11)),
+        PostGroup("ครอบครัวและสังคม","พ่อแม่ บุญคุณ มิตรภาพ และชุมชน",listOf(5)),
+        PostGroup("ธรรมะและปรัชญา","สติ ความสงบ และการปล่อยวาง",listOf(12)),
+        PostGroup("วิถีชีวิตและวันวาน","ธรรมชาติ ชนบท และความทรงจำ",listOf(13)))
+    fun groupForLegacy(topic:String):PostGroup? =
+        postGroups.firstOrNull { shareCategories.indexOf(topic) in it.legacyIndices }
+    fun groupLabels():List<String> = postGroups.map { it.title+"\n"+it.description }
+    fun chooseGroupTopic(index:Int,previous:List<JSONObject>,random:kotlin.random.Random=kotlin.random.Random.Default):String {
+        val choices=postGroups[index].legacyIndices.map { shareCategories[it] }
+        val recent=previous.take(30)
+        val weights=choices.map { topic ->
+            (1.0+(shareRate(previous,topic) ?: 0.0).coerceIn(0.0,1.0)*4.0)/(1+recent.count { it.optString("topic")==topic })
+        }
+        var pick=random.nextDouble(weights.sum())
+        for(i in weights.indices) { pick-=weights[i]; if(pick<0) return choices[i] }
+        return choices.last()
+    }
+    fun chooseAutomaticGroupTopic(previous:List<JSONObject>,random:kotlin.random.Random=kotlin.random.Random.Default):String {
+        val weights=postGroups.map { group ->
+            (1.0+(groupShareRate(previous,group) ?: 0.0).coerceIn(0.0,1.0)*4.0)/
+                (1+previous.take(30).count { groupForLegacy(it.optString("topic"))==group })
+        }
+        var pick=random.nextDouble(weights.sum())
+        for(i in weights.indices) { pick-=weights[i]; if(pick<0) return chooseGroupTopic(i,previous,random) }
+        return chooseGroupTopic(postGroups.lastIndex,previous,random)
+    }
+    fun groupShareRate(posts:List<JSONObject>,group:PostGroup):Double? {
+        val measured=posts.filter { groupForLegacy(it.optString("topic"))==group }.mapNotNull { it.optJSONObject("engagement") }
+            .filter { it.optString("source")=="manual" && it.optLong("reach",0)>0 }
+        return if(measured.isEmpty()) null else measured.sumOf { it.optLong("shares").toDouble() }/measured.sumOf { it.optLong("reach").toDouble() }
+    }
+    // New records pin a visual approach; legacy records continue to use their original MASTER.
+    val visualKinds=listOf("MASTER","nature","daily-life","object","sign","symbolic","minimal","comedy")
+    fun visualKind(post:JSONObject):String = post.optString("visualKind").takeIf { it in visualKinds } ?: "MASTER"
+    fun chooseVisualKind(post:JSONObject,previous:List<JSONObject>):String {
+        val group=groupForLegacy(post.optString("topic"))
+        val choices=when(group?.let { postGroups.indexOf(it) } ?: -1) {
+            0 -> listOf("nature","symbolic","minimal","daily-life","MASTER")
+            1 -> listOf("symbolic","daily-life","MASTER","nature")
+            2 -> listOf("object","sign","daily-life","MASTER")
+            3 -> listOf("comedy","sign","object","MASTER")
+            4 -> listOf("nature","symbolic","minimal","MASTER")
+            5 -> listOf("daily-life","object","MASTER")
+            6 -> listOf("nature","minimal","symbolic")
+            7 -> listOf("daily-life","nature","object")
+            else -> listOf("MASTER")
+        }
+        return choices.minByOrNull { kind -> previous.take(30).count { visualKind(it)==kind } } ?: "MASTER"
+    }
+    fun visualDescription(kind:String):String=when(kind) {
+        "nature" -> "ธรรมชาติและแสงจริง"
+        "daily-life" -> "วิถีชีวิตและสถานที่ที่สัมพันธ์กับสาร ไม่ต้องมีบุคคล"
+        "object" -> "สิ่งของที่สื่อความหมาย"
+        "sign" -> "ข้อความบนป้ายหรือวัตถุที่อ่านชัด"
+        "symbolic" -> "ภาพเชิงสัญลักษณ์จากเนื้อหา"
+        "minimal" -> "กราฟิกมินิมอลและพื้นที่ตัวอักษร"
+        "comedy" -> "สถานการณ์หรือสิ่งของชวนขบขัน ไม่ล้อเลียนบุคคลจริง"
+        else -> "ภาพบุคคล MASTER"
+    }
+    fun visualDraftPrompt(post:JSONObject):String {
+        val kind=visualKind(post)
+        require(kind!="MASTER")
+        return "สร้างภาพต้นฉบับ 1 ภาพ "+dimensions(post.optInt("size"))+
+            " แนว "+visualDescription(kind)+" สร้างองค์ประกอบจากความหมายของข้อความเท่านั้น ไม่ใช้ MASTER หรือสร้างใบหน้าเจ้าของช่อง"+
+            "\nข้อความภาษาไทยบนภาพ (ตรงทุกตัวอักษร): "+post.getString("quote")+
+            "\nบริบทความหมาย: "+post.optString("caption")+
+            "\nจัดข้อความอ่านง่ายและสำรองพื้นที่ว่างด้านล่าง 9% สำหรับเครดิตที่แอปจะประทับเอง ห้ามใส่เครดิต ลายน้ำ หรือโลโก้ในภาพต้นฉบับ ไม่สร้างวิดีโอ"
+    }
+    const val brandCredit="นายเปีย บ้านคลองขุด"
+    fun brandInstruction():String = "เครดิตบนภาพเท่านั้น: $brandCredit สะกดตรง วางหนึ่งครั้งในพื้นที่ว่าง อ่านง่าย ไม่บดบังข้อความหลักหรือใบหน้า ห้ามลายน้ำเพจอื่น ไม่ใส่ชื่อในข้อความโพสต์หรือแฮชแท็ก"
     private val seedGroups=listOf(2,2,5,2,4,6,8,0,1,0,4,7,3,6,8)
     private val themes=listOf(
         listOf("เวลา","ความเปลี่ยนแปลง","ความรับผิดชอบ","การตัดสินใจ","ความเรียบง่าย","ความผิดพลาด","การเติบโต","ความพอดี"),
@@ -113,6 +227,10 @@ internal object SocialPostContract {
             similar(answer.optString("quote"),old.optString("quote")) ||
             similar(answer.optString("caption"),old.optString("caption"))
         } || previous.take(30).any { old -> tags.intersect(motif(old)).isNotEmpty() }
+    }
+    const val NOVELTY_FAILURE="ข้อความหรือแนวคิดโพสต์ซ้ำกับประวัติ"
+    fun requireNovel(answer:JSONObject,previous:List<JSONObject>) {
+        require(!isNearDuplicate(answer,previous) && !repeatsMeaning(answer,previous)) { NOVELTY_FAILURE }
     }
     // A transparent editorial heuristic, not a forecast of Facebook engagement.
     fun editorialScore(post:JSONObject):Int {
@@ -172,6 +290,9 @@ internal object SocialPostContract {
         val caption=post.optString("caption").trim()
         val combined="$quote $caption"
         return buildList {
+            val publicFields=listOf("title","quote","caption","facebook","tiktok","youtube","instagram")
+            if(publicFields.any { PublicContentPolicy.issue(it,PublicContentPolicy.withoutOwnerTags(post.optString(it))) })
+                add("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่")
             if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
             if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด|น้ำที่ไหลผ่านไปแล้ว.{0,45}(?:ย้อนกลับ|ไหลกลับ).{0,30}หมุนกังหันซ้ำ").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
             if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
@@ -266,7 +387,7 @@ internal object SocialPostContract {
     }
     // Stable local fingerprint binds the visible caption and image instructions to one post.
     fun contentFingerprint(post:JSONObject):String {
-        val payload=org.json.JSONArray(listOf("id","topic","size")+fields).let { keys ->
+        val payload=org.json.JSONArray(listOf("id","topic","size")+fields+(if(post.has("visualKind")) listOf("visualKind") else emptyList())).let { keys ->
             org.json.JSONArray().apply {
                 for(i in 0 until keys.length()) put(post.optString(keys.getString(i)))
             }
@@ -274,12 +395,14 @@ internal object SocialPostContract {
         return java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
-    fun savedCaption(post:JSONObject):String = post.optString("savedCaption").takeIf { it.isNotBlank() } ?: readyCaption(post)
+    // Only persisted historical records lacking a materialized caption use the old rendering contract.
+    fun savedCaption(post:JSONObject):String = post.optString("savedCaption").takeIf { it.isNotBlank() } ?: formatCaption(post,legacy=true)
     fun historyDate(post:JSONObject):String = post.optLong("createdAt",0L).takeIf { it>0L }?.let {
         java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale("th","TH")).format(java.util.Date(it))
     } ?: "ไม่ทราบเวลาสร้าง"
     fun historyLabel(post:JSONObject):String = post.optString("quote").ifBlank { post.optString("title") }+"\n"+historyDate(post)+" • "+post.optString("id").take(8)
-    fun readyCaption(post: JSONObject): String {
+    fun readyCaption(post: JSONObject): String = formatCaption(post,legacy=false)
+    private fun formatCaption(post:JSONObject,legacy:Boolean):String {
         val raw=post.optString("caption")
         val body=hashtagPattern.replace(raw,"").trim().replace(Regex("[ \\t]+")," ")
         val content=post.optString("quote")+" "+body
@@ -293,10 +416,11 @@ internal object SocialPostContract {
             "พัก|เหนื่อย|กำลังใจ" to "#กำลังใจ",
             "โทรศัพท์|ออนไลน์|รหัสผ่าน" to "#สาระไอที"
         ).filter { Regex(it.first).containsMatchIn(content) }.map { it.second }
-        val tags=(hashtagPattern.findAll(raw+" "+post.optString("hashtags")).map { it.value }.toList()+suggested)
-            .filterNot { it.equals(channelTag,ignoreCase=true) }
+        val candidates=(hashtagPattern.findAll(raw+" "+post.optString("hashtags")).map { it.value }.toList()+suggested)
+            .filterNot { if(legacy) it.equals(channelTag,ignoreCase=true) else PublicContentPolicy.isOwnerTag(it) }
             .distinctBy { java.text.Normalizer.normalize(it,java.text.Normalizer.Form.NFC).lowercase() }
-            .take(4)+channelTag
+        // Match the published legacy renderer exactly, including reserving the fifth tag.
+        val tags=if(legacy) candidates.take(4)+channelTag else candidates.take(5).ifEmpty { listOf("#ภาพโพสต์") }
         return listOf(body,tags.joinToString(" ")).filter { it.isNotBlank() }.joinToString("\n\n")
     }
     private val repeatedGesture=Regex("ชี้.{0,20}(ขมับ|ศีรษะ|หัว|หน้าผาก)|แตะ.{0,12}(ขมับ|หน้าผาก)|คิดมุ[กข]|คิดดวง")
@@ -320,6 +444,7 @@ internal object SocialPostContract {
     }
     fun repairCaptionBeforeReview(post:JSONObject) {
         if(post.opt("caption") !is String) return
+        PublicContentPolicy.normalize("post",post)
         val ready=readyCaption(post)
         val body=hashtagPattern.replace(ready,"").trim()
         val repaired=shortenCaption(body) ?: return
@@ -371,7 +496,7 @@ internal object SocialPostContract {
         val body=hashtagPattern.replace(caption,"").trim()
         require(validCaption(answer)) { "แคปชั่นต้องเป็นภาษาไทย 5–320 ตัวอักษร" }
         answer.put("caption",body)
-        answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#นายเปียบ้านคลองขุด" })
+        answer.put("hashtags",hashtagPattern.findAll(caption).map { it.value }.joinToString(" ").ifBlank { "#ภาพโพสต์" })
         validateCreative(answer,previous)
     }
     fun v5ReviewAccepted(post:JSONObject):Boolean =
@@ -411,6 +536,7 @@ internal object SocialPostContract {
             .put("editorialReview","pending").put("categoryCounts",counts).put("posts",entries)
     }
     @Synchronized fun save(directory: File, post: JSONObject) {
+        require(!post.has("parentSize")) { "ห้ามบันทึกภาพย่อยเป็นโพสต์ใหม่" }
         validate(post,emptyList())
         dimensions(post.getInt("size"))
         require(post.getString("topic").isNotBlank())
@@ -422,8 +548,8 @@ internal object SocialPostContract {
         if(target.exists()) {
             val existing=JSONObject(target.readText())
             check(contentFingerprint(existing)==contentFingerprint(post)) { "รหัสโพสต์เดิมมีข้อมูลต่างกัน" }
-            if(existing.has("savedCaption")) post.put("savedCaption",existing.getString("savedCaption"))
-            if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt"))
+            post.put("savedCaption",savedCaption(existing))
+            if(existing.has("createdAt")) post.put("createdAt",existing.getLong("createdAt")) else post.remove("createdAt")
             if(existing.has("referenceSha256")) {
                 require(!post.has("referenceSha256") || post.optString("referenceSha256")==existing.optString("referenceSha256")) { "ห้ามเปลี่ยน MASTER ของโพสต์เดิม" }
                 post.put("referenceSha256",existing.getString("referenceSha256"))
@@ -431,7 +557,7 @@ internal object SocialPostContract {
             }
             if(existing.toString()==post.toString()) return
         }
-        if(!post.has("savedCaption")) post.put("savedCaption",readyCaption(post))
+        if(post.optString("savedCaption").isBlank()) post.put("savedCaption",readyCaption(post))
         if(!post.has("createdAt") && !target.exists()) post.put("createdAt",System.currentTimeMillis())
         val tmp=File.createTempFile(id+"-", ".tmp",directory)
         try {

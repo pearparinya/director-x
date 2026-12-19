@@ -22,11 +22,10 @@ internal object IntelligenceAdaptiveLearning {
     }
     fun validMeasurement(post: JSONObject): Boolean {
         val e=post.optJSONObject("engagement") ?: return false
-        val reach=e.optLong("reach",-1)
-        val shares=e.optLong("shares",-1)
-        val likes=e.optLong("likes",-1)
-        return e.optString("source")=="manual" && reach>=0 && shares>=0 && likes>=0 &&
-            (reach>0 || (shares==0L && likes==0L))
+        val reach=ShortFeedback.measurement(e,"reach") ?: return false
+        val shares=ShortFeedback.measurement(e,"shares") ?: return false
+        val likes=ShortFeedback.measurement(e,"likes") ?: return false
+        return e.optString("source")=="manual" && (reach>0 || (shares==0.0 && likes==0.0))
     }
     fun measuredPosts(posts: List<JSONObject>, topic: String): List<JSONObject> =
         latestPosts(posts).filter { it.optString("topic")==topic && validMeasurement(it) &&

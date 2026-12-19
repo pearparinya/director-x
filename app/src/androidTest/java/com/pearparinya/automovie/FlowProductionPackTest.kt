@@ -295,6 +295,24 @@ class FlowProductionPackTest {
         }
     }
 
+    @Test fun aiCenterLabelsAndParent() {
+        ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                StudioActivity::class.java.getDeclaredMethod("apiSettingsCenter").apply {
+                    isAccessible=true
+                    invoke(activity)
+                }
+            }
+            awaitControl("จัดการผู้ให้บริการและตรวจสอบความพร้อมของระบบ",false)
+            listOf("AI เขียนบทและพัฒนาเรื่อง","AI รีวิวและแนะนำสินค้า","AI สร้างภาพและกำกับฉาก",
+                "AI กำกับวิดีโอและ FLOW","ศูนย์ตรวจสอบ AI และระบบ").forEach { awaitControl(it,false) }
+            awaitControl("AI เขียนบทและพัฒนาเรื่อง",true)
+            awaitControl("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ",false)
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitControl("ตั้งค่าและจัดการ AI",false)
+        }
+    }
+
     @Test fun providerProbeReturnsToItsSettingsAfterBothBackControls() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
@@ -308,7 +326,7 @@ class FlowProductionPackTest {
                 awaitControl("ทดสอบ API •", false)
                 if (pass == 0) awaitControl("ย้อนกลับ", true)
                 else instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                awaitControl("ตั้งค่าคีย์ API • ใช้อัตโนมัติ", false)
+                awaitControl("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ", false)
             }
         }
     }
@@ -360,7 +378,7 @@ class FlowProductionPackTest {
             ActivityScenario.launch(StudioActivity::class.java).use {
                 tap("โปรเจกต์ของฉัน")
                 tap("ส่งภาพไป ChatGPT")
-                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
+                awaitControl("HYBRID • แอปทำงานร่วมกับ AI", false)
                 assertTrue(prefs.getBoolean("image_api_assist_$id",false))
                 tap("ดูคำสั่งภาพ • ตรวจอย่างเดียว")
                 awaitControl("EP.12 • ตอน 12", false)
@@ -401,7 +419,7 @@ class FlowProductionPackTest {
                 tap("ย้อนกลับ")
                 tap("โปรเจกต์ของฉัน")
                 tap("คำสั่ง Flow")
-                awaitControl("Intelligent Hybrid • อัตโนมัติ", false)
+                awaitControl("HYBRID • แอปทำงานร่วมกับ AI", false)
                 assertTrue(prefs.getBoolean("flow_dashboard_mode_$id",false))
                 tap("📄 ดูคำสั่ง Flow สร้างวิดีโอ")
                 tap("EP.1")
