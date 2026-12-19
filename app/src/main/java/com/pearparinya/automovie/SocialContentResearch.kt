@@ -14,7 +14,10 @@ internal object SocialContentResearch {
         "แยกข้อเท็จจริงจากความรู้สึก ใช้เหตุผลและมุมมองสร้างสรรค์")
     private val poetry=Source("https://dltv.ac.th/teachplan/episode/94592","กลอนแปด","สัมผัส",
         "ถ้าเลือกกลอนสุภาพ ให้ตรวจจำนวนคำในวรรคและสัมผัสบังคับ")
-    private fun source(topic:String)=if(topic.contains("กลอน") || topic.contains("ธรรมะ") || topic.contains("วันวาน")) poetry else prose
+    // A subject category is not a writing form. Only explicit verse intent selects poetry.
+    private val verseIntent=Regex("กลอน|บทกวี|โคลงสี่สุภาพ|กาพย์|คำประพันธ์")
+    private fun source(topic:String)=if(verseIntent.containsMatchIn(topic)) poetry else prose
+    internal fun referenceUrl(topic:String):String=source(topic).url
     private const val CACHE_TTL_MS = 60 * 60 * 1000L
     private data class Cached(val json:String,val storedAt:Long)
     private val cache = mutableMapOf<String,Cached>()
