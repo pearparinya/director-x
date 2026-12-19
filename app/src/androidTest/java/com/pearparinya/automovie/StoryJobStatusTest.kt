@@ -450,18 +450,39 @@ class StoryJobStatusTest {
                 }
                 assertTrue("Wrong destination: "+route.joinToString(" / "),found)
                 if(route.size==1 && route.first()=="เลือกหมวดหมู่") {
-                    ins.runOnMainSync {
-                        val rows=mutableListOf<String>()
-                        fun collect(v:android.view.View) {
-                            if(v.isClickable && v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true)
-                                rows.add(v.contentDescription.toString().substringAfter(": "))
-                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                    // Accessibility may expose the destination title before its decor
+                    // receives focus (observed on API 35 after the menu transition).
+                    // Read only the visible window containing the exact destination
+                    // title; wait for layout, then require all eight rendered rows.
+                    var rows=emptyList<String>()
+                    val expected=SocialPostContract.groupLabels()
+                    val deadline=android.os.SystemClock.uptimeMillis()+8000
+                    do {
+                        ins.waitForIdleSync()
+                        ins.runOnMainSync {
+                            fun hasTitle(v:android.view.View):Boolean {
+                                if(v is android.widget.TextView && v.isShown && v.text.toString()==title) return true
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount)
+                                    if(hasTitle(v.getChildAt(i))) return true
+                                return false
+                            }
+                            val window=android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed()
+                                .firstOrNull { it.isShown && hasTitle(it) }
+                            val rendered=mutableListOf<String>()
+                            fun collect(v:android.view.View) {
+                                if(v.isClickable && v.isEnabled && v.isShown && v.width>0 && v.height>0 &&
+                                    v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true)
+                                    rendered.add(v.contentDescription.toString().substringAfter(": "))
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                            }
+                            if(window!=null) collect(window)
+                            rows=rendered
                         }
-                        android.view.inspector.WindowInspector.getGlobalWindowViews()
-                            .filter { it.isShown && it.hasWindowFocus() }.forEach { collect(it) }
-                        assertEquals(SocialPostContract.groupLabels(),rows)
-                        assertEquals(8,rows.size)
-                    }
+                        if(rows==expected) break
+                        android.os.SystemClock.sleep(100)
+                    } while(android.os.SystemClock.uptimeMillis()<deadline)
+                    assertEquals("Rendered category labels in destination window",expected,rows)
+                    assertEquals(8,rows.size)
                 }
                 // Back is asynchronous. Do not close the scenario while its parent
                 // dialog is being restored or let Back land in the next route.
