@@ -19,9 +19,18 @@ class SocialResearchSourceSelectionTest {
         }
         assertEquals("https://dltv.ac.th/teachplan/episode/94592",SocialContentResearch.referenceUrl("กลอนวันวาน"))
     }
+    @Test fun distinctVerseFormsSelectOnlyMatchingReferences() {
+        assertEquals("https://dltv.ac.th/teachplan/episode/64441",SocialContentResearch.referenceUrl("โคลงสี่สุภาพ"))
+        for(topic in listOf("กาพย์ยานี 11","กาพย์ยานี๑๑")) {
+            assertEquals(topic,"https://dltv.ac.th/teachplan/episode/108040",SocialContentResearch.referenceUrl(topic))
+        }
+        for(topic in listOf("กาพย์","กาพย์ฉบัง","โคลงสองสุภาพ","อินทรวิเชียรฉันท์","ร่ายสุภาพ")) {
+            assertEquals(topic,"",SocialContentResearch.referenceUrl(topic))
+        }
+    }
     @Test fun explicitVerseSelectsPoetryReference() {
         val poetry="https://dltv.ac.th/teachplan/episode/94592"
-        for(topic in listOf("กลอนสุภาพ","บทกวีความรัก","กลอนธรรมะ","โคลงสี่สุภาพ","กาพย์","คำประพันธ์")) {
+        for(topic in listOf("กลอนสุภาพ","บทกวีความรัก","กลอนธรรมะ","คำประพันธ์")) {
             assertEquals(topic,poetry,SocialContentResearch.referenceUrl(topic))
         }
     }
