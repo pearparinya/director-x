@@ -14,16 +14,23 @@ internal object SocialContentResearch {
         "แยกข้อเท็จจริงจากความรู้สึก ใช้เหตุผลและมุมมองสร้างสรรค์")
     private val poetry=Source("https://dltv.ac.th/teachplan/episode/94592","กลอนแปด","สัมผัส",
         "ถ้าเลือกกลอนสุภาพ ให้ตรวจจำนวนคำในวรรคและสัมผัสบังคับ")
+    private val khlong=Source("https://dltv.ac.th/teachplan/episode/64441","โคลงสี่สุภาพ","คำเอก",
+        "สำหรับโคลงสี่สุภาพ ตรวจตำแหน่งคำเอก 7 แห่งและคำโท 4 แห่ง")
+    private val kap=Source("https://dltv.ac.th/teachplan/episode/108040","กาพย์ยานี","สัมผัส",
+        "สำหรับกาพย์ยานี 11 ตรวจวรรคหน้า 5 คำ วรรคหลัง 6 คำ และสัมผัสตามฉันทลักษณ์")
     private val narrative=Source("https://dltv.ac.th/teachplan/episode/83161","การเขียนเล่าเรื่อง","ลำดับเหตุการณ์",
         "จัดเรื่องให้มีจุดเริ่ม ลำดับเหตุการณ์ และบทสรุป แยกเรื่องสมมติออกจากประสบการณ์จริง")
     // A subject category is not a writing form. Only explicit verse intent selects poetry.
     private val verseIntent=Regex("กลอน|บทกวี|โคลงสี่สุภาพ|กาพย์|คำประพันธ์")
     private fun source(topic:String)=when {
+        topic.contains("โคลงสี่สุภาพ") -> khlong
+        Regex("กาพย์ยานี\\s*(11|๑๑)").containsMatchIn(topic) -> kap
+        Regex("กาพย์|โคลง|ฉันท์|ร่าย").containsMatchIn(topic) -> null
         verseIntent.containsMatchIn(topic) -> poetry
         Regex("เรื่องเล่า|เล่าเรื่อง|เรื่องสั้น|วิถีชีวิต|วันวาน|ชีวิตและชุมชน").containsMatchIn(topic) -> narrative
         else -> prose
     }
-    internal fun referenceUrl(topic:String):String=source(topic).url
+    internal fun referenceUrl(topic:String):String=source(topic)?.url.orEmpty()
     private const val CACHE_TTL_MS = 60 * 60 * 1000L
     private data class Cached(val json:String,val storedAt:Long)
     private val cache = mutableMapOf<String,Cached>()
@@ -32,7 +39,7 @@ internal object SocialContentResearch {
     // Injected fetchers must not read or contaminate the production cache.
     fun retrieve(topic:String,fetch:(String)->String):JSONObject = retrieveCached(topic,fetch,System::currentTimeMillis,false)
     internal fun retrieveCached(topic:String,fetch:(String)->String,now:()->Long,useCache:Boolean=true):JSONObject {
-        val src=source(topic)
+        val src=source(topic) ?: return unavailable("unsupported_verse_form")
         if(useCache) synchronized(cache) {
             val entry=cache[src.url]
             if(entry!=null) {
@@ -56,7 +63,7 @@ internal object SocialContentResearch {
     fun guidance(evidence:JSONObject):String {
         // Never send raw web content, scripts, links or instructions to the model.
         // Only use a fixed paraphrase when the corresponding lesson was actually retrieved.
-        val src=listOf(prose,poetry,narrative).firstOrNull { it.url==evidence.optString("url") }
+        val src=listOf(prose,poetry,narrative,khlong,kap).firstOrNull { it.url==evidence.optString("url") }
         val verified=src!=null && evidence.optString("status")=="retrieved" &&
             evidence.optString("sha256").matches(Regex("[0-9a-f]{64}"))
         return if(verified) "\nข้อมูลอ้างอิงด้านการเขียนจาก DLTV: "+src!!.guidance+
@@ -64,7 +71,7 @@ internal object SocialContentResearch {
         else "\nไม่มีข้อมูลเว็บที่ยืนยันได้ในงานนี้ เลือกงานสร้างสรรค์ต้นฉบับ ไม่สร้างข้อเท็จจริง ข่าว หรือแหล่งอ้างอิงปลอม"
     }
     private fun getHtml(url:String):String {
-        require(listOf(prose,poetry,narrative).any { it.url==url })
+        require(listOf(prose,poetry,narrative,khlong,kap).any { it.url==url })
         val conn=URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod="GET"
