@@ -29,10 +29,12 @@ internal object DirectorHomeGrid {
         return LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_grid"
-            tiles.chunked(3).forEachIndexed { rowIndex,group ->
+            val config=context.resources.configuration
+            val columns=if(config.screenWidthDp<=360 || config.fontScale>=1.3f) 2 else 3
+            tiles.chunked(columns).forEachIndexed { rowIndex,group ->
                 val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false; tag="director_home_row_"+rowIndex }
                 group.forEachIndexed { col,tile ->
-                    val index=rowIndex*3+col
+                    val index=rowIndex*columns+col
                     val card=LinearLayout(context).apply {
                         orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL
                         minimumHeight=dp(120); setPadding(dp(4),dp(5),dp(4),dp(8))

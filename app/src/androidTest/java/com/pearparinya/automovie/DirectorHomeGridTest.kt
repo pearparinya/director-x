@@ -22,11 +22,12 @@ class DirectorHomeGridTest {
                 val available=((width-30)*density).toInt()
                 grid.measure(View.MeasureSpec.makeMeasureSpec(available,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
                 grid.layout(0,0,grid.measuredWidth,grid.measuredHeight)
-                assertEquals(2,grid.childCount)
-                for(rowIndex in 0..1) {
+                val columns=if(width<=360 || scale>=1.3f) 2 else 3
+                assertEquals(6/columns,grid.childCount)
+                for(rowIndex in 0 until grid.childCount) {
                     val row=grid.getChildAt(rowIndex) as LinearLayout
-                    assertEquals(3,row.childCount)
-                    for(col in 0..2) {
+                    assertEquals(columns,row.childCount)
+                    for(col in 0 until columns) {
                         val card=row.getChildAt(col) as LinearLayout
                         assertTrue(card.isClickable)
                         assertTrue(card.height>=48*density)
@@ -48,7 +49,7 @@ class DirectorHomeGridTest {
                             assertTrue(layout.getLineMax(line)<=label.width+1f)
                         }
                         assertTrue(label.bottom<=card.height)
-                        assertEquals(DirectorHomeGrid.tiles[rowIndex*3+col].label+" • "+DirectorHomeGrid.tiles[rowIndex*3+col].description,card.contentDescription)
+                        assertEquals(DirectorHomeGrid.tiles[rowIndex*columns+col].label+" • "+DirectorHomeGrid.tiles[rowIndex*3+col].description,card.contentDescription)
                         assertTrue(card.performClick())
                     }
                 }

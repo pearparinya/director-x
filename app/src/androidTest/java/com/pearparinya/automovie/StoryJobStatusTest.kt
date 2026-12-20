@@ -100,7 +100,9 @@ class StoryJobStatusTest {
                     fail("Cannot open dashboard menu: $label")
                 }
                 val destinations=listOf(
-                    listOf("ข้อมูลพร้อมโพสต์ • สื่อเผยแพร่และการค้นหา") to "สื่อเผยแพร่และการค้นหา",
+                    listOf("สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO","ข้อมูลพร้อมโพสต์ของเรื่อง") to "สื่อเผยแพร่และการค้นหา",
+                    listOf("ศูนย์ตรวจสอบคุณภาพ","ตรวจบทและคำสั่งของโปรเจกต์") to "ตรวจคำสั่ง • ",
+                    listOf("ศูนย์ตรวจสอบคุณภาพ","ตรวจสอบ AI และระบบ") to "🩺 ศูนย์ตรวจสอบ AI และระบบ",
                     listOf("คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์") to "คลัง MASTER • เลือกหมวด",
                     listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
                     listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
@@ -174,6 +176,19 @@ class StoryJobStatusTest {
                         }
                         collect(activity.findViewById<android.view.View>(android.R.id.content))
                         assertEquals(3,tiles.size)
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val identity=requireNotNull(root.findViewWithTag<android.view.View>("director_home_identity"))
+                        val channel=requireNotNull(root.findViewWithTag<android.widget.TextView>("director_home_channel"))
+                        val grid=requireNotNull(root.findViewWithTag<android.view.View>("director_home_grid"))
+                        val project=requireNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                        val recovery=requireNotNull(root.findViewWithTag<android.view.View>("director_home_recovery"))
+                        assertSame(identity.parent,channel.parent)
+                        assertSame(grid.parent,project.parent)
+                        assertTrue(identity.bottom<=channel.top)
+                        assertTrue(channel.bottom<=grid.top)
+                        assertTrue(grid.bottom<=recovery.top)
+                        assertTrue(recovery.bottom<=project.top)
+                        assertTrue(channel.text.contains("ช่องของโปรเจกต์:"))
                         fun measure(v:android.view.View) {
                             if(v is android.widget.TextView) {
                                 val layout=requireNotNull(v.layout)
