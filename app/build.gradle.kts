@@ -44,6 +44,10 @@ kotlin {
 }
 
 dependencies {
+    // Opt-in compatibility probe; production routing remains unchanged.
+    if (providers.gradleProperty("directorXLiteRtProbe").orNull == "true") {
+        implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    }
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
