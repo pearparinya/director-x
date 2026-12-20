@@ -192,6 +192,12 @@
     "lesson": "Gemma 4 E2B needs model-specific total context capacity, not Qwen2's 512-token context. A DYNAMIC_UPDATE_SLICE shape assertion is not evidence of heap exhaustion.",
     "evidence": "7df809d0 Studio 50653246400 job 156299343199 artifact 17377885203 SHA256 9043a0c1bd443ec12814e65885efb39b6d0f1f180eb2002a786cde5f3c44a1d3; model had prefill_1024 signature, native magic number target 512, DYNAMIC_UPDATE_SLICE operand dimension smaller than update. Upstream maintainer https://github.com/google-ai-edge/LiteRT-LM/issues/2018 documents 1024+512 minimum = 1536 for same model/error.",
     "fix": "Set explicit checksum-bound Gemma context profile to 1536 (1024 prefill + 512 sliding window), retain Qwen2 512 context and 64 output budget, reject unidentified SHA instead of assuming generic profile; add regression and context evidence. Keep the four native offline cases and every CI gate.",
-    "status": "Corrected configuration awaiting exact-head real offline inference; not model approval."
+    "status": "f5692b40 verified exact-head 9/9, both disconnected Android API35 native probes passed; Gemma context 1536, 6656ms initialize, 4 raw outputs. Artifact 17377398626 ZIP sha256 14f81efac1e80e40d814be654e384ed9f54bbf26f376779514546cb4a19417bf. Gemma runtime accepted; baseline quality rejected."
+  },
+  {
+    "lesson": "Gemma E2B can answer correctly in Thai yet violate the output contract. Correct arithmetic wrapped in Markdown and a fenced JSON object are not strict output-format passes; do not rewrite model output or loosen the original gate.",
+    "evidence": "f5692b40 Studio 50654213690 job 156302329002 artifact 17377398626: Gemma arithmetic actual answer five plus equation (baseline FAIL, 6168ms), creative alternatives REVIEW_REQUIRED (6526ms), grounded Satun PASS (1378ms), fenced correct JSON FAIL (3387ms). Qwen2 arithmetic and grounded extraction FAIL. Both actual offline tests pass; all nine workflows success.",
+    "fix": "Keep baseline prompts, verdicts and qualification unchanged; add separate explicit output-contract cases for both pinned models with strict one-word answer, plain Thai creative line requiring human review, grounded extraction, raw JSON and a new fact-transfer JSON case. Record raw native outputs and independently validate evidence; no production approval or threshold dilution.",
+    "status": "Follow-up native inference and exact-head CI pending."
   }
 ]

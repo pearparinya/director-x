@@ -75,9 +75,23 @@ class LiteRtOfflineProbeTest {
             assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("grounded_fact", "สงขลา"))
             assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("structured", "{\"province\":\"สตูล\",\"weather\":\"ฝนตก\"}"))
             assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("structured", "{\"province\":\"สตูล\",\"weather\":\"ฝนตก\",\"invented\":true}"))
-            val result = LiteRtOfflineProbe.run(file, ThaiProbeBenchmark.cases.map { it.prompt }, inputFormat)
+            // Keep the actual prior failure a failure under the unchanged baseline rubric.
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("arithmetic", "สองบวกสามเท่ากับ **ห้า** ครับ\n\n(\$2 + 3 = 5\$)"))
+            val fenced = "```json\n{\"province\":\"สตูล\",\"weather\":\"ฝนตก\"}\n```"
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("structured", fenced))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_json", fenced))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_json", "{\"province\":\"สตูล\",\"province\":\"สตูล\",\"weather\":\"ฝนตก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_json", "{province:'สตูล',weather:'ฝนตก'}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("contract_json", "{ \"weather\":\"ฝนตก\", \"province\":\"สตูล\" }"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_transfer_json", "{\"province\":\"สตูล\",\"weather\":\"ฝนตก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("contract_transfer_json", "{\"province\":\"สงขลา\",\"weather\":\"แดดจัด\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("contract_arithmetic", "ห้า"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_arithmetic", "ห้า หรือ หก"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_creative", "**ประโยค**"))
+            assertEquals(ThaiProbeBenchmark.Verdict.REVIEW_REQUIRED, ThaiProbeBenchmark.evaluate("contract_creative", "เพื่อนบ้านยื่นมือช่วยกันในวันที่ลำบาก"))
+            val result = LiteRtOfflineProbe.run(file, ThaiProbeBenchmark.allCases.map { it.prompt }, inputFormat)
             assertOffline()
-            assertEquals(ThaiProbeBenchmark.cases.size, result.samples.size)
+            assertEquals(ThaiProbeBenchmark.allCases.size, result.samples.size)
             Log.i("DirectorXLiteRtProbe", "modelSha256=$actual format=$inputFormat abi=${Build.SUPPORTED_ABIS.joinToString()} initializeMs=${result.initializationMs}")
             result.samples.forEachIndexed { index, sample ->
                 val thaiLetters = sample.response.count { it in '\u0E01'..'\u0E4E' }
@@ -87,7 +101,7 @@ class LiteRtOfflineProbeTest {
             }
             val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, inputFormat.contextTokens, result.initializationMs, result.samples)
             File(file.parentFile, "quality.json").writeText(report.toString(2), Charsets.UTF_8)
-            Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; productionApproved=false")
+            Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; outputContract=${report.getJSONObject("outputContract").getString("qualification")}; productionApproved=false")
             // An evaluated rejection is evidence, not a runtime failure or production acceptance.
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()

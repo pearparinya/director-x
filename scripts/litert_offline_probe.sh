@@ -52,5 +52,17 @@ assert evidence["contextTokens"] == expected_context
 assert len(evidence["cases"]) == 4
 assert evidence["productionApproved"] is False
 assert evidence["qualification"] in ("REJECTED", "HUMAN_REVIEW_REQUIRED")
+# The original four cases and qualification remain unchanged. A separate
+# follow-up can demonstrate instruction following but cannot approve production.
+contract = evidence["outputContract"]
+assert contract["suite"] == "thai-output-contract-v1"
+assert contract["productionApproved"] is False
+assert [row["id"] for row in contract["cases"]] == [
+    "contract_arithmetic", "contract_creative", "contract_grounded",
+    "contract_json", "contract_transfer_json",
+]
+for group in (evidence, contract):
+    assert all(row["response"].strip() and row["verdict"] in ("PASS", "FAIL", "REVIEW_REQUIRED") for row in group["cases"])
+    assert group["qualification"] == ("REJECTED" if any(row["verdict"] == "FAIL" for row in group["cases"]) else "HUMAN_REVIEW_REQUIRED")
 print(json.dumps(evidence, ensure_ascii=False, indent=2))
 PY
