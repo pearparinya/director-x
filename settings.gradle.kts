@@ -8,6 +8,8 @@ pluginManagement {
             content {
                 includeGroup("org.jetbrains.kotlin")
                 includeGroup("org.jetbrains.kotlin.android")
+                includeGroup("com.google.code.gson")
+                includeGroup("org.jetbrains.kotlinx")
             }
         }
         mavenCentral()
