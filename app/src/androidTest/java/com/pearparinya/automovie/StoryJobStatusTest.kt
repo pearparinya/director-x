@@ -60,18 +60,14 @@ class StoryJobStatusTest {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-                    val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO","🎬 สร้างเรื่องอัจฉริยะ")
-                    val tiles=mutableListOf<android.view.View>()
-                    fun collect(v: android.view.View) {
-                        if(v.contentDescription?.toString() in labels || (v is android.widget.Button && v.text.toString() in labels)) tiles.add(v)
-                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
-                    }
-                    collect(root)
-                    assertEquals(4,tiles.size)
-                    assertTrue(tiles.all { it.height>0 })
-                    val pair=tiles.filter { it.contentDescription?.toString() in labels && it.contentDescription?.toString()!="สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO" }
-                    assertEquals(2,pair.size)
-                    assertEquals(pair[0].height,pair[1].height)
+                    val nav=requireNotNull(root.findViewWithTag<android.widget.LinearLayout>("director_bottom_navigation"))
+                    assertEquals(4,nav.childCount)
+                    assertEquals(listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง"),(0 until nav.childCount).map { nav.getChildAt(it).contentDescription.toString() })
+                    val targets=(0 until nav.childCount).map { nav.getChildAt(it) }
+                    assertTrue(targets.all { it.width>0 && it.height>=48*activity.resources.displayMetrics.density })
+                    assertTrue(targets.zipWithNext().all { (first,next) -> first.right<=next.left })
+                    assertNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                    assertNotNull(root.findViewWithTag<android.view.View>("director_global_settings"))
                 }
                 }
                 shell("wm size ${width}x${height}")
@@ -100,18 +96,18 @@ class StoryJobStatusTest {
                     fail("Cannot open dashboard menu: $label")
                 }
                 val destinations=listOf(
-                    listOf("สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO","ข้อมูลพร้อมโพสต์ของเรื่อง") to "สื่อเผยแพร่และการค้นหา",
-                    listOf("ศูนย์ตรวจสอบคุณภาพ","ตรวจบทและคำสั่งของโปรเจกต์") to "ตรวจคำสั่ง • ",
-                    listOf("ศูนย์ตรวจสอบคุณภาพ","ตรวจสอบ AI และระบบ") to "🩺 ศูนย์ตรวจสอบ AI และระบบ",
-                    listOf("คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์") to "คลัง MASTER • เลือกหมวด",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
-                    listOf("⚙ ตั้งค่า","เครื่องมือเพิ่มเติม") to "🧰 เครื่องมือเพิ่มเติม",
-                    listOf("⚙ ตั้งค่า","ตั้งค่า DIRECTOR X") to "ตั้งค่า DIRECTOR X",
+                    listOf("สตูดิโอ","สื่อพร้อมโพสต์","ข้อมูลพร้อมโพสต์ของเรื่อง") to "สื่อเผยแพร่และการค้นหา",
+                    listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจบทและคำสั่งของโปรเจกต์") to "ตรวจคำสั่ง • ",
+                    listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจสอบ AI และระบบ") to "🩺 ศูนย์ตรวจสอบ AI และระบบ",
+                    listOf("ผลงาน","คลัง MASTER") to "คลัง MASTER • เลือกหมวด",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
+                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
+                    listOf("สตูดิโอ","เครื่องมือผลิตภาพและวิดีโอ") to "🧰 เครื่องมือเพิ่มเติม",
+                    listOf("ตั้งค่า") to "ตั้งค่า DIRECTOR X",
                     listOf("🎬 สร้างเรื่องอัจฉริยะ") to "ขั้นแรก • เลือกชื่อช่อง",
-                    listOf("สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO") to "สื่อพร้อมโพสต์"
+                    listOf("สตูดิโอ","สื่อพร้อมโพสต์") to "สื่อพร้อมโพสต์"
                 )
                 fun destinationVisible(node: android.view.accessibility.AccessibilityNodeInfo, expected: String): Boolean {
                     val title=node.text?.toString().orEmpty()
@@ -155,7 +151,6 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO")
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -168,27 +163,25 @@ class StoryJobStatusTest {
                         val config=activity.resources.configuration
                         assertTrue("width=$width actual=${config.screenWidthDp}",config.screenWidthDp in width-2..width)
                         assertEquals(scale,config.fontScale,0.01f)
-                        val tiles=mutableListOf<android.view.View>()
-                        fun collect(v:android.view.View) {
-                            if(v.visibility!=android.view.View.VISIBLE) return
-                            if(v.contentDescription?.toString() in labels) tiles.add(v)
-                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
-                        }
-                        collect(activity.findViewById<android.view.View>(android.R.id.content))
-                        assertEquals(3,tiles.size)
                         val root=activity.findViewById<android.view.View>(android.R.id.content)
                         val identity=requireNotNull(root.findViewWithTag<android.view.View>("director_home_identity"))
                         val channel=requireNotNull(root.findViewWithTag<android.widget.TextView>("director_home_channel"))
-                        val grid=requireNotNull(root.findViewWithTag<android.view.View>("director_home_grid"))
                         val project=requireNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
                         val recovery=requireNotNull(root.findViewWithTag<android.view.View>("director_home_recovery"))
+                        val gear=requireNotNull(root.findViewWithTag<android.view.View>("director_global_settings"))
+                        val nav=requireNotNull(root.findViewWithTag<android.widget.LinearLayout>("director_bottom_navigation"))
+                        assertEquals(4,nav.childCount)
+                        val tabs=(0 until nav.childCount).map { nav.getChildAt(it) }
+                        assertEquals(listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง"),tabs.map { it.contentDescription.toString() })
+                        assertTrue(tabs.first().isSelected)
+                        assertTrue(tabs.zipWithNext().all { (first,next) -> first.right<=next.left })
                         assertSame(identity.parent,channel.parent)
-                        assertSame(grid.parent,project.parent)
+                        assertSame(project.parent,recovery.parent)
                         assertTrue(identity.bottom<=channel.top)
-                        assertTrue(channel.bottom<=grid.top)
-                        assertTrue(grid.bottom<=recovery.top)
-                        assertTrue(recovery.bottom<=project.top)
-                        assertTrue(channel.text.contains("ช่องของโปรเจกต์:"))
+                        assertTrue(channel.bottom<=project.top)
+                        assertTrue(project.bottom<=recovery.top)
+                        assertTrue(channel.text.startsWith("ช่อง:"))
+                        val tiles=tabs+listOf(project,recovery,gear,channel)
                         fun measure(v:android.view.View) {
                             if(v is android.widget.TextView) {
                                 val layout=requireNotNull(v.layout)
@@ -207,14 +200,6 @@ class StoryJobStatusTest {
                             assertTrue(tile.width>0 && tile.height>=48*activity.resources.displayMetrics.density)
                             measure(tile)
                         }
-                        val pair=tiles.filter { it.contentDescription.toString().startsWith("โปรเจกต์") || it.contentDescription.toString().startsWith("คลัง MASTER") }
-                        assertEquals(2,pair.size)
-                        val parent=pair[0].parent as android.widget.LinearLayout
-                        assertSame(parent,pair[1].parent)
-                        if(parent.orientation==android.widget.LinearLayout.HORIZONTAL) {
-                            assertEquals(pair[0].height,pair[1].height)
-                            assertTrue(pair[0].right<=pair[1].left)
-                        } else assertTrue(pair[0].bottom<=pair[1].top)
                         android.util.Log.i("UI727","MEASURED_HOME $width/$scale PASS")
                     }
                 }
@@ -324,7 +309,7 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
+        val menus=listOf("globalSettingsMenu" to 6,"apiSettingsCenter" to 7,"socialBrainMenu" to 11,"socialPostSize" to 2)
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {

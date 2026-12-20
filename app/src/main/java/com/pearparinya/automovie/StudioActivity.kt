@@ -2773,7 +2773,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         tabHost.addView(scroll,android.widget.FrameLayout.LayoutParams(-1,-1))
         host.addView(tabHost,LinearLayout.LayoutParams(-1,0,1f))
         host.addView(TextView(this).apply {
-            text = "Veo 3.1 Lite • ${plan?.optInt("duration_seconds",8) ?: 8} วินาที • ${plan?.optString("aspect_ratio","9:16") ?: "9:16"}\nพัฒนาโดย : นายปริญญา จันทร์จักษุ"
+            text = "พัฒนาโดย : นายปริญญา จันทร์จักษุ"
             textSize = DirectorUiMetrics.STATUS; gravity = Gravity.CENTER; setTextColor(muted)
             setPadding(dp(10),dp(2),dp(10),dp(2))
             background = backdrop(navy,navy)
@@ -2786,10 +2786,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         ViewCompat.requestApplyInsets(host)
         // Restore the original owner-approved banner without cropping or regenerating the asset.
-        val identity=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            tag="director_home_identity"
-            addView(LinearLayout(this@StudioActivity).apply {
+        val header=LinearLayout(this).apply {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 addView(TextView(this@StudioActivity).apply {
                     text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
@@ -2801,7 +2798,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     isClickable=true; isFocusable=true; minimumWidth=dp(48); minimumHeight=dp(48)
                     setOnClickListener { if(!importing) globalSettingsMenu() }
                 },LinearLayout.LayoutParams(dp(48),dp(48)))
-            })
+        }
+        header.setPadding(dp(16),0,dp(16),0)
+        host.addView(header,0,LinearLayout.LayoutParams(-1,-2))
+        val identity=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            tag="director_home_identity"
             addView(ImageView(this@StudioActivity).apply {
                 tag="director_home_banner"
                 contentDescription="แบนเนอร์ DIRECTOR X ต้นฉบับ"
@@ -7073,7 +7075,7 @@ $context"""
         check()
     }
     private fun extraToolsMenu(current: JSONObject?) {
-        val options=mutableListOf("📥 นำเข้าบทที่มีอยู่","⚙️ DIRECTOR X • ภาพและวิดีโอ","🧪 ทดสอบสร้างวิดีโอ","🧪 ศูนย์ทดสอบ API","🎭 แม่แบบและคลังตัวละคร")
+        val options=mutableListOf("📥 นำเข้าบทที่มีอยู่","⚙️ DIRECTOR X • ภาพและวิดีโอ","🧪 ทดสอบสร้างวิดีโอ","🎭 แม่แบบและคลังตัวละคร")
         if(current!=null) options.add("📋 ข้อมูลโพสต์ Facebook / TikTok")
         if(current!=null && current.optString("clip_format")=="short") options.add("💬 ชื่อเรื่อง เรื่องย่อ และแคปชั่น")
         if(current!=null && prefs.getInt("last_image_deck_${project.name}",0)>0) options.add("↩ กลับรายการรูป / ซีนล่าสุด")
@@ -7084,7 +7086,6 @@ $context"""
                 "📥 นำเข้าบทที่มีอยู่" -> packagePicker.launch(arrayOf("*/*"))
                 "⚙️ DIRECTOR X • ภาพและวิดีโอ" -> autoDirectorMenu()
                 "🧪 ทดสอบสร้างวิดีโอ" -> flowTestMenu()
-                "🧪 ศูนย์ทดสอบ API" -> apiSettingsCenter()
                 "🎭 แม่แบบและคลังตัวละคร" -> choiceMenu("ตัวละคร",listOf("สร้างตัวละครจากแม่แบบ","คลังตัวละครใหม่","ตัวละครของเรื่องที่เปิด")) { when(it) { 0 -> bodyTemplateMenu(); 1 -> actorCatalogMenu(); else -> castMenu() } }
                 "📋 ข้อมูลโพสต์ Facebook / TikTok" -> if(current!=null) postDetails(current)
                 "💬 ชื่อเรื่อง เรื่องย่อ และแคปชั่น" -> if(current!=null) AlertDialog.Builder(this).setTitle("ข้อมูลและแคปชั่นคลิปสั้น").setMessage(ShortStoryDetails.text(current)).setPositiveButton("คัดลอกทั้งหมด") { _,_ -> copyCommand(ShortStoryDetails.text(current)) }.setNegativeButton("ปิด",null).showNavigationDirector()
@@ -7140,9 +7141,8 @@ $context"""
                 val latest=jobs.firstOrNull { it.pending } ?: jobs.firstOrNull()
                 creativePanel.visibility=View.VISIBLE
                 if(latest!=null) {
-                    creativeLine.text="ศูนย์กู้คืนและทำงานต่อ • งานที่ยังค้าง "+jobs.count { it.pending }+
-                        "\n"+latest.label+"\nแตะเพื่อเปิดรายการงาน"
-                } else creativeLine.text="ศูนย์กู้คืนและทำงานต่อ • ไม่พบงานที่บันทึกไว้"
+                    creativeLine.text="งานค้าง "+jobs.count { it.pending }+" รายการ • แตะเพื่อทำงานต่อ"
+                } else creativeLine.text="งานค้าง • ไม่พบงานที่บันทึกไว้"
                 creativePanel.setOnClickListener { creativeJobMenu() }
                 creativePanel.postDelayed(this,1000L)
             }
@@ -7151,7 +7151,6 @@ $context"""
             override fun onViewAttachedToWindow(v:View) { creativeUpdate.run() }
             override fun onViewDetachedFromWindow(v:View) { creativePanel.removeCallbacks(creativeUpdate) }
         })
-        root.addView(creativePanel)
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_project"
@@ -7221,6 +7220,7 @@ $context"""
             textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
         })
         root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
+        root.addView(creativePanel)
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
         val exportStamp=File(project,"flow_pack_exported.sha256").takeIf { it.isFile }?.let {
