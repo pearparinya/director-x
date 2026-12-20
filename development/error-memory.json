@@ -180,6 +180,12 @@
     "lesson": "LiteRT-LM 0.21.0 uses Java 25 class-file major 69; Kotlin 2.4 alone does not update AGP 8.7 D8. A legacy string-based Qwen2 ChatML template rejects structured Conversation content. Treat native session evidence separately from model quality and production routing.",
     "evidence": "b54ce25c Studio run 50649565398 job 156287820095 mergeExtDexDebug Unsupported class file major version 69. bca2589f Studio run 50649859022 job 156288729159 opted-in APK and test APK compile plus model checksum passed; Android disconnected instrumentation reached nativeSendMessage but failed template string + sequence. Default job 156288728798 failed Maven Central HTTP429 error_prone_annotations:2.27.0.",
     "fix": "Retain the verified opt-in R8 9.1.29 override. Select explicit raw Session + correct Qwen2 ChatML only for pinned fixture SHA, no silent fallback; retain Conversation route for other models, offline/digest assertions and native generation. Scope existing central mirror to observed throttled module.",
-    "status": "Template repair and dependency mitigation prepared; exact-head retest, real Thai quality/model choice and production integration pending."
+    "status": "0726b66b actual 9/9 CI, native offline API 35 passed and both prompts produced Thai. Artifact 17375019768 ZIP SHA256 128f3fb421d3c8697854c6d30e5684c44600eb96dd7c9db35ec082c1dfb7d3ac. Qwen2 fixture incorrect arithmetic 2+3=6; runtime accepted, model quality not accepted."
+  },
+  {
+    "lesson": "Native inference PASS and Thai-character presence cannot approve a model: verify factual accuracy, grounded extraction, structured output and human creative review independently, with checksum-bound model and output evidence.",
+    "evidence": "0726b66b Studio run 50650556680 job 156290928729, answers.txt: 2+3 response 6 (1844 ms), creative response about love rather than helping (2447 ms), initialization 1954 ms on disconnected API35 emulator.",
+    "fix": "Keep the pinned smoke fixture, add a shared four-case Thai evidence suite with explicit rejection/review states and regressions for wrong and mixed-number answers. Evaluate pinned Gemma 4 E2B only on active development branch, sequentially, no production/provider changes; never infer model approval from CI.",
+    "status": "New benchmark and candidate runtime verification pending exact-head CI and artifact inspection."
   }
 ]

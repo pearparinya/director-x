@@ -100,6 +100,9 @@ jobs:
     timeout-minutes: 30
     env:
       MODEL_SHA256: 0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157
+      GEMMA_SHA256: 3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415
+      # A larger model is evaluated only in the authorized current development branch.
+      RUN_GEMMA_CANDIDATE: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/viral-director-735' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -117,6 +120,13 @@ jobs:
             'https://huggingface.co/litert-community/Qwen2-0.5B-Instruct/resolve/0e209e163e1bc302c19d0fb67101e6ca2cdd1fcb/Qwen2_0.5B_Instruct.litertlm' \
             --output "$RUNNER_TEMP/probe.litertlm"
           echo "$MODEL_SHA256  $RUNNER_TEMP/probe.litertlm" | sha256sum --check
+      - name: Download SHA-pinned Gemma 4 E2B candidate
+        if: env.RUN_GEMMA_CANDIDATE == 'true'
+        run: |
+          curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 600 \
+            'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3ceb300961612fa38b314dd4ff8dfabea0/gemma-4-E2B-it.litertlm' \
+            --output "$RUNNER_TEMP/gemma4-e2b.litertlm"
+          echo "$GEMMA_SHA256  $RUNNER_TEMP/gemma4-e2b.litertlm" | sha256sum --check
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -129,11 +139,13 @@ jobs:
           arch: x86_64
           target: google_apis
           cores: 4
-          ram-size: 4096M
-          disk-size: 8192M
+          ram-size: 5120M
+          disk-size: 12288M
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: bash scripts/litert_offline_probe.sh "$RUNNER_TEMP/probe.litertlm" "$MODEL_SHA256"
+          script: |
+            bash scripts/litert_offline_probe.sh "$RUNNER_TEMP/probe.litertlm" "$MODEL_SHA256"
+            if [ "$RUN_GEMMA_CANDIDATE" = true ]; then bash scripts/litert_offline_probe.sh "$RUNNER_TEMP/gemma4-e2b.litertlm" "$GEMMA_SHA256" gemma4-e2b; fi
       - name: Upload LiteRT-LM probe evidence
         if: always()
         uses: actions/upload-artifact@v4

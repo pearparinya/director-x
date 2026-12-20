@@ -61,12 +61,17 @@ class LiteRtOfflineProbeTest {
                     })
             }
             assertOffline()
-            val result = LiteRtOfflineProbe.run(file, listOf(
-                "ตอบเป็นภาษาไทย: สองบวกสามเท่ากับเท่าไร",
-                "เขียนประโยคสั้น ๆ ภาษาไทยเกี่ยวกับน้ำใจของเพื่อนบ้าน"
-            ), inputFormat)
+            // Reproduce the actual wrong-answer artifact; Thai script and nonempty text are not correctness.
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("arithmetic", "สองบวกสามเท่ากับ 6"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("arithmetic", "สองบวกสามเท่ากับ ๕"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("arithmetic", "5 หรือ 6"))
+            assertEquals(ThaiProbeBenchmark.Verdict.REVIEW_REQUIRED, ThaiProbeBenchmark.evaluate("creative", "เพื่อนบ้านแบ่งปันอาหารให้กัน"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("grounded_fact", "สงขลา"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("structured", "{\"province\":\"สตูล\",\"weather\":\"ฝนตก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("structured", "{\"province\":\"สตูล\",\"weather\":\"ฝนตก\",\"invented\":true}"))
+            val result = LiteRtOfflineProbe.run(file, ThaiProbeBenchmark.cases.map { it.prompt }, inputFormat)
             assertOffline()
-            assertEquals(2, result.samples.size)
+            assertEquals(ThaiProbeBenchmark.cases.size, result.samples.size)
             Log.i("DirectorXLiteRtProbe", "modelSha256=$actual format=$inputFormat abi=${Build.SUPPORTED_ABIS.joinToString()} initializeMs=${result.initializationMs}")
             result.samples.forEachIndexed { index, sample ->
                 val thaiLetters = sample.response.count { it in '\u0E01'..'\u0E4E' }
@@ -74,7 +79,10 @@ class LiteRtOfflineProbeTest {
                     "case=${index + 1} latencyMs=${sample.elapsedMs} thaiChars=$thaiLetters finish=${sample.finishReason} prompt=${sample.prompt} response=${sample.response}")
                 assertTrue("Empty native inference result", sample.response.isNotBlank())
             }
-            // This is a runtime smoke test, not a Thai quality benchmark or production acceptance.
+            val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, result.initializationMs, result.samples)
+            File(file.parentFile, "quality.json").writeText(report.toString(2), Charsets.UTF_8)
+            Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; productionApproved=false")
+            // An evaluated rejection is evidence, not a runtime failure or production acceptance.
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()
         }

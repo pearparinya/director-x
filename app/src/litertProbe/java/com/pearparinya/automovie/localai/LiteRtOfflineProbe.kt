@@ -4,6 +4,8 @@ import android.os.Looper
 import android.os.SystemClock
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Role
@@ -48,7 +50,9 @@ internal object LiteRtOfflineProbe {
             val samples = prompts.map { prompt ->
                 when (inputFormat) {
                     InputFormat.QWEN2_CHATML -> generateQwen2Fixture(engine, prompt)
-                    InputFormat.CONVERSATION -> engine.createConversation().use { conversation ->
+                    InputFormat.CONVERSATION -> engine.createConversation(
+                        ConversationConfig(thinkingConfig = ThinkingConfig(enableThinking = false))
+                    ).use { conversation ->
                         val started = SystemClock.elapsedRealtime()
                         val message = conversation.sendMessage(prompt, maxOutputToken = 64)
                         val text = message.contents.contents.filterIsInstance<Content.Text>()
