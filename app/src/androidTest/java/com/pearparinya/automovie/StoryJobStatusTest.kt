@@ -585,7 +585,7 @@ class StoryJobStatusTest {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val root=java.io.File(context.cacheDir,"research-"+java.util.UUID.randomUUID())
         val journal=java.io.File(root,"job.json")
-        val topic="ชีวิตและข้อคิด"
+        val topic="เขียนบทความ"
         try {
             val job=SocialPostJob(journal)
             val initial=job.begin(topic,3,"history")
@@ -612,6 +612,10 @@ class StoryJobStatusTest {
             assertFalse(unavailable.has("url"))
             assertEquals("unavailable",SocialContentResearch.retrieve(topic) { "<html>unrelated page</html>" }.getString("status"))
             assertTrue(SocialContentResearch.guidance(unavailable).contains("ไม่มีข้อมูลเว็บ"))
+            val ordinary=SocialContentResearch.retrieve("ชีวิตและข้อคิด") { error("ordinary creative work must not fetch") }
+            assertEquals("not_required",ordinary.getString("status"))
+            assertFalse(ordinary.has("url"))
+            assertEquals(0,ordinary.getInt("modelRequests"))
         } finally { root.deleteRecursively() }
     }
 

@@ -55,8 +55,25 @@ class FlowProductionPackTest {
                 assertTrue(home.contains("ตรวจชุดตัวละคร"))
                 assertTrue(home.contains("ตรวจอุปกรณ์ประกอบฉาก"))
                 assertHomeTile(activity.window.decorView, "โปรเจกต์ของฉัน")
-                assertHomeTile(activity.window.decorView, "คลัง MASTER")
-                assertHomeTile(activity.window.decorView, "สื่อพร้อมโพสต์")
+                val window=activity.window.decorView
+                fun selectedTab(index:Int)=requireNotNull(window.findViewWithTag<View>("director_nav_"+index))
+                assertEquals(4,(window.findViewWithTag<android.widget.LinearLayout>("director_bottom_navigation")).childCount)
+                assertTrue(selectedTab(2).performClick())
+                assertTrue(selectedTab(2).isSelected)
+                fun visibleAction(root:View,label:String):Boolean {
+                    if(root.visibility!=View.VISIBLE) return false
+                    if(root is TextView && root.text.toString()==label && root.isClickable && root.isEnabled) return true
+                    return root is ViewGroup && (0 until root.childCount).any { visibleAction(root.getChildAt(it),label) }
+                }
+                assertTrue(visibleAction(window,"คลัง MASTER"))
+                assertTrue(selectedTab(1).performClick())
+                assertTrue(selectedTab(1).isSelected)
+                assertTrue(visibleAction(window,"สื่อพร้อมโพสต์"))
+                assertTrue(selectedTab(3).performClick())
+                assertTrue(visibleAction(window,"เปิดรายการงาน AI ที่บันทึกไว้"))
+                activity.onBackPressed()
+                assertTrue(selectedTab(0).isSelected)
+                assertTrue(visibleAction(window,"🎬 สร้างเรื่องอัจฉริยะ"))
                 assertTrue(home.contains("รอสร้างบท"))
                 assertFalse(home.contains("รับ MP4 / รวม EP / ดาวน์โหลด"))
             } }
@@ -298,11 +315,12 @@ class FlowProductionPackTest {
     @Test fun aiCenterLabelsAndParent() {
         ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                StudioActivity::class.java.getDeclaredMethod("apiSettingsCenter").apply {
-                    isAccessible=true
-                    invoke(activity)
-                }
+                val settings=activity.window.decorView.findViewWithTag<View>("director_global_settings")
+                assertNotNull(settings)
+                assertTrue(settings.performClick())
             }
+            awaitControl("ตั้งค่า DIRECTOR X",false)
+            awaitControl("AI และ API",true)
             awaitControl("จัดการผู้ให้บริการและตรวจสอบความพร้อมของระบบ",false)
             listOf("AI เขียนบทและพัฒนาเรื่อง","AI รีวิวและแนะนำสินค้า","AI สร้างภาพและกำกับฉาก",
                 "AI กำกับวิดีโอและ FLOW","ศูนย์ตรวจสอบ AI และระบบ").forEach { awaitControl(it,false) }
@@ -310,6 +328,8 @@ class FlowProductionPackTest {
             awaitControl("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ",false)
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             awaitControl("ตั้งค่าและจัดการ AI",false)
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitControl("ตั้งค่า DIRECTOR X",false)
         }
     }
 
@@ -425,6 +445,8 @@ class FlowProductionPackTest {
                 tap("EP.1")
                 tap("วิเคราะห์ฉากนี้")
                 tap("ตั้งค่า API")
+                awaitControl("ตั้งค่าและจัดการ AI",false)
+                tap("AI กำกับวิดีโอและ FLOW")
                 awaitControl("จัดการ API Key", false)
             }
         } finally {

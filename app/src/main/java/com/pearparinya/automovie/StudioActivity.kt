@@ -2746,6 +2746,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }
     }
+    private var returnToHomeTab: (() -> Boolean)? = null
     private fun render() {
         val storyFile = File(project, "story.json")
         val loadedStory = runCatching { storyFile.takeIf { it.isFile }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) } }
@@ -2767,7 +2768,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         root = LinearLayout(this).apply { orientation = 1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
         scroll.addView(root)
         val host = LinearLayout(this).apply { orientation = 1; setBackgroundColor(navy) }
-        host.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val tabHost=android.widget.FrameLayout(this)
+        tabHost.addView(scroll,android.widget.FrameLayout.LayoutParams(-1,-1))
+        host.addView(tabHost,LinearLayout.LayoutParams(-1,0,1f))
         host.addView(TextView(this).apply {
             text = "Veo 3.1 Lite • ${plan?.optInt("duration_seconds",8) ?: 8} วินาที • ${plan?.optString("aspect_ratio","9:16") ?: "9:16"}\nพัฒนาโดย : นายปริญญา จันทร์จักษุ"
             textSize = DirectorUiMetrics.STATUS; gravity = Gravity.CENTER; setTextColor(muted)
@@ -2785,9 +2788,18 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val identity=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_identity"
-            addView(TextView(this@StudioActivity).apply {
-                text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
-                setTextColor(gold); setTypeface(null,Typeface.BOLD)
+            addView(LinearLayout(this@StudioActivity).apply {
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                addView(TextView(this@StudioActivity).apply {
+                    text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
+                    setTextColor(gold); setTypeface(null,Typeface.BOLD)
+                },LinearLayout.LayoutParams(0,-2,1f))
+                addView(TextView(this@StudioActivity).apply {
+                    text="⚙"; textSize=24f; setTextColor(ice); gravity=Gravity.CENTER
+                    tag="director_global_settings"; contentDescription="ตั้งค่า"
+                    isClickable=true; isFocusable=true; minimumWidth=dp(48); minimumHeight=dp(48)
+                    setOnClickListener { if(!importing) globalSettingsMenu() }
+                },LinearLayout.LayoutParams(dp(48),dp(48)))
             })
             addView(ImageView(this@StudioActivity).apply {
                 tag="director_home_banner"
@@ -2859,6 +2871,96 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         root.addView(versionRow, LinearLayout.LayoutParams(-1, -2))
         
         flowHome()
+        installHomeNavigation(host,tabHost,scroll)
+    }
+    private fun installHomeNavigation(host:LinearLayout,tabHost:android.widget.FrameLayout,home:ScrollView) {
+        val labels=listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง")
+        val icons=listOf("⌂","▣","▤","◷")
+        val nav=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; tag="director_bottom_navigation"; setBackgroundColor(Color.rgb(16,26,43))
+            setPadding(dp(4),dp(4),dp(4),dp(4))
+        }
+        val views=mutableListOf<ScrollView>(home)
+        val actions=listOf(
+            emptyList<Pair<String,()->Unit>>(),
+            listOf<Pair<String,()->Unit>>("สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
+                "ภาพโพสต์และแคปชั่น" to { socialPostMenu() }, "คลิปสั้นและแคปชั่น" to { socialShortMenu() },
+                "สื่อพร้อมโพสต์" to { socialContentMenu() }, "เครื่องมือผลิตภาพและวิดีโอ" to { extraToolsMenu(plan) }, "เครื่องมือเพิ่มเติมและ MASTER เดิม" to { toolsMenu() }),
+            listOf<Pair<String,()->Unit>>("โปรเจกต์ของฉัน" to { openHomeProject(plan) }, "เรื่องที่บันทึก" to { storiesMenu() },
+                "คลัง MASTER" to { unifiedMasterMenu() }, "คลังภาพโพสต์" to { socialPostHistory() },
+                "คลังคลิปสั้น" to { socialShortHistory(false) }, "นำเข้าไฟล์" to { openHomeImport(plan) }),
+            listOf<Pair<String,()->Unit>>("เปิดรายการงาน AI ที่บันทึกไว้" to { creativeJobMenu() },
+                "ทำงานต่อในโปรเจกต์ปัจจุบัน" to { continueHomeProject() })
+        )
+        for(index in 1..3) {
+            val pane=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)); setBackgroundColor(navy)
+            }
+            pane.addView(TextView(this).apply { text=labels[index]; textSize=DirectorUiMetrics.SECTION; setTextColor(gold); setPadding(0,0,0,dp(12)) })
+            actions[index].forEach { (label,action) ->
+                pane.addView(TextView(this).apply {
+                    text=label; textSize=DirectorUiMetrics.MENU; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
+                    minHeight=dp(56); setPadding(dp(12),dp(8),dp(12),dp(8))
+                    background=backdrop(Color.rgb(22,33,53),Color.rgb(22,33,53))
+                    isClickable=true; isFocusable=true; setOnClickListener { if(!importing) action() }
+                },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+            }
+            views.add(ScrollView(this).apply { addView(pane); visibility=View.GONE; isFillViewport=true })
+            tabHost.addView(views.last(),android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
+        val controls=mutableListOf<TextView>()
+        var selected=0
+        fun select(index:Int) {
+            if(importing) return
+            selected=index
+            views.forEachIndexed { i,view -> view.visibility=if(i==index) View.VISIBLE else View.GONE }
+            controls.forEachIndexed { i,control ->
+                control.isSelected=i==index
+                val color=if(i==index) Color.rgb(37,69,119) else Color.rgb(16,26,43)
+                control.background=backdrop(color,color)
+                control.setTextColor(if(i==index) Color.WHITE else muted)
+            }
+        }
+        labels.forEachIndexed { i,label ->
+            val control=TextView(this).apply {
+                tag="director_nav_"+i; contentDescription=label; text=icons[i]+"\n"+label
+                gravity=Gravity.CENTER; textSize=13f; minHeight=dp(56); setPadding(dp(2),dp(4),dp(2),dp(4))
+                isClickable=true; isFocusable=true; setOnClickListener { select(i) }
+            }
+            controls.add(control); nav.addView(control,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        host.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        select(0)
+        returnToHomeTab={ if(selected!=0) { select(0); true } else false }
+    }
+    private fun openStoryCreation() {
+        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning()
+    }
+    private fun continueHomeProject() {
+        val current=plan
+        val original={ if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu()
+            else if(current!=null) continueFlowOneTap(current)
+            else if(File(project,"gemini_job/spec.json").isFile) geminiJobMenu() else flowPlanning() }
+        if(recoveryHubRows().any { it.pending }) creativeJobMenu(original) else original()
+    }
+    private fun openHomeProject(current:JSONObject?) {
+        val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
+        choiceMenu("โปรเจกต์ของฉัน",options) { index ->
+            if(current==null) storiesMenu() else when(index) {
+                0 -> continueFlowOneTap(current)
+                1 -> imageDashboard(current)
+                2 -> launchSmartImagePicker()
+                3 -> commandCardsMenu()
+                4 -> productionCheckMenu(current)
+                else -> storiesMenu()
+            }
+        }
+    }
+    private fun openHomeImport(current:JSONObject?) {
+        val options=if(current==null) listOf("นำเข้าบท / ZIP ชุดงาน") else listOf("นำเข้าภาพฉาก","นำเข้าบท / ZIP / วิดีโอ MP4")
+        choiceMenu("นำเข้าไฟล์",options) { i ->
+            if(current!=null && i==0) launchSmartImagePicker() else packagePicker.launch(arrayOf("*/*"))
+        }
     }
     private fun splitActions(left: String, right: String, leftAction: () -> Unit, rightAction: () -> Unit, colors: List<IntArray> = listOf(menuColors[1], menuColors[2])) {
         val row = LinearLayout(this).apply {
@@ -5013,7 +5115,7 @@ $context"""
             Triple("📄 ดูคำสั่ง Flow สร้างวิดีโอ",Color.rgb(0,133,220) to Color.rgb(5,55,120),{ if(ai) viewAi() else viewKotlin() }),
             Triple("🎬 เตรียมภาพและส่งไป Flow",Color.rgb(22,51,85) to Color.rgb(10,25,48),{ viewAi() }),
             Triple("✨ ประมวลผลคำสั่ง Flow",Color.rgb(171,52,185) to Color.rgb(77,28,130),{ pendingMenuBack=null; if(ai) startFlowAiBatch(allFlowScenes,direct=true) else autoFlowAllEpisodes(story) }),
-            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ flowApiSettings() }),
+            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ apiSettingsCenter() }),
             Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ if(ai) productionCheckMenu(story) else moreTools() }),
             Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
         ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 }, hybridOnly=true)
@@ -6981,7 +7083,7 @@ $context"""
                 "📥 นำเข้าบทที่มีอยู่" -> packagePicker.launch(arrayOf("*/*"))
                 "⚙️ DIRECTOR X • ภาพและวิดีโอ" -> autoDirectorMenu()
                 "🧪 ทดสอบสร้างวิดีโอ" -> flowTestMenu()
-                "🧪 ศูนย์ทดสอบ API" -> startActivity(Intent(this@StudioActivity, ApiTestCenterActivity::class.java))
+                "🧪 ศูนย์ทดสอบ API" -> apiSettingsCenter()
                 "🎭 แม่แบบและคลังตัวละคร" -> choiceMenu("ตัวละคร",listOf("สร้างตัวละครจากแม่แบบ","คลังตัวละครใหม่","ตัวละครของเรื่องที่เปิด")) { when(it) { 0 -> bodyTemplateMenu(); 1 -> actorCatalogMenu(); else -> castMenu() } }
                 "📋 ข้อมูลโพสต์ Facebook / TikTok" -> if(current!=null) postDetails(current)
                 "💬 ชื่อเรื่อง เรื่องย่อ และแคปชั่น" -> if(current!=null) AlertDialog.Builder(this).setTitle("ข้อมูลและแคปชั่นคลิปสั้น").setMessage(ShortStoryDetails.text(current)).setPositiveButton("คัดลอกทั้งหมด") { _,_ -> copyCommand(ShortStoryDetails.text(current)) }.setNegativeButton("ปิด",null).showNavigationDirector()
@@ -7011,9 +7113,16 @@ $context"""
         val selectedChannel=prefs.getString("selected_story_channel",null)?.takeIf { it.isNotBlank() }
         root.addView(TextView(this).apply {
             tag="director_home_channel"
-            text="ช่องของโปรเจกต์: "+(current?.optString("channel")?.takeIf { it.isNotBlank() } ?: "ยังไม่ได้เปิดโปรเจกต์")+
-                "\nช่องที่เลือกล่าสุดสำหรับเรื่องใหม่: "+(selectedChannel ?: "ยังไม่ได้เลือก")+
-                "\nสตูดิโอภาพโพสต์ / คลิปสั้น: "+SocialPostContract.brandCredit
+            val projectChannel=current?.optString("channel")?.takeIf { it.isNotBlank() }
+            val shown=projectChannel ?: selectedChannel
+            text=buildString {
+                append("ช่อง: ").append(shown ?: "ยังไม่ได้เลือก")
+                if(projectChannel!=null && selectedChannel!=null && selectedChannel!=projectChannel)
+                    append("\nช่องเรื่องใหม่: ").append(selectedChannel)
+                if(shown!=SocialPostContract.brandCredit) append("\nช่องภาพโพสต์ / คลิปสั้น: ").append(SocialPostContract.brandCredit)
+            }
+            isClickable=true; isFocusable=true; minimumHeight=dp(48)
+            setOnClickListener { if(!importing) chooseStoryChannel { render() } }
             textSize=DirectorUiMetrics.STATUS; setTextColor(ice); setPadding(dp(6),dp(8),dp(6),dp(8))
         })
         root.addView(TextView(this).apply {
@@ -7021,61 +7130,7 @@ $context"""
             setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
         })
         button("โหมดสร้างงาน • "+creativeMode,false) { chooseCreativeMode() }
-        button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
-        root.addView(TextView(this).apply {
-            text="สตูดิโอและคลังผลงาน"; textSize=DirectorUiMetrics.SECTION; setTextColor(goldLight)
-            setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
-        })
-        fun projectMenu() {
-            val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
-            choiceMenu("โปรเจกต์ของฉัน",options) { index ->
-                if(current==null) storiesMenu() else when(index) {
-                    0 -> continueFlowOneTap(current)
-                    1 -> imageDashboard(current)
-                    2 -> launchSmartImagePicker()
-                    3 -> commandCardsMenu()
-                    4 -> productionCheckMenu(current)
-                    else -> storiesMenu()
-                }
-            }
-        }
-        fun importMenu() {
-            val options=if(current==null) listOf("นำเข้าบท / ZIP ชุดงาน") else listOf("นำเข้าภาพฉาก","นำเข้าบท / ZIP / วิดีโอ MP4")
-            choiceMenu("นำเข้าไฟล์",options) { i ->
-                if(current!=null && i==0) launchSmartImagePicker()
-                else packagePicker.launch(arrayOf("*/*"))
-            }
-        }
-        val menuActions=listOf<()->Unit>(
-            { projectMenu() },
-            { unifiedMasterMenu() },
-            { if(current==null) notice("สร้างหรือนำเข้าบทก่อนครับ") else imageDashboard(current) },
-            { commandCardsMenu() },
-            { importMenu() },
-            {
-                socialContentMenu()
-            }
-        )
-        root.addView(DirectorHomeGrid.create(this,menuActions.map { action -> { if(!importing) action() } }),
-            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
-        root.addView(TextView(this).apply {
-            text="ศูนย์ควบคุม AI และเครดิต"; textSize=DirectorUiMetrics.SECTION
-            setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
-        })
-        splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
-            { 
-                val original={ if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu()
-                    else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() }
-                if(recoveryHubRows().any { it.pending }) creativeJobMenu(original) else original()
-            },
-            { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม","ตั้งค่า AI และเครดิตภาพโพสต์")) { i -> when(i) { 0 -> flowSettings(); 1 -> extraToolsMenu(current); else -> socialBrainMenu() } } })
-
-        button("ศูนย์ตรวจสอบคุณภาพ",false) {
-            choiceMenu("ศูนย์ตรวจสอบคุณภาพ",listOf("ตรวจบทและคำสั่งของโปรเจกต์","ตรวจสอบ AI และระบบ")) { index ->
-                if(index==0) { if(current==null) notice("ยังไม่มีโปรเจกต์ให้ตรวจ") else productionCheckMenu(current) }
-                else systemDiagnosticsCenter()
-            }
-        }
+        button("🎬 สร้างเรื่องอัจฉริยะ",true) { openStoryCreation() }
         val creativePanel=progressPanel().apply { tag="director_home_recovery"; minimumHeight=dp(48); isFocusable=true }
         val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
         val creativeUpdate=object:Runnable {
@@ -7099,11 +7154,13 @@ $context"""
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_project"
+            contentDescription="โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ"
+            isClickable=true; isFocusable=true; setOnClickListener { if(!importing) openHomeProject(current) }
             setPadding(dp(15),dp(10),dp(15),dp(10))
             background=backdrop(Color.rgb(28,20,56),navy,cyan)
         }
         card.addView(TextView(this).apply {
-            text="โปรเจกต์ปัจจุบัน"; textSize=DirectorUiMetrics.SECTION
+            text="โปรเจกต์ของฉัน"; textSize=DirectorUiMetrics.SECTION
             setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
         })
         card.addView(TextView(this).apply {
@@ -8748,13 +8805,13 @@ $context"""
                 2 -> openLatestSocialPost()
                 3 -> socialPostHistory()
                 4 -> socialPostStats()
-                5 -> socialBrainMenu()
+                5 -> apiSettingsCenter()
             }
         }
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("ตั้งค่า AI และเครดิต • "+SocialPostContract.brandCredit,listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะโครงการและโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API รายโครงการ","เปรียบเทียบประสิทธิภาพ AI ภาษาไทย","ดูผลเปรียบเทียบ AI","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("AI สร้างเนื้อหา • "+SocialPostContract.brandCredit,listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะโครงการและโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API รายโครงการ","เปรียบเทียบประสิทธิภาพ AI ภาษาไทย","ดูผลเปรียบเทียบ AI","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ apiSettingsCenter() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -8896,7 +8953,7 @@ $context"""
         }.getOrDefault(false)
         if(!recoverableFinal && brain.routes().isEmpty()) {
             AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
-                .setPositiveButton("ตั้งค่า API") { _,_ -> socialBrainMenu() }
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
             return
         }
@@ -9381,18 +9438,36 @@ $context"""
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() }
         choiceMenu("ประวัติภาพโพสต์",posts.map { SocialPostContract.historyLabel(it) }) { showSocialPost(posts[it]) }
     }
-    private fun flowSettings() {
-        choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่าและจัดการ AI")) { i -> when(i) {
-            0 -> updater.check()
-            1 -> { starterFlowPack=true; flowPackPicker.launch("DIRECTOR_FLOW_STARTER.zip") }
-            2 -> if(plan==null) notice("ยังไม่มีเรื่องให้สำรอง") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) }
-            3 -> restorePicker.launch(arrayOf("application/zip"))
-            4 -> AlertDialog.Builder(this).setTitle("เริ่มเรื่องใหม่")
-                .setMessage("เรื่องปัจจุบันยังอยู่ในรายการเรื่องที่บันทึก")
-                .setPositiveButton("เริ่มใหม่") { _,_ -> prefs.edit().putString("project",UUID.randomUUID().toString()).apply(); render() }
-                .setNegativeButton("ยกเลิก",null).showNavigationDirector()
-            5 -> apiSettingsCenter()
-        } }
+    private fun globalSettingsMenu() {
+        choiceMenu("ตั้งค่า DIRECTOR X",listOf("AI และ API","การสร้างผลงาน","ช่องและเครดิต","มาตรฐานคุณภาพ","ข้อมูลและการสำรอง","เกี่ยวกับ DIRECTOR X")) { index ->
+            when(index) {
+                0 -> apiSettingsCenter()
+                1 -> choiceMenu("การสร้างผลงาน",listOf("โหมดสร้างงาน","ค่าเริ่มต้นการสร้างเรื่อง","เริ่มเรื่องใหม่")) { n ->
+                    when(n) {
+                        0 -> chooseCreativeMode()
+                        1 -> planningSettings()
+                        else -> AlertDialog.Builder(this).setTitle("เริ่มเรื่องใหม่")
+                            .setMessage("เรื่องปัจจุบันยังอยู่ในรายการเรื่องที่บันทึก")
+                            .setPositiveButton("เริ่มใหม่") { _,_ -> prefs.edit().putString("project",UUID.randomUUID().toString()).apply(); render() }
+                            .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+                    }
+                }
+                2 -> choiceMenu("ช่องและเครดิต",listOf("เลือกช่องสำหรับเรื่องใหม่","เครดิตภาพโพสต์และคลิปสั้น")) { n ->
+                    if(n==0) chooseStoryChannel { render() }
+                    else showMenuNotice("เครดิตปัจจุบัน: "+SocialPostContract.brandCredit+"\nงานเดิมคงช่องและเครดิตที่บันทึกไว้") { globalSettingsMenu() }
+                }
+                3 -> choiceMenu("มาตรฐานคุณภาพ",listOf("ตรวจบทและคำสั่งของโปรเจกต์","ตรวจสอบ AI และระบบ")) { n ->
+                    if(n==0) plan?.let { productionCheckMenu(it) } ?: notice("ยังไม่มีโปรเจกต์ให้ตรวจ") else systemDiagnosticsCenter()
+                }
+                4 -> settingsMenu()
+                5 -> choiceMenu("เกี่ยวกับ DIRECTOR X",listOf("ตรวจสอบอัปเดต","ข้อมูลรุ่นและผู้พัฒนา")) { n ->
+                    if(n==0) updater.check() else {
+                        val info=packageManager.getPackageInfo(packageName,0)
+                        notice("DIRECTOR X "+info.versionName+" • Build "+info.longVersionCode+"\nพัฒนาโดย : นายปริญญา จันทร์จักษุ")
+                    }
+                }
+            }
+        }
     }
     private fun systemDiagnosticsCenter() {
         // Read-only checks: never make a paid network request or reveal stored API keys.
@@ -9584,7 +9659,7 @@ $context"""
             if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
             AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
                 .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
-                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
                 .setNegativeButton("กลับ",null).showNavigationDirector()
             return
         }
@@ -9721,13 +9796,15 @@ $context"""
     }
 
     private fun apiSettingsCenter() {
-        choiceMenu("⚙️ ตั้งค่าและจัดการ AI", listOf("🎬 AI เขียนบทและพัฒนาเรื่อง", "🛒 AI รีวิวและแนะนำสินค้า", "🖼️ AI สร้างภาพและกำกับฉาก", "🎥 AI กำกับวิดีโอและ FLOW", "🩺 ศูนย์ตรวจสอบ AI และระบบ")) { index ->
+        choiceMenu("⚙️ ตั้งค่าและจัดการ AI", listOf("🎬 AI เขียนบทและพัฒนาเรื่อง", "🛒 AI รีวิวและแนะนำสินค้า", "🖼️ AI สร้างภาพและกำกับฉาก", "🎥 AI กำกับวิดีโอและ FLOW", "🩺 ศูนย์ตรวจสอบ AI และระบบ","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","ทดสอบ API และผู้ให้บริการ")) { index ->
             when (index) {
                 0 -> geminiSettings()
                 1 -> shoppingApiSettings()
                 2 -> imageApiSettings()
                 3 -> flowApiSettings()
                 4 -> systemDiagnosticsCenter()
+                5 -> socialBrainMenu()
+                6 -> startActivity(Intent(this@StudioActivity,ApiTestCenterActivity::class.java))
             }
         }
     }
@@ -10405,7 +10482,7 @@ $context"""
             dialog.dismiss(); regeneratePendingScene()
         }
         recoveryButton("③ ⚙ ตั้งค่า API") {
-            dialog.dismiss(); geminiSettings()
+            dialog.dismiss(); apiSettingsCenter()
         }
     }
 
@@ -10448,8 +10525,8 @@ $context"""
                     }.onFailure { notice("อ่านงานเดิมไม่ได้ กรุณาเริ่มเรื่องใหม่") }
                 }.setNeutralButton(if(readGeminiStatus()?.optString("message")?.contains("พบชื่อภาษาอังกฤษ")==true) "แก้ซีนที่ค้าง" else "ตั้งค่า API") { _,_ ->
                     if(readGeminiStatus()?.optString("message")?.contains("พบชื่อภาษาอังกฤษ")==true)
-                        choiceMenu("แก้ซีนที่ค้าง",listOf("จับคู่ชื่อตัวละคร","เขียนซีนที่ค้างใหม่","ตั้งค่า API")) { when(it) { 0 -> resolvePendingCharacterName(); 1 -> regeneratePendingScene(); else -> geminiSettings() } }
-                    else geminiSettings()
+                        choiceMenu("แก้ซีนที่ค้าง",listOf("จับคู่ชื่อตัวละคร","เขียนซีนที่ค้างใหม่","ตั้งค่า API")) { when(it) { 0 -> resolvePendingCharacterName(); 1 -> regeneratePendingScene(); else -> apiSettingsCenter() } }
+                    else apiSettingsCenter()
                 }.setNegativeButton("ปิด",null).showNavigationDirector()
         }
     }
@@ -12725,7 +12802,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     override fun onBackPressed() {
         if(importing) return
         val back=activeChoiceBack
-        if(back!=null) back() else super.onBackPressed()
+        if(back!=null) back() else if(returnToHomeTab?.invoke()!=true) super.onBackPressed()
     }
     private fun displayName(uri: Uri): String = if (uri.scheme == "file") File(uri.path!!).name else contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null,null,null)?.use { if (it.moveToFirst()) it.getString(0) else "" } ?: ""
     private fun importOriginalReferences(pictures: List<Uri>, folder: File, story: JSONObject) {
@@ -13682,19 +13759,17 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         }
     }
     private fun settingsMenu() {
-        choiceMenu("⚙️ ตั้งค่าและดูแลงาน",listOf("🔄 อัปเดตแอป", "📦 ส่งออกงานทั้งหมด / สำรอง", "📥 กู้คืนชุดสำรอง", "🎭 ตัวเลือกเดิม / MASTER", "💾 พื้นที่และข้อผิดพลาด", "↶ กู้คืนบทก่อนแก้ล่าสุด", "🎛️ ตั้งค่าการสร้างเรื่อง", "🛟 สำรองทั้งเรื่อง รวม MASTER และเวอร์ชัน", "↗ ส่งคำสั่งล่าสุดซ้ำ")) { i -> when(i) {
-            0 -> updater.check()
+        choiceMenu("ข้อมูลและการสำรอง",listOf("ดาวน์โหลดแม่บท + MASTER", "📦 ส่งออกงานทั้งหมด / สำรอง", "📥 กู้คืนชุดสำรอง", "💾 พื้นที่และข้อผิดพลาด", "↶ กู้คืนบทก่อนแก้ล่าสุด", "🛟 สำรองทั้งเรื่อง รวม MASTER และเวอร์ชัน", "↗ ส่งคำสั่งล่าสุดซ้ำ")) { i -> when(i) {
+            0 -> { starterFlowPack=true; flowPackPicker.launch("DIRECTOR_FLOW_STARTER.zip") }
             1 -> { if(plan == null) notice("ยังไม่มีบท") else { exportEpisode=null; backupMode=false; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title"))) } }
             2 -> restorePicker.launch(arrayOf("application/zip"))
-            3 -> toolsMenu()
-            4 -> { val used = base.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            3 -> { val used = base.walkTopDown().filter { it.isFile }.sumOf { it.length() }
                 val message = "DIRECTOR X ${packageManager.getPackageInfo(packageName,0).versionName}\nงานทั้งหมด ${used/1024/1024} MB\nพื้นที่ว่าง ${filesDir.usableSpace/1024/1024} MB\nเรื่อง ${plan?.optString("title").orEmpty()}\n${File(filesDir,"last_error.txt").takeIf { it.exists() }?.readText().orEmpty()}"
                 AlertDialog.Builder(this).setMessage(message).setPositiveButton("ปิด",null).setNeutralButton("คัดลอก") { _,_ -> copyCommand(message) }.showDirector() }
-            5 -> { val previous=File(project,"story.previous.json"); if(!previous.exists()) notice("ยังไม่มีบทก่อนแก้") else AlertDialog.Builder(this).setMessage("กู้คืนบทก่อนแก้ล่าสุด? ไฟล์ภาพยังอยู่")
+            4 -> { val previous=File(project,"story.previous.json"); if(!previous.exists()) notice("ยังไม่มีบทก่อนแก้") else AlertDialog.Builder(this).setMessage("กู้คืนบทก่อนแก้ล่าสุด? ไฟล์ภาพยังอยู่")
                 .setPositiveButton("กู้คืน") { _,_ -> val old=previous.readText(); saveStory(); File(project,"story.json").writeText(old); render() }.setNegativeButton("ยกเลิก",null).showNavigationDirector() }
-            6 -> planningSettings()
-            8 -> retryLastCommand()
-            7 -> { if(plan == null) notice("ยังไม่มีบท") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) } }
+            6 -> retryLastCommand()
+            5 -> { if(plan == null) notice("ยังไม่มีบท") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) } }
         } }
     }
     private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
