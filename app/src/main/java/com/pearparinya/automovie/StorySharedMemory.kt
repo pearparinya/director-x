@@ -3,17 +3,29 @@ package com.pearparinya.automovie
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.io.FileOutputStream
 
 /** Read completed project metadata only; no reference images or incomplete drafts. */
 internal object StorySharedMemory {
     private const val marker="story-scope-v1"
     private val pia=SocialPostContract.brandCredit
 
+    private fun read(file:File)=JSONObject(file.readText())
+    private fun write(file:File,value:JSONObject) {
+        val temp=File.createTempFile("story-memory-", ".pending",file.parentFile)
+        try {
+            FileOutputStream(temp).use { out -> out.write(value.toString().toByteArray(Charsets.UTF_8)); out.fd.sync() }
+            Files.move(temp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE)
+        } finally { temp.delete() }
+    }
+
     fun stories(base:File,channel:String,exclude:File?=null):List<JSONObject> =
         base.listFiles().orEmpty().asSequence().filter { it.isDirectory && it!=exclude }
             .sortedByDescending { File(it,"story.json").lastModified() }
             .mapNotNull { folder ->
-                runCatching { GeminiStoryFiles.read(File(folder,"story.json")) }.getOrNull()
+                runCatching { read(File(folder,"story.json")) }.getOrNull()
                     ?.takeIf { SharedSocialContext.inScope(it,SharedSocialContext.Source.STORY,channel) && (it.optJSONArray("episodes")?.length() ?: 0)>0 }
                     ?.let { story -> JSONObject().put("channel",channel).put("title",story.optString("title"))
                         .put("category",story.optString("category")).put("topic",story.optString("story_situation"))
@@ -46,15 +58,15 @@ internal object StorySharedMemory {
 
     private fun shorts(root:File):List<JSONObject> =
         File(root,"social_short_v1").listFiles().orEmpty().mapNotNull { runCatching {
-            GeminiStoryFiles.read(File(it,"draft.json"))
+            read(File(it,"draft.json"))
         }.getOrNull() }.sortedByDescending { it.optLong("createdAt") }
 
     /** Snapshot is committed before the first provider call; legacy specs never migrate. */
-    fun freeze(job:File,spec:JSONObject):JSONObject? {
+    @Synchronized fun freeze(job:File,spec:JSONObject):JSONObject? {
         if(spec.optInt("story_shared_memory_v1")!=1 || spec.optBoolean("kotlin_story")) return null
         val channel=spec.getString("channel")
         val file=File(job,"story-shared-memory.json")
-        if(file.isFile) return GeminiStoryFiles.read(file).also { require(it.getString("channel")==channel) }
+        if(file.isFile) return read(file).also { require(it.getString("channel")==channel) }
         require(!job.listFiles().orEmpty().any { it.name=="outline.json" || it.name.startsWith("outline.json.") ||
             it.name=="creative_first_batch.json" || it.name.startsWith("EP") || it.name=="casting.json" || it.name=="casting.json.pending.json" } && !File(job,"creative").listFiles().orEmpty().any { it.name.endsWith(".json") && it.name!="http-metrics.json" }) {
             "ไม่พบความจำเดิมของงาน • เก็บ Checkpoint ไว้"
@@ -73,7 +85,7 @@ internal object StorySharedMemory {
             SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,clips,channel,1)
         val snapshot=JSONObject().put("channel",channel).put("context",context).put("cross",cross)
             .put("outlines",JSONArray(old.map { JSONArray(outlineEventFingerprint(it)) }.filter { it.length()>0 }.take(100)))
-        GeminiStoryFiles.write(file,snapshot)
+        write(file,snapshot)
         return snapshot
     }
     fun outlines(snapshot:JSONObject):List<List<String>> {

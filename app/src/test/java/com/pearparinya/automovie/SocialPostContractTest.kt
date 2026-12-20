@@ -131,8 +131,8 @@ class SocialPostContractTest {
         spec.put("story_shared_memory_v1",1)
         val initial=requireNotNull(StorySharedMemory.freeze(job,spec)).toString()
         val other=File(studio,"other").apply { mkdirs() }
-        GeminiStoryFiles.write(File(other,"story.json"),JSONObject().put("channel",pia).put("category","ชีวิต")
-            .put("episodes",org.json.JSONArray().put(JSONObject().put("synopsis","เรื่องใหม่").put("cover_incident","เหตุเปิด").put("ending","ผลลัพธ์"))))
+        File(other,"story.json").writeText(JSONObject().put("channel",pia).put("category","ชีวิต")
+            .put("episodes",org.json.JSONArray().put(JSONObject().put("synopsis","เรื่องใหม่").put("cover_incident","เหตุเปิด").put("ending","ผลลัพธ์"))).toString())
         assertEquals(initial,StorySharedMemory.freeze(job,spec).toString())
         val live=StorySharedMemory.socialSnapshot(studio,SharedSocialContext.Source.POST,emptyList())
         assertTrue(StorySharedMemory.includesStory(live))

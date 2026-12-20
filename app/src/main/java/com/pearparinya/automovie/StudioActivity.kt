@@ -3532,9 +3532,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun shareProductionImage(story: JSONObject?, people: List<JSONObject>, command: String,
                                      references: List<Pair<String, File>>, labels: Map<String, String> = emptyMap()) {
+        val creditedCommand=GlobalChannelCredit.handoff(command,story?.optString("channel").orEmpty())
         val standCategory = story != null && GenreCharacterNames.standEnabled(story.optString("category"), story.optString("category_id"))
         if (!standCategory && people.none { it.has("stand_owner_id") || it.has("costume_id") }) {
-            shareImageCommand(command, references, labels)
+            shareImageCommand(creditedCommand, references, labels)
             return
         }
         runCatching {
@@ -3563,7 +3564,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val owner = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.owner(id))
                 "Reference image " + (references.size + costumes.size + index + 1) + ": " + id + " | Stand of " + owner.humanId + " | preserve original Stand appearance; never swap owners."
             }
-            shareImageCommand(command + "\n" + (directions + standDirections).joinToString("\n"),
+            shareImageCommand(creditedCommand + "\n" + (directions + standDirections).joinToString("\n"),
                 references + costumes.map { it.costumeId to it.file } + activeStands, labels + costumes.associate { it.costumeId to it.humanId },
                 lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 } + activeStands.associate { (id, file) -> id to MasterLibrary.digest(file.readBytes()) })
         }.onFailure { notice(it.message ?: "ตรวจภาพ MASTER ไม่สำเร็จ") }
@@ -6039,7 +6040,7 @@ $context"""
                         else notice(error.message ?: "ตรวจคำสั่ง Flow ก่อนคัดลอก")
                         return@setOnClickListener
                     }
-                    copyCommand(value)
+                    copyCommand(GlobalChannelCredit.handoff(value,story.optString("channel"),true))
                     return@setOnClickListener
                 }
                 if(problems.isNotEmpty()) { productionCheckMenu(story); return@setOnClickListener }
@@ -6506,7 +6507,7 @@ $context"""
         })
         val scroll = ScrollView(this).apply {
             addView(TextView(this@StudioActivity).apply {
-                text = task.command
+                text = GlobalChannelCredit.handoff(task.command,story.optString("channel"))
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setTextColor(ice)
@@ -6556,7 +6557,7 @@ $context"""
         refreshCompletion()
         panel.addView(Button(this).apply {
             text = "คัดลอกคำสั่งภาพ"
-            setOnClickListener { copyCommand(task.command) }
+            setOnClickListener { copyCommand(GlobalChannelCredit.handoff(task.command,story.optString("channel"))) }
         })
         val dialog = AlertDialog.Builder(this).setView(panel)
             .setNeutralButton("แก้เฉพาะรายการนี้",null)
@@ -8546,9 +8547,9 @@ $context"""
         val scenes=post.getJSONArray("scenes")
         choiceMenu(if(kind=="image") "คำสั่งสร้างภาพ" else "คำสั่งสร้างวิดีโอ Flow",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n ->
             if(kind=="flow") choiceMenu("SC%02d • FLOW".format(n+1),listOf("คัดลอกคำสั่ง Flow","นำเข้า MP4","🎬 เตรียมภาพและส่งไป Flow"),onCancel={ socialShortScenes(post,kind) }) { action ->
-                if(action==0) socialShortPrompt(scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
+                if(action==0) socialShortPrompt(GlobalChannelCredit.handoff(scenes.getJSONObject(n).getString("flow_prompt"),SocialPostContract.brandCredit,true)) { socialShortScenes(post,kind) }
                 else if(action==1) socialShortImport(post,n,"video")
-                else flowBridgeMenu("SC%02d".format(n+1),socialShortMedia(post,n,"image"),scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
+                else flowBridgeMenu("SC%02d".format(n+1),socialShortMedia(post,n,"image"),GlobalChannelCredit.handoff(scenes.getJSONObject(n).getString("flow_prompt"),SocialPostContract.brandCredit,true)) { socialShortScenes(post,kind) }
             }
             else socialShortScene(post,n)
         }
@@ -8556,7 +8557,7 @@ $context"""
     private fun socialShortScene(post:JSONObject,index:Int) {
         val scene=post.getJSONArray("scenes").getJSONObject(index)
         choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT","นำเข้าภาพฉาก"),onCancel={ socialShortScenes(post,"image") }) { n ->
-            if(n==0) socialShortPrompt(scene.getString("image_prompt")) { socialShortScene(post,index) }
+            if(n==0) socialShortPrompt(GlobalChannelCredit.handoff(scene.getString("image_prompt"),SocialPostContract.brandCredit)) { socialShortScene(post,index) }
             else if(n==2) socialShortImport(post,index,"image")
             else runCatching {
                 val id=UUID.fromString(post.getString("id")).toString()
@@ -8565,7 +8566,7 @@ $context"""
                 val file=File(File(socialShortDir,id),name)
                 val hash=post.getString("referenceSha256")
                 require(file.isFile && MasterLibrary.digest(file.readBytes())==hash) { "MASTER ไม่ตรงต้นฉบับ" }
-                shareImageCommand(scene.getString("image_prompt"),listOf("PIA_MASTER" to file),lockedMasterDigests=mapOf("PIA_MASTER" to hash))
+                shareImageCommand(GlobalChannelCredit.handoff(scene.getString("image_prompt"),SocialPostContract.brandCredit),listOf("PIA_MASTER" to file),lockedMasterDigests=mapOf("PIA_MASTER" to hash))
             }.onFailure { showMenuNotice(it.message ?: "ส่งภาพไม่ได้") { socialShortScene(post,index) } }
         }
     }
@@ -9636,7 +9637,7 @@ $context"""
                             .put("scene_id",key(scene))
                             .put("updated_at_ms",System.currentTimeMillis()))
                     }.onFailure { notice("บันทึกผล API ไม่สำเร็จ: ${it.message}"); return@runOnUiThread }
-                    val result=flowEnhancedCommand(scene,original)
+                    val result=GlobalChannelCredit.handoff(flowEnhancedCommand(scene,original),batchStory?.optString("channel").orEmpty(),true)
                     if(copy) copyCommand(result)
                     else showFlowCode("Flow AI • $providerName",result,"${key(scene)}_VIDEO_AI.txt")
                 }
@@ -12434,7 +12435,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             9 -> {
                 if(!sceneFrameApproved(s) || FlowScenePrompt.issues(flowSpec(s)).isNotEmpty()) { compareScene(s); return@choiceMenu }
                 val code=flowCommand(s)
-                flowBridgeMenu(key(s),image(s),flowEnhancedCommand(s,code)) { flowSceneMenu(s) }
+                flowBridgeMenu(key(s),image(s),GlobalChannelCredit.handoff(flowEnhancedCommand(s,code),plan?.optString("channel").orEmpty(),true)) { flowSceneMenu(s) }
             }
         } }
     }
@@ -12923,8 +12924,9 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             .setItems(options) { _,choice ->
                 when {
                     saved && choice==0 -> {
-                        if(copy) copyCommand(enhanced)
-                        else showFlowCode("Flow AI • $provider",enhanced,"${key(s)}_VIDEO_AI.txt")
+                        val credited=GlobalChannelCredit.handoff(enhanced,plan?.optString("channel").orEmpty(),true)
+                        if(copy) copyCommand(credited)
+                        else showFlowCode("Flow AI • $provider",credited,"${key(s)}_VIDEO_AI.txt")
                     }
                     (saved && choice==1) || (!saved && choice==0) ->
                         AlertDialog.Builder(this).setTitle("ยืนยันการเรียก API")
