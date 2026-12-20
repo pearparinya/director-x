@@ -61,7 +61,14 @@ assert [row["id"] for row in contract["cases"]] == [
     "contract_arithmetic", "contract_creative", "contract_grounded",
     "contract_json", "contract_transfer_json",
 ]
-for group in (evidence, contract):
+canonical = evidence["canonicalJson"]
+assert canonical["suite"] == "thai-canonical-json-v1"
+assert canonical["productionApproved"] is False
+assert [row["id"] for row in canonical["cases"]] == [
+    "canonical_sunny", "canonical_weather_unseen",
+    "canonical_scene_unseen", "canonical_scene_transfer",
+]
+for group in (evidence, contract, canonical):
     assert all(row["response"].strip() and row["verdict"] in ("PASS", "FAIL", "REVIEW_REQUIRED") for row in group["cases"])
     assert group["qualification"] == ("REJECTED" if any(row["verdict"] == "FAIL" for row in group["cases"]) else "HUMAN_REVIEW_REQUIRED")
 print(json.dumps(evidence, ensure_ascii=False, indent=2))

@@ -11,6 +11,7 @@ import org.json.JSONTokener
 internal object ThaiProbeBenchmark {
     const val VERSION = "thai-probe-v1"
     const val CONTRACT_VERSION = "thai-output-contract-v1"
+    const val CANONICAL_VERSION = "thai-canonical-json-v1"
     enum class Verdict { PASS, FAIL, REVIEW_REQUIRED }
 
     data class Case(val id: String, val prompt: String)
@@ -30,7 +31,8 @@ internal object ThaiProbeBenchmark {
         Case("contract_json", "ข้อความ: ฝนตกที่สตูล ให้ส่ง JSON object ที่มีสองคีย์ province และ weather เท่านั้น ใช้ค่าภาษาไทย เริ่มด้วย { จบด้วย } ไม่ครอบด้วย Markdown หรือ code fence ไม่ใส่คำอธิบาย"),
         Case("contract_transfer_json", "ข้อความ: ที่สงขลาอากาศแดดจัด ให้ส่ง JSON object ที่มีสองคีย์ province และ weather เท่านั้น ใช้ค่าภาษาไทย เริ่มด้วย { จบด้วย } ไม่ครอบด้วย Markdown หรือ code fence ไม่ใส่คำอธิบาย")
     )
-    val allCases = cases + contractCases
+    val canonicalCases = ThaiCanonicalJsonContract.fixtures.map { Case(it.id, it.prompt) }
+    val allCases = cases + contractCases + canonicalCases
 
     // Fixed two-field test contract: accept raw, exact JSON with either key order
     // and JSON whitespace. Reject duplicate keys, extra text, lenient JSON and code fences.
@@ -78,7 +80,12 @@ internal object ThaiProbeBenchmark {
             "contract_grounded" -> if (text in setOf("สตูล", "จังหวัดสตูล")) Verdict.PASS else Verdict.FAIL
             "contract_json" -> if (exactRawJson(text, "สตูล", "ฝนตก")) Verdict.PASS else Verdict.FAIL
             "contract_transfer_json" -> if (exactRawJson(text, "สงขลา", "แดดจัด")) Verdict.PASS else Verdict.FAIL
-            else -> error("Unknown benchmark case: $id")
+            else -> {
+                val fixture = ThaiCanonicalJsonContract.fixtures.singleOrNull { it.id == id }
+                    ?: error("Unknown benchmark case: $id")
+                // The canonical contract checks the original raw text, not trim/repair.
+                if (fixture.accepts(answer)) Verdict.PASS else Verdict.FAIL
+            }
         }
     }
 
@@ -113,7 +120,12 @@ internal object ThaiProbeBenchmark {
     fun evidence(sha: String, format: String, contextTokens: Int, initializationMs: Long, samples: List<LiteRtOfflineProbe.Sample>): JSONObject {
         require(samples.size == allCases.size)
         val (baselineRows, baselineQualification) = rowsFor(cases, samples.take(cases.size), false)
-        val (contractRows, contractQualification) = rowsFor(contractCases, samples.drop(cases.size), true)
+        val (contractRows, contractQualification) = rowsFor(
+            contractCases, samples.drop(cases.size).take(contractCases.size), true
+        )
+        val (canonicalRows, canonicalQualification) = rowsFor(
+            canonicalCases, samples.drop(cases.size + contractCases.size), true
+        )
         return JSONObject().apply {
             put("suite", VERSION)
             put("modelSha256", sha)
@@ -128,6 +140,12 @@ internal object ThaiProbeBenchmark {
                 put("qualification", contractQualification)
                 put("productionApproved", false)
                 put("cases", contractRows)
+            })
+            put("canonicalJson", JSONObject().apply {
+                put("suite", CANONICAL_VERSION)
+                put("qualification", canonicalQualification)
+                put("productionApproved", false)
+                put("cases", canonicalRows)
             })
         }
     }

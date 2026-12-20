@@ -89,6 +89,25 @@ class LiteRtOfflineProbeTest {
             assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_arithmetic", "ห้า หรือ หก"))
             assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_creative", "**ประโยค**"))
             assertEquals(ThaiProbeBenchmark.Verdict.REVIEW_REQUIRED, ThaiProbeBenchmark.evaluate("contract_creative", "เพื่อนบ้านยื่นมือช่วยกันในวันที่ลำบาก"))
+            // Actual 756b6184 shape: correct semantic extraction, wrong canonical value.
+            val prefixedWeather = "{\"province\":\"สงขลา\",\"weather\":\"อากาศแดดจัด\"}"
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("contract_transfer_json", prefixedWeather))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_sunny", prefixedWeather))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("canonical_sunny", "{\"weather\":\"แดดจัด\",\"province\":\"สงขลา\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("canonical_weather_unseen", "{\"province\":\"ตรัง\",\"weather\":\"ฝนตกหนัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_weather_unseen", "{\"province\":\"กระบี่\",\"weather\":\"มีหมอก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_weather_unseen", "{\"province\":\"ตรัง\",\"weather\":\"ฝนตก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("canonical_scene_unseen", "{\"location\":\"ตลาด\",\"action\":\"เลือกผัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_scene_unseen", "{\"location\":\"สวน\",\"action\":\"เลือกผัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_scene_unseen", "{\"location\":\"ตลาด\",\"action\":\"กำลังเลือกผัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_scene_unseen", "{\"location\":\"ตลาด\",\"action\":\"เลือกผัก\",\"action\":\"เลือกผัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.FAIL, ThaiProbeBenchmark.evaluate("canonical_scene_unseen", "คำตอบ: {\"location\":\"ตลาด\",\"action\":\"เลือกผัก\"}"))
+            assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("canonical_scene_transfer", "{\"location\":\"ร้านกาแฟ\",\"action\":\"อ่านหนังสือ\"}"))
+            // Ensure the prompt depends only on source, focus and field rules,
+            // never on expected answers (including changed test-oracle values).
+            ThaiCanonicalJsonContract.fixtures.forEach { fixture ->
+                assertEquals(fixture.prompt, fixture.copy(expectedFirst = "ข้อมูลทดสอบอื่น", expectedSecond = "ข้อมูลทดสอบอื่น").prompt)
+            }
             val result = LiteRtOfflineProbe.run(file, ThaiProbeBenchmark.allCases.map { it.prompt }, inputFormat)
             assertOffline()
             assertEquals(ThaiProbeBenchmark.allCases.size, result.samples.size)
@@ -101,7 +120,7 @@ class LiteRtOfflineProbeTest {
             }
             val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, inputFormat.contextTokens, result.initializationMs, result.samples)
             File(file.parentFile, "quality.json").writeText(report.toString(2), Charsets.UTF_8)
-            Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; outputContract=${report.getJSONObject("outputContract").getString("qualification")}; productionApproved=false")
+            Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; outputContract=${report.getJSONObject("outputContract").getString("qualification")}; canonicalJson=${report.getJSONObject("canonicalJson").getString("qualification")}; productionApproved=false")
             // An evaluated rejection is evidence, not a runtime failure or production acceptance.
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()

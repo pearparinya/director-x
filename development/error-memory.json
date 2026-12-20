@@ -198,6 +198,12 @@
     "lesson": "Gemma E2B can answer correctly in Thai yet violate the output contract. Correct arithmetic wrapped in Markdown and a fenced JSON object are not strict output-format passes; do not rewrite model output or loosen the original gate.",
     "evidence": "f5692b40 Studio 50654213690 job 156302329002 artifact 17377398626: Gemma arithmetic actual answer five plus equation (baseline FAIL, 6168ms), creative alternatives REVIEW_REQUIRED (6526ms), grounded Satun PASS (1378ms), fenced correct JSON FAIL (3387ms). Qwen2 arithmetic and grounded extraction FAIL. Both actual offline tests pass; all nine workflows success.",
     "fix": "Keep baseline prompts, verdicts and qualification unchanged; add separate explicit output-contract cases for both pinned models with strict one-word answer, plain Thai creative line requiring human review, grounded extraction, raw JSON and a new fact-transfer JSON case. Record raw native outputs and independently validate evidence; no production approval or threshold dilution.",
-    "status": "Follow-up native inference and exact-head CI pending."
+    "status": "756b6184 verified 9/9; both native tests OK (9 real cases/model), artifact 17379820851 ZIP SHA256 0aac20671b6be50bab946bd1e142ce7f5b5e52e8d9e4cdd79755e0c08937d0af. Gemma explicit arithmetic, grounded fact and raw JSON PASS, creative REVIEW_REQUIRED, transfer JSON FAIL for 'อากาศแดดจัด' vs canonical 'แดดจัด'. Qwen2 objective follow-up cases FAIL."
+  },
+  {
+    "lesson": "A raw JSON object can be syntactically valid and semantically grounded but fail a canonical field contract. Explicitly specify which Thai prefixes to omit and which source scope is authoritative; don't silently normalize the model response or revise historical FAIL verdicts.",
+    "evidence": "756b6184 Studio 50658685742 job 156316367304 artifact 17379820851; Gemma actual transfer response province=สงขลา, weather=อากาศแดดจัด, strict expected แดดจัด; prior prompt did not specify the prefix. Exact head 9/9 verified.",
+    "fix": "Add independent reusable two-field canonical schema/prompt builder and strict matcher with no expected answer input to prompt, explicit field rules, known failure replay, unseen context with distractor, and two scene continuity extraction cases. Keep both prior suites, inference and context settings unchanged; record raw outputs and separate qualification. No production activation.",
+    "status": "New offline native evidence and exact-head CI pending."
   }
 ]
