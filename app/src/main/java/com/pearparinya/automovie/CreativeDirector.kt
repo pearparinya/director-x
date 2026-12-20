@@ -244,7 +244,10 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                     "\nตอบ JSON ครบทุกฟิลด์ reason, evidence, memory, dependencies ต้องเป็นข้อความจริงที่ไม่ว่าง แม้ blocking=false ระบุความเชื่อมโยงที่ตรวจจากชิ้นงานจริงใน dependencies ห้าม null, array, ข้อความว่าง หรือแต่งหลักฐาน suggestion เป็นข้อความได้แม้ไม่มีข้อเสนอแนะ"+
                         (if(previous?.optString("kind")=="REVIEW_SCHEMA") "\nคำตอบตรวจครั้งก่อนผิดรูปแบบ: "+previous.optString("reason")+" แก้เฉพาะรูปแบบโดยยังตรวจชิ้นงานอย่างอิสระ" else "")
                 } else ""
-                api.request(route,prompt+guidance+flowGuidance+reviewGuidance+(if(job.optBoolean("public_identity_v1")) "\n"+PublicContentPolicy.guidance else ""),schema)
+                // Pinned on new journals only. Existing jobs retain the exact prior request behavior.
+                val cognitive=if(job.optBoolean("cognitive_roles_v1"))
+                    "\n"+IntelligenceAgentRoles.cognitiveGuidance(stage,step.startsWith("review")) else ""
+                api.request(route,prompt+guidance+flowGuidance+reviewGuidance+cognitive+(if(job.optBoolean("public_identity_v1")) "\n"+PublicContentPolicy.guidance else ""),schema)
             } catch(e:Exception) {
                 checkActive()
                 if(e is CancellationException) throw e
@@ -290,6 +293,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             .put("public_identity_v1",stage in setOf("short","post","seo"))
             .put("post_metadata_v1",stage=="post").put("post_schema_v1",stage=="post")
             .put("flow_label_v1",stage=="short").put("short_owner_prefix_v2",stage=="short")
+            .put("cognitive_roles_v1",true)
         normalizeFlowLabels=job.optBoolean("flow_label_v1")
         if(!job.has("write0")) require(api.routes().map { it.provider }.distinct().size>=2) {
             "ต้องตั้งค่า API อย่างน้อยสองผู้ให้บริการเพื่อแยกผู้เขียนและผู้ตรวจ"

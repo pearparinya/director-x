@@ -9,6 +9,17 @@ import java.io.File
 import java.util.UUID
 
 class SocialPostContractTest {
+    @Test fun cognitiveResponsibilitiesFollowCreativeStage() {
+        val brain=IntelligenceAgentRoles.Brain.values().toSet()
+        for(stage in listOf("plan","short","post")) {
+            assertEquals(brain,IntelligenceAgentRoles.brains(stage,false).toSet())
+            assertFalse(IntelligenceAgentRoles.brains(stage,true).contains(IntelligenceAgentRoles.Brain.CREATIVE))
+            assertTrue(IntelligenceAgentRoles.cognitiveGuidance(stage,true).contains("concrete defects"))
+        }
+        assertFalse(IntelligenceAgentRoles.brains("seo",false).contains(IntelligenceAgentRoles.Brain.VISUAL))
+        assertTrue(IntelligenceAgentRoles.cognitiveGuidance("seo",false).contains("never invent memory"))
+    }
+
     @get:Rule val folder=TemporaryFolder()
     private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
