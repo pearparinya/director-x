@@ -41,12 +41,14 @@ timeout 300s adb shell am instrument -w -r \
 # adb may return success even if AndroidJUnitRunner reports failed tests.
 grep -Eq '^OK \(1 test\)' "$diagnostics/instrumentation.txt"
 adb shell -T "run-as $package cat files/litert-probe/quality.json" > "$diagnostics/quality.json"
-python3 - "$diagnostics/quality.json" "$sha" <<'PY'
+python3 - "$diagnostics/quality.json" "$sha" "$profile" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     evidence = json.load(f)
 assert evidence["modelSha256"] == sys.argv[2]
 assert evidence["suite"] == "thai-probe-v1"
+expected_context = {"smoke": 512, "gemma4-e2b": 1536}[sys.argv[3]]
+assert evidence["contextTokens"] == expected_context
 assert len(evidence["cases"]) == 4
 assert evidence["productionApproved"] is False
 assert evidence["qualification"] in ("REJECTED", "HUMAN_REVIEW_REQUIRED")

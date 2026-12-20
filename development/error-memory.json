@@ -186,6 +186,12 @@
     "lesson": "Native inference PASS and Thai-character presence cannot approve a model: verify factual accuracy, grounded extraction, structured output and human creative review independently, with checksum-bound model and output evidence.",
     "evidence": "0726b66b Studio run 50650556680 job 156290928729, answers.txt: 2+3 response 6 (1844 ms), creative response about love rather than helping (2447 ms), initialization 1954 ms on disconnected API35 emulator.",
     "fix": "Keep the pinned smoke fixture, add a shared four-case Thai evidence suite with explicit rejection/review states and regressions for wrong and mixed-number answers. Evaluate pinned Gemma 4 E2B only on active development branch, sequentially, no production/provider changes; never infer model approval from CI.",
-    "status": "New benchmark and candidate runtime verification pending exact-head CI and artifact inspection."
+    "status": "7df809d0 Qwen2 four-case benchmark completed offline, arithmetic FAIL, grounded fact FAIL, JSON PASS, creative REVIEW_REQUIRED. Gemma download and opt-in Compile passed but failed during first native invocation; artifact 17377885203."
+  },
+  {
+    "lesson": "Gemma 4 E2B needs model-specific total context capacity, not Qwen2's 512-token context. A DYNAMIC_UPDATE_SLICE shape assertion is not evidence of heap exhaustion.",
+    "evidence": "7df809d0 Studio 50653246400 job 156299343199 artifact 17377885203 SHA256 9043a0c1bd443ec12814e65885efb39b6d0f1f180eb2002a786cde5f3c44a1d3; model had prefill_1024 signature, native magic number target 512, DYNAMIC_UPDATE_SLICE operand dimension smaller than update. Upstream maintainer https://github.com/google-ai-edge/LiteRT-LM/issues/2018 documents 1024+512 minimum = 1536 for same model/error.",
+    "fix": "Set explicit checksum-bound Gemma context profile to 1536 (1024 prefill + 512 sliding window), retain Qwen2 512 context and 64 output budget, reject unidentified SHA instead of assuming generic profile; add regression and context evidence. Keep the four native offline cases and every CI gate.",
+    "status": "Corrected configuration awaiting exact-head real offline inference; not model approval."
   }
 ]

@@ -18,7 +18,12 @@ import java.io.File
  * A new conversation or session per prompt makes samples independent. Call on a worker thread.
  */
 internal object LiteRtOfflineProbe {
-    enum class InputFormat { CONVERSATION, QWEN2_CHATML }
+    // Gemma 4 E2B's pinned model has prefill_1024 and a 512-token sliding window.
+    // The KV cache must accommodate both (LiteRT-LM issue #2018).
+    enum class InputFormat(val contextTokens: Int) {
+        GEMMA4_E2B_CONVERSATION(1024 + 512),
+        QWEN2_CHATML(512)
+    }
 
     data class Sample(
         val prompt: String,
@@ -29,7 +34,7 @@ internal object LiteRtOfflineProbe {
 
     data class Result(val initializationMs: Long, val samples: List<Sample>)
 
-    fun run(model: File, prompts: List<String>, inputFormat: InputFormat = InputFormat.CONVERSATION): Result {
+    fun run(model: File, prompts: List<String>, inputFormat: InputFormat): Result {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Inference must not run on the UI thread" }
         require(model.isFile && model.canRead() && model.length() > 0 &&
             model.extension == "litertlm") { "A readable local .litertlm model is required" }
@@ -38,7 +43,7 @@ internal object LiteRtOfflineProbe {
             EngineConfig(
                 modelPath = model.absolutePath,
                 backend = Backend.CPU(threadCount = 2),
-                maxNumTokens = 512,
+                maxNumTokens = inputFormat.contextTokens,
                 cacheDir = ":nocache"
             )
         )
@@ -50,7 +55,7 @@ internal object LiteRtOfflineProbe {
             val samples = prompts.map { prompt ->
                 when (inputFormat) {
                     InputFormat.QWEN2_CHATML -> generateQwen2Fixture(engine, prompt)
-                    InputFormat.CONVERSATION -> engine.createConversation(
+                    InputFormat.GEMMA4_E2B_CONVERSATION -> engine.createConversation(
                         ConversationConfig(thinkingConfig = ThinkingConfig(enableThinking = false))
                     ).use { conversation ->
                         val started = SystemClock.elapsedRealtime()

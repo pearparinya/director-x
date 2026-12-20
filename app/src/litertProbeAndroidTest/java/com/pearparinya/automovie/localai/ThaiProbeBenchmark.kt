@@ -49,7 +49,7 @@ internal object ThaiProbeBenchmark {
         }
     }
 
-    fun evidence(sha: String, format: String, initializationMs: Long, samples: List<LiteRtOfflineProbe.Sample>): JSONObject {
+    fun evidence(sha: String, format: String, contextTokens: Int, initializationMs: Long, samples: List<LiteRtOfflineProbe.Sample>): JSONObject {
         require(samples.size == cases.size)
         val rows = JSONArray()
         var rejected = false
@@ -71,6 +71,7 @@ internal object ThaiProbeBenchmark {
             put("suite", VERSION)
             put("modelSha256", sha)
             put("inputFormat", format)
+            put("contextTokens", contextTokens)
             put("initializationMs", initializationMs)
             put("qualification", if (rejected) "REJECTED" else "HUMAN_REVIEW_REQUIRED")
             put("productionApproved", false)

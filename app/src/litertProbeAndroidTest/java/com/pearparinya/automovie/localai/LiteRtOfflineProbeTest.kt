@@ -46,9 +46,15 @@ class LiteRtOfflineProbeTest {
                 LiteRtOfflineProbe.qwen2Prompt("สวัสดี")
             )
             LiteRtOfflineProbe.InputFormat.QWEN2_CHATML
+        } else if (actual == "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415") {
+            LiteRtOfflineProbe.InputFormat.GEMMA4_E2B_CONVERSATION
         } else {
-            LiteRtOfflineProbe.InputFormat.CONVERSATION
+            error("No verified model runtime profile for SHA-256 $actual")
         }
+        // Regression for the actual DYNAMIC_UPDATE_SLICE failure at 512 context tokens.
+        assertEquals(1536, LiteRtOfflineProbe.InputFormat.GEMMA4_E2B_CONVERSATION.contextTokens)
+        assertEquals(512, LiteRtOfflineProbe.InputFormat.QWEN2_CHATML.contextTokens)
+        Log.i("DirectorXLiteRtProbe", "modelSha256=$actual format=$inputFormat contextTokens=${inputFormat.contextTokens}; starting offline qualification")
         require(Build.VERSION.SDK_INT >= 29) { "Offline probe requires Android 10+ for shell network observation" }
         instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.ACCESS_NETWORK_STATE)
         try {
@@ -79,7 +85,7 @@ class LiteRtOfflineProbeTest {
                     "case=${index + 1} latencyMs=${sample.elapsedMs} thaiChars=$thaiLetters finish=${sample.finishReason} prompt=${sample.prompt} response=${sample.response}")
                 assertTrue("Empty native inference result", sample.response.isNotBlank())
             }
-            val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, result.initializationMs, result.samples)
+            val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, inputFormat.contextTokens, result.initializationMs, result.samples)
             File(file.parentFile, "quality.json").writeText(report.toString(2), Charsets.UTF_8)
             Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; productionApproved=false")
             // An evaluated rejection is evidence, not a runtime failure or production acceptance.
