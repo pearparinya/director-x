@@ -235,6 +235,12 @@ class GeminiStoryService : Service() {
                             synchronized(statusLock) { liveStatus.setTask(message) }
                             status("running",percent,message,if(message.startsWith("บันทึกแล้ว")) "saved" else "preparing")
                         }.apply {
+                            // Opt-in debug-only shadow; does not replace the existing provider or validators.
+                            localAiShadow = com.pearparinya.automovie.localai.GemmaStoryShadow.forStory(filesDir, spec)
+                            onLocalAiShadow = { evidence ->
+                                if (evidence.verdict != com.pearparinya.automovie.localai.GemmaStoryShadow.Verdict.SKIPPED)
+                                    android.util.Log.i("DirectorXLocalAI", "Gemma scene shadow: "+evidence.verdict+" / "+evidence.elapsedMs+"ms")
+                            }
                             onSceneStart = autoRouter::beginScene
                             onCompactRules = { full, concise ->
                                 autoRouter.compactScene = { prompt -> prompt.replaceFirst(full, concise) }

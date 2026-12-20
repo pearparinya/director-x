@@ -11,11 +11,13 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     var onSceneStart: (Int,Int) -> Unit = { _,_ -> }
     var onCompactRules: (String,String) -> Unit = { _,_ -> }
     var creative:CreativeDirector?=null
+    var localAiShadow: com.pearparinya.automovie.localai.GemmaStoryShadow? = null
+    var onLocalAiShadow: (com.pearparinya.automovie.localai.GemmaStoryShadow.Evidence) -> Unit = {}
     private var memory=""
     private var bible=""
     private var lastPercent=0
     private fun check() { if(cancelled()) throw CancellationException() }
-    private fun cached(name: String,prompt: String,schema: JSONObject,local: (() -> JSONObject)? = null,validate: (JSONObject) -> Unit): JSONObject {
+    internal fun cached(name: String,prompt: String,schema: JSONObject,local: (() -> JSONObject)? = null,validate: (JSONObject) -> Unit): JSONObject {
         check(); val file=File(folder,name)
         creative?.let { director ->
             require(local==null)
@@ -153,7 +155,17 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             problem=validateWithSpeechRecovery()
         }
         problem?.let { throw IllegalArgumentException("AI ตอบกลับแล้ว แต่รูปแบบบทยังไม่ผ่านหลังซ่อมภายในเครื่อง $localRepairs ครั้ง และเรียก AI $attempt ครั้ง: "+it.message.orEmpty().take(300),it) }
-        check(); GeminiStoryFiles.write(file,value); pending.delete(); return value
+        check(); GeminiStoryFiles.write(file,value); pending.delete()
+        // Only freshly committed, validated scenes; no shadow on cached or local-only work.
+        if (local == null && name.startsWith("EP")) {
+            val rows = value.optJSONArray("scenes")
+            if (rows != null) localAiShadow?.let { shadow ->
+                val evidence = shadow.observe(rows, cancelled)
+                onLocalAiShadow(evidence)
+                check()
+            }
+        }
+        return value
     }
     fun run(spec: JSONObject): JSONObject {
         ChannelCatalog.updateLegacyChannel(spec)

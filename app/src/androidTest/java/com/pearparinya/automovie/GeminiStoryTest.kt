@@ -132,6 +132,45 @@ class GeminiStoryTest {
             assertFalse(File(folder,"EP01_01.json.pending.json").exists())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun controlledLocalShadowObservesValidatedHybridBatchWithoutChangingRequestsOrStory() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"shadow-story-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq")
+                .put(CreativeMode.KEY,CreativeMode.HYBRID).put("intelligent_hybrid",true),"short",30)
+            var writerCalls=0
+            var shadowCalls=0
+            var matches=0
+            val engine=GeminiStoryEngine(folder,{ prompt,_ ->
+                writerCalls++
+                if(prompt.contains("Plan a complete story")) outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) }
+                else batch(prompt).apply {
+                    val rows=getJSONArray("scenes")
+                    if(rows.length()>=2 && rows.getJSONObject(0).getInt("scene")==1) {
+                        rows.getJSONObject(0).put("location","สวน").put("action","เดินเล่น")
+                        rows.getJSONObject(1).put("location","ตลาด").put("action","เลือกผัก")
+                    }
+                }
+            }).apply {
+                localAiShadow=com.pearparinya.automovie.localai.GemmaStoryShadow {
+                    shadowCalls++
+                    com.pearparinya.automovie.localai.GemmaStoryShadow.NativeAnswer(
+                        """{"location":"ตลาด","action":"เลือกผัก"}""","stop")
+                }
+                onLocalAiShadow={ if(it.verdict==com.pearparinya.automovie.localai.GemmaStoryShadow.Verdict.MATCH) matches++ }
+            }
+            val story=engine.run(selected)
+            val rows=story.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+            assertEquals("สวน",rows.getJSONObject(0).getString("location"))
+            assertEquals("เลือกผัก",rows.getJSONObject(1).getString("action"))
+            assertEquals(1,shadowCalls)
+            assertEquals(1,matches)
+            val calls=writerCalls
+            val resumed=engine.run(selected)
+            assertEquals(calls,writerCalls)
+            assertEquals(1,shadowCalls)
+            assertEquals(story.toString(),resumed.toString())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun oversizeBatchSplitsWithoutLosingOrDuplicatingScenes() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"split-413-${UUID.randomUUID()}").apply { mkdirs() }
         try {

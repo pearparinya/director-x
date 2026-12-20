@@ -105,7 +105,7 @@ class LiteRtOfflineProbeTest {
             assertEquals(ThaiProbeBenchmark.Verdict.PASS, ThaiProbeBenchmark.evaluate("canonical_scene_transfer", "{\"location\":\"ร้านกาแฟ\",\"action\":\"อ่านหนังสือ\"}"))
             // Ensure the prompt depends only on source, focus and field rules,
             // never on expected answers (including changed test-oracle values).
-            ThaiCanonicalJsonContract.fixtures.forEach { fixture ->
+            ThaiCanonicalJsonFixtures.fixtures.forEach { fixture ->
                 assertEquals(fixture.prompt, fixture.copy(expectedFirst = "ข้อมูลทดสอบอื่น", expectedSecond = "ข้อมูลทดสอบอื่น").prompt)
             }
             val result = LiteRtOfflineProbe.run(file, ThaiProbeBenchmark.allCases.map { it.prompt }, inputFormat)
@@ -119,6 +119,75 @@ class LiteRtOfflineProbeTest {
                 assertTrue("Empty native inference result", sample.response.isNotBlank())
             }
             val report = ThaiProbeBenchmark.evidence(actual, inputFormat.name, inputFormat.contextTokens, result.initializationMs, result.samples)
+            // Invoke the same checkpoint method used by the production story engine.
+            // The writer is an in-memory fixture, not a live provider; only Gemma runs native.
+            val productionShadow = org.json.JSONArray()
+            val hybridSpec = org.json.JSONObject()
+                .put(com.pearparinya.automovie.CreativeMode.KEY, com.pearparinya.automovie.CreativeMode.HYBRID)
+                .put("intelligent_hybrid", true)
+            val marker = File(file.parentFile, "enable-story-shadow")
+            assertFalse("Disposable probe must start without shadow opt-in", marker.exists())
+            assertEquals(null, GemmaStoryShadow.forStory(context.filesDir, hybridSpec))
+            if (inputFormat == LiteRtOfflineProbe.InputFormat.GEMMA4_E2B_CONVERSATION) {
+                check(marker.createNewFile())
+                try {
+                    assertEquals(null, GemmaStoryShadow.forStory(context.filesDir,
+                        org.json.JSONObject(hybridSpec.toString()).put("creative_mode", "AI API ONLY")))
+                    assertEquals(null, GemmaStoryShadow.forStory(context.filesDir,
+                        org.json.JSONObject(hybridSpec.toString()).put("kotlin_story", true)))
+                    for ((index, values) in listOf(
+                        listOf("สวน", "เดินเล่น", "ตลาด", "เลือกผัก"),
+                        listOf("ริมคลอง", "เดินเล่น", "ร้านกาแฟ", "อ่านหนังสือ")
+                    ).withIndex()) {
+                        val work = File(context.cacheDir, "gemma-shadow-${java.util.UUID.randomUUID()}")
+                        check(work.mkdirs())
+                        try {
+                            fun scene(n: Int, location: String, action: String) = org.json.JSONObject()
+                                .put("scene", n).put("location", location).put("action", action)
+                            val fixture = org.json.JSONObject().put("scenes", org.json.JSONArray()
+                                .put(scene(1, values[0], values[1])).put(scene(2, values[2], values[3])))
+                            var writerCalls = 0
+                            var shadowCalls = 0
+                            var observed: GemmaStoryShadow.Evidence? = null
+                            val engine = com.pearparinya.automovie.GeminiStoryEngine(work, { _, _ ->
+                                writerCalls++
+                                org.json.JSONObject(fixture.toString())
+                            }).apply {
+                                localAiShadow = requireNotNull(GemmaStoryShadow.forStory(context.filesDir, hybridSpec))
+                                onLocalAiShadow = { shadowCalls++; observed = it }
+                            }
+                            val validate: (org.json.JSONObject) -> Unit = {
+                                assertEquals(fixture.toString(), it.toString())
+                            }
+                            val value = engine.cached("EP01_01.json", "fixture", org.json.JSONObject(), validate = validate)
+                            val original = File(work, "EP01_01.json").readBytes()
+                            val evidence = requireNotNull(observed)
+                            assertTrue("No native shadow result: ${evidence.verdict}",
+                                evidence.verdict in setOf(GemmaStoryShadow.Verdict.MATCH, GemmaStoryShadow.Verdict.REJECTED))
+                            assertTrue(!evidence.response.isNullOrBlank())
+                            assertEquals(fixture.toString(), value.toString())
+                            engine.cached("EP01_01.json", "fixture", org.json.JSONObject(), validate = validate)
+                            assertEquals(1, writerCalls)
+                            assertEquals(1, shadowCalls)
+                            assertTrue(original.contentEquals(File(work, "EP01_01.json").readBytes()))
+                            assertOffline()
+                            productionShadow.put(org.json.JSONObject()
+                                .put("id", "production_scene_${index+1}")
+                                .put("expectedLocation", values[2]).put("expectedAction", values[3])
+                                .put("response", evidence.response).put("finishReason", evidence.finishReason)
+                                .put("verdict", evidence.verdict.name).put("elapsedMs", evidence.elapsedMs)
+                                .put("fixtureWriterCalls", writerCalls).put("shadowCalls", shadowCalls)
+                                .put("checkpointUnchanged", true).put("productionApproved", false))
+                        } finally { work.deleteRecursively() }
+                    }
+                } finally { check(marker.delete()) }
+            }
+            report.put("productionShadow", org.json.JSONObject()
+                .put("suite", "gemma-story-shadow-v1")
+                .put("mode", "DEBUG_HYBRID_SHADOW")
+                .put("externalApiCalls", 0)
+                .put("productionApproved", false)
+                .put("cases", productionShadow))
             File(file.parentFile, "quality.json").writeText(report.toString(2), Charsets.UTF_8)
             Log.i("DirectorXLiteRtProbe", "qualification=${report.getString("qualification")}; outputContract=${report.getJSONObject("outputContract").getString("qualification")}; canonicalJson=${report.getJSONObject("canonicalJson").getString("qualification")}; productionApproved=false")
             // An evaluated rejection is evidence, not a runtime failure or production acceptance.

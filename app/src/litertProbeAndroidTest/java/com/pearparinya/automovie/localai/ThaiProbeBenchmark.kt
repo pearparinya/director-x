@@ -31,7 +31,7 @@ internal object ThaiProbeBenchmark {
         Case("contract_json", "ข้อความ: ฝนตกที่สตูล ให้ส่ง JSON object ที่มีสองคีย์ province และ weather เท่านั้น ใช้ค่าภาษาไทย เริ่มด้วย { จบด้วย } ไม่ครอบด้วย Markdown หรือ code fence ไม่ใส่คำอธิบาย"),
         Case("contract_transfer_json", "ข้อความ: ที่สงขลาอากาศแดดจัด ให้ส่ง JSON object ที่มีสองคีย์ province และ weather เท่านั้น ใช้ค่าภาษาไทย เริ่มด้วย { จบด้วย } ไม่ครอบด้วย Markdown หรือ code fence ไม่ใส่คำอธิบาย")
     )
-    val canonicalCases = ThaiCanonicalJsonContract.fixtures.map { Case(it.id, it.prompt) }
+    val canonicalCases = ThaiCanonicalJsonFixtures.fixtures.map { Case(it.id, it.prompt) }
     val allCases = cases + contractCases + canonicalCases
 
     // Fixed two-field test contract: accept raw, exact JSON with either key order
@@ -81,7 +81,7 @@ internal object ThaiProbeBenchmark {
             "contract_json" -> if (exactRawJson(text, "สตูล", "ฝนตก")) Verdict.PASS else Verdict.FAIL
             "contract_transfer_json" -> if (exactRawJson(text, "สงขลา", "แดดจัด")) Verdict.PASS else Verdict.FAIL
             else -> {
-                val fixture = ThaiCanonicalJsonContract.fixtures.singleOrNull { it.id == id }
+                val fixture = ThaiCanonicalJsonFixtures.fixtures.singleOrNull { it.id == id }
                     ?: error("Unknown benchmark case: $id")
                 // The canonical contract checks the original raw text, not trim/repair.
                 if (fixture.accepts(answer)) Verdict.PASS else Verdict.FAIL

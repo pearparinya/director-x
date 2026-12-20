@@ -19,14 +19,14 @@ cleanup() {
   adb shell cmd connectivity airplane-mode disable || true
   adb shell svc wifi enable || true
   adb shell svc data enable || true
-  adb shell run-as "$package" rm -f files/litert-probe/model.litertlm files/litert-probe/quality.json || true
+  adb shell run-as "$package" rm -f files/litert-probe/model.litertlm files/litert-probe/quality.json files/litert-probe/enable-story-shadow || true
 }
 trap cleanup EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am force-stop "$package"
 adb shell run-as "$package" mkdir -p files/litert-probe
-adb shell run-as "$package" rm -f files/litert-probe/quality.json
+adb shell run-as "$package" rm -f files/litert-probe/quality.json files/litert-probe/enable-story-shadow
 adb logcat -c
 adb shell -T "run-as $package sh -c 'cat > files/litert-probe/model.litertlm'" < "$model"
 adb shell cmd connectivity airplane-mode enable
@@ -71,5 +71,23 @@ assert [row["id"] for row in canonical["cases"]] == [
 for group in (evidence, contract, canonical):
     assert all(row["response"].strip() and row["verdict"] in ("PASS", "FAIL", "REVIEW_REQUIRED") for row in group["cases"])
     assert group["qualification"] == ("REJECTED" if any(row["verdict"] == "FAIL" for row in group["cases"]) else "HUMAN_REVIEW_REQUIRED")
+shadow = evidence["productionShadow"]
+assert shadow["suite"] == "gemma-story-shadow-v1"
+assert shadow["mode"] == "DEBUG_HYBRID_SHADOW"
+assert shadow["externalApiCalls"] == 0
+assert shadow["productionApproved"] is False
+if sys.argv[3] == "gemma4-e2b":
+    assert [row["id"] for row in shadow["cases"]] == ["production_scene_1", "production_scene_2"]
+    for row in shadow["cases"]:
+        assert row["response"].strip()
+        assert row["verdict"] in ("MATCH", "REJECTED")
+        assert row["fixtureWriterCalls"] == row["shadowCalls"] == 1
+        assert row["checkpointUnchanged"] is True
+        assert row["productionApproved"] is False
+        if row["verdict"] == "MATCH":
+            assert row["finishReason"] == "stop"
+            assert json.loads(row["response"]) == {"location": row["expectedLocation"], "action": row["expectedAction"]}
+else:
+    assert shadow["cases"] == []
 print(json.dumps(evidence, ensure_ascii=False, indent=2))
 PY

@@ -14,15 +14,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1394
-        versionName = "7.78"
+        versionCode = 1395
+        versionName = "7.79"
     }
 
     sourceSets {
         if (liteRtProbeEnabled) {
             getByName("debug").java.srcDir("src/litertProbe/java")
             getByName("androidTest").java.srcDir("src/litertProbeAndroidTest/java")
+        } else {
+            getByName("debug").java.srcDir("src/localAiDisabled/java")
         }
+        getByName("release").java.srcDir("src/localAiDisabled/java")
         getByName("main") {
             manifest.srcFile("src/main/AndroidManifest.xml")
             java.srcDirs("src/main/java")
