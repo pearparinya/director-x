@@ -1372,6 +1372,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun standExportMovie(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
+        if(EpisodeRenderService.running) return notice("มีงานรวมวิดีโอกำลังทำอยู่")
         val panel=progressPanel()
         val label=progressLine(panel,DirectorUiMetrics.DESCRIPTION).apply { text="ตรวจสอบและรวมคลิป MP4 • 0%" }
         val bar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))); it.show(0,true,cyan) }
@@ -1384,22 +1385,55 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                     StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet()))
                 }.toList()
-                val job = File(filesDir,"stand_exports/"+UUID.randomUUID()).apply { mkdirs() }
-                val output = File(job,"output.mp4")
-                try {
-                    EpisodeMedia.remux(clips,output,{ false }) { percent -> runOnUiThread { if(progress.isShowing) { val value=percent.coerceIn(0,99); label.text="รวมคลิป $value%"; bar.show(value,true,cyan) } } }
-                    EpisodeMedia.inspect(output)
+                require(clips.isNotEmpty())
+                val channel=standCredit(ownership.project)
+                val hashes=clips.map(EpisodeMedia::digest)
+                val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
+                    (ownership.project.projectId+"|"+channel+"|"+episode+"|"+hashes.joinToString("|")).toByteArray(Charsets.UTF_8)
+                ).joinToString("") { "%02x".format(it.toInt() and 255) }
+                val root=File(filesDir,"stand_exports").apply { mkdirs() }
+                val prior=root.listFiles().orEmpty().firstOrNull { job ->
+                    runCatching {
+                        val old=JSONObject(File(job,"spec.json").readText())
+                        old.optString("fingerprint")==fingerprint && readMovieState(job).optString("state")=="complete" &&
+                            SmartAutoCredit.verifyVideoEvidence(job,File(job,"output.mp4")).let { true }
+                    }.getOrDefault(false)
+                }
+                if(prior!=null) prior else {
+                    val infos=clips.map(EpisodeMedia::inspect)
+                    val job=File(root,UUID.randomUUID().toString()).apply { check(mkdirs()) }
+                    val bitrate=maxOf(24_000_000,infos.maxOf { it.bitrate }).coerceAtMost(80_000_000)
+                    val fps=kotlin.math.round(infos.first().fps).toInt().coerceIn(1,120)
+                    val spec=JSONObject().put("stand_video",true).put("channel_credit",channel).put("ep",episode)
+                        .put("clips",JSONArray(clips.map { it.path })).put("stand_hashes",JSONArray(hashes))
+                        .put("duration_ms",infos.sumOf { it.durationMs }).put("fps",fps).put("bitrate",bitrate)
+                        .put("has_audio",infos.any { it.audioMime!=null }).put("fingerprint",fingerprint).put("filename","STAND_EP"+episode+".mp4")
+                    File(job,"spec.json").writeText(spec.toString())
+                    File(job,"status.json").writeText(JSONObject().put("state","queued").put("message","กำลังตรวจเครดิต").toString())
                     job
-                } catch(e: Exception) { job.deleteRecursively(); throw e }
+                }
             }
             runOnUiThread {
                 progress.dismiss()
                 val job = result.getOrElse { notice("ส่งออกไม่สำเร็จ: " + it.message); return@runOnUiThread }
-                prefs.edit().putString("movie_download_job",job.path).commit()
-                movieDownloadPicker.launch("STAND_EP"+episode+".mp4")
+                fun download() {
+                    prefs.edit().putString("movie_download_job",job.path).commit()
+                    movieDownloadPicker.launch("STAND_EP"+episode+".mp4")
+                }
+                if(readMovieState(job).optString("state")=="complete") download()
+                else {
+                    if(EpisodeRenderService.running) return@runOnUiThread notice("มีงานรวมวิดีโอกำลังทำอยู่")
+                    runCatching {
+                        androidx.core.content.ContextCompat.startForegroundService(this,Intent(this,EpisodeRenderService::class.java).putExtra("job",job.path))
+                        showRenderProgress(job,"รวมหนังสแตนด์ EP $episode","ตรวจเครดิตสำเร็จ • บันทึก MP4 ได้") { download() }
+                    }.onFailure { notice(it.message ?: "เริ่มรวมวิดีโอไม่ได้") }
+                }
             }
         }.start()
     }
+    private fun standCredit(project:com.pearparinya.automovie.stand.StandProject):String =
+        if(project.channel==com.pearparinya.automovie.stand.StandChannel.PIA) SocialPostContract.brandCredit else ChannelCatalog.channel
+
     private fun standAvailableHumanOwners(): List<String> {
         val catalog = castingCatalog()
         return (0 until catalog.length()).map { catalog.getJSONObject(it) }
@@ -1470,7 +1504,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
                             standPosterTestObserver?.let { it(request); return@runOnUiThread }
-                            standShareBoundImage(request.prompt, beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
+                            standShareBoundImage(GlobalChannelCredit.handoff(request.prompt,standCredit(ownership.project)), beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
                         }
                     }.start()
                     return@setItems
@@ -1486,24 +1520,26 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     runOnUiThread {
                         val request = result.getOrElse { notice("สร้าง Prompt ไม่สำเร็จ: " + it.message); return@runOnUiThread }
                         AlertDialog.Builder(this).setTitle("EP " + episode + " • ฉาก " + beat.scene.number)
-                            .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ")) { _, choice ->
+                            .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ", "บันทึกภาพเผยแพร่")) { _, choice ->
                                 val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                                 val stamp = runCatching { StandSceneMedia.stamp(folder,request,standFlowTestHumans?.filter { it.first in beat.scene.presences.map { p -> p.ownerId } } ?: standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
-                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
+                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(GlobalChannelCredit.handoff(request.imagePrompt,standCredit(ownership.project)), beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
-                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
+                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",GlobalChannelCredit.handoff(request.videoPrompt,standCredit(ownership.project),true),"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
                                     5 -> runCatching { StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }
                                         .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
                                         .onFailure { notice("คลิปยังไม่ผ่านการตรวจสอบของฉากนี้") }
+                                    6 -> if(approved) savePublishedImage(File(folder,"frame.png"),standCredit(ownership.project),"STAND_EP"+episode+"_SC"+beat.scene.number) else notice("ต้องอนุมัติภาพก่อน")
                                 }
                             }.setNegativeButton("กลับ") { _, _ -> standScenePromptMenu(ownership, beats, episode) }.showNavigationDirector()
                     }
                 }.start()
             }
+            .setNeutralButton("รวมและบันทึก MP4") { _, _ -> standExportMovie(ownership,beats,episode) }
             .setNegativeButton("กลับ") { _, _ -> standOwnerMenu(ownership.project) }.showNavigationDirector()
     }
     private fun standSavedEpisodes(project: com.pearparinya.automovie.stand.StandProject) {
@@ -4132,7 +4168,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val eps = p.getJSONArray("episodes")
         choiceMenu("🎨 สร้าง / ปรับปกจากภาพฉาก", listOf("สร้างปกทุก EP") + (0 until eps.length()).map { i ->
             val ep = eps.getJSONObject(i)
-            "EP ${ep.getInt("ep")} • ${ep.optString("title")}" }) { index ->
+            "EP ${ep.getInt("ep")} • ${ep.optString("title")}" } + listOf("บันทึกปกเผยแพร่")) { index ->
+            if(index==eps.length()+1) {
+                val available=coverNames(p).filter { coverFile(it).isFile }
+                if(available.isEmpty()) notice("ยังไม่มีไฟล์ปก") else choiceMenu("เลือกปกเผยแพร่",available) { i -> savePublishedImage(coverFile(available[i]),p.optString("channel"),available[i]) }
+                return@choiceMenu
+            }
             if (index == 0) {
                 val references = (0 until eps.length()).map { i ->
                     rows(p).lastOrNull { it.getInt("ep") == eps.getJSONObject(i).getInt("ep") && image(it).exists() }
@@ -8521,6 +8562,23 @@ $context"""
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(false) }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { save(true) }
     }
+    private fun savePublishedImage(frame:File,channel:String,label:String) {
+        if(channel.isBlank()) return notice("ยังไม่ได้ระบุช่องของผลงาน")
+        val progress=AlertDialog.Builder(this).setMessage("กำลังตรวจภาพเผยแพร่แบบออฟไลน์").setCancelable(false).showDirector()
+        Thread {
+            val result=runCatching {
+                val output=SmartAutoCredit.publishedImage(this,frame,channel)
+                val bridge=SmartFlowBridge(this)
+                bridge.save(bridge.prepare(output,label,"ภาพเผยแพร่"))
+            }
+            runOnUiThread {
+                if(!isFinishing && !isDestroyed) {
+                    progress.dismiss()
+                    notice(if(result.isSuccess) "บันทึกภาพเผยแพร่พร้อมเครดิตแล้ว" else result.exceptionOrNull()?.message ?: "บันทึกภาพเผยแพร่ไม่สำเร็จ")
+                }
+            }
+        }.start()
+    }
     private fun flowBridgeMenu(sceneId:String,frame:File,prompt:String,onBack:()->Unit={}) {
         choiceMenu("$sceneId • เตรียมภาพและส่งไป Flow",listOf("🎬 ส่งภาพและคำสั่งไป Flow","📋 คัดลอกคำสั่ง Flow","🖼 บันทึกภาพลงเครื่อง","🔗 เปิด Google Flow"),onCancel=onBack) { action ->
             runCatching {
@@ -8556,9 +8614,10 @@ $context"""
     }
     private fun socialShortScene(post:JSONObject,index:Int) {
         val scene=post.getJSONArray("scenes").getJSONObject(index)
-        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT","นำเข้าภาพฉาก"),onCancel={ socialShortScenes(post,"image") }) { n ->
+        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT","นำเข้าภาพฉาก","บันทึกภาพเผยแพร่"),onCancel={ socialShortScenes(post,"image") }) { n ->
             if(n==0) socialShortPrompt(GlobalChannelCredit.handoff(scene.getString("image_prompt"),SocialPostContract.brandCredit)) { socialShortScene(post,index) }
             else if(n==2) socialShortImport(post,index,"image")
+            else if(n==3) savePublishedImage(socialShortMedia(post,index,"image"),SocialPostContract.brandCredit,"SC%02d".format(index+1))
             else runCatching {
                 val id=UUID.fromString(post.getString("id")).toString()
                 val name=post.getString("referenceFile")
@@ -11065,9 +11124,9 @@ $context"""
         val number=scene.getInt("scene")
         val entry=draft.optJSONObject("scene_notes")?.optJSONObject(number.toString())
         val issues=musicSceneIssues(draft,scene)
-        choiceMenu("🎬 MV • SC"+number,listOf("📝 แก้ไขข้อมูลซีน","🖼️ ส่งคำสั่งสร้างภาพพร้อม MASTER","🎥 เปิดคำสั่งวิดีโอ Flow 8 วินาที","📥 นำเข้าภาพซีน MV","📥 นำเข้าคลิปซีน MV","🖼️ ดูภาพซีน MV","▶️ ดูคลิปซีน MV","🔎 ตรวจข้อมูลไฟล์ซีน MV")) { action ->
+        choiceMenu("🎬 MV • SC"+number,listOf("📝 แก้ไขข้อมูลซีน","🖼️ ส่งคำสั่งสร้างภาพพร้อม MASTER","🎥 เปิดคำสั่งวิดีโอ Flow 8 วินาที","📥 นำเข้าภาพซีน MV","📥 นำเข้าคลิปซีน MV","🖼️ ดูภาพซีน MV","▶️ ดูคลิปซีน MV","🔎 ตรวจข้อมูลไฟล์ซีน MV","บันทึกภาพเผยแพร่")) { action ->
             if(action==0) { editMusicScene(scene); return@choiceMenu }
-            if(action in 5..7) {
+            if(action in 5..8) {
                 if(musicReviewSnapshot(musicDraft())!=musicReviewSnapshot(draft)) { notice("ข้อมูลซีนเปลี่ยนแล้ว กรุณาเปิดใหม่"); return@choiceMenu }
                 val id="MV_SC%05d".format(number)
                 val picture=File(project,"images/$id.img")
@@ -11076,6 +11135,7 @@ $context"""
                     5 -> if(picture.isFile) fullImage(picture,"ภาพ MV • SC$number") else notice("ยังไม่มีภาพซีนนี้")
                     6 -> playMediaFile(clip,"คลิป MV • SC$number")
                     7 -> inspectMusicMedia(scene,picture,clip)
+                    8 -> savePublishedImage(picture,SocialPostContract.brandCredit,id)
                 }
                 return@choiceMenu
             }
@@ -12410,7 +12470,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
     private fun flowSceneMenu(s: JSONObject) {
         if(plan?.optString("aspect_ratio","16:9")!="9:16") { landscapeCopyMenu(); return }
-        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("สร้างคำสั่งภาพจาก MASTER","เปิดคำสั่งวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพฉากจากเครื่อง","นำเข้าคลิป MP4","ตรวจภาพเทียบ MASTER และยืนยัน","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก","🎬 เตรียมภาพและส่งไป Flow")) { i -> when(i) {
+        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("สร้างคำสั่งภาพจาก MASTER","เปิดคำสั่งวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพฉากจากเครื่อง","นำเข้าคลิป MP4","ตรวจภาพเทียบ MASTER และยืนยัน","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก","🎬 เตรียมภาพและส่งไป Flow","บันทึกภาพเผยแพร่")) { i -> when(i) {
             0 -> if(plan?.optString("content_profile")==AutoDirectorContent.profile) {
                 val issues=AutoDirectorWardrobe.issues(AutoDirectorWardrobe.shots(plan!!))
                 if(issues.isNotEmpty()) notice(issues.take(12).joinToString("\n")) else showFlowCode("คำสั่งสร้างภาพ • Gemini",AutoDirectorContent.sceneImage(plan!!,s),"AD_${key(s)}_IMAGE_GEMINI.txt")
@@ -12429,6 +12489,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 val code=flowCommand(s)
                 flowBridgeMenu(key(s),image(s),GlobalChannelCredit.handoff(flowEnhancedCommand(s,code),plan?.optString("channel").orEmpty(),true)) { flowSceneMenu(s) }
             }
+            10 -> if(sceneFrameApproved(s)) savePublishedImage(image(s),plan?.optString("channel").orEmpty(),key(s)) else compareScene(s)
         } }
     }
 
@@ -13878,7 +13939,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         val job=movieJobs(ep).firstOrNull() ?: return notice("ยังไม่มีงานรวม EP นี้")
         showRenderProgress(job,"รวมหนัง EP $ep","กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4")
     }
-    private fun showRenderProgress(job:File,title:String,completeLabel:String) {
+    private fun showRenderProgress(job:File,title:String,completeLabel:String,onComplete:(()->Unit)?=null) {
         val panel=progressPanel()
         val text=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
         val movieBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
@@ -13890,6 +13951,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         val update=object : Runnable { override fun run() {
             if(!dialog.isShowing) return
             val status=readMovieState(job); val state=status.optString("state")
+            if(state=="complete" && onComplete!=null) dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { this.text="บันทึก MP4"; setOnClickListener { dialog.dismiss(); onComplete() } }
             val interrupted=state in listOf("preparing","rendering","queued") && !EpisodeRenderService.running && ++ticks>5
             val percent=status.optInt("progress").coerceIn(0,if(state=="complete") 100 else 99)
             movieBar.show(percent,!interrupted && state in listOf("preparing","rendering","queued"),if(state=="complete") Color.rgb(105,225,165) else if(interrupted || state=="failed") Color.rgb(220,80,80) else cyan)

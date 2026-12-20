@@ -65,6 +65,10 @@ class EpisodeRenderService : Service() {
                         require(EpisodeMedia.digest(clip)==hashes.getString(i)) { "คลิปเปลี่ยนระหว่างเตรียมงาน" }
                         require(EpisodeMedia.inspect(clip).durationMs>=8000) { "คลิปสั้นกว่า 8 วินาที" }
                     }
+                } else if(spec.optBoolean("stand_video")) {
+                    val hashes=spec.getJSONArray("stand_hashes")
+                    require(copy.length()>0 && hashes.length()==copy.length())
+                    for(i in 0 until copy.length()) require(EpisodeMedia.digest(File(copy.getString(i)))==hashes.getString(i)) { "คลิปสแตนด์เปลี่ยนระหว่างเตรียมงาน" }
                 } else File(if(spec.has("music")) spec.getString("music") else spec.getString("cover")).copyTo(cover)
                 if(spec.has("music")) for(i in 0 until copy.length()) {
                     require(EpisodeMedia.inspect(File(copy.getString(i))).durationMs >= spec.getJSONArray("trims").getLong(i)) { "คลิป SC${i+1} สั้นกว่าช่วงที่ต้องใช้" }
@@ -79,7 +83,7 @@ class EpisodeRenderService : Service() {
                     handler.post { if(!cancelled) writeStatus("preparing",0,"กำลังตรวจเครดิตบนไฟล์จริงแบบออฟไลน์") }
                     SmartAutoCredit.Reader(this).use { reader ->
                         val repairs=JSONArray()
-                        if(!spec.optBoolean("short_social") && !spec.has("music"))
+                        if(!spec.optBoolean("short_social") && !spec.optBoolean("stand_video") && !spec.has("music"))
                             spec.put("credit_cover_repair",SmartAutoCredit.requiresRender(reader.image(cover,channel)))
                         for(i in 0 until copy.length()) {
                             check(!cancelled)
@@ -97,7 +101,13 @@ class EpisodeRenderService : Service() {
                     }
                 }
                 spec.put("copies",copy)
-                handler.post { if(!cancelled) runExport(cover,copy) }
+                if(spec.optBoolean("stand_video") && (0 until copy.length()).none { spec.getJSONArray("credit_repairs").getBoolean(it) }) {
+                    // Already credited: preserve the original strict packet-copy path.
+                    EpisodeMedia.remux((0 until copy.length()).map { File(copy.getString(it)) },output,{ cancelled }) { value ->
+                        handler.post { if(!cancelled) writeStatus("rendering",value,"ต่อคลิปที่มีเครดิตถูกต้องโดยไม่เข้ารหัสใหม่") }
+                    }
+                    completeOutput(copy)
+                } else handler.post { if(!cancelled) runExport(cover,copy) }
             } catch(e: Exception) { handler.post { fail(e) } }
         }.start()
         return START_NOT_STICKY
@@ -127,12 +137,14 @@ class EpisodeRenderService : Service() {
             } else null
             fun effectsFor(repair:Boolean):Effects =
                 Effects(emptyList(),if(repair) listOf(effect,requireNotNull(overlay)) else listOf(effect))
-            val intro=if(spec.optBoolean("short_social")) null else EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(cover)).setImageDurationMs(3000).build()).setFrameRate(fps).setEffects(effectsFor(spec.optBoolean("credit_cover_repair"))).build()
+            val intro=if(spec.optBoolean("short_social") || spec.optBoolean("stand_video") || spec.has("music")) null else EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(cover)).setImageDurationMs(3000).build()).setFrameRate(fps).setEffects(effectsFor(spec.optBoolean("credit_cover_repair"))).build()
             val lossless=spec.optBoolean("lossless")
             val items=if(spec.optBoolean("short_social")) (0 until clips.length()).map { i ->
                 val trim=MediaItem.ClippingConfiguration.Builder().setEndPositionMs(8000).build()
                 val item=MediaItem.Builder().setUri(Uri.fromFile(File(clips.getString(i)))).setClippingConfiguration(trim).build()
                 EditedMediaItem.Builder(item).setEffects(effectsFor(repairs?.optBoolean(i)==true)).build()
+            } else if(spec.optBoolean("stand_video") || spec.has("music")) (0 until clips.length()).map { i ->
+                EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(clips.getString(i))))).setEffects(effectsFor(repairs?.optBoolean(i)==true)).build()
             } else if(lossless) listOf(requireNotNull(intro)) else listOf(requireNotNull(intro))+(0 until clips.length()).map { i -> EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(clips.getString(i))))).setEffects(effectsFor(repairs?.optBoolean(i)==true)).build() }
             val composition=if(spec.has("music")) {
                 val videoItems=(0 until clips.length()).map { i ->
@@ -153,33 +165,7 @@ class EpisodeRenderService : Service() {
                     Thread {
                         try {
                             if(lossless) EpisodeMedia.remux(listOf(target)+(0 until clips.length()).map { File(clips.getString(it)) },output,{cancelled}) { value -> handler.post { if(!cancelled) writeStatus("rendering",value,"ต่อคลิปโดยไม่เข้ารหัสใหม่") } }
-                            check(!cancelled)
-                            val info=EpisodeMedia.inspect(output)
-                            require(info.displayWidth==EpisodeRules.WIDTH && info.displayHeight==EpisodeRules.HEIGHT && info.rotation in listOf(0,90,180,270)) { "ผลลัพธ์ไม่ใช่ 1080 × 1920" }
-                            require(kotlin.math.abs(info.durationMs-spec.getLong("duration_ms"))<1500) { "ความยาวไฟล์ไม่ตรงกับ EP" }
-                            if(spec.optBoolean("has_audio")) require(info.audioMime!=null) { "ไม่พบเสียงในผลลัพธ์" }
-                            val creditEvidence=if(channel.isNotBlank()) {
-                                SmartAutoCredit.Reader(this@EpisodeRenderService).use { reader ->
-                                    var start=0L
-                                    val segments=mutableListOf<Long>()
-                                    if(!spec.optBoolean("short_social") && !spec.has("music")) segments.add(3000L)
-                                    for(i in 0 until clips.length()) segments.add(when {
-                                        spec.optBoolean("short_social") -> 8000L
-                                        spec.has("music") -> spec.getJSONArray("trims").getLong(i)
-                                        else -> EpisodeMedia.inspect(File(clips.getString(i))).durationMs
-                                    })
-                                    for((index,length) in segments.withIndex()) {
-                                        check(!cancelled)
-                                        val available=minOf(length,info.durationMs-start)
-                                        require(available>0 && reader.video(output,channel,available,start) { cancelled }==CreditTextAudit.Status.PRESENT) { "ตรวจเครดิตในเฟรมผลลัพธ์ช่วง ${index+1} ไม่ผ่าน" }
-                                        start+=length
-                                    }
-                                }
-                                JSONObject().put("channel",channel).put("method","offline_ocr_sampled_frames").put("outputSha256",EpisodeMedia.digest(output))
-                            } else null
-                            val fingerprint=spec.getString("fingerprint")
-                            File(job,"result.json").writeText(JSONObject().put("filename",spec.getString("filename")).put("fingerprint",fingerprint).put("duration_ms",info.durationMs).put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("created",System.currentTimeMillis()).apply { if(creditEvidence!=null) put("creditEvidence",creditEvidence) }.toString())
-                            handler.post { if(!cancelled) { writeStatus("complete",100,"รวมสำเร็จ • ยังไม่ได้ดาวน์โหลดลงตำแหน่งที่เลือก"); finish() } }
+                            completeOutput(clips)
                         } catch(e: Exception) { handler.post { fail(e) } }
                     }.start()
                 }
@@ -192,6 +178,36 @@ class EpisodeRenderService : Service() {
                 if(!cancelled) { writeStatus("rendering",value,if(lossless) "กำลังสร้างปกเปิด" else "กำลังรวมหนังคุณภาพสูง"); handler.postDelayed(this,1000) }
             } })
         } catch(e: Exception) { fail(e) }
+    }
+    private fun completeOutput(clips:JSONArray) {
+        val channel=spec.optString("channel_credit")
+        check(!cancelled)
+        val info=EpisodeMedia.inspect(output)
+        require(info.displayWidth==EpisodeRules.WIDTH && info.displayHeight==EpisodeRules.HEIGHT && info.rotation in listOf(0,90,180,270)) { "ผลลัพธ์ไม่ใช่ 1080 × 1920" }
+        require(kotlin.math.abs(info.durationMs-spec.getLong("duration_ms"))<1500) { "ความยาวไฟล์ไม่ตรงกับ EP" }
+        if(spec.optBoolean("has_audio")) require(info.audioMime!=null) { "ไม่พบเสียงในผลลัพธ์" }
+        val creditEvidence=if(channel.isNotBlank()) {
+            SmartAutoCredit.Reader(this@EpisodeRenderService).use { reader ->
+                var start=0L
+                val segments=mutableListOf<Long>()
+                if(!spec.optBoolean("short_social") && !spec.optBoolean("stand_video") && !spec.has("music")) segments.add(3000L)
+                for(i in 0 until clips.length()) segments.add(when {
+                    spec.optBoolean("short_social") -> 8000L
+                    spec.has("music") -> spec.getJSONArray("trims").getLong(i)
+                    else -> EpisodeMedia.inspect(File(clips.getString(i))).durationMs
+                })
+                for((index,length) in segments.withIndex()) {
+                    check(!cancelled)
+                    val available=minOf(length,info.durationMs-start)
+                    require(available>0 && reader.video(output,channel,available,start) { cancelled }==CreditTextAudit.Status.PRESENT) { "ตรวจเครดิตในเฟรมผลลัพธ์ช่วง ${index+1} ไม่ผ่าน" }
+                    start+=length
+                }
+            }
+            JSONObject().put("channel",channel).put("method","offline_ocr_sampled_frames").put("outputSha256",EpisodeMedia.digest(output))
+        } else null
+        val fingerprint=spec.getString("fingerprint")
+        File(job,"result.json").writeText(JSONObject().put("filename",spec.getString("filename")).put("fingerprint",fingerprint).put("duration_ms",info.durationMs).put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("created",System.currentTimeMillis()).apply { if(creditEvidence!=null) put("creditEvidence",creditEvidence) }.toString())
+        handler.post { if(!cancelled) { writeStatus("complete",100,"รวมสำเร็จ • ยังไม่ได้ดาวน์โหลดลงตำแหน่งที่เลือก"); finish() } }
     }
     private fun cancel() { cancelled=true; transformer?.cancel(); transformer=null; if(::job.isInitialized) { writeStatus("cancelled",0,"ยกเลิกแล้ว • ไฟล์ต้นฉบับยังอยู่"); output.delete() }; finish() }
     private fun fail(e: Exception) { if(cancelled) return; transformer?.cancel(); transformer=null; output.delete(); writeStatus("failed",0,e.message ?: "รวมไม่สำเร็จ"); finish() }

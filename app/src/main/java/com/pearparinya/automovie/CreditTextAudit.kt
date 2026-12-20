@@ -20,10 +20,22 @@ internal object CreditTextAudit {
         val other=listOf(SocialPostContract.brandCredit,ChannelCatalog.channel).map(::normalize)
             .any { it!=expected && contents.contains(it) }
         if(other || matches>1) return Status.CONFLICT
-        if(matches==1) return Status.PRESENT
-        if(expected.length>=5 && text.lineSequence().map(::normalize).any { line ->
-            line.length in (expected.length-2)..(expected.length+2) && distance(line,expected)<=if(expected.length>=10) 2 else 1
-        }) return Status.CONFLICT
+        val lines=text.lineSequence().map(::normalize).filter { it.isNotEmpty() }.toList()
+        // A credit must be a complete line (OCR may wrap it across consecutive lines).
+        // A substring in a longer misspelled signature is not the correct name.
+        val exactLine=lines.indices.any { start ->
+            var joined=""
+            (start until minOf(lines.size,start+3)).any { end ->
+                joined+=lines[end]
+                joined==expected
+            }
+        }
+        val nearMiss=expected.length>=5 && lines.any { line ->
+            line!=expected && line.length in (expected.length-2)..(expected.length+2) &&
+                distance(line,expected)<=(if(expected.length>=10) 2 else 1)
+        }
+        if(nearMiss) return Status.CONFLICT
+        if(matches==1) return if(exactLine) Status.PRESENT else Status.CONFLICT
         return Status.NOT_FOUND
     }
     private fun distance(a:String,b:String):Int {

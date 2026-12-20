@@ -28,4 +28,29 @@ class SmartAutoCreditDeviceTest {
             }
         }
     }
+    @Test fun publishedImageKeepsOriginalPixelsAndReusesVerifiedDerivative() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        for((height,channel) in listOf(1350 to SocialPostContract.brandCredit,1920 to ChannelCatalog.channel)) {
+            val source=java.io.File.createTempFile("credit-fixture-",".png",context.cacheDir)
+            val bitmap=Bitmap.createBitmap(1080,height,Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.rgb(5,9,15))
+                source.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+                val original=EpisodeMedia.digest(source)
+                val output=SmartAutoCredit.publishedImage(context,source,channel)
+                assertNotEquals(source,output)
+                assertEquals(original,EpisodeMedia.digest(source))
+                assertEquals(output,SmartAutoCredit.publishedImage(context,source,channel))
+                val decoded=android.graphics.BitmapFactory.decodeFile(output.path)
+                try {
+                    assertEquals(1080,decoded.width)
+                    assertEquals(height,decoded.height)
+                    assertEquals(Color.rgb(5,9,15),decoded.getPixel(0,0))
+                    SmartAutoCredit.Reader(context).use { reader ->
+                        assertEquals(CreditTextAudit.Status.PRESENT,reader.audit(decoded,channel))
+                    }
+                } finally { decoded.recycle() }
+            } finally { bitmap.recycle(); source.delete() }
+        }
+    }
 }

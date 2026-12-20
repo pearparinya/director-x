@@ -83,6 +83,45 @@ internal object SmartAutoCredit {
         }
         override fun close() { tess.recycle() }
     }
+    /** Creates an immutable public PNG without touching a reviewed scene or MASTER. */
+    @Synchronized fun publishedImage(context:Context,source:File,channel:String):File {
+        require(source.isFile && source.length()>0)
+        val name=GlobalChannelCredit.channel(channel)
+        require(name.isNotBlank())
+        val sourceHash=EpisodeMedia.digest(source)
+        val channelHash=MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val root=File(context.filesDir,"published_credit_images/$channelHash").apply { mkdirs() }
+        val dest=File(root,sourceHash)
+        val output=File(dest,"published.png")
+        if(dest.isDirectory) {
+            val proof=org.json.JSONObject(File(dest,"evidence.json").readText())
+            require(proof.getString("channel")==name && proof.getString("sourceSha256")==sourceHash &&
+                proof.getString("outputSha256")==EpisodeMedia.digest(output)) { "ไฟล์เผยแพร่เปลี่ยนหลังตรวจเครดิต" }
+            return output
+        }
+        val tmp=File(root,"pending-"+java.util.UUID.randomUUID()).apply { check(mkdirs()) }
+        try {
+            val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+            BitmapFactory.decodeFile(source.path,bounds)
+            require(bounds.outWidth>0 && bounds.outHeight>0 && bounds.outWidth.toLong()*bounds.outHeight<=16_000_000L) { "ขนาดภาพไม่รองรับการตรวจเครดิต" }
+            val bitmap=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inMutable=true })
+                ?: error("อ่านภาพไม่ได้")
+            val rendered=File(tmp,"published.png")
+            try {
+                Reader(context).use { reader ->
+                    if(requiresRender(reader.audit(bitmap,name))) draw(Canvas(bitmap),bitmap.width,bitmap.height,name)
+                    require(reader.audit(bitmap,name)==CreditTextAudit.Status.PRESENT) { "เครดิตบนภาพเผยแพร่ยังตรวจไม่ผ่าน" }
+                }
+                rendered.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+                check(EpisodeMedia.digest(source)==sourceHash) { "ภาพต้นฉบับเปลี่ยนระหว่างตรวจ" }
+                File(tmp,"evidence.json").writeText(org.json.JSONObject().put("channel",name).put("sourceSha256",sourceHash)
+                    .put("outputSha256",EpisodeMedia.digest(rendered)).put("width",bitmap.width).put("height",bitmap.height).toString())
+            } finally { bitmap.recycle() }
+            check(tmp.renameTo(dest)) { "บันทึกไฟล์เผยแพร่ไม่สำเร็จ" }
+            return output
+        } finally { tmp.deleteRecursively() }
+    }
     fun verifyVideoEvidence(job:File,output:File) {
         val specFile=File(job,"spec.json")
         // Existing Stand remux jobs predate render specs; their download remains available without a credit-verification claim.
