@@ -2943,7 +2943,9 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         returnToHomeTab={ if(selected!=0) { select(0); true } else false }
     }
     private fun openStoryCreation(initialTopic:String?=null) {
-        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning(initialTopic=initialTopic)
+        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน")
+        else if(initialTopic.isNullOrBlank()) flowPlanning()
+        else flowPlanningRecovery(false,null,null,null,null,initialTopic)
     }
 
     private var homeCommandDraft=""
@@ -11721,7 +11723,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             choiceMenu("เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==300) " • แนะนำเริ่มต้น" else "") }) { index -> done("long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, initialTopic:String?=null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null,initialTopic)
+    // Keep the established three-argument workflow entry point for existing callers and acceptance tests.
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null)
     private fun flowPlanningRecovery(autoDirector:Boolean,directCategory:Int?,onDialog:((AlertDialog)->Unit)?,resumeCastIdentity:String?,resumeDraft:JSONObject?,initialTopic:String?=null) {
         piaStoryMasterOverride=null
         reconcilePendingKotlinProject()

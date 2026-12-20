@@ -40,6 +40,39 @@ class FlowProductionPackTest {
         assertTrue("Missing displayed HOME label: $label", hasLabel(card))
     }
 
+    @Test fun homeCommandOpensRealDestinationsWithoutSubmittingPaidRequests() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("studio",0)
+        val previousProject=prefs.getString("project",null)
+        val search=FreeSearchSettings(context)
+        val providers=listOf("tavily","exa")
+        val enabled=providers.associateWith { search.enabled(it) }
+        val counters=providers.associateWith { search.used(it) }
+        try {
+            providers.forEach { search.setEnabled(it,false) }
+            for((command,destination) in listOf(
+                "เขียนแคปชั่น ชีวิตในชุมชน" to "เลือกขนาดภาพ • ชีวิตในชุมชน",
+                "สร้างคลิปสั้น แมวขโมยปลา" to "เลือกความยาวคลิป",
+                "สร้างเรื่องใหม่ เพื่อนเก่ากลับบ้าน" to "ขั้นแรก • เลือกชื่อช่อง",
+                "ค้นหาข้อมูล ข่าวท้องถิ่น" to "ยังไม่พร้อมค้นหาข้อมูล",
+                "วันนี้ฝนตก ทำอะไรดี" to "ต้องการทำอะไรกับโจทย์นี้?"
+            )) {
+                prefs.edit().putString("project",UUID.randomUUID().toString()).commit()
+                ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        requireNotNull(activity.window.decorView.findViewWithTag<android.widget.EditText>("director_command_input")).setText(command)
+                    }
+                    awaitControl("สั่งงาน AI",true)
+                    awaitControl(destination,false)
+                }
+            }
+            providers.forEach { assertEquals(counters.getValue(it),search.used(it)) }
+        } finally {
+            enabled.forEach { (provider,value) -> search.setEnabled(provider,value) }
+            prefs.edit().putString("project",previousProject).commit()
+        }
+    }
+
     @Test fun primaryHomeOffersTextPlanningAndPackExportWithoutAnImageGate() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val prefs=context.getSharedPreferences("studio",0)
