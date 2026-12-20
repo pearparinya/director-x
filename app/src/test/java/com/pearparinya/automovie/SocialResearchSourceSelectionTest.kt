@@ -5,18 +5,18 @@ import org.junit.Test
 
 class SocialResearchSourceSelectionTest {
     @Test fun categoriesDoNotImplyVerse() {
-        val prose="https://dltv.ac.th/teachplan/episode/81533"
         for(topic in listOf("ชีวิตและข้อคิด","ความรักและความรู้สึก","งานและการเงิน",
             "ตลกและเสียดสี","กำลังใจและความสำเร็จ","ครอบครัวและสังคม",
             "ธรรมะและปรัชญา","คำคมธรรมะ")) {
-            assertEquals(topic,prose,SocialContentResearch.referenceUrl(topic))
+            assertEquals(topic,"",SocialContentResearch.referenceUrl(topic))
         }
     }
     @Test fun narrativeTopicsSelectVerifiedWritingReference() {
         val narrative="https://dltv.ac.th/teachplan/episode/83161"
-        for(topic in listOf("วิถีชีวิตและวันวาน","คิดถึงวันวานและวิถีชีวิต","เรื่องสั้นกินใจ","เล่าเรื่อง","ชีวิตและชุมชน")) {
+        for(topic in listOf("เรื่องสั้นกินใจ","เล่าเรื่อง","เรื่องเล่าวิถีชีวิต")) {
             assertEquals(topic,narrative,SocialContentResearch.referenceUrl(topic))
         }
+        for(topic in listOf("วิถีชีวิตและวันวาน","คิดถึงวันวานและวิถีชีวิต","ชีวิตและชุมชน")) assertEquals(topic,"",SocialContentResearch.referenceUrl(topic))
         assertEquals("https://dltv.ac.th/teachplan/episode/94592",SocialContentResearch.referenceUrl("กลอนวันวาน"))
     }
     @Test fun distinctVerseFormsSelectOnlyMatchingReferences() {

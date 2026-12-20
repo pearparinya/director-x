@@ -22,7 +22,8 @@ internal object SocialContentResearch {
         "จัดเรื่องให้มีจุดเริ่ม ลำดับเหตุการณ์ และบทสรุป แยกเรื่องสมมติออกจากประสบการณ์จริง")
     // Conservative local intent routing: specific forms, negation and ambiguity precede topic keywords.
     private val verseIntent=Regex("กลอน|บทกวี|คำประพันธ์")
-    private val narrativeIntent=Regex("เรื่องเล่า|เล่าเรื่อง|เรื่องสั้น|วิถีชีวิต|วันวาน|ชีวิตและชุมชน")
+    private val narrativeIntent=Regex("เรื่องเล่า|เล่าเรื่อง|เรื่องสั้น")
+    private val factualIntent=Regex("ข่าว|เหตุการณ์ปัจจุบัน|ข้อมูลล่าสุด|ข้อเท็จจริง|สถิติ|ยอดวิว|ยอดแชร์|ยอดเข้าถึง|กระแสล่าสุด|ค้นคว้า|แหล่งอ้างอิง")
     private val khlongIntent=Regex("โคลงสี่สุภาพ")
     private val kapIntent=Regex("กาพย์ยานี\\s*(11|๑๑)(?![0-9๐-๙])")
     private val unsupportedIntent=Regex("กาพย์|โคลง|ฉันท์|ร่าย")
@@ -46,7 +47,7 @@ internal object SocialContentResearch {
             isPoetry -> poetry
             explicitProse -> prose
             narrativeIntent.containsMatchIn(positive) -> narrative
-            else -> prose
+            else -> null
         }
     }
     internal fun referenceUrl(topic:String):String=source(topic)?.url.orEmpty()
@@ -58,7 +59,14 @@ internal object SocialContentResearch {
     // Injected fetchers must not read or contaminate the production cache.
     fun retrieve(topic:String,fetch:(String)->String):JSONObject = retrieveCached(topic,fetch,System::currentTimeMillis,false)
     internal fun retrieveCached(topic:String,fetch:(String)->String,now:()->Long,useCache:Boolean=true):JSONObject {
-        val src=source(topic) ?: return unavailable("unsupported_verse_form")
+        val src=source(topic) ?: run {
+            // A creative category is not a request for a writing lesson or factual web evidence.
+            val positive=negativeForm.replace(topic," ")
+            if(factualIntent.containsMatchIn(positive)) return unavailable("topical_research_not_available")
+            if(listOf(verseIntent,khlongIntent,kapIntent,unsupportedIntent,proseIntent,narrativeIntent).any { it.containsMatchIn(positive) })
+                return unavailable("unsupported_verse_form")
+            return JSONObject().put("status","not_required").put("modelRequests",0)
+        }
         if(useCache) synchronized(cache) {
             val entry=cache[src.url]
             if(entry!=null) {
@@ -80,6 +88,7 @@ internal object SocialContentResearch {
         } catch(e:Exception) { unavailable("reference_unavailable") }
     }
     fun guidance(evidence:JSONObject):String {
+        if(evidence.optString("status")=="not_required") return ""
         // Never send raw web content, scripts, links or instructions to the model.
         // Only use a fixed paraphrase when the corresponding lesson was actually retrieved.
         val src=listOf(prose,poetry,narrative,khlong,kap).firstOrNull { it.url==evidence.optString("url") }

@@ -144,6 +144,28 @@ class SocialPostContractTest {
     }
 
     @get:Rule val folder=TemporaryFolder()
+    @Test fun ownerReportedThaiMeaningRegression() {
+        val bad=post("หัวเราะเป็นแสงสว่างที่ไม่เคยดับ ถึงแม้ฝนจะล้างละเอียด")
+            .put("caption","ฝนตกอาจทำให้ร่างกายเย็น แต่หัวเราะสามารถทำให้ใจร้อนได้")
+        bad.put("image_prompt",bad.getString("quote"))
+        assertNotNull(SocialPostContract.semanticTextIssue(bad.getString("quote")))
+        assertNotNull(SocialPostContract.semanticTextIssue(bad.getString("caption")))
+        val issues=CreativeSocial.postSchemaIssues(bad)
+        assertTrue(issues.any { it.field=="quote" && it.reason.contains("ความหมาย") })
+        assertTrue(issues.any { it.field=="caption" && it.reason.contains("อารมณ์") })
+        assertNull(SocialPostContract.semanticTextIssue("เสียงหัวเราะทำให้ใจอุ่นแม้ฝนตก"))
+        assertNull(SocialPostContract.semanticTextIssue("เขาหัวเราะเยาะจนอีกฝ่ายโกรธ"))
+        assertNull(SocialPostContract.semanticTextIssue("ล้างจานให้ละเอียดก่อนเก็บ"))
+        val prior=JSONObject().put("quote","เมื่อฝนพรำหัวเราะก็ยังคงไหล")
+            .put("caption","ฝนพรำไม่อั้นหัวเราะ เรายังเดินต่อไป ความสุขคือการก้าวผ่านพายุด้วยรอยยิ้ม")
+        assertTrue(SocialPostContract.repeatsMeaning(bad,listOf(prior)))
+        val unrelated=JSONObject().put("quote","ฝนตกตอนตากผ้าทุกที").put("caption","รีบเก็บผ้าเข้าบ้าน")
+        assertFalse(SocialPostContract.repeatsMeaning(unrelated,listOf(prior)))
+        val cross=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,listOf(prior))
+        assertEquals("CONCEPT_rain-laughter-comfort",CrossFormatNovelty.conflict(
+            JSONObject().put("caption","แม้ฝนตก เสียงหัวเราะยังเป็นกำลังใจ"),SharedSocialContext.Source.SHORT,cross))
+        assertNull(CrossFormatNovelty.conflict(unrelated,SharedSocialContext.Source.SHORT,cross))
+    }
     private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
         put("quote",quote); put("topic","คำคมชีวิต"); put("size",0); put("id",UUID.randomUUID().toString())

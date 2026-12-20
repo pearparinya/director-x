@@ -12,6 +12,7 @@ import java.util.Locale
 internal object CrossFormatNovelty {
     const val FAILURE="แนวคิดหรือเหตุการณ์ซ้ำกับผลงานอีกประเภท"
     private val patterns=linkedMapOf(
+        "rain-laughter-comfort" to listOf("ฝน|rain","หัวเราะ|เสียงขำ|laughter|laugh","ความสุข|รอยยิ้ม|ยิ้ม|กำลังใจ|ใจอุ่น|ใจร้อน|แสงสว่าง|ผ่านพายุ|เดินต่อ|ไม่อั้น|ไม่หยุด|ยังคงไหล|comfort|hope"),
         "rain-leaking-shelter" to listOf("ฝน|rain","หลบ|shelter|ร้าน|กันฝน","รั่ว|หยด|leak"),
         "cat-steals-food" to listOf("แมว|\\bcat\\b","ขโมย|แย่ง|คาบ|steal|snatch|grab","ข้าว|อาหาร|ปลา|ชาม|food|rice|bowl"),
         "unpaid-home-repair" to listOf("ซื้อบ้าน|เจ้าของบ้าน|homeowner|bought a house","ช่าง|ซ่อม|plumb|repair","เงินเดือน|ค่าจ้าง|ไม่ได้เงิน|unpaid|salary"),
@@ -49,6 +50,10 @@ internal object CrossFormatNovelty {
         return fields.map { it.trim().take(420) }.filter { it.isNotBlank() }.distinct()
     }
     private fun concepts(text:String)=patterns.filterValues { parts->parts.all { it.containsMatchIn(text) } }.keys
+    fun repeatsRainComfort(a:JSONObject,b:JSONObject):Boolean {
+        fun matches(row:JSONObject)= "rain-laughter-comfort" in concepts(row.optString("quote")+" "+row.optString("caption"))
+        return matches(a) && matches(b)
+    }
     private fun projection(row:JSONObject,source:SharedSocialContext.Source):JSONObject {
         val chunks=segments(row,source)
         return JSONObject().put("source",source.name).put("id",row.optString("id"))

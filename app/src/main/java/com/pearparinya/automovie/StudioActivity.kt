@@ -2781,29 +2781,25 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             insets
         }
         ViewCompat.requestApplyInsets(host)
-        // Compact identity: the old cinematic banner contains the obsolete movie-only tagline.
+        // Restore the original owner-approved banner without cropping or regenerating the asset.
         val identity=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+            orientation=LinearLayout.VERTICAL
             tag="director_home_identity"
+            addView(TextView(this@StudioActivity).apply {
+                text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
+                setTextColor(gold); setTypeface(null,Typeface.BOLD)
+            })
             addView(ImageView(this@StudioActivity).apply {
-                setImageResource(R.drawable.director_mark)
+                tag="director_home_banner"
+                contentDescription="แบนเนอร์ DIRECTOR X ต้นฉบับ"
+                setImageResource(R.drawable.cinema_header)
                 scaleType=ImageView.ScaleType.FIT_CENTER
-                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },LinearLayout.LayoutParams(dp(48),dp(48)))
-            addView(LinearLayout(this@StudioActivity).apply {
-                orientation=LinearLayout.VERTICAL; setPadding(dp(10),0,0,0)
-                addView(TextView(this@StudioActivity).apply {
-                    text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
-                    setTextColor(gold); setTypeface(null,Typeface.BOLD)
-                })
-                addView(TextView(this@StudioActivity).apply {
-                    text="MASTER AI DIRECTOR"; textSize=DirectorUiMetrics.DESCRIPTION
-                    setTextColor(ice); setTypeface(null,Typeface.BOLD)
-                })
-                addView(TextView(this@StudioActivity).apply {
-                    text="ศูนย์บัญชาการสร้างสรรค์ด้วย AI"; textSize=DirectorUiMetrics.STATUS; setTextColor(muted)
-                })
-            },LinearLayout.LayoutParams(0,-2,1f))
+                adjustViewBounds=true
+            },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+            addView(TextView(this@StudioActivity).apply {
+                text="MASTER AI DIRECTOR • ศูนย์บัญชาการสร้างสรรค์ด้วย AI"
+                textSize=DirectorUiMetrics.STATUS; setTextColor(muted)
+            })
         }
         root.addView(identity)
         val versionRow = LinearLayout(this).apply {
@@ -9056,7 +9052,11 @@ $context"""
         label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
         label("แนวภาพ: "+SocialPostContract.visualDescription(kind))
         post.optJSONObject("research")?.let { evidence ->
-            label(if(evidence.optString("status")=="retrieved") "ข้อมูลประกอบการเขียน: DLTV\n"+evidence.optString("url") else "ข้อมูลประกอบการเขียน: ไม่สามารถดึงข้อมูลเว็บได้")
+            when(evidence.optString("status")) {
+                "retrieved" -> label("หลักการเขียน: DLTV\n"+evidence.optString("url"))
+                "not_required" -> Unit
+                else -> label("ยังไม่มีข้อมูลเว็บที่ยืนยันได้")
+            }
         }
         if(kind=="MASTER" && post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)

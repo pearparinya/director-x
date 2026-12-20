@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SocialResearchCacheRegressionTest {
+    @Test fun creativeAndFactualTopicsNeverBorrowUnrelatedLessons() {
+        var requests=0
+        val fetch:(String)->String={ requests++; error("unexpected retrieval") }
+        val original=SocialContentResearch.retrieve("ตลกและเสียดสี",fetch)
+        assertEquals("not_required",original.getString("status"))
+        assertEquals("",SocialContentResearch.guidance(original))
+        assertFalse(original.has("url"))
+        val news=SocialContentResearch.retrieve("ข่าวและข้อมูลล่าสุด",fetch)
+        assertEquals("unavailable",news.getString("status"))
+        assertEquals("topical_research_not_available",news.getString("reason"))
+        assertFalse(news.has("url"))
+        assertEquals(0,requests)
+        assertEquals(0,news.getInt("modelRequests"))
+    }
     @Test fun cacheLifecycleAndEvidenceIntegrity() {
         val topic="กลอน"
         var now=1L

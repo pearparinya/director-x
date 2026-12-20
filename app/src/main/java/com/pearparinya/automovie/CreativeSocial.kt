@@ -304,6 +304,7 @@ internal object CreativeSocial {
             val text=value.opt(field) as? String
             if(text.isNullOrBlank()) { issues.add(PostSchemaIssue(field,"ต้องเป็นข้อความที่ไม่ว่าง")); continue }
             if(field=="quote" && !thai(text)) issues.add(PostSchemaIssue(field,"ข้อความบนภาพต้องมีภาษาไทย"))
+            if(field=="quote" || field=="caption") SocialPostContract.semanticTextIssue(text)?.let { issues.add(PostSchemaIssue(field,it)) }
             if(field=="caption") {
                 if(!thai(text)) issues.add(PostSchemaIssue(field,"แคปชั่นต้องมีภาษาไทย"))
                 if(text.length !in 5..320) issues.add(PostSchemaIssue(field,"ความยาว ${text.length} ต้องอยู่ในช่วง 5–320 ตัวอักษร"))

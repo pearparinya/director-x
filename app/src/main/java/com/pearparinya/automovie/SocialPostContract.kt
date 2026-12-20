@@ -288,6 +288,14 @@ internal object SocialPostContract {
     }
     // Local checks reject known bad phrasing; they are not a semantic model or a popularity forecast.
     private val awkwardThai=Regex("มุ้งหลังคา|มองดูนาฬิกาเองบ้าง|บทเรียนของชีวิตที่แท้จริง|ชีวิตคือบทเรียนของชีวิต|ความสุขคือพลังแห่งความสุข|หัวเราะจนฟ้าเต็ม|ชีวิตต้องมีมุ[กข]เป็นส่วนผสม")
+    // Hard local checks for reproducible language/meaning defects only. Shared by API and hybrid.
+    // Not a substitute for independent semantic review or a general Thai language model.
+    fun semanticTextIssue(text:String):String? {
+        if(Regex("ฝน.{0,30}ล้างละเอียด").containsMatchIn(text)) return "คำขยายการกระทำไม่สัมพันธ์กับความหมาย"
+        if(Regex("หัวเราะ.{0,35}(?:ทำให้|เปลี่ยนให้).{0,12}ใจร้อน").containsMatchIn(text) &&
+            !Regex("เยาะ|โกรธ|หงุดหงิด|โมโห").containsMatchIn(text)) return "ความหมายของอารมณ์ขัดกับผลที่สื่อ"
+        return null
+    }
     private val engagementBait=Regex("กดแชร์|กดไลก์|แชร์ด่วน|แชร์แล้วรวย|พิมพ์สาธุ")
     fun editorialIssues(post:JSONObject):List<String> {
         val quote=post.optString("quote").trim()
@@ -298,6 +306,7 @@ internal object SocialPostContract {
             if(publicFields.any { PublicContentPolicy.issue(it,PublicContentPolicy.withoutOwnerTags(post.optString(it))) })
                 add("พบชื่อเจ้าของ MASTER ในข้อความเผยแพร่")
             if(awkwardThai.containsMatchIn(combined)) add("สำนวนไทยผิดธรรมชาติ")
+            listOfNotNull(semanticTextIssue(quote),semanticTextIssue(caption)).distinct().forEach { add(it) }
             if(Regex("หายไปเร็วกว่าเหงื่อที่หยด|หมดไปเร็วกว่าเหงื่อที่หยด|น้ำที่ไหลผ่านไปแล้ว.{0,45}(?:ย้อนกลับ|ไหลกลับ).{0,30}หมุนกังหันซ้ำ").containsMatchIn(combined)) add("การเปรียบเทียบไม่สมเหตุสมผล")
             if(engagementBait.containsMatchIn(combined)) add("ข้อความล่อให้มีส่วนร่วม")
             if(Regex("wi[ -]?fi|ไวไฟ|สัญญาณ",RegexOption.IGNORE_CASE).containsMatchIn(combined) &&
@@ -326,7 +335,10 @@ internal object SocialPostContract {
     }
     fun repeatsMeaning(post:JSONObject,previous:List<JSONObject>):Boolean {
         val keys=meaningKeys(post)
-        return keys.isNotEmpty() && previous.take(60).any { keys.intersect(meaningKeys(it)).isNotEmpty() }
+        return previous.take(60).any { old ->
+            keys.intersect(meaningKeys(old)).isNotEmpty() ||
+                CrossFormatNovelty.repeatsRainComfort(post,old)
+        }
     }
     fun selectEditorialCandidate(response:JSONObject,previous:List<JSONObject>,seed:JSONObject?=null):JSONObject {
         val candidates=response.optJSONArray("candidates")
