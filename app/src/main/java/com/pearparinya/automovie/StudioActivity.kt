@@ -8904,7 +8904,7 @@ $context"""
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
         val kind=SocialPostContract.visualKind(post)
         val prompt=if(kind!="MASTER") SocialPostContract.visualDraftPrompt(post) else (if(post.optString("engine")==CreativeMode.API && !post.has("parentSize")) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
-            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\nคำสั่งสุดท้ายสำหรับภาพต้นฉบับ: เว้นพื้นที่ด้านล่าง 9% ห้ามใส่เครดิตหรือลายน้ำ เพราะ DIRECTOR X จะประทับเครดิตลงไฟล์จริงภายหลัง"
+            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\n"+SocialPostContract.integratedCreditInstruction()
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(16),dp(16),dp(16),dp(12))
@@ -8951,15 +8951,6 @@ $context"""
                 chooseSocialImageApp(post,prompt)
             }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
         }
-        action("นำเข้าภาพต้นฉบับและประทับเครดิต",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
-            AlertDialog.Builder(this).setTitle("ประทับเครดิตบนไฟล์ภาพ")
-                .setMessage("เลือกภาพที่ตรงกับโพสต์นี้และยังไม่มีเครดิตหรือลายน้ำด้านล่าง แอปจะรักษาไฟล์ต้นฉบับและเพิ่มเครดิต "+SocialPostContract.brandCredit+" หนึ่งครั้ง คุณต้องตรวจภาพก่อนส่งออก")
-                .setPositiveButton("เลือกภาพที่ยังไม่มีเครดิต") { _,_ ->
-                    val pending=post.getString("id")+":"+fingerprint
-                    if(prefs.edit().putString("post_brand_import",pending).commit()) postBrandPicker.launch(arrayOf("image/*"))
-                    else notice("บันทึกงานนำเข้าไม่สำเร็จ")
-                }.setNegativeButton("ย้อนกลับ",null).show()
-        }
         val branded=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),post) }.getOrNull()
         if(branded!=null) {
             label("ไฟล์ภาพพร้อมเครดิต • ตรวจสอบภาพก่อนส่งออก")
@@ -8970,6 +8961,18 @@ $context"""
         }
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
+        action("จัดการไฟล์ภาพ",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
+            fun selectImage(hasCredit:Boolean) {
+                val pending=post.getString("id")+":"+fingerprint
+                if(prefs.edit().putString("post_brand_import",pending).putBoolean("post_brand_import_has_credit",hasCredit).commit()) postBrandPicker.launch(arrayOf("image/*"))
+                else notice("บันทึกงานนำเข้าไม่สำเร็จ")
+            }
+            AlertDialog.Builder(this).setTitle("จัดการไฟล์ภาพ")
+                .setMessage("นำเข้าภาพที่ตรงกับโพสต์ ตรวจด้วยสายตาว่ามีเครดิต "+SocialPostContract.brandCredit+" ถูกต้องและมีเพียงครั้งเดียวหรือไม่ หากยังไม่มี แอปจะเพิ่มให้อัตโนมัติบนภาพโดยไม่สร้างแถบสี")
+                .setPositiveButton("มีเครดิตถูกต้องแล้ว") { _,_ -> selectImage(true) }
+                .setNeutralButton("ยังไม่มีเครดิต") { _,_ -> selectImage(false) }
+                .setNegativeButton("ย้อนกลับ",null).show()
+        }
         if(post.has("parentSize")) action("เลือกอีกขนาด",Color.rgb(104,55,164),Color.rgb(54,29,105)) {
             dialog.dismiss()
             SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==post.optString("id") }?.let { showSocialPost(it) }
@@ -9209,11 +9212,12 @@ $context"""
     }
     private val postBrandPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val post=brandPending("post_brand_import")
-        prefs.edit().remove("post_brand_import").commit()
+        val sourceAlreadyCredited=prefs.getBoolean("post_brand_import_has_credit",false)
+        prefs.edit().remove("post_brand_import").remove("post_brand_import_has_credit").commit()
         if(uri!=null && post!=null) {
             Thread {
                 val result=runCatching {
-                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it) }
+                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it,sourceAlreadyCredited) }
                         ?: error("อ่านภาพไม่ได้")
                 }
                 runOnUiThread {

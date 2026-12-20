@@ -528,7 +528,8 @@ class StoryJobStatusTest {
             try {
                 assertEquals(1080,bitmap.width); assertEquals(1350,bitmap.height)
                 assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(50,50))
-                assertEquals(android.graphics.Color.rgb(16,22,31),bitmap.getPixel(10,1340))
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(10,1340))
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(1070,1280))
                 var glyphPixels=0
                 for(y in 1230..1340) for(x in 270..810)
                     if(bitmap.getPixel(x,y)==android.graphics.Color.WHITE) glyphPixels++
@@ -540,6 +541,29 @@ class StoryJobStatusTest {
             assertTrue(runCatching { PostBrandImage.verified(root,post) }.isFailure)
             assertArrayEquals(raw,original.readBytes())
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun confirmedCreditDoesNotStampAgain() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"brand-confirmed-"+java.util.UUID.randomUUID())
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0).put("quote","ทดสอบเครดิตเดิม")
+        val source=android.graphics.Bitmap.createBitmap(1080,1350,android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.BLUE)
+        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color=android.graphics.Color.WHITE; textSize=32f
+        }
+        android.graphics.Canvas(source).drawText(SocialPostContract.brandCredit,300f,1280f,paint)
+        val raw=java.io.ByteArrayOutputStream().use {
+            assertTrue(source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+        }
+        try {
+            val out=PostBrandImage.render(root,post,raw.inputStream(),true)
+            val actual=android.graphics.BitmapFactory.decodeFile(out.path)
+            try { assertTrue(source.sameAs(actual)) } finally { actual.recycle() }
+            assertArrayEquals(raw,java.io.File(out.parentFile,"original").readBytes())
+            assertEquals("user_confirmed",JSONObject(java.io.File(out.parentFile,"evidence.json").readText()).getString("creditSource"))
+            assertEquals(out,PostBrandImage.verified(root,post))
+        } finally { source.recycle(); root.deleteRecursively() }
     }
 
     @Test fun contentResearchPersistsOnlyRealReferenceEvidenceWithoutModelBudget() {
@@ -633,7 +657,9 @@ class StoryJobStatusTest {
         val prompt=SocialPostContract.visualDraftPrompt(post)
         assertTrue(prompt.contains("ไม่ใช้ MASTER"))
         assertTrue(prompt.contains("ใจสงบ"))
-        assertTrue(prompt.contains("ห้ามใส่เครดิต"))
+        assertTrue(prompt.contains("ฝังข้อความ "+SocialPostContract.brandCredit+" หนึ่งครั้ง"))
+        assertTrue(prompt.contains("ไม่สร้างแถบสี"))
+        assertFalse(prompt.contains("9%"))
         assertEquals("MASTER",SocialPostContract.visualKind(JSONObject()))
     }
 
@@ -677,6 +703,15 @@ class StoryJobStatusTest {
                         instrumentation.waitForIdleSync()
                     }
                     if(methodName=="socialPostHistory") clickText(SocialPostContract.historyLabel(post))
+                    scenario.onActivity {
+                        fun contains(view:android.view.View,value:String):Boolean {
+                            if(view is android.widget.TextView && view.text.toString()==value) return true
+                            return view is android.view.ViewGroup && (0 until view.childCount).any { contains(view.getChildAt(it),value) }
+                        }
+                        val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        assertFalse(windows.any { contains(it,"นำเข้าภาพต้นฉบับและประทับเครดิต") })
+                        assertTrue(windows.any { contains(it,"จัดการไฟล์ภาพ") })
+                    }
                     clickText("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก")
                     scenario.onActivity { activity ->
                         val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
