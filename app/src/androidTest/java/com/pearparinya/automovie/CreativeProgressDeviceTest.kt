@@ -49,12 +49,9 @@ class CreativeProgressDeviceTest {
         val activity=ins.startActivitySync(Intent(ctx,StudioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
         try {
             ins.runOnMainSync {
-                fun find(v:android.view.View):android.widget.Button? {
-                    if(v is android.widget.Button && v.text.toString()=="▶ ทำงานต่อ") return v
-                    if(v is android.view.ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
-                    return null
-                }
-                assertTrue("Home Continue button",requireNotNull(find(activity.window.decorView)).performClick())
+                val card=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_home_recovery"))
+                assertTrue("Home recovery card is visible and actionable",card.isShown && card.isEnabled && card.isClickable)
+                assertTrue("Home Continue card",card.performClick())
             }
             ins.waitForIdleSync()
             val automation=ins.uiAutomation
@@ -100,12 +97,9 @@ class CreativeProgressDeviceTest {
         val activity=ins.startActivitySync(Intent(ctx,StudioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
         try {
             ins.runOnMainSync {
-                fun find(v:android.view.View):android.widget.Button? {
-                    if(v is android.widget.Button && v.text.toString()=="▶ ทำงานต่อ") return v
-                    if(v is android.view.ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
-                    return null
-                }
-                assertTrue("Home Continue button",requireNotNull(find(activity.window.decorView)).performClick())
+                val card=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_home_recovery"))
+                assertTrue("Home recovery card is visible and actionable",card.isShown && card.isEnabled && card.isClickable)
+                assertTrue("Home Continue card",card.performClick())
             }
             ins.waitForIdleSync()
             val automation=ins.uiAutomation
