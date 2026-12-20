@@ -7796,10 +7796,10 @@ $context"""
             val saved=File(File(socialShortDir,id),"draft.json")
             if(saved.isFile) GeminiStoryFiles.read(saved) else {
                 val history=director.stableInput("history") { socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) } }
-                val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
-                val cross=director.stableCrossNovelty { CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val shared=director.stableSharedContext { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val cross=director.stableCrossNovelty { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
                 val draft=CreativeSocial.short(director,topic,seconds,history+shared,id,cross)
-                if(cross!=null) CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.SHORT,CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                if(cross!=null) CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.SHORT,StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory),cross))
                 require(MasterLibrary.digest(source.readBytes())==hash)
                 socialShortSave(draft,original,source,hash)
             }
@@ -7812,11 +7812,11 @@ $context"""
             val history=SocialPostContract.read(socialHistory)
             history.firstOrNull { it.optString("id")==id } ?: run {
                 val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
-                val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
-                val cross=director.stableCrossNovelty { CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val shared=director.stableSharedContext { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val cross=director.stableCrossNovelty { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
                 val draft=CreativeSocial.post(director,topic,size,context+shared,id,history,cross)
                 if(cross!=null) {
-                    val live=CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts())
+                    val live=StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts(),cross)
                     if(CrossFormatNovelty.conflict(draft,SharedSocialContext.Source.POST,live)!=null) {
                         director.retainPostNoveltyConflict(draft)
                         CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.POST,live)
@@ -8162,10 +8162,10 @@ $context"""
                 val category=if(resume!=null) job.optString("topic",topic)
                     else if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
                 job.put("topic",category)
-                if(resume==null) job.put("sharedSocialContext",SharedSocialContext.retrieve(category,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                if(resume==null) job.put("sharedSocialContext",StorySharedMemory.socialGuidance(this@StudioActivity.base,category,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
                 budget.sharedContext=job.optString("sharedSocialContext")
                 budget.sharedCognitiveEnabled=job.has("sharedSocialContext")
-                if(resume==null) job.put("crossNovelty",CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                if(resume==null) job.put("crossNovelty",StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
                 val cross=job.optJSONArray("crossNovelty")
                 fun crossMatch(row:JSONObject)=cross?.let { CrossFormatNovelty.conflict(row,SharedSocialContext.Source.SHORT,it) }
                 val master=File(shortStore.folder(jobId),"master")
@@ -8300,7 +8300,7 @@ $context"""
                 SocialShortVideo.validate(post)
                 check(ShortRecovery.passes(SocialShortVideo.quality(post,history)))
                 if(cross!=null) {
-                    val live=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory))
+                    val live=StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory),cross)
                     val issue=CrossFormatNovelty.conflict(post,SharedSocialContext.Source.SHORT,live)
                     if(issue!=null) {
                         job.put("candidate",post).put("crossNoveltyIssue",issue)
@@ -8886,7 +8886,7 @@ $context"""
                 val restored=job.recoverFinal(topic,size,history,previous)
                 val post=restored ?: run {
                     val newCross=if(checkpoint.read()==null) socialShortDrafts() else null
-                    job.begin(topic,size,history,newCross?.let { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,it) },newCross?.let { CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,it) })
+                    job.begin(topic,size,history,newCross?.let { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.SHORT,it) },newCross?.let { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,it) })
                     val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
                         val state=job.read()
                         runOnUiThread { if(progress.isShowing) socialProgress(state,current) }
@@ -8894,8 +8894,9 @@ $context"""
                     job.finalResult(answer)
                 }
                 if(!stopped.get()) {
-                    if(job.read()?.has("crossNovelty")==true && previous.none { it.optString("id")==post.optString("id") })
-                        CrossFormatNovelty.requireNovel(post,SharedSocialContext.Source.POST,CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts()))
+                    val frozen=job.read()?.optJSONArray("crossNovelty")
+                    if(frozen!=null && previous.none { it.optString("id")==post.optString("id") })
+                        CrossFormatNovelty.requireNovel(post,SharedSocialContext.Source.POST,StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts(),frozen))
                     persistNewSocialPost(post)
                     job.markSaved()
                     checkpoint.clear()
@@ -12316,6 +12317,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             put("kotlin_story",false)
                             put("auto_pipeline",true)
                             put("intelligent_hybrid",true)
+                            put("story_shared_memory_v1",1)
                             put(CreativeMode.KEY,creativeMode)
                             put("provider",storyProviders.first().id)
                             storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }

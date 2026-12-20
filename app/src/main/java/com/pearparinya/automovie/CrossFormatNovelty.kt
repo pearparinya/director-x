@@ -27,7 +27,13 @@ internal object CrossFormatNovelty {
     private fun segments(row:JSONObject,source:SharedSocialContext.Source):List<String> {
         val fields=mutableListOf(row.optString("caption"))
         if(source==SharedSocialContext.Source.POST) fields.add(row.optString("quote"))
-        else {
+        else if(source==SharedSocialContext.Source.STORY) {
+            row.optJSONArray("episodes")?.let { episodes ->
+                for(i in 0 until episodes.length()) episodes.optJSONObject(i)?.let { ep ->
+                    for(field in listOf("synopsis","cover_incident","ending")) fields.add(ep.optString(field))
+                }
+            }
+        } else {
             row.optJSONObject("storyBible")?.let { fields.add(it.optString("idea")); fields.add(it.optString("ending")) }
             row.optJSONObject("writerInput")?.let { input ->
                 for(i in 1..4) { fields.add(input.optString("beat$i")); fields.add(input.optString("speech$i")) }
@@ -46,11 +52,14 @@ internal object CrossFormatNovelty {
     private fun projection(row:JSONObject,source:SharedSocialContext.Source):JSONObject {
         val chunks=segments(row,source)
         return JSONObject().put("source",source.name).put("id",row.optString("id"))
-            .put("segments",JSONArray(chunks)).put("concepts",JSONArray(concepts(row.optString("title").take(160)+" "+chunks.joinToString(" ")).toList()))
+            .put("segments",JSONArray(chunks)).put("concepts",JSONArray(
+                // A familiar incidental motif is not proof of a duplicated multi-episode film.
+                if(source==SharedSocialContext.Source.STORY && (row.optJSONArray("episodes")?.length() ?: 0)>1) emptyList<String>()
+                else concepts(row.optString("title").take(160)+" "+chunks.joinToString(" ")).toList()))
     }
 
-    fun snapshot(source:SharedSocialContext.Source,rows:List<JSONObject>):JSONArray =
-        JSONArray(rows.filter(SharedSocialContext::piaScope).map { projection(it,source) })
+    fun snapshot(source:SharedSocialContext.Source,rows:List<JSONObject>,channel:String=SocialPostContract.brandCredit):JSONArray =
+        JSONArray(rows.filter { SharedSocialContext.inScope(it,source,channel) }.map { projection(it,source) })
 
     private fun strings(row:JSONObject,key:String):List<String> {
         val list=row.getJSONArray(key)

@@ -165,6 +165,9 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         }
         val sceneCount=ClipPlan.count(spec)
         check()
+        val factual=ChannelCatalog.personalCategories.any { it.label==category || it.name==category }
+        val sharedStory=if(!factual) StorySharedMemory.freeze(folder,spec) else null
+        val sharedDirection=sharedStory?.let { "\n"+IntelligenceAgentRoles.guidance(IntelligenceAgentRoles.story(false))+"\n"+IntelligenceAgentRoles.cognitiveGuidance("story",false)+"\n"+it.getString("context") }.orEmpty()
         // Freeze the structural production contract locally before any provider call.
         val planFile = File(folder,"kotlin_production_plan.json")
         val legacyOutline = File(folder,"outline.json")
@@ -290,7 +293,6 @@ NARRATION: speaker=""; dialogue=""; dialogue_turns=[]; narration=external male v
 SILENT: speaker=""; dialogue=""; dialogue_turns=[]; narration=""; all mouths closed.
 Never fill unused fields with descriptions, "none", "ไม่มี", "N/A", or stage directions. Put acting in action, never narration. Do not combine dialogue and narration in one scene. flow_prompt must match this mode exactly, without extra spoken lines. Example dialogue fields: {"speaker":"เมย์","dialogue":"ซองนี้ของใครคะ","narration":""}. Example narration fields: {"speaker":"","dialogue":"","narration":"คืนนั้น ความจริงเริ่มปรากฏ"}.
         """.trimIndent()
-        val factual=ChannelCatalog.personalCategories.any { it.label==category || it.name==category }
         val localAuthor = if (spec.optBoolean("kotlin_story")) KotlinStoryAuthor(spec,plannedCount,sceneCount,identityDefinitions,factual,folder) else null
         onCompactRules(speechRules, "Use exactly one audio mode. Preserve exact Thai lines, canonical speakers and ordered dialogue_turns within eight seconds. For exchanges leave speaker/dialogue/narration empty. Narration is external with visible mouths closed. Silent scenes have empty speech fields. Match flow_prompt to the same speech mode and words.")
         val roster = identityRegistry
@@ -349,6 +351,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             append("Secondary genre: ").append(spec.optString("secondary_genre")).append("\n")
             append("Creative seed (never print): ").append(spec.optString("creative_seed")).append("\n")
             append("Equipment: ").append(spec.optJSONArray("selected_prop_masters") ?: JSONArray()).append("\n")
+            append(sharedDirection)
         }
         progress(0,"Kotlin วางโครงสร้างและตรวจ MASTER แล้ว")
         // New projects combine creative metadata and the first scene batch.
@@ -361,12 +364,16 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         // checkpoints and factual/local author routes are never rewritten.
         val canRepairOutline = localAuthor == null && !factual && outlineRepairAllowed(folder)
         val previousOutlines = if (canRepairOutline) {
-            previousOutlineHistory(folder.parentFile, channel)
+            sharedStory?.let(StorySharedMemory::outlines) ?: previousOutlineHistory(folder.parentFile, channel)
         } else emptyList()
         fun rejectRepeatedOutline(candidate: JSONObject) {
             val events = outlineEventFingerprint(candidate)
             require(!repeatedOutline(events, previousOutlines)) {
                 "โครงเรื่องซ้ำ: เปลี่ยนเป้าหมาย อุปสรรค เหตุการณ์เปิดและบทสรุป โดยรักษาหัวข้อและตัวละครเดิม"
+            }
+            if(canRepairOutline && sharedStory!=null && spec.optString("local_verified_facts").isBlank()) {
+                val conflict=CrossFormatNovelty.conflict(candidate,SharedSocialContext.Source.STORY,sharedStory.getJSONArray("cross"))
+                require(conflict==null) { "โครงเรื่องซ้ำ: "+CrossFormatNovelty.FAILURE+" • "+conflict }
             }
         }
         if(creative==null && localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
@@ -381,7 +388,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         .put("outline",outlineSchema(spec.optString("clip_format")=="short"))
                         .put("scenes",batchSchema(spec.optInt("story_clock_version")>=1,GenreCharacterNames.enabled(category,spec.optString("category_id"))).getJSONObject("properties").getJSONObject("scenes")))
                         .put("required",JSONArray(listOf("outline","scenes")))
-                    val combinedPrompt=base+"\n"+standCreativeRule+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
+                    val combinedPrompt=base+sharedDirection+"\n"+standCreativeRule+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
                     GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("before_dedup_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size + rawBase.toByteArray(Charsets.UTF_8).size - base.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
                     generate(combinedPrompt,schema).also {
                         check(); GeminiStoryFiles.write(combinedFile,it)
@@ -412,7 +419,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             validateOutline(it,plannedCount)
             if(creative==null) StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)
-            if(creative==null) rejectRepeatedOutline(it)
+            if(creative==null || sharedStory!=null) rejectRepeatedOutline(it)
         }
         // Continue from the validated outline automatically, including legacy jobs awaiting approval.
         creative?.let {
@@ -644,7 +651,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         if(creative!=null) {
             story.put(CreativeMode.KEY,CreativeMode.API).put("creative_bible",bible).put("creative_memory",memory)
         }
-        if (creative==null && localAuthor == null && !factual) {
+        if ((creative==null || sharedStory!=null) && localAuthor == null && !factual) {
             val warnings = story.getJSONArray("quality_review_warnings")
             val fingerprint = narrativeFingerprint(story)
             if (fingerprint.isNotEmpty()) {
@@ -652,6 +659,10 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val duplicate = history.any { similarNarrativeEvents(it, fingerprint) }
                 if (duplicate) warnings.put("พบลำดับเหตุการณ์ซ้ำกับโครงการก่อนหน้าในช่องเดียวกัน")
             }
+        }
+        if(sharedStory!=null) {
+            val conflict=CrossFormatNovelty.conflict(story,SharedSocialContext.Source.STORY,sharedStory.getJSONArray("cross"))
+            if(conflict!=null) story.getJSONArray("quality_review_warnings").put(CrossFormatNovelty.FAILURE+" • "+conflict+" • ตรวจทานก่อนเผยแพร่โดยไม่เปลี่ยนซีนที่ยอมรับแล้ว")
         }
         progress(100,"ตรวจบทครบแล้ว พร้อมส่งออก Flow")
         return story

@@ -102,6 +102,47 @@ class SocialPostContractTest {
         assertEquals(snapshot.toString(),job.begin("ชีวิต",0,"history","",org.json.JSONArray()).getJSONArray("crossNovelty").toString())
     }
 
+    @Test fun movieOutlineAndSocialNoveltyWorkInBothDirectionsWithoutCrossingChannels() {
+        val pia=SocialPostContract.brandCredit
+        val idea="หลบฝนเข้าร้านแต่หลังคารั่วใส่หัว"
+        fun story(channel:String)=JSONObject().put("channel",channel).put("category","ชีวิต").put("title","ฝนหลงฤดู")
+            .put("episodes",org.json.JSONArray().put(JSONObject().put("synopsis",idea).put("cover_incident","หลบฝน").put("ending","น้ำหยดใส่หัว")))
+        val post=JSONObject().put("quote",idea)
+        val postHistory=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,listOf(post))
+        assertEquals("TEXT_OVERLAP",CrossFormatNovelty.conflict(story(pia),SharedSocialContext.Source.STORY,postHistory))
+        val films=CrossFormatNovelty.snapshot(SharedSocialContext.Source.STORY,listOf(story(pia),story("ร้อยฉาก")),pia)
+        assertEquals(1,films.length())
+        assertEquals("TEXT_OVERLAP",CrossFormatNovelty.conflict(post,SharedSocialContext.Source.POST,films))
+        val unrelated=JSONObject().put("caption","เดินกางร่มกลับบ้านหลังเลิกงาน")
+        assertNull(CrossFormatNovelty.conflict(unrelated,SharedSocialContext.Source.SHORT,films))
+        val longStory=story(pia).put("episodes",org.json.JSONArray().put(JSONObject().put("synopsis","ฝนตกจึงหลบในร้านหลังคารั่ว")).put(JSONObject().put("synopsis","ออกเดินทางตามหาครอบครัว")))
+        assertNull(CrossFormatNovelty.conflict(longStory,SharedSocialContext.Source.STORY,CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,listOf(JSONObject().put("quote","หลบฝนในที่กันฝนแต่มีน้ำหยด")))))
+    }
+
+    @Test fun storyMemoryFreezesBeforeProductionAndLegacyIsNotMigrated() {
+        val root=folder.newFolder("story-memory")
+        val studio=File(root,"studio").apply { mkdirs() }
+        val project=File(studio,"new").apply { mkdirs() }
+        val job=File(project,"gemini_job").apply { mkdirs() }
+        val pia=SocialPostContract.brandCredit
+        val spec=JSONObject().put("channel",pia).put("category","ชีวิต")
+        assertNull(StorySharedMemory.freeze(job,spec))
+        assertFalse(File(job,"story-shared-memory.json").exists())
+        spec.put("story_shared_memory_v1",1)
+        val initial=requireNotNull(StorySharedMemory.freeze(job,spec)).toString()
+        val other=File(studio,"other").apply { mkdirs() }
+        GeminiStoryFiles.write(File(other,"story.json"),JSONObject().put("channel",pia).put("category","ชีวิต")
+            .put("episodes",org.json.JSONArray().put(JSONObject().put("synopsis","เรื่องใหม่").put("cover_incident","เหตุเปิด").put("ending","ผลลัพธ์"))))
+        assertEquals(initial,StorySharedMemory.freeze(job,spec).toString())
+        val live=StorySharedMemory.socialSnapshot(studio,SharedSocialContext.Source.POST,emptyList())
+        assertTrue(StorySharedMemory.includesStory(live))
+        assertEquals(2,live.length())
+        assertEquals(0,StorySharedMemory.liveSocialSnapshot(studio,SharedSocialContext.Source.POST,emptyList(),org.json.JSONArray()).length())
+        val legacy=File(project,"legacy").apply { mkdirs() }
+        File(legacy,"outline.json").writeText("{}")
+        assertTrue(runCatching { StorySharedMemory.freeze(legacy,spec) }.isFailure)
+    }
+
     @get:Rule val folder=TemporaryFolder()
     private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }
