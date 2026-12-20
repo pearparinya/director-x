@@ -659,26 +659,33 @@ class StudioActivity : AppCompatActivity() {
         // Fresh menus already start at zero. Never install a delayed reset that
         // could override a user's first swipe or accessibility reveal.
         if (restoredScroll == 0) return
-        // Window resizing is asynchronous. A posted scroll alone can run before
-        // the weighted viewport is laid out, clamping the restored offset to zero.
-        val restoreOnLayout = object : android.view.View.OnLayoutChangeListener {
-            override fun onLayoutChange(v: android.view.View, left: Int, top: Int, right: Int, bottom: Int,
-                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
-                if (!dialog.isShowing || bottom <= top || scroll.isLayoutRequested ||
-                    list.isLayoutRequested || list.height <= 0) return
-                scroll.removeOnLayoutChangeListener(this)
+        // Restore only after the final weighted viewport and its content have
+        // been measured. An onLayout callback can run while the child is still
+        // requesting layout; a posted scroll may then clamp against stale bounds.
+        val observer=scroll.viewTreeObserver
+        val restoreOnPreDraw=object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if(!dialog.isShowing) {
+                    if(observer.isAlive) observer.removeOnPreDrawListener(this)
+                    return true
+                }
+                if(scroll.height<=0 || list.height<=0 || scroll.isLayoutRequested || list.isLayoutRequested) return true
+                if(observer.isAlive) observer.removeOnPreDrawListener(this)
+                // Keep the container focused so a child cannot reveal itself
+                // and overwrite the restored position on return.
+                scroll.requestFocus()
                 scroll.scrollTo(0,restoredScroll)
+                return true
             }
         }
-        scroll.addOnLayoutChangeListener(restoreOnLayout)
-        // Also cover the case where the final layout already completed.
-        scroll.post {
-            if (dialog.isShowing && !scroll.isLayoutRequested && !list.isLayoutRequested &&
-                scroll.height > 0 && list.height > 0) {
-                scroll.removeOnLayoutChangeListener(restoreOnLayout)
-                scroll.scrollTo(0,restoredScroll)
+        observer.addOnPreDrawListener(restoreOnPreDraw)
+        scroll.addOnAttachStateChangeListener(object: android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) = Unit
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                if(observer.isAlive) observer.removeOnPreDrawListener(restoreOnPreDraw)
+                v.removeOnAttachStateChangeListener(this)
             }
-        }
+        })
     }
     private val legacyCategories = listOf(
         "The Broken Vows | บันทึกรอยร้าวชีวิตคู่",

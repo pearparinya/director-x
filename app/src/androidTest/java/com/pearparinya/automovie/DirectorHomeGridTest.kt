@@ -49,7 +49,9 @@ class DirectorHomeGridTest {
                             assertTrue(layout.getLineMax(line)<=label.width+1f)
                         }
                         assertTrue(label.bottom<=card.height)
-                        assertEquals(DirectorHomeGrid.tiles[rowIndex*columns+col].label+" • "+DirectorHomeGrid.tiles[rowIndex*3+col].description,card.contentDescription)
+                        val tile=DirectorHomeGrid.tiles[rowIndex*columns+col]
+                        assertEquals(tile.label+" • "+tile.description,card.contentDescription)
+                        assertEquals("director_home_tile_"+(rowIndex*columns+col+1),card.tag)
                         assertTrue(card.performClick())
                     }
                 }
