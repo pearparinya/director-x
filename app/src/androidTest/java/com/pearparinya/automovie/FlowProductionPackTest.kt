@@ -62,7 +62,10 @@ class FlowProductionPackTest {
                 assertTrue(selectedTab(2).isSelected)
                 fun visibleAction(root:View,label:String):Boolean {
                     if(root.visibility!=View.VISIBLE) return false
-                    if(root is TextView && root.text.toString()==label && root.isClickable && root.isEnabled) return true
+                    // Artwork cards expose the label on the clickable accessible parent.
+                    // Keep the same visible, enabled, actionable route requirement.
+                    if(root.isClickable && root.isEnabled && (root.contentDescription?.toString()==label ||
+                        (root is TextView && root.text.toString()==label))) return true
                     return root is ViewGroup && (0 until root.childCount).any { visibleAction(root.getChildAt(it),label) }
                 }
                 assertTrue(visibleAction(window,"คลัง MASTER"))

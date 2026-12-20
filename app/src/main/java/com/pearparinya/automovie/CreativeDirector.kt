@@ -117,6 +117,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
     private val stopped:()->Boolean,private val status:(String)->Unit,
     private val wait:(Long)->Unit={ Thread.sleep(it) }) {
     var postResearchEnabled:Boolean=false
+    var postResearchLookup:(String)->JSONObject = { SocialContentResearch.retrieve(it) }
     var strictStages:Boolean=false
     var normalizeFlowLabels:Boolean=false
         private set
@@ -165,7 +166,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
     // persist the richer writing context before the first reservation.
     fun postResearchContext(topic:String):String {
         if(!postResearchEnabled) return ""
-        val evidence=JSONObject(stableInput("post-research") { SocialContentResearch.retrieve(topic).toString() })
+        val evidence=JSONObject(stableInput("post-research") { postResearchLookup(topic).toString() })
         checkActive()
         return SocialContentResearch.guidance(evidence)
     }

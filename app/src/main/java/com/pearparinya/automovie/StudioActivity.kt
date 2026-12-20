@@ -7139,6 +7139,7 @@ $context"""
         })
         button("โหมดสร้างงาน • "+creativeMode,false) { chooseCreativeMode() }
         button("🎬 สร้างเรื่องอัจฉริยะ",true) { openStoryCreation() }
+        button("ค้นหาข้อมูล",false) { externalResearchMenu() }
         val creativePanel=progressPanel().apply { tag="director_home_recovery"; minimumHeight=dp(48); isFocusable=true }
         val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
         val creativeUpdate=object:Runnable {
@@ -7849,7 +7850,10 @@ $context"""
                         } else label
                         refreshClock()
                     } }
-                }).apply { strictStages=true; postResearchEnabled=identity.startsWith("post/") }
+                }).apply {
+                    strictStages=true; postResearchEnabled=identity.startsWith("post/")
+                    postResearchLookup={ topic -> SocialContentResearch.retrieve(applicationContext,topic) }
+                }
                 StoryHttpAttempts.bind(actualPosts) {
                     GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
                 }
@@ -8929,6 +8933,72 @@ $context"""
     }
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
+
+    private fun externalResearchMenu() {
+        val settings=FreeSearchSettings(this)
+        val providers=listOf("tavily" to "Tavily","exa" to "Exa").filter { (id,_) ->
+            settings.enabled(id) && settings.key(id).isNotBlank()
+        }
+        if(providers.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("ยังไม่พร้อมค้นหาข้อมูล")
+                .setMessage("ตั้งค่า Tavily หรือ Exa ในหน้าการเชื่อมต่อเดิมก่อนค้นหา")
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
+                .setNegativeButton("ปิด",null).showDirector()
+            return
+        }
+        val input=EditText(this).apply {
+            hint="เช่น วิถีชีวิตชุมชน หรือข้อมูลที่ต้องการค้นหา"
+            maxLines=3; filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+        }
+        AlertDialog.Builder(this).setTitle("ค้นหาข้อมูลจากเว็บไซต์")
+            .setMessage("ค้นจากหลายเว็บไซต์ด้วยบริการที่เลือก 1 คำขอ ใช้โควตาเดิม ไม่ส่งประวัติหรือ MASTER")
+            .setView(input)
+            .setPositiveButton("ค้นหาข้อมูล") { _,_ ->
+                val query=input.text.toString().trim()
+                if(query.length<2) notice("กรอกหัวข้ออย่างน้อย 2 ตัวอักษร")
+                else choiceMenu("เลือกบริการค้นหา",providers.map { it.second+" • ใช้ 1 คำขอ" }) { index ->
+                    runExternalResearch(query,providers[index].first)
+                }
+            }.setNegativeButton("ปิด",null).showDirector()
+    }
+
+    private fun runExternalResearch(query:String,provider:String) {
+        val control=ProductSearchControl()
+        val progress=AlertDialog.Builder(this).setTitle("กำลังค้นหาข้อมูล")
+            .setMessage("กำลังรับผลค้นหาจากเว็บไซต์ • ยกเลิกได้")
+            .setNegativeButton("ยกเลิก") { _,_ -> control.cancel() }.showDirector()
+        progress.setOnCancelListener { control.cancel() }
+        Thread {
+            val result=runCatching { FreeProductSearch.research(applicationContext,provider,query,control) }
+            runOnUiThread {
+                progress.dismiss()
+                if(isFinishing || isDestroyed || control.cancelled()) return@runOnUiThread
+                result.onSuccess { evidence ->
+                    val count=evidence.optJSONArray("sources")?.length() ?: 0
+                    val summary=SocialContentResearch.externalSummary(evidence)
+                    val ready=evidence.optString("status")=="retrieved"
+                    val builder=AlertDialog.Builder(this).setTitle("ผลค้นหา • $count เว็บไซต์")
+                        .setMessage((if(ready) "ผลค้นหายังไม่ใช่ข้อเท็จจริงที่ตรวจสอบอิสระแล้ว" else "ยังพบข้อมูลจากเว็บไซต์ไม่ครบ 2 แห่ง ไม่สามารถนำไปสร้างเนื้อหาข้อเท็จจริงได้")+
+                            "\n\n"+summary)
+                        .setNegativeButton("ปิด",null)
+                    if(ready) builder.setPositiveButton("นำไปสร้างผลงาน") { _,_ ->
+                        val topic=SocialContentResearch.externalTopic(query)
+                        runCatching { SocialContentResearch.saveExternal(applicationContext,topic,evidence) }
+                            .onSuccess { socialPostSize(topic) }
+                            .onFailure { notice("บันทึกแหล่งข้อมูลไม่สำเร็จ") }
+                    }
+                    builder.showDirector()
+                }.onFailure { problem ->
+                    val message=if(problem is ProductSearchError) problem.message.orEmpty() else
+                        if(problem is IllegalArgumentException || problem is IllegalStateException) problem.message?.takeIf {
+                            it in listOf("ถึงขีดจำกัดค้นฟรีบนเครื่องในเดือนนี้","บันทึกโควตาไม่สำเร็จ","ยังไม่ได้ตั้งค่าหรือปิดบริการค้นหา","ข้อมูลค้นหามีขนาดเกินกำหนด","ค้นหาเกินเวลาที่กำหนด")
+                        }.orEmpty() else ""
+                    notice(message.ifBlank { "ค้นหาไม่สำเร็จ ตรวจอินเทอร์เน็ตหรือสถานะบริการ แล้วลองอีกครั้ง" })
+                }
+            }
+        }.start()
+    }
+
     private fun socialPostSize(topic: String) {
         val sizes=SocialPostContract.newImageSizes
         choiceMenu("เลือกขนาดภาพ • "+topic,sizes.map { SocialPostContract.dimensions(it) }) { index ->
@@ -9118,7 +9188,9 @@ $context"""
         label("แนวภาพ: "+SocialPostContract.visualDescription(kind))
         post.optJSONObject("research")?.let { evidence ->
             when(evidence.optString("status")) {
-                "retrieved" -> label("หลักการเขียน: DLTV\n"+evidence.optString("url"))
+                "retrieved" -> if(evidence.optString("scope")=="external_search")
+                    label("แหล่งข้อมูลจากการค้นหา (ยังไม่ยืนยันอิสระ)\n"+SocialContentResearch.externalSummary(evidence))
+                else label("หลักการเขียน: DLTV\n"+evidence.optString("url"))
                 "not_required" -> Unit
                 else -> label("ยังไม่มีข้อมูลเว็บที่ยืนยันได้")
             }

@@ -454,7 +454,7 @@ internal class SocialIntelligence(private val context:Context,
         }
         StoryHttpAttempts.bind(requests) { persistBudget() }
         try {
-            val research=if(debugClientFactory==null) job?.research(topic) { SocialContentResearch.retrieve(topic) } else null
+            val research=if(debugClientFactory==null) job?.research(topic) { SocialContentResearch.retrieve(context,topic) } else null
             if(stopped()) throw CancellationException()
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
                 val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)+(research?.let { SocialContentResearch.guidance(it) } ?: "")+budget?.optString("sharedSocialContext").orEmpty()+
