@@ -17,7 +17,7 @@ import kotlin.math.abs
 /** Imported drafts are private, immutable source bytes. Only verified derivatives can be exported. */
 internal object PostBrandImage {
     private const val maxBytes=32*1024*1024
-    private const val rendererVersion=2
+    private const val rendererVersion=3
     private fun digest(file:File)=MasterLibrary.digest(file.readBytes())
     private fun folder(root:File,post:JSONObject):File {
         val id=UUID.fromString(post.getString("id")).toString()
@@ -52,7 +52,7 @@ internal object PostBrandImage {
         require(hash.matches(Regex("[0-9a-f]{64}")))
         return validateVersion(File(dir,hash),post)
     }
-    @Synchronized fun render(root:File,post:JSONObject,input:InputStream,sourceAlreadyCredited:Boolean=false):File {
+    @Synchronized fun render(root:File,post:JSONObject,input:InputStream,sourceAlreadyCredited:Boolean=false,context:android.content.Context?=null):File {
         val dir=folder(root,post)
         check(dir.isDirectory || dir.mkdirs())
         val tmp=File(dir,"pending-"+UUID.randomUUID())
@@ -75,6 +75,9 @@ internal object PostBrandImage {
             val dest=File(dir,hash)
             if(dest.isDirectory) {
                 val output=validateVersion(dest,post)
+                if(context!=null) SmartAutoCredit.Reader(context).use { reader ->
+                    require(reader.image(output,SocialPostContract.brandCredit)==CreditTextAudit.Status.PRESENT) { "เครดิตไฟล์เดิมยังตรวจไม่ผ่าน • เก็บต้นฉบับไว้" }
+                }
                 atomicWrite(File(dir,"current"),hash)
                 return output
             }
@@ -95,6 +98,7 @@ internal object PostBrandImage {
                 ?: error("อ่านภาพไม่ได้")
             val output=File(tmp,"credited.png")
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            var creditSource=if(sourceAlreadyCredited) "user_confirmed" else "local_render"
             try {
                 val canvas=Canvas(bitmap)
                 canvas.drawColor(Color.BLACK)
@@ -103,24 +107,20 @@ internal object PostBrandImage {
                 val sw=src.width*scale
                 val sh=src.height*scale
                 canvas.drawBitmap(src,null,RectF((w-sw)/2,(h-sh)/2,(w+sw)/2,(h+sh)/2),p)
-                if(!sourceAlreadyCredited) {
-                    // Integrated small signature: never cover the full width or reserve a new footer.
-                    p.color=Color.WHITE
-                    p.typeface=Typeface.create("sans-serif",Typeface.NORMAL)
-                    p.textAlign=Paint.Align.CENTER
-                    p.textSize=minOf(w*0.032f,h*0.026f)
-                    val label=SocialPostContract.brandCredit
-                    while(p.measureText(label)>w*0.6f) p.textSize*=0.9f
-                    p.setShadowLayer(p.textSize*0.09f,0f,p.textSize*0.04f,Color.BLACK)
-                    val fm=p.fontMetrics
-                    canvas.drawText(label,w/2f,h*0.945f-(fm.ascent+fm.descent)/2f,p)
-                }
+                if(context!=null) {
+                    SmartAutoCredit.Reader(context).use { reader ->
+                        val add=SmartAutoCredit.requiresRender(reader.audit(bitmap,SocialPostContract.brandCredit))
+                        if(add) SmartAutoCredit.draw(canvas,w,h,SocialPostContract.brandCredit)
+                        require(reader.audit(bitmap,SocialPostContract.brandCredit)==CreditTextAudit.Status.PRESENT) { "ตรวจข้อความเครดิตหลังซ่อมไม่ผ่าน" }
+                        creditSource=if(add) "ocr_local_render" else "ocr_existing"
+                    }
+                } else if(!sourceAlreadyCredited) SmartAutoCredit.draw(canvas,w,h,SocialPostContract.brandCredit)
                 output.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
             } finally { src.recycle(); bitmap.recycle() }
             File(tmp,"evidence.json").writeText(JSONObject().put("fingerprint",SocialPostContract.contentFingerprint(post))
                 .put("sourceSha256",hash).put("outputSha256",digest(output))
                 .put("credit",SocialPostContract.brandCredit).put("renderer",rendererVersion)
-                .put("creditSource",if(sourceAlreadyCredited) "user_confirmed" else "local_render")
+                .put("creditSource",creditSource)
                 .put("width",w).put("height",h).toString())
             check(tmp.renameTo(dest)) { "บันทึกภาพพร้อมเครดิตไม่สำเร็จ" }
             val result=validateVersion(dest,post)

@@ -20,6 +20,11 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        maven {
+            name = "CreditOcr"
+            url = uri("https://jitpack.io")
+            content { includeGroup("cz.adaptech.tesseract4android") }
+        }
     }
 }
 rootProject.name = "DirectorX"

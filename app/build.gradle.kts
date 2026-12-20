@@ -12,8 +12,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1382
-        versionName = "7.66"
+        versionCode = 1383
+        versionName = "7.67"
     }
 
     sourceSets {
@@ -42,6 +42,7 @@ android {
 
 dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation("androidx.media3:media3-transformer:1.5.1")

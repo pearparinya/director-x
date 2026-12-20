@@ -8634,7 +8634,7 @@ $context"""
             }
             val job=File(socialShortFolder(post),"exports/"+System.currentTimeMillis()+"_"+UUID.randomUUID())
             check(job.mkdirs())
-            val spec=JSONObject().put("short_social",true).put("clips",clips).put("short_hashes",hashes)
+            val spec=JSONObject().put("channel_credit",SocialPostContract.brandCredit).put("short_social",true).put("clips",clips).put("short_hashes",hashes)
                 .put("duration_ms",post.getInt("seconds")*1000L).put("fps",30).put("bitrate",8000000)
                 .put("fingerprint",job.name).put("filename","DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4")
             File(job,"spec.json").writeText(spec.toString())
@@ -9000,16 +9000,9 @@ $context"""
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
         action("จัดการไฟล์ภาพ",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
-            fun selectImage(hasCredit:Boolean) {
-                val pending=post.getString("id")+":"+fingerprint
-                if(prefs.edit().putString("post_brand_import",pending).putBoolean("post_brand_import_has_credit",hasCredit).commit()) postBrandPicker.launch(arrayOf("image/*"))
-                else notice("บันทึกงานนำเข้าไม่สำเร็จ")
-            }
-            AlertDialog.Builder(this).setTitle("จัดการไฟล์ภาพ")
-                .setMessage("นำเข้าภาพที่ตรงกับโพสต์ ตรวจด้วยสายตาว่ามีเครดิต "+SocialPostContract.brandCredit+" ถูกต้องและมีเพียงครั้งเดียวหรือไม่ หากยังไม่มี แอปจะเพิ่มให้อัตโนมัติบนภาพโดยไม่สร้างแถบสี")
-                .setPositiveButton("มีเครดิตถูกต้องแล้ว") { _,_ -> selectImage(true) }
-                .setNeutralButton("ยังไม่มีเครดิต") { _,_ -> selectImage(false) }
-                .setNegativeButton("ย้อนกลับ",null).show()
+            val pending=post.getString("id")+":"+fingerprint
+            if(prefs.edit().putString("post_brand_import",pending).remove("post_brand_import_has_credit").commit()) postBrandPicker.launch(arrayOf("image/*"))
+            else notice("บันทึกงานนำเข้าไม่สำเร็จ")
         }
         if(post.has("parentSize")) action("เลือกอีกขนาด",Color.rgb(104,55,164),Color.rgb(54,29,105)) {
             dialog.dismiss()
@@ -9250,12 +9243,11 @@ $context"""
     }
     private val postBrandPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val post=brandPending("post_brand_import")
-        val sourceAlreadyCredited=prefs.getBoolean("post_brand_import_has_credit",false)
         prefs.edit().remove("post_brand_import").remove("post_brand_import_has_credit").commit()
         if(uri!=null && post!=null) {
             Thread {
                 val result=runCatching {
-                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it,sourceAlreadyCredited) }
+                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it,context=this) }
                         ?: error("อ่านภาพไม่ได้")
                 }
                 runOnUiThread {
@@ -11250,7 +11242,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         runCatching {
             val job=File(project,"music_exports/"+System.currentTimeMillis()+"_"+UUID.randomUUID())
             check(job.mkdirs())
-            val spec=JSONObject().put("music",audio.path).put("clips",clips).put("trims",trims)
+            val spec=JSONObject().put("channel_credit",SocialPostContract.brandCredit).put("music",audio.path).put("clips",clips).put("trims",trims)
                 .put("duration_ms",musicDurationMs(draft)).put("has_audio",true)
                 .put("fps",30).put("bitrate",8000000).put("fingerprint",job.name)
                 .put("filename","DIRECTOR_X_MV.mp4")
@@ -13846,7 +13838,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
                                 fun start(crop: Boolean) {
                                     if(EpisodeRenderService.running) { notice("มีงานรวมกำลังทำอยู่"); return }
                                     val job=File(folder,"movies/EP%02d/%d_%s".format(number,System.currentTimeMillis(),UUID.randomUUID())).apply { mkdirs() }
-                                    val spec=JSONObject().put("aspect_ratio","9:16").put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("ep",number).put("title",p.optString("title")).put("filename",EpisodeRules.filename(p.optString("title"),number,ep.optString("title")))
+                                    val spec=JSONObject().put("channel_credit",p.optString("channel")).put("aspect_ratio","9:16").put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("ep",number).put("title",p.optString("title")).put("filename",EpisodeRules.filename(p.optString("title"),number,ep.optString("title")))
                                         .put("cover",cover.path).put("clips",JSONArray(infos.map { it.file.path })).put("fps",rate).put("bitrate",bitrate).put("duration_ms",duration).put("fingerprint",fingerprint).put("input_hashes",JSONArray((listOf(cover)+infos.map { it.file }).map { EpisodeMedia.digest(it) })).put("lossless",mode==1).put("crop",crop).put("has_audio",infos.any { it.audioMime!=null })
                                     File(job,"spec.json").writeText(spec.toString(2))
                                     File(job,"status.json").writeText(JSONObject().put("state","queued").put("message","กำลังเริ่มรวม").toString())
@@ -13930,6 +13922,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
             Thread {
                 try {
                     val job=File(path); val file=File(job,"output.mp4"); require(file.isFile) { "ไม่พบ MP4" }
+                    SmartAutoCredit.verifyVideoEvidence(job,file)
                     val total=file.length().coerceAtLeast(1L)
                     var written=0L
                     var displayed=-1
@@ -13964,7 +13957,10 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         val file=File(job,"output.mp4")
         val name=JSONObject(File(job,"result.json").readText()).getString("filename")
         val export=File(cacheDir,"movie_exports/${UUID.randomUUID()}/$name").apply { parentFile!!.mkdirs() }
-        background { file.copyTo(export); runOnUiThread {
+        background {
+            val verified=runCatching { SmartAutoCredit.verifyVideoEvidence(job,file); file.copyTo(export) }
+            if(verified.isFailure) { runOnUiThread { notice(verified.exceptionOrNull()?.message ?: "ตรวจหลักฐานเครดิตไม่ผ่าน") }; return@background }
+            runOnUiThread {
             val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
             val intent=Intent(Intent.ACTION_SEND).apply { type="video/mp4"; putExtra(Intent.EXTRA_STREAM,uri); clipData=ClipData.newUri(contentResolver,"หนัง EP",uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             runCatching { startActivity(Intent.createChooser(intent,"แชร์หนัง EP")) }.onFailure { notice("เปิดแชร์ไม่ได้: ${it.message}") }
