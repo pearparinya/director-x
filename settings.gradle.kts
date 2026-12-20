@@ -1,4 +1,23 @@
 pluginManagement {
+    // LiteRT-LM 0.21.0 uses class-file major 69 (Java 25). AGP 8.7.3's
+    // embedded D8 failed mergeExtDexDebug. Use Google's documented D8/R8
+    // replacement only for the opt-in probe; keep regular builds unchanged.
+    buildscript {
+        repositories {
+            google()
+            mavenCentral()
+            maven {
+                name = "GoogleR8Releases"
+                url = uri("https://storage.googleapis.com/r8-releases/raw")
+                content { includeModule("com.android.tools", "r8") }
+            }
+        }
+        dependencies {
+            if (providers.gradleProperty("directorXLiteRtProbe").orNull == "true") {
+                classpath("com.android.tools:r8:9.1.29")
+            }
+        }
+    }
     repositories {
         google()
         // Kotlin plugin resolution: Central returned HTTP 429 in Android verification.
