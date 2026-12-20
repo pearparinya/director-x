@@ -70,4 +70,43 @@ internal object DirectorHomeGrid {
             }
         }
     }
+
+    // Shared presentation for the real studio and library routes; no numbered decoration.
+    fun menu(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>):LinearLayout {
+        require(actions.size==art.size)
+        fun dp(n:Int)=(n*context.resources.displayMetrics.density+0.5f).toInt()
+        val config=context.resources.configuration
+        val columns=if(config.screenWidthDp<=320 || config.fontScale>=1.3f) 1 else 2
+        return LinearLayout(context).apply {
+            orientation=LinearLayout.VERTICAL
+            actions.indices.chunked(columns).forEach { group ->
+                val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false }
+                group.forEachIndexed { col,index ->
+                    val (label,action)=actions[index]
+                    val tile=tiles[art[index]]
+                    val card=LinearLayout(context).apply {
+                        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                        minimumHeight=dp(96); setPadding(dp(8),dp(8),dp(8),dp(10))
+                        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(tile.top,tile.bottom)).apply {
+                            cornerRadius=dp(14).toFloat()
+                        }
+                        isClickable=true; isFocusable=true; contentDescription=label
+                        setOnClickListener { action() }
+                    }
+                    card.addView(ImageView(context).apply {
+                        setImageResource(tile.icon); scaleType=ImageView.ScaleType.FIT_CENTER
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-1,dp(52)))
+                    card.addView(TextView(context).apply {
+                        text=label; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(Color.WHITE)
+                        gravity=Gravity.CENTER; setPadding(0,dp(6),0,0)
+                        setTypeface(null,Typeface.BOLD)
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-1,-2))
+                    row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply { if(col>0) marginStart=dp(8) })
+                }
+                addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+            }
+        }
+    }
 }

@@ -307,7 +307,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         }
         val job=if(file.isFile) JSONObject(file.readText()) else JSONObject().put("audio_schedule_v1",stage=="short").put("audio_schedule_v2",stage=="short")
             .put("public_identity_v1",stage in setOf("short","post","seo"))
-            .put("post_metadata_v1",stage=="post").put("post_schema_v1",stage=="post")
+            .put("post_metadata_v1",stage=="post").put("post_schema_v1",stage=="post").put("post_novelty_diagnostic_v2",stage=="post")
             .put("flow_label_v1",stage=="short").put("short_owner_prefix_v2",stage=="short")
             .put("cognitive_roles_v1",true)
         normalizeFlowLabels=job.optBoolean("flow_label_v1")
@@ -325,6 +325,8 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             if(stage=="post" && failed.optString("kind")=="SCHEMA" && failed.optString("reason")=="Failed requirement.") {
                 CreativePostRecovery.editable(directory)?.issue?.let { diagnostic.put("reason",it.take(800)) }
             }
+            if(stage=="post" && diagnostic.optString("kind")=="SCHEMA" && SocialPostContract.isNoveltyFailure(diagnostic.optString("reason")))
+                diagnostic.put("kind","NOVELTY")
             throw CreativeRejected(diagnostic)
         }
         val authors=mutableSetOf<String>()
@@ -376,8 +378,9 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             // Keep the exact repair binding of old checkpoints; no migration can silently
             // invalidate already journaled requests or independent reviews.
             val prior=job.optJSONObject("failure$round")
-            val savedIssue=if(issue!=null && prior?.optString("kind")=="SCHEMA") prior?.optString("reason") ?: issue else issue
-            val reason=if(issue!=null) "โครงสร้าง: $savedIssue" else {
+            val savedIssue=if(issue!=null && prior?.optString("kind") in setOf("SCHEMA","NOVELTY")) prior?.optString("reason") ?: issue else issue
+            val noveltyFailure=stage=="post" && job.optBoolean("post_novelty_diagnostic_v2") && SocialPostContract.isNoveltyFailure(savedIssue)
+            val reason=if(issue!=null) (if(noveltyFailure) "แนวคิดซ้ำ: " else "โครงสร้าง: ")+savedIssue else {
                 status("$stage • checkpoint_validated")
                 val review=try {
                     exchange(job,file,"review$round",CreativeContract.reviewer+"\nบริบท\n"+context+
@@ -403,7 +406,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
                 }
                 report.toString()
             }
-            lastFailure=JSONObject().put("stage",stage).put("round",round).put("kind",if(issue!=null) "SCHEMA" else "STORY_QUALITY")
+            lastFailure=JSONObject().put("stage",stage).put("round",round).put("kind",if(noveltyFailure) "NOVELTY" else if(issue!=null) "SCHEMA" else "STORY_QUALITY")
                 .put("reason",if(issue!=null) savedIssue else JSONObject(reason).getString("reason"))
                 .put("dependencies",if(issue!=null) "" else JSONObject(reason).getString("dependencies"))
                 .put("evidence",if(issue!=null) "" else JSONObject(reason).getString("evidence"))
@@ -441,7 +444,7 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             timingRepairScene=timeline
             fix=if(postFields.isNotEmpty()) "\nแก้เฉพาะฟิลด์ "+postFields.joinToString(", ")+" ตามข้อผิดพลาด ห้ามแก้ฟิลด์อื่น รักษาเนื้อหา MASTER หมวด และขนาดเดิม หากแก้ quote ต้องให้ image_prompt ตรงทุกตัวอักษร ส่ง JSON ครบตาม schema เดิม\n$reason\nร่างเดิม\n$draft"
                 else if(publicFields.isNotEmpty()) "\nแก้เฉพาะ "+publicFields.joinToString(", ")+" ให้เป็นภาษาไทยธรรมชาติ ไม่ใส่ชื่อผู้ใช้ ส่ง JSON ครบตาม schema เดิม ห้ามแก้ฉาก เสียง ตัวละคร หรือภาพ\n$reason\nร่างเดิม\n$draft"
-                else if(stage=="post" && savedIssue==SocialPostContract.NOVELTY_FAILURE)
+                else if(noveltyFailure || (stage=="post" && savedIssue==SocialPostContract.NOVELTY_FAILURE))
                     "\nเปลี่ยนแนวคิดและเหตุการณ์หลักใหม่จริง ไม่ใช่เพียงเปลี่ยนคำหรือวรรคตอน ห้ามใช้มุกเดิม เปลี่ยนข้อความบนภาพ แคปชั่น แพลตฟอร์มและ image_prompt ให้สอดคล้องกับเนื้อหาใหม่ รักษา MASTER ขนาดและหมวดเดิม ส่ง JSON ครบตาม schema เดิม\n$reason\nร่างเดิม\n$draft"
                 else if(targeted) "\nซ่อมเฉพาะข้อความเสียงที่ผิดตามตำแหน่งด้านล่าง ส่ง JSON ครบตาม schema เดิม " +
                 "ระบุข้อความเสียงจริงตามฉากและประเภทเสียง ห้ามใช้ข้อความว่าง ห้ามเปลี่ยนเลขฉาก ประเภท ผู้พูด เวลา ระดับเสียง lipSync " +

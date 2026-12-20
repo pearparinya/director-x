@@ -278,8 +278,9 @@ internal object CreativeSocial {
         val noveltyGuidance=if(novelty!=null) "\nสร้างมุมมองใหม่จริง ไม่ใช้คำคม แคปชั่น หรือมุกซ้ำกับประวัติ แม้เปลี่ยนคำเล็กน้อย ห้ามวนมุก Wi-Fi และสัญญาณหัวเราะหากเคยใช้แล้ว" else ""
         val legacy=prompt+noveltyGuidance
         val context=director.postWritingContext(legacy) {
-            legacy.replace("เขียนโพสต์ไทย นายเปีย บ้านคลองขุด","เขียนโพสต์ภาษาไทยสำหรับผู้อ่านทั่วไป")
+            prompt.replace("เขียนโพสต์ไทย นายเปีย บ้านคลองขุด","เขียนโพสต์ภาษาไทยสำหรับผู้อ่านทั่วไป")
                 .replace("ใช้ MASTER นายเปีย","วางแผนภาพตามความหมาย ไม่ใส่ชื่อเจ้าของช่องในข้อความสาธารณะ")+
+                SocialPostContract.noveltyGuidance(novelty.orEmpty())+
                 SocialPostContract.writingGuidance()+director.postResearchContext(topic)
         }
         val data=director.create("post",context,obj(keys.associateWith { type() })) {

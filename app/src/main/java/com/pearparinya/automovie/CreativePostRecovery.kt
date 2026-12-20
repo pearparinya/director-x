@@ -16,8 +16,8 @@ internal object CreativePostRecovery {
         if(conflict!=null && conflict.optString("binding")==CreativeMode.digest(bytes))
             conflict.optJSONObject("draft")?.let { return Base(CreativeMode.digest(bytes),it,null,true) }
         val failure=job.optJSONObject("failure2") ?: return null
-        val noveltyRejected=failure.optString("reason")==SocialPostContract.NOVELTY_FAILURE
-        if(failure.optString("kind")!="SCHEMA") return null
+        val noveltyRejected=SocialPostContract.isNoveltyFailure(failure.optString("reason"))
+        if(failure.optString("kind") !in setOf("SCHEMA","NOVELTY")) return null
         val noveltyFile=File(folder,"input-post-novelty.json")
         val novelty=if(noveltyFile.isFile) {
             val rows=org.json.JSONArray(JSONObject(noveltyFile.readText()).getString("value"))

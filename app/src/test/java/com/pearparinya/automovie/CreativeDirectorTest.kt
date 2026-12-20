@@ -829,6 +829,7 @@ class CreativeDirectorTest {
             val error=runCatching { CreativeSocial.post(engine(api),"novelty exhausted",0,"same frozen context","id",previous) }.exceptionOrNull()
             assertTrue(error is CreativeRejected)
             assertTrue(error!!.message.orEmpty().contains(SocialPostContract.NOVELTY_FAILURE))
+            assertEquals("NOVELTY",(error as CreativeRejected).diagnostic.getString("kind"))
         }
         assertEquals(3,api.sent.size)
         val preview=CreativePostRecovery.editable(dir)!!

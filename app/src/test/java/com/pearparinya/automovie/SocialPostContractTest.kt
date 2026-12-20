@@ -9,6 +9,22 @@ import java.io.File
 import java.util.UUID
 
 class SocialPostContractTest {
+    @Test fun noveltyGuidanceIncludesCaptionAndOlderConceptsWithoutUnboundedHistory() {
+        val first=JSONObject().put("quote","เรื่องเล็กในวันทำงาน").put("caption","คำสัญญาไม่สำคัญเท่าการลงมือทำ")
+        val older=JSONObject().put("quote","เงินเดือนกับรายจ่าย").put("caption","ตัวอย่างเก่า")
+        val history=listOf(first)+List(24) { JSONObject().put("quote","เรื่อง $it") }+listOf(older)+List(40) { JSONObject().put("quote","ท้ายประวัติ $it") }
+        val guidance=SocialPostContract.noveltyGuidance(history)
+        assertTrue(guidance.contains("คำสัญญาไม่สำคัญเท่าการลงมือทำ"))
+        assertTrue(guidance.contains("คำพูดเทียบกับการลงมือทำ"))
+        assertTrue(guidance.contains("เงินเดือนกับรายจ่าย"))
+        assertFalse(guidance.contains("ตัวอย่างเก่า"))
+        assertFalse(guidance.contains("ท้ายประวัติ"))
+        assertTrue(SocialPostContract.isNoveltyFailure(SocialPostContract.NOVELTY_FAILURE))
+        assertTrue(SocialPostContract.isNoveltyFailure(CrossFormatNovelty.FAILURE+" • conflict"))
+        assertFalse(SocialPostContract.isNoveltyFailure("API ส่งข้อมูลไม่ครบ"))
+        assertEquals("",SocialPostContract.noveltyGuidance(emptyList()))
+    }
+
     @Test fun cognitiveResponsibilitiesFollowCreativeStage() {
         val brain=IntelligenceAgentRoles.Brain.values().toSet()
         for(stage in listOf("plan","short","post")) {

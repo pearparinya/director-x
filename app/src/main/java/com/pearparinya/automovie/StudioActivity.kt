@@ -2901,7 +2901,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)); setBackgroundColor(navy)
             }
             pane.addView(TextView(this).apply { text=labels[index]; textSize=DirectorUiMetrics.SECTION; setTextColor(gold); setPadding(0,0,0,dp(12)) })
-            actions[index].forEach { (label,action) ->
+            if(index==1 || index==2) {
+                val art=if(index==1) listOf(0,2,3,5,3,1) else listOf(0,0,1,2,3,4)
+                pane.addView(DirectorHomeGrid.menu(this,actions[index].map { (label,action) ->
+                    label to { if(!importing) action() }
+                },art))
+            } else actions[index].forEach { (label,action) ->
                 pane.addView(TextView(this).apply {
                     text=label; textSize=DirectorUiMetrics.MENU; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
                     minHeight=dp(56); setPadding(dp(12),dp(8),dp(12),dp(8))
@@ -7946,11 +7951,12 @@ $context"""
                 // Recheck live history just before the save, including posts that arrived while paused.
                 val latestHistory=SocialPostContract.read(socialHistory).filter { it.optString("id")!=id }
                 try {
-                    SocialPostContract.validate(draft,latestHistory)
+                    SocialPostContract.validate(draft,emptyList())
                     SocialPostContract.requireNovel(draft,latestHistory)
                 } catch(e:IllegalArgumentException) {
+                    if(!SocialPostContract.isNoveltyFailure(e.message)) throw e
                     director.retainPostNoveltyConflict(draft)
-                    throw CreativeRejected(JSONObject().put("stage","post").put("kind","SCHEMA")
+                    throw CreativeRejected(JSONObject().put("stage","post").put("kind","NOVELTY")
                         .put("reason",SocialPostContract.NOVELTY_FAILURE))
                 }
                 require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash)
