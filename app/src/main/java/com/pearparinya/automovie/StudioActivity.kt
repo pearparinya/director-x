@@ -2942,8 +2942,31 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         select(0)
         returnToHomeTab={ if(selected!=0) { select(0); true } else false }
     }
-    private fun openStoryCreation() {
-        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning()
+    private fun openStoryCreation(initialTopic:String?=null) {
+        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning(initialTopic=initialTopic)
+    }
+
+    private var homeCommandDraft=""
+    private fun dispatchHomeCommand(raw:String) {
+        if(importing) return
+        if(raw.trim().length<2) return notice("พิมพ์สิ่งที่ต้องการสร้างหรือค้นหาก่อน")
+        val command=UnifiedIntelligenceCore.routeCommand(raw)
+        fun open(route:UnifiedIntelligenceCore.CommandRoute, topic:String) {
+            when(route) {
+                UnifiedIntelligenceCore.CommandRoute.POST -> if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
+                UnifiedIntelligenceCore.CommandRoute.SHORT -> if(topic.isBlank()) socialShortMenu() else
+                    choiceMenu("เลือกความยาวคลิป",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" }) { index ->
+                        socialShortCreate(SocialShortVideo.durations[index],topic)
+                    }
+                UnifiedIntelligenceCore.CommandRoute.STORY -> openStoryCreation(topic.takeIf { it.isNotBlank() })
+                UnifiedIntelligenceCore.CommandRoute.RESEARCH -> externalResearchMenu(topic)
+            }
+        }
+        val routes=UnifiedIntelligenceCore.CommandRoute.values()
+        if(command.route!=null) open(command.route,command.topic)
+        else choiceMenu("ต้องการทำอะไรกับโจทย์นี้?",listOf("ภาพโพสต์และแคปชั่น","คลิปสั้น","สร้างเรื่องใหม่","ค้นหาข้อมูล")) { index ->
+            open(routes[index],raw.trim())
+        }
     }
     private fun continueHomeProject() {
         val current=plan
@@ -7138,8 +7161,28 @@ $context"""
             setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
         })
         button("โหมดสร้างงาน • "+creativeMode,false) { chooseCreativeMode() }
-        button("🎬 สร้างเรื่องอัจฉริยะ",true) { openStoryCreation() }
-        button("ค้นหาข้อมูล",false) { externalResearchMenu() }
+        val command=EditText(this).apply {
+            tag="director_command_input"
+            hint="วันนี้อยากสร้างอะไร?"
+            setTextColor(ice); setHintTextColor(Color.rgb(182,195,215))
+            textSize=DirectorUiMetrics.DESCRIPTION
+            minimumHeight=dp(48); maxLines=3
+            filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+            setText(homeCommandDraft)
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { homeCommandDraft=s.toString() }
+                override fun afterTextChanged(s:android.text.Editable?) {}
+            })
+        }
+        root.addView(command,LinearLayout.LayoutParams(-1,-2))
+        button("สั่งงาน AI",true) { dispatchHomeCommand(command.text.toString()) }
+        root.addView(DirectorHomeGrid.menu(this,listOf<Pair<String,()->Unit>>(
+            "ภาพโพสต์และแคปชั่น" to { if(!importing) socialPostMenu() },
+            "สร้างคลิปสั้น" to { if(!importing) socialShortMenu() },
+            "🎬 สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
+            "ค้นหาข้อมูล" to { externalResearchMenu() }
+        ),listOf(5,3,0,2)))
         val creativePanel=progressPanel().apply { tag="director_home_recovery"; minimumHeight=dp(48); isFocusable=true }
         val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
         val creativeUpdate=object:Runnable {
@@ -7285,6 +7328,21 @@ $context"""
             current?.let { reviewSceneProps(it) } ?: notice("รอสร้างบท")
         }
         if(current!=null) statusLine("ส่งออกบท",exportDetail,exportCurrent) { productionCheckMenu(current) }
+        summary.tag="director_project_details"
+        summary.visibility=View.GONE
+        root.addView(TextView(this).apply {
+            tag="director_project_details_toggle"
+            text="รายละเอียดโปรเจกต์  ›"
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
+            minimumHeight=dp(48); gravity=Gravity.CENTER_VERTICAL
+            isClickable=true; isFocusable=true
+            setPadding(dp(12),0,dp(12),0)
+            setOnClickListener {
+                val expanded=summary.visibility==View.VISIBLE
+                summary.visibility=if(expanded) View.GONE else View.VISIBLE
+                text=if(expanded) "รายละเอียดโปรเจกต์  ›" else "ซ่อนรายละเอียดโปรเจกต์"
+            }
+        },LinearLayout.LayoutParams(-1,-2))
         root.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         for (imageJob in listOf(true,false)) {
             val panel=progressPanel()
@@ -8934,7 +8992,7 @@ $context"""
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
 
-    private fun externalResearchMenu() {
+    private fun externalResearchMenu(initialQuery:String="") {
         val settings=FreeSearchSettings(this)
         val providers=listOf("tavily" to "Tavily","exa" to "Exa").filter { (id,_) ->
             settings.enabled(id) && settings.key(id).isNotBlank()
@@ -8949,6 +9007,7 @@ $context"""
         val input=EditText(this).apply {
             hint="เช่น วิถีชีวิตชุมชน หรือข้อมูลที่ต้องการค้นหา"
             maxLines=3; filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+            setText(initialQuery)
         }
         AlertDialog.Builder(this).setTitle("ค้นหาข้อมูลจากเว็บไซต์")
             .setMessage("ค้นจากหลายเว็บไซต์ด้วยบริการที่เลือก 1 คำขอ ใช้โควตาเดิม ไม่ส่งประวัติหรือ MASTER")
@@ -11662,8 +11721,8 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             choiceMenu("เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==300) " • แนะนำเริ่มต้น" else "") }) { index -> done("long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null)
-    private fun flowPlanningRecovery(autoDirector:Boolean,directCategory:Int?,onDialog:((AlertDialog)->Unit)?,resumeCastIdentity:String?,resumeDraft:JSONObject?) {
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, initialTopic:String?=null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null,initialTopic)
+    private fun flowPlanningRecovery(autoDirector:Boolean,directCategory:Int?,onDialog:((AlertDialog)->Unit)?,resumeCastIdentity:String?,resumeDraft:JSONObject?,initialTopic:String?=null) {
         piaStoryMasterOverride=null
         reconcilePendingKotlinProject()
         if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
@@ -12585,7 +12644,13 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         if(resumeDraft!=null) {
             selectedStoryTopic=resumeDraft.getString("topic")
             configure(resumeDraft.getInt("category"))
-        } else if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
+        } else if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel ->
+            chosenChannel=channel
+            chooseChannelTopic(channel) { index ->
+                initialTopic?.takeIf { it.isNotBlank() }?.let { selectedStoryTopic=it }
+                configure(index)
+            }
+        }
     }
     private fun flowPlanningShare() {
         chooseStoryChannel { channel ->
