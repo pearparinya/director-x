@@ -1,6 +1,15 @@
 pluginManagement {
     repositories {
         google()
+        // Kotlin plugin resolution: Central returned HTTP 429 in Android verification.
+        maven {
+            name = "CentralMirrorKotlinPlugins"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content {
+                includeGroup("org.jetbrains.kotlin")
+                includeGroup("org.jetbrains.kotlin.android")
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
