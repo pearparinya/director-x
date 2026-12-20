@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val liteRtProbeEnabled = providers.gradleProperty("directorXLiteRtProbe").orNull == "true"
+
 android {
     namespace = "com.pearparinya.automovie"
     compileSdk = 35
@@ -17,6 +19,10 @@ android {
     }
 
     sourceSets {
+        if (liteRtProbeEnabled) {
+            getByName("debug").java.srcDir("src/litertProbe/java")
+            getByName("androidTest").java.srcDir("src/litertProbeAndroidTest/java")
+        }
         getByName("main") {
             manifest.srcFile("src/main/AndroidManifest.xml")
             java.srcDirs("src/main/java")
@@ -44,9 +50,9 @@ kotlin {
 }
 
 dependencies {
-    // Opt-in compatibility probe; production routing remains unchanged.
-    if (providers.gradleProperty("directorXLiteRtProbe").orNull == "true") {
-        implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Only the explicitly opted-in debug variant can contain the experimental runtime.
+    if (liteRtProbeEnabled) {
+        debugImplementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     }
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")

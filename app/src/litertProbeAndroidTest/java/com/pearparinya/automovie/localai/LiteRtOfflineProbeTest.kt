@@ -1,0 +1,72 @@
+package com.pearparinya.automovie.localai
+
+import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
+
+@RunWith(AndroidJUnit4::class)
+class LiteRtOfflineProbeTest {
+    @Test
+    fun generatesRealTextFromLocalModelWithoutNetwork() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val expected = requireNotNull(InstrumentationRegistry.getArguments().getString("modelSha256")) {
+            "No model SHA-256 specified; cannot accept runtime evidence"
+        }.lowercase()
+        assertTrue("Invalid expected SHA-256", expected.matches(Regex("[a-f0-9]{64}")))
+        val file = File(context.filesDir, "litert-probe/model.litertlm")
+        assertTrue("Local model is missing", file.isFile && file.length() > 0)
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assertEquals("Model bytes differ", expected, actual)
+        require(Build.VERSION.SDK_INT >= 29) { "Offline probe requires Android 10+ for shell network observation" }
+        instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.ACCESS_NETWORK_STATE)
+        try {
+            val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            fun assertOffline() {
+                assertFalse("Network still available; offline inference not verified",
+                    connectivity.allNetworks.any {
+                        connectivity.getNetworkCapabilities(it)
+                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    })
+            }
+            assertOffline()
+            val result = LiteRtOfflineProbe.run(file, listOf(
+                "ตอบเป็นภาษาไทย: สองบวกสามเท่ากับเท่าไร",
+                "เขียนประโยคสั้น ๆ ภาษาไทยเกี่ยวกับน้ำใจของเพื่อนบ้าน"
+            ))
+            assertOffline()
+            assertEquals(2, result.samples.size)
+            Log.i("DirectorXLiteRtProbe", "modelSha256=$actual abi=${Build.SUPPORTED_ABIS.joinToString()} initializeMs=${result.initializationMs}")
+            result.samples.forEachIndexed { index, sample ->
+                val thaiLetters = sample.response.count { it in '\u0E01'..'\u0E4E' }
+                Log.i("DirectorXLiteRtProbe",
+                    "case=${index + 1} latencyMs=${sample.elapsedMs} thaiChars=$thaiLetters finish=${sample.finishReason} prompt=${sample.prompt} response=${sample.response}")
+                assertTrue("Empty native inference result", sample.response.isNotBlank())
+            }
+            // This is a runtime smoke test, not a Thai quality benchmark or production acceptance.
+        } finally {
+            instrumentation.uiAutomation.dropShellPermissionIdentity()
+        }
+    }
+}
