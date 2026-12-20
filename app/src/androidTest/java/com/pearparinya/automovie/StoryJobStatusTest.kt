@@ -446,10 +446,10 @@ class StoryJobStatusTest {
         }
         for((route,title) in listOf(
             listOf("เลือกหมวดหมู่") to "เลือกหมวดหมู่ภาพโพสต์",
-            listOf("ตั้งค่า AI และเครดิต","เลือกผู้คิดเนื้อหา") to "เลือก AI",
-            listOf("ตั้งค่า AI และเครดิต","เลือกผู้ตรวจสอบ") to "เลือก AI",
-            listOf("ตั้งค่า AI และเครดิต","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
-            listOf("ตั้งค่า AI และเครดิต","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกผู้คิดเนื้อหา") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกผู้ตรวจสอบ") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
         )) {
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -503,7 +503,7 @@ class StoryJobStatusTest {
                 // Back is asynchronous. Do not close the scenario while its parent
                 // dialog is being restored or let Back land in the next route.
                 assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "ตั้งค่า AI และเครดิต • "+SocialPostContract.brandCredit
+                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "AI สร้างเนื้อหา • "+SocialPostContract.brandCredit
                 val deadline=android.os.SystemClock.uptimeMillis()+8000
                 while(!visibleTitle(parentTitle) && android.os.SystemClock.uptimeMillis()<deadline) {
                     ins.waitForIdleSync()

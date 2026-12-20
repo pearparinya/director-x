@@ -430,7 +430,7 @@ class StudioActivity : AppCompatActivity() {
             setTextColor(ice)
             setPadding(dp(8),dp(6),dp(8),dp(12))
         })
-        val aiSettingsPicker = title == "เลือก AI" || title == "เลือกโมเดล"
+        val aiSettingsPicker = title == "เลือก AI" || title == "เลือกโมเดล" || title == "เลือกหมวดหมู่ภาพโพสต์"
         var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
         choices.forEachIndexed { index, value ->
@@ -626,11 +626,12 @@ class StudioActivity : AppCompatActivity() {
         dialog.setOnCancelListener { restoreParentMenu() }
         if (cancelable) installDialogBackKey(dialog, ::goBack)
         // Activity-level fallback if platform Back is delivered during dialog focus transfer.
-        if(aiSettingsPicker) activeChoiceBack = { if(dialog.isShowing && !explicitChoiceExit) goBack() else if(!explicitChoiceExit) restoreParentMenu() }
         if (aiSettingsPicker) {
-            // Fallback for a platform-driven dismissal; restoration is idempotent.
+            val fallback: () -> Unit = { if(dialog.isShowing && !explicitChoiceExit) goBack() else if(!explicitChoiceExit) restoreParentMenu() }
+            activeChoiceBack = fallback
+            // A previous dialog's delayed dismissal must not clear the new dialog's Back route.
             dialog.setOnDismissListener {
-                activeChoiceBack = null
+                if (activeChoiceBack === fallback) activeChoiceBack = null
                 if (!explicitChoiceExit) restoreParentMenu()
             }
         }
