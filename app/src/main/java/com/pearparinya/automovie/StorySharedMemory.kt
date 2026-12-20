@@ -75,8 +75,14 @@ internal object StorySharedMemory {
         val base=project.parentFile ?: error("missing studio")
         val root=base.parentFile ?: error("missing app files")
         val old=stories(base,channel,project)
-        val posts=if(channel==pia) SocialPostContract.read(File(root,"social_posts")) else emptyList()
-        val clips=if(channel==pia) shorts(root) else emptyList()
+        // Existing frozen jobs return above without rewriting their snapshots.
+        // Only explicit matching social records can enter a non-PIA story.
+        val posts=SocialPostContract.read(File(root,"social_posts")).filter {
+            SharedSocialContext.inScope(it,SharedSocialContext.Source.POST,channel)
+        }
+        val clips=shorts(root).filter {
+            SharedSocialContext.inScope(it,SharedSocialContext.Source.SHORT,channel)
+        }
         val cross=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,posts,channel)
         append(cross,CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,clips,channel))
         val topic=spec.optString("story_situation").ifBlank { spec.optString("category") }
