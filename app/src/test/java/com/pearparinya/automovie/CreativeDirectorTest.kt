@@ -821,6 +821,35 @@ class CreativeDirectorTest {
         val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
         assertFalse(JSONObject(journal.readText()).has("review0"))
     }
+    @Test fun repeatedMalformedRainPostChangesConceptBeforeLanguageRepair() {
+        val prior=JSONObject().put("quote","เมื่อฝนพรำหัวเราะก็ยังคงไหล")
+            .put("caption","ฝนพรำไม่อั้นหัวเราะ เรายังเดินต่อไปด้วยความสุข")
+        val bad=metadataPost().put("quote","หัวเราะเป็นแสงสว่างถึงแม้ฝนจะล้างละเอียด")
+            .put("caption","ฝนตกทำให้ร่างกายเย็น แต่หัวเราะสามารถทำให้ใจร้อนได้")
+            .apply { put("image_prompt",getString("quote")) }
+        val api=Fake { n,prompt -> when(n) {
+            1 -> {
+                assertTrue(prompt.contains("เสียงหัวเราะหรือรอยยิ้มเป็นกำลังใจท่ามกลางฝน"))
+                bad
+            }
+            2 -> {
+                assertTrue(prompt.contains("เปลี่ยนแนวคิดและเหตุการณ์หลักใหม่จริง"))
+                assertFalse(prompt.contains("แก้เฉพาะฟิลด์"))
+                metadataPost()
+            }
+            else -> review()
+        } }
+        val result=CreativeSocial.post(engine(api),"ชีวิตประจำวัน",0,"","id",listOf(prior))
+        assertEquals(line,result.getString("quote"))
+        assertEquals(3,api.sent.size)
+        val journal=dir.listFiles()!!.single { it.name.startsWith("post-") && it.name.endsWith(".json") }
+        val state=JSONObject(journal.readText())
+        assertEquals("NOVELTY",state.getJSONObject("failure0").getString("kind"))
+        assertFalse(state.getJSONObject("failure0").has("post_fields"))
+        assertFalse(state.has("review0"))
+        CreativeSocial.post(engine(api),"ชีวิตประจำวัน",0,"","id",emptyList())
+        assertEquals(3,api.sent.size)
+    }
     @Test fun postNoveltyExhaustedKeepsDraftAndFrozenHistoryWithoutExtraRequests() {
         val old=wifiPost()
         val api=Fake { _,_->wifiPost() }

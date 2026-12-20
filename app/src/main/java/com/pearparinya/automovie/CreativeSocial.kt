@@ -269,6 +269,8 @@ internal object CreativeSocial {
         }
         SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))
     }
+    private const val POST_NOVELTY_FIRST_GUIDANCE="หากแนวคิดซ้ำ ให้เปลี่ยนแนวคิดก่อนซ่อมถ้อยคำ"
+
     fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String,previous:List<JSONObject>?=null,cross:JSONArray?=null):JSONObject {
         val novelty=previous?.let { director.stablePostNovelty(it) }
         val keys=SocialPostContract.fields+"image_prompt"
@@ -281,12 +283,26 @@ internal object CreativeSocial {
             prompt.replace("เขียนโพสต์ไทย นายเปีย บ้านคลองขุด","เขียนโพสต์ภาษาไทยสำหรับผู้อ่านทั่วไป")
                 .replace("ใช้ MASTER นายเปีย","วางแผนภาพตามความหมาย ไม่ใส่ชื่อเจ้าของช่องในข้อความสาธารณะ")+
                 SocialPostContract.noveltyGuidance(novelty.orEmpty())+
-                SocialPostContract.writingGuidance()+director.postResearchContext(topic)
+                CrossFormatNovelty.writingGuidance(SharedSocialContext.Source.POST,cross)+
+                SocialPostContract.writingGuidance()+director.postResearchContext(topic)+
+                "\n"+POST_NOVELTY_FIRST_GUIDANCE
         }
         val data=director.create("post",context,obj(keys.associateWith { type() })) {
+            // New frozen writing contexts prioritize a known duplicate before targeted
+            // language repair. Otherwise repairing only its wording preserves the rejected idea.
+            // Legacy contexts keep their original validation/repair ordering on resume.
+            val noveltyFirst=context.endsWith("\n"+POST_NOVELTY_FIRST_GUIDANCE) &&
+                it.opt("quote") is String && it.opt("caption") is String &&
+                it.optString("quote").isNotBlank() && it.optString("caption").isNotBlank()
+            if(noveltyFirst) {
+                if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
+                CrossFormatNovelty.requireNovel(it,SharedSocialContext.Source.POST,cross)
+            }
             validatePost(it)
-            if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
-            CrossFormatNovelty.requireNovel(it,SharedSocialContext.Source.POST,cross)
+            if(!noveltyFirst) {
+                if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
+                CrossFormatNovelty.requireNovel(it,SharedSocialContext.Source.POST,cross)
+            }
         }
         director.postResearchEvidence()?.let { data.put("research",it) }
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)

@@ -50,9 +50,40 @@ internal object CrossFormatNovelty {
         return fields.map { it.trim().take(420) }.filter { it.isNotBlank() }.distinct()
     }
     private fun concepts(text:String)=patterns.filterValues { parts->parts.all { it.containsMatchIn(text) } }.keys
-    fun repeatsRainComfort(a:JSONObject,b:JSONObject):Boolean {
-        fun matches(row:JSONObject)= "rain-laughter-comfort" in concepts(row.optString("quote")+" "+row.optString("caption"))
-        return matches(a) && matches(b)
+    fun rainComfort(row:JSONObject):Boolean =
+        "rain-laughter-comfort" in concepts(row.optString("quote")+" "+row.optString("caption"))
+
+    fun repeatsRainComfort(a:JSONObject,b:JSONObject):Boolean = rainComfort(a) && rainComfort(b)
+
+    // Same recognized concept IDs as the hard gate. Give the writer the actual
+    // forbidden concepts rather than guessing from a few recent captions.
+    private val conceptLabels=mapOf(
+        "rain-laughter-comfort" to "เสียงหัวเราะหรือรอยยิ้มเป็นกำลังใจท่ามกลางฝน",
+        "rain-leaking-shelter" to "หลบฝนแต่ที่กำบังกลับมีน้ำรั่ว",
+        "cat-steals-food" to "แมวแย่งหรือขโมยอาหาร",
+        "unpaid-home-repair" to "ซื้อบ้านแล้วต้องซ่อมเองโดยไม่ได้ค่าจ้าง",
+        "time-unrecoverable" to "เวลาที่ไม่สามารถย้อนคืน",
+        "words-versus-actions" to "คำพูดเทียบกับการลงมือทำ",
+        "rest-then-continue" to "พักเมื่อเหนื่อยแล้วกลับมาเดินต่อ",
+        "lost-phone-in-hand" to "ตามหาโทรศัพท์ทั้งที่ถืออยู่ในมือ",
+        "salary-spent-on-bills" to "เงินเดือนหมดไปกับรายจ่าย"
+    )
+
+    /** Only bounded, known labels from the already scoped, frozen snapshot.
+     * Do not send arbitrary historic user content, IDs or MASTER references.
+     */
+    fun writingGuidance(source:SharedSocialContext.Source,history:JSONArray?):String {
+        if(history==null) return ""
+        val used=linkedSetOf<String>()
+        for(i in 0 until history.length()) {
+            val row=history.optJSONObject(i) ?: continue
+            if(row.optString("source")==source.name) continue
+            val keys=row.optJSONArray("concepts") ?: continue
+            for(j in 0 until keys.length()) conceptLabels[keys.optString(j)]?.let { used.add(it) }
+        }
+        if(used.isEmpty()) return ""
+        return "\nแนวคิดที่เคยใช้ในผลงานประเภทอื่น: "+used.joinToString(" / ")+
+            "\nเลือกเหตุการณ์ เหตุผล และผลลัพธ์ใหม่โดยไม่ทิ้งหัวข้อของผู้ใช้"
     }
     private fun projection(row:JSONObject,source:SharedSocialContext.Source):JSONObject {
         val chunks=segments(row,source)
