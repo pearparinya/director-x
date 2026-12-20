@@ -213,6 +213,8 @@ internal class SocialIntelligence(private val context:Context,
         val failures=mutableListOf<String>()
         var stage=""
         var revisionContext=""
+        var sharedContext=""
+        var sharedCognitiveEnabled=false
         var responseMs:Long?=null
         fun trace()=stage+" • "+used.lastOrNull()?.label().orEmpty()+
             (responseMs?.let { " • "+it+" ms" } ?: "")
@@ -258,7 +260,8 @@ internal class SocialIntelligence(private val context:Context,
             try {
                 if(stopped()) { client.cancel(); throw CancellationException() }
                 onRoute(budget.trace()+" • API "+budget.calls+"/5 • Retry "+budget.retries+"/2")
-                val result=try { client.generate(request.prompt+budget.revisionContext,request.schema) }
+                val result=try { client.generate(request.prompt+budget.sharedContext+budget.revisionContext+
+                    (if(budget.sharedCognitiveEnabled) "\n"+IntelligenceAgentRoles.cognitiveGuidance("short",base!=null) else ""),request.schema) }
                 catch(e:IllegalArgumentException) {
                     // A provider rejection must never trigger a rewrite of the request.
                     if(e.message.orEmpty().contains("ปฏิเสธคำขอ") || e.message.orEmpty().contains("ไม่รับคำขอ") ||
@@ -454,7 +457,8 @@ internal class SocialIntelligence(private val context:Context,
             val research=if(debugClientFactory==null) job?.research(topic) { SocialContentResearch.retrieve(topic) } else null
             if(stopped()) throw CancellationException()
             val answer=SocialPostContract.generateHybrid(topic,size,previous,stopped) { brief ->
-                val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)+(research?.let { SocialContentResearch.guidance(it) } ?: "")
+                val basePrompt=(if(budget?.optBoolean("writing_v2")==true) SocialPostContract.enhanceWriting(brief) else brief)+SocialEngagementLearning.guidance(previous,topic)+(research?.let { SocialContentResearch.guidance(it) } ?: "")+budget?.optString("sharedSocialContext").orEmpty()+
+                    (if(budget?.has("sharedSocialContext")==true) "\n"+IntelligenceAgentRoles.cognitiveGuidance("post",false) else "")
                 val prompt=IntelligenceAgentRoles.socialPrompt(basePrompt,false) { checkpoint?.load(it,healthKey(writer))!=null }
                 val resumed=checkpoint?.load(prompt,healthKey(writer))?.takeIf { SocialHybridAttempt.canResume(it,previous,!semanticRepairUsed) }
                 if(resumed==null && checkpoint?.read()!=null) checkpoint.clear()
@@ -489,7 +493,8 @@ internal class SocialIntelligence(private val context:Context,
                     onRepaired={ checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.REPAIR_COMPLETED) },
                     review={ eligible ->
                         stage(SocialJobState.KOTLIN_VALIDATED)
-                        val baseReview=SocialReviewContract.prompt(topic,eligible,previous)
+                        val baseReview=SocialReviewContract.prompt(topic,eligible,previous)+budget?.optString("sharedSocialContext").orEmpty()+
+                            (if(budget?.has("sharedSocialContext")==true) "\n"+IntelligenceAgentRoles.cognitiveGuidance("post",true) else "")
                         val reviewPrompt=IntelligenceAgentRoles.socialPrompt(baseReview,true) { checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),it)!=null }
                         val cached=checkpoint?.loadReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt)
                         if(cached!=null) { onStage("กู้คืนผลผู้ตรวจ • ไม่เรียก API ซ้ำ"); cached }
@@ -705,14 +710,17 @@ internal class SocialPostJob(private val file:java.io.File) {
             java.util.UUID.fromString(it.getString("postId"))
         }
     }
-    @Synchronized fun begin(topic:String,size:Int,history:String):JSONObject {
+    @Synchronized fun begin(topic:String,size:Int,history:String,sharedContext:String?=null):JSONObject {
         val old=read()
         if(old!=null && old.optString("topic")==topic && old.optInt("size")==size && old.optString("history")==history) return old
         check(old==null) { "งานเดิมไม่ตรงกับหัวข้อ ขนาด หรือประวัติ กรุณาเลือกสร้างใหม่" }
         return JSONObject().put("engine",5).put("jobId",java.util.UUID.randomUUID().toString())
             .put("postId",java.util.UUID.randomUUID().toString()).put("topic",topic).put("size",size)
             .put("writing_v2",true).put("research_v1",true)
-            .put("history",history).put("state","PLANNED").also { write(it) }
+            .put("history",history).put("state","PLANNED").also { row ->
+                if(sharedContext!=null) row.put("sharedSocialContext",sharedContext)
+                write(row)
+            }
     }
     @Synchronized fun research(topic:String,fetch:()->JSONObject):JSONObject? {
         val row=read() ?: return null

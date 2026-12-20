@@ -20,6 +20,41 @@ class SocialPostContractTest {
         assertTrue(IntelligenceAgentRoles.cognitiveGuidance("seo",false).contains("never invent memory"))
     }
 
+    @Test fun relevantCrossFormatHistoryIsBoundedAndChannelScoped() {
+        fun row(topic:String,quote:String,channel:String=""):JSONObject =
+            JSONObject().put("topic",topic).put("quote",quote).put("channel",channel)
+        val rows=listOf(row("ครอบครัว","เก็บความทรงจำของพ่อ"),
+            row("ดวงดาว","จักรวาลแสนไกล"),row("ครอบครัว","ห้ามส่งข้ามช่อง","ร้อยฉาก"),
+            row("ครอบครัว","เก็บความทรงจำของพ่อ"),row("ครอบครัว","ขอบคุณแม่"),
+            row("ครอบครัว","ย้อนดูรูปเก่า"),row("ครอบครัว","เรื่องที่สี่"))
+        val result=SharedSocialContext.retrieve("ครอบครัว",SharedSocialContext.Source.POST,rows)
+        assertTrue(result.contains("เก็บความทรงจำของพ่อ"))
+        assertFalse(result.contains("ห้ามส่งข้ามช่อง"))
+        assertFalse(result.contains("จักรวาลแสนไกล"))
+        assertFalse(result.contains("เรื่องที่สี่"))
+        assertEquals(1,Regex("เก็บความทรงจำของพ่อ").findAll(result).count())
+        assertEquals("",SharedSocialContext.retrieve("ดอกไม้",SharedSocialContext.Source.POST,emptyList()))
+    }
+
+    @Test fun sharedMemoryIsFrozenForNewJournalsAndAbsentForLegacyStages() {
+        val transport=object:CreativeTransport {
+            override fun routes()=emptyList<CreativeTransport.Route>()
+            override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject = error("no API expected")
+            override fun pause(provider:String,millis:Long) {}
+        }
+        val dir=folder.newFolder("shared")
+        val director=CreativeDirector(dir,transport,{false},{})
+        assertEquals("original",director.stableSharedContext { "original" })
+        val reopened=CreativeDirector(dir,transport,{false},{})
+        assertEquals("original",reopened.stableSharedContext { error("must not reread") })
+        val old=folder.newFolder("legacy")
+        File(old,"plan-old.json").writeText("{}")
+        assertEquals("",CreativeDirector(old,transport,{false},{}).stableSharedContext { error("legacy must not change") })
+        val hybrid=SocialPostJob(File(folder.newFolder("hybrid"),"job.json"))
+        hybrid.begin("ครอบครัว",0,"key","original")
+        assertEquals("original",hybrid.begin("ครอบครัว",0,"key","changed").getString("sharedSocialContext"))
+    }
+
     @get:Rule val folder=TemporaryFolder()
     private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }

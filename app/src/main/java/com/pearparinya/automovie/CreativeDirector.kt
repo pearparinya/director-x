@@ -145,6 +145,14 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         checkpoint(file,JSONObject().put("value",input))
         return input
     }
+    /** Only new journals acquire cross-format memory; old stages keep their exact binding. */
+    fun stableSharedContext(value:()->String):String {
+        checkActive()
+        val file=File(directory,"input-shared-social.json")
+        if(!file.isFile && directory.listFiles()?.any { it.isFile && it.name.endsWith(".json") &&
+            !it.name.startsWith("input-") && it.name!="http-metrics.json" }==true) return ""
+        return stableInput("shared-social",value)
+    }
     // Preserve the exact prompt binding of an older in-progress post. New jobs
     // persist the richer writing context before the first reservation.
     fun postResearchContext(topic:String):String {

@@ -7796,7 +7796,8 @@ $context"""
             val saved=File(File(socialShortDir,id),"draft.json")
             if(saved.isFile) GeminiStoryFiles.read(saved) else {
                 val history=director.stableInput("history") { socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) } }
-                val draft=CreativeSocial.short(director,topic,seconds,history,id)
+                val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val draft=CreativeSocial.short(director,topic,seconds,history+shared,id)
                 require(MasterLibrary.digest(source.readBytes())==hash)
                 socialShortSave(draft,original,source,hash)
             }
@@ -7809,7 +7810,8 @@ $context"""
             val history=SocialPostContract.read(socialHistory)
             history.firstOrNull { it.optString("id")==id } ?: run {
                 val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
-                val draft=CreativeSocial.post(director,topic,size,context,id,history)
+                val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val draft=CreativeSocial.post(director,topic,size,context+shared,id,history)
                 // Recheck live history just before the save, including posts that arrived while paused.
                 val latestHistory=SocialPostContract.read(socialHistory).filter { it.optString("id")!=id }
                 try {
@@ -8150,6 +8152,9 @@ $context"""
                 val category=if(resume!=null) job.optString("topic",topic)
                     else if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
                 job.put("topic",category)
+                if(resume==null) job.put("sharedSocialContext",SharedSocialContext.retrieve(category,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                budget.sharedContext=job.optString("sharedSocialContext")
+                budget.sharedCognitiveEnabled=job.has("sharedSocialContext")
                 val master=File(shortStore.folder(jobId),"master")
                 val hash=if(resume==null) {
                     val source=shortMaster(original)
@@ -8852,7 +8857,7 @@ $context"""
                 val history=SocialPostJob.historyKey(previous)
                 val restored=job.recoverFinal(topic,size,history,previous)
                 val post=restored ?: run {
-                    job.begin(topic,size,history)
+                    job.begin(topic,size,history,if(checkpoint.read()==null) SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) else null)
                     val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
                         val state=job.read()
                         runOnUiThread { if(progress.isShowing) socialProgress(state,current) }
