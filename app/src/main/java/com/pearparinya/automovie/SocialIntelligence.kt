@@ -482,7 +482,7 @@ internal class SocialIntelligence(private val context:Context,
                     onStage("เปลี่ยนผู้สร้าง: "+writer.label())
                     call(writer,prompt,SocialPostContract.editorialSchema())
                 }
-                val approved=SocialHybridAttempt.process(response,previous,stopped,
+                val approved=SocialHybridAttempt.processCross(response,previous,stopped,budget?.optJSONArray("crossNovelty"),
                     onWriter={ if(resumed==null) checkpoint?.save(prompt,healthKey(writer),response); stage(SocialJobState.WRITER_COMPLETED) },
                     repair=if(semanticRepairUsed) null else { rows ->
                         semanticRepairUsed=true
@@ -688,8 +688,20 @@ internal object SocialCaptionSemanticRepair {
 
 /** Production preflight and independent review seam: invalid rows never reach the reviewer. */
 internal object SocialHybridV5 {
-    fun reviewEligible(candidates:JSONArray,previous:List<JSONObject>,review:(JSONArray)->JSONObject):JSONObject {
-        val eligible=SocialPostContract.preReviewCandidates(candidates,previous)
+    fun reviewEligible(candidates:JSONArray,previous:List<JSONObject>,review:(JSONArray)->JSONObject):JSONObject =
+        reviewEligibleCross(candidates,previous,null,review)
+
+    fun reviewEligibleCross(candidates:JSONArray,previous:List<JSONObject>,cross:JSONArray?,review:(JSONArray)->JSONObject):JSONObject {
+        val local=SocialPostContract.preReviewCandidates(candidates,previous)
+        val eligible=if(cross==null) local else JSONArray().apply {
+            for(i in 0 until local.length()) {
+                val row=local.getJSONObject(i)
+                if(CrossFormatNovelty.conflict(row,SharedSocialContext.Source.POST,cross)==null) put(row)
+            }
+        }
+        // Writer checkpoint remains available. Do not call the reviewer or regenerate
+        // solely because every structurally valid candidate repeats another format.
+        if(local.length()>0 && eligible.length()==0) throw IllegalArgumentException(CrossFormatNovelty.FAILURE)
         if(eligible.length()==0) return JSONObject().put("candidates",JSONArray().put(JSONObject()).put(JSONObject()).put(JSONObject()))
         return SocialReviewContract.approved(JSONObject().put("candidates",eligible),review(eligible))
     }
@@ -710,7 +722,7 @@ internal class SocialPostJob(private val file:java.io.File) {
             java.util.UUID.fromString(it.getString("postId"))
         }
     }
-    @Synchronized fun begin(topic:String,size:Int,history:String,sharedContext:String?=null):JSONObject {
+    @Synchronized fun begin(topic:String,size:Int,history:String,sharedContext:String?=null,crossNovelty:JSONArray?=null):JSONObject {
         val old=read()
         if(old!=null && old.optString("topic")==topic && old.optInt("size")==size && old.optString("history")==history) return old
         check(old==null) { "งานเดิมไม่ตรงกับหัวข้อ ขนาด หรือประวัติ กรุณาเลือกสร้างใหม่" }
@@ -719,6 +731,7 @@ internal class SocialPostJob(private val file:java.io.File) {
             .put("writing_v2",true).put("research_v1",true)
             .put("history",history).put("state","PLANNED").also { row ->
                 if(sharedContext!=null) row.put("sharedSocialContext",sharedContext)
+                if(crossNovelty!=null) row.put("crossNovelty",crossNovelty)
                 write(row)
             }
     }
@@ -860,6 +873,11 @@ internal object SocialHybridAttempt {
     }
     fun process(response:JSONObject,previous:List<JSONObject>,stopped:()->Boolean,
                 onWriter:()->Unit,repair:((JSONArray)->JSONObject)?,onRepaired:()->Unit,
+                review:(JSONArray)->JSONObject):JSONObject =
+        processCross(response,previous,stopped,null,onWriter,repair,onRepaired,review)
+
+    fun processCross(response:JSONObject,previous:List<JSONObject>,stopped:()->Boolean,cross:JSONArray?,
+                onWriter:()->Unit,repair:((JSONArray)->JSONObject)?,onRepaired:()->Unit,
                 review:(JSONArray)->JSONObject):JSONObject {
         fun active() { if(stopped()) throw CancellationException() }
         active()
@@ -875,7 +893,7 @@ internal object SocialHybridAttempt {
             onRepaired()
         }
         active()
-        val result=SocialHybridV5.reviewEligible(candidates,previous,review)
+        val result=SocialHybridV5.reviewEligibleCross(candidates,previous,cross,review)
         active()
         return result
     }

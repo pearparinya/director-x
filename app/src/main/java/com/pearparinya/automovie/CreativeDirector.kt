@@ -153,6 +153,14 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             !it.name.startsWith("input-") && it.name!="http-metrics.json" }==true) return ""
         return stableInput("shared-social",value)
     }
+    /** New jobs only: freeze cross-format validator inputs before any stage request. */
+    fun stableCrossNovelty(value:()->JSONArray):JSONArray? {
+        checkActive()
+        val file=File(directory,"input-cross-novelty.json")
+        if(!file.isFile && directory.listFiles()?.any { it.isFile && it.name.endsWith(".json") &&
+            !it.name.startsWith("input-") && it.name!="http-metrics.json" }==true) return null
+        return JSONArray(stableInput("cross-novelty") { value().toString() })
+    }
     // Preserve the exact prompt binding of an older in-progress post. New jobs
     // persist the richer writing context before the first reservation.
     fun postResearchContext(topic:String):String {

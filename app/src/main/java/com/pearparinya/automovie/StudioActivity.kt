@@ -7797,7 +7797,9 @@ $context"""
             if(saved.isFile) GeminiStoryFiles.read(saved) else {
                 val history=director.stableInput("history") { socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) } }
                 val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
-                val draft=CreativeSocial.short(director,topic,seconds,history+shared,id)
+                val cross=director.stableCrossNovelty { CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val draft=CreativeSocial.short(director,topic,seconds,history+shared,id,cross)
+                if(cross!=null) CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.SHORT,CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
                 require(MasterLibrary.digest(source.readBytes())==hash)
                 socialShortSave(draft,original,source,hash)
             }
@@ -7811,7 +7813,15 @@ $context"""
             history.firstOrNull { it.optString("id")==id } ?: run {
                 val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
                 val shared=director.stableSharedContext { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
-                val draft=CreativeSocial.post(director,topic,size,context+shared,id,history)
+                val cross=director.stableCrossNovelty { CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val draft=CreativeSocial.post(director,topic,size,context+shared,id,history,cross)
+                if(cross!=null) {
+                    val live=CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts())
+                    if(CrossFormatNovelty.conflict(draft,SharedSocialContext.Source.POST,live)!=null) {
+                        director.retainPostNoveltyConflict(draft)
+                        CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.POST,live)
+                    }
+                }
                 // Recheck live history just before the save, including posts that arrived while paused.
                 val latestHistory=SocialPostContract.read(socialHistory).filter { it.optString("id")!=id }
                 try {
@@ -8155,6 +8165,9 @@ $context"""
                 if(resume==null) job.put("sharedSocialContext",SharedSocialContext.retrieve(category,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
                 budget.sharedContext=job.optString("sharedSocialContext")
                 budget.sharedCognitiveEnabled=job.has("sharedSocialContext")
+                if(resume==null) job.put("crossNovelty",CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                val cross=job.optJSONArray("crossNovelty")
+                fun crossMatch(row:JSONObject)=cross?.let { CrossFormatNovelty.conflict(row,SharedSocialContext.Source.SHORT,it) }
                 val master=File(shortStore.folder(jobId),"master")
                 val hash=if(resume==null) {
                     val source=shortMaster(original)
@@ -8202,7 +8215,7 @@ $context"""
                 var advice=job.optString("advice")
                 // A saved AI draft may already qualify under the current bilingual rules.
                 // Save a new revision; never mutate the old candidate or spend an API call.
-                var accepted:JSONObject?=best?.takeIf { ShortRecovery.allowsLocalResume(it,previous) }?.let {
+                var accepted:JSONObject?=best?.takeIf { ShortRecovery.allowsLocalResume(it,previous) && crossMatch(it)==null }?.let {
                     engine.set("ประเมินร่างเดิม • ไม่ใช้ API เพิ่ม")
                     JSONObject(it.toString()).apply {
                         if(optString("jobId")!=jobId) put("id",UUID.randomUUID().toString())
@@ -8266,13 +8279,19 @@ $context"""
                     budget.revisionContext=ShortRevision.context(job.optJSONObject("origin"),checkpointDraft,base,candidate)
                     if(base!==checkpointDraft) job.put("trace",job.optString("trace")+"\nเก็บร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" • ร่างสำหรับซ่อมรอบ "+candidate.optInt("attempts"))
                     else if(candidate!==checkpointDraft) job.put("trace",job.optString("trace")+"\nROLLBACK • ใช้ร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" เป็นฐานซ่อม ไม่ใช้ร่างทดลองรอบ "+candidate.optInt("attempts"))
-                    if(ShortRecovery.passes(quality)) {
+                    val crossIssue=crossMatch(candidate)
+                    if(crossIssue!=null) {
+                        advice=advice+"\n"+CrossFormatNovelty.FAILURE+" • "+crossIssue
+                        job.put("advice",advice).put("crossNoveltyIssue",crossIssue)
+                        job.put("trace",job.optString("trace")+"\n"+CrossFormatNovelty.FAILURE+" • "+crossIssue)
+                    } else job.remove("crossNoveltyIssue")
+                    if(ShortRecovery.passes(quality) && crossIssue==null) {
                         job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
                         checkpoint("QUALITY_PENDING","รอตรวจขั้นสุดท้าย")
                         accepted=candidate
                         break
                     }
-                    checkpoint(if(attempt==3) "QUALITY_FAILED" else "QUALITY_PENDING","QUALITY ERROR • ไม่ผ่านเกณฑ์")
+                    checkpoint(if(attempt==3) "QUALITY_FAILED" else "QUALITY_PENDING",if(crossIssue!=null) CrossFormatNovelty.FAILURE+" • "+crossIssue else "QUALITY ERROR • ไม่ผ่านเกณฑ์")
                     if(stopped.get()) throw java.util.concurrent.CancellationException()
                 }
                 val post=accepted ?: error(job.optString("diagnostic"))
@@ -8280,6 +8299,15 @@ $context"""
                 phase.set("ตรวจโครงสร้างและความต่อเนื่อง")
                 SocialShortVideo.validate(post)
                 check(ShortRecovery.passes(SocialShortVideo.quality(post,history)))
+                if(cross!=null) {
+                    val live=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory))
+                    val issue=CrossFormatNovelty.conflict(post,SharedSocialContext.Source.SHORT,live)
+                    if(issue!=null) {
+                        job.put("candidate",post).put("crossNoveltyIssue",issue)
+                        checkpoint("QUALITY_FAILED",CrossFormatNovelty.FAILURE+" • "+issue)
+                        error(job.getString("diagnostic"))
+                    }
+                }
                 done.set(3)
                 phase.set("บันทึกงานและ MASTER")
                 post.put("viralStrategy",ShortViralStrategy.analyze(post,history)).put("qualityStatus","QUALITY_PASSED")
@@ -8857,7 +8885,8 @@ $context"""
                 val history=SocialPostJob.historyKey(previous)
                 val restored=job.recoverFinal(topic,size,history,previous)
                 val post=restored ?: run {
-                    job.begin(topic,size,history,if(checkpoint.read()==null) SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) else null)
+                    val newCross=if(checkpoint.read()==null) socialShortDrafts() else null
+                    job.begin(topic,size,history,newCross?.let { SharedSocialContext.retrieve(topic,SharedSocialContext.Source.SHORT,it) },newCross?.let { CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,it) })
                     val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
                         val state=job.read()
                         runOnUiThread { if(progress.isShowing) socialProgress(state,current) }
@@ -8865,6 +8894,8 @@ $context"""
                     job.finalResult(answer)
                 }
                 if(!stopped.get()) {
+                    if(job.read()?.has("crossNovelty")==true && previous.none { it.optString("id")==post.optString("id") })
+                        CrossFormatNovelty.requireNovel(post,SharedSocialContext.Source.POST,CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,socialShortDrafts()))
                     persistNewSocialPost(post)
                     job.markSaved()
                     checkpoint.clear()

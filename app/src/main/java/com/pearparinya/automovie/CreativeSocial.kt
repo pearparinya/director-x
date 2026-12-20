@@ -136,12 +136,13 @@ internal object CreativeSocial {
         "audio_timeline" to array(event)))
     private val sketch=obj(fields("title","cast","caption")+mapOf("scenes" to array(scene)))
     private val planFields=fields("idea","characters","goal","obstacle","events","ending")
-    fun short(director:CreativeDirector,topic:String,seconds:Int,history:String,id:String):JSONObject {
+    fun short(director:CreativeDirector,topic:String,seconds:Int,history:String,id:String,cross:JSONArray?=null):JSONObject {
         require(seconds in SocialShortVideo.durations)
         val context=CreativeContract.brief(topic)+"\nนายเปีย บ้านคลองขุด (PIA) • $seconds วินาที • 9:16 • หลีกเลี่ยงเนื้อหาซ้ำ: $history"
         val outline=director.create("plan",context+"\nออกแบบเรื่องไทยให้จบใน ${seconds/8} ฉาก ระบุสี่จังหวะและผลของการกระทำ",obj(planFields)) {
             validateText(it,planFields.keys)
             require(thai(it.getString("idea")) && thai(it.getString("ending"))) { "idea และ ending ต้องเป็นภาษาไทย" }
+            CrossFormatNovelty.requireNovel(JSONObject().put("storyBible",it),SharedSocialContext.Source.SHORT,cross)
         }
         val draft=director.create("short",context+"\nแผนที่ตรวจแล้ว: "+outline+"""
             เขียนฉบับถ่ายทำครบ ${seconds/8} ฉาก ฉากละ 8 วินาที เลขเริ่ม 1 ชื่อ การกระทำและแคปชั่นพร้อมแฮชแท็กเป็นไทย
@@ -151,7 +152,9 @@ internal object CreativeSocial {
             audio_timeline ใช้ type ambient/music/effect/laughter/dialogue/narration ช่วง 0 ถึง 8 วินาที
             ระบุ level และ text ทุกเสียง speaker ใช้ PIA หรือ SUPPORT สำหรับ dialogue (lipSync=true) หรือ NARRATOR สำหรับ narration นอกนั้น speaker ว่าง lipSync=false
             บทพูดไทยไม่เกิน 10 อักษรต่อวินาที เว้นช่วงให้พูดจบ ไม่ทับเอฟเฟกต์
-        """.trimIndent(),sketch) { normalizeShort(it,seconds,director.normalizeFlowLabels); validateShort(it,seconds) }
+        """.trimIndent(),sketch) { normalizeShort(it,seconds,director.normalizeFlowLabels); validateShort(it,seconds)
+            CrossFormatNovelty.requireNovel(JSONObject(it.toString()).put("storyBible",outline),SharedSocialContext.Source.SHORT,cross)
+        }
         val scenes=draft.getJSONArray("scenes")
         for(i in 0 until scenes.length()) {
             val row=scenes.getJSONObject(i)
@@ -266,7 +269,7 @@ internal object CreativeSocial {
         }
         SocialShortVideo.validate(JSONObject(value.toString()).put("seconds",seconds).put("engine",CreativeMode.API))
     }
-    fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String,previous:List<JSONObject>?=null):JSONObject {
+    fun post(director:CreativeDirector,topic:String,size:Int,history:String,id:String,previous:List<JSONObject>?=null,cross:JSONArray?=null):JSONObject {
         val novelty=previous?.let { director.stablePostNovelty(it) }
         val keys=SocialPostContract.fields+"image_prompt"
         val prompt=CreativeContract.brief(topic)+"\nเขียนโพสต์ไทย นายเปีย บ้านคลองขุด "+
@@ -282,6 +285,7 @@ internal object CreativeSocial {
         val data=director.create("post",context,obj(keys.associateWith { type() })) {
             validatePost(it)
             if(novelty!=null) SocialPostContract.requireNovel(it,novelty)
+            CrossFormatNovelty.requireNovel(it,SharedSocialContext.Source.POST,cross)
         }
         director.postResearchEvidence()?.let { data.put("research",it) }
         return data.put("engine",CreativeMode.API).put("topic",topic).put("size",size).put("id",id)

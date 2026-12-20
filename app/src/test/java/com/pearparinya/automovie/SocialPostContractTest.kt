@@ -55,6 +55,53 @@ class SocialPostContractTest {
         assertEquals("original",hybrid.begin("ครอบครัว",0,"key","changed").getString("sharedSocialContext"))
     }
 
+    @Test fun crossFormatNoveltyChecksParaphraseWithoutRejectingSharedTopic() {
+        val previous=JSONObject().put("quote","หลบฝนเข้าร้าน แต่หลังคารั่วใส่หัว")
+        val foreign=JSONObject().put("channel","ร้อยฉาก").put("quote","แมวขโมยอาหารจากชาม")
+        val snapshot=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,listOf(previous,foreign))
+        val paraphrase=JSONObject().put("caption","นึกว่ารอดแล้ว").put("storyBible",JSONObject().put("idea","find shelter from rain").put("ending","the roof leaks"))
+        assertEquals("CONCEPT_rain-leaking-shelter",CrossFormatNovelty.conflict(paraphrase,SharedSocialContext.Source.SHORT,snapshot))
+        assertNull(CrossFormatNovelty.conflict(JSONObject().put("caption","ฝนตกแต่เปิดร่มเดินกลับบ้าน"),SharedSocialContext.Source.SHORT,snapshot))
+        assertNull(CrossFormatNovelty.conflict(JSONObject().put("caption","แมวขโมยอาหารจากชาม"),SharedSocialContext.Source.SHORT,snapshot))
+        assertNull(CrossFormatNovelty.conflict(previous,SharedSocialContext.Source.POST,snapshot))
+        val short=JSONObject().put("caption","ลืมว่าถือโทรศัพท์ในมือขณะตามหา")
+        val reverse=CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,listOf(short))
+        assertEquals("TEXT_OVERLAP",CrossFormatNovelty.conflict(JSONObject().put("quote","ลืมว่าถือโทรศัพท์ในมือขณะตามหา!"),SharedSocialContext.Source.POST,reverse))
+        assertNull(CrossFormatNovelty.conflict(JSONObject().put("caption","ถือโทรศัพท์ถ่ายรูป"),SharedSocialContext.Source.POST,reverse))
+    }
+
+    @Test fun crossDuplicateNeverReachesHybridReviewerAndWriterResultIsRetained() {
+        val candidate=goodEditorial()
+        val previous=JSONObject().put("caption",candidate.getString("quote"))
+        val cross=CrossFormatNovelty.snapshot(SharedSocialContext.Source.SHORT,listOf(previous))
+        val candidates=org.json.JSONArray().put(candidate)
+        assertEquals(1,SocialPostContract.preReviewCandidates(candidates,emptyList()).length())
+        val original=candidates.toString()
+        val failure=runCatching { SocialHybridV5.reviewEligibleCross(candidates,emptyList(),cross) { error("must not call reviewer") } }
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(CrossFormatNovelty.FAILURE,failure.exceptionOrNull()?.message)
+        assertEquals(original,candidates.toString())
+    }
+
+    @Test fun crossNoveltySnapshotRemainsStableOnResume() {
+        val transport=object:CreativeTransport {
+            override fun routes()=emptyList<CreativeTransport.Route>()
+            override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject = error("no API expected")
+            override fun pause(provider:String,millis:Long) {}
+        }
+        val dir=folder.newFolder("cross")
+        val snapshot=CrossFormatNovelty.snapshot(SharedSocialContext.Source.POST,listOf(JSONObject().put("quote","หลบฝนเข้าร้านหลังคารั่ว")))
+        val director=CreativeDirector(dir,transport,{false},{})
+        assertEquals(snapshot.toString(),director.stableCrossNovelty { snapshot }.toString())
+        assertEquals(snapshot.toString(),CreativeDirector(dir,transport,{false},{}).stableCrossNovelty { error("must not reload") }.toString())
+        val legacy=folder.newFolder("cross-legacy")
+        File(legacy,"short-old.json").writeText("{}")
+        assertNull(CreativeDirector(legacy,transport,{false},{}).stableCrossNovelty { error("legacy must not change") })
+        val job=SocialPostJob(File(folder.newFolder("cross-hybrid"),"job.json"))
+        job.begin("ชีวิต",0,"history","",snapshot)
+        assertEquals(snapshot.toString(),job.begin("ชีวิต",0,"history","",org.json.JSONArray()).getJSONArray("crossNovelty").toString())
+    }
+
     @get:Rule val folder=TemporaryFolder()
     private fun post(quote: String="คำคมใหม่")=JSONObject().apply {
         SocialPostContract.fields.forEach { put(it,"ตัวอย่าง "+it) }

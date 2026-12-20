@@ -12,7 +12,7 @@ internal object SharedSocialContext {
     private fun normalized(text:String)=text.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
     private fun grams(text:String)=normalized(text).windowed(2).toSet()
     private fun excerpt(text:String,max:Int)=text.replace(Regex("\\s+")," ").trim().take(max)
-    private fun piaScope(row:JSONObject):Boolean =
+    fun piaScope(row:JSONObject):Boolean =
         listOf("channel","channelCredit").all { key ->
             val channel=row.optString(key).trim()
             channel.isEmpty() || channel=="PIA" || channel==SocialPostContract.brandCredit
