@@ -84,7 +84,10 @@ internal object SmartAutoCredit {
         override fun close() { tess.recycle() }
     }
     fun verifyVideoEvidence(job:File,output:File) {
-        val spec=org.json.JSONObject(File(job,"spec.json").readText())
+        val specFile=File(job,"spec.json")
+        // Existing Stand remux jobs predate render specs; their download remains available without a credit-verification claim.
+        if(!specFile.isFile && job.parentFile?.name=="stand_exports") return
+        val spec=org.json.JSONObject(specFile.readText())
         val channel=spec.optString("channel_credit")
         if(channel.isBlank()) return // Never reinterpret historical exports as OCR-verified.
         val evidence=org.json.JSONObject(File(job,"result.json").readText()).getJSONObject("creditEvidence")
