@@ -39,6 +39,16 @@ class LiteRtOfflineProbeTest {
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         assertEquals("Model bytes differ", expected, actual)
+        val inputFormat = if (actual == "0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157") {
+            assertEquals(
+                "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n" +
+                    "<|im_start|>user\nสวัสดี<|im_end|>\n<|im_start|>assistant\n",
+                LiteRtOfflineProbe.qwen2Prompt("สวัสดี")
+            )
+            LiteRtOfflineProbe.InputFormat.QWEN2_CHATML
+        } else {
+            LiteRtOfflineProbe.InputFormat.CONVERSATION
+        }
         require(Build.VERSION.SDK_INT >= 29) { "Offline probe requires Android 10+ for shell network observation" }
         instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.ACCESS_NETWORK_STATE)
         try {
@@ -54,10 +64,10 @@ class LiteRtOfflineProbeTest {
             val result = LiteRtOfflineProbe.run(file, listOf(
                 "ตอบเป็นภาษาไทย: สองบวกสามเท่ากับเท่าไร",
                 "เขียนประโยคสั้น ๆ ภาษาไทยเกี่ยวกับน้ำใจของเพื่อนบ้าน"
-            ))
+            ), inputFormat)
             assertOffline()
             assertEquals(2, result.samples.size)
-            Log.i("DirectorXLiteRtProbe", "modelSha256=$actual abi=${Build.SUPPORTED_ABIS.joinToString()} initializeMs=${result.initializationMs}")
+            Log.i("DirectorXLiteRtProbe", "modelSha256=$actual format=$inputFormat abi=${Build.SUPPORTED_ABIS.joinToString()} initializeMs=${result.initializationMs}")
             result.samples.forEachIndexed { index, sample ->
                 val thaiLetters = sample.response.count { it in '\u0E01'..'\u0E4E' }
                 Log.i("DirectorXLiteRtProbe",

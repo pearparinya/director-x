@@ -175,5 +175,11 @@
     "evidence": "4802a1ec / Smart Workflow Functional Acceptance run 50625362532 job 156211995887: four StoryWorkflowRecoveryInstrumentedTest cases threw NoSuchMethodException for flowPlanning(boolean, Integer, Function1).",
     "fix": "Restore original entry point and send only explicit new topic commands to existing flowPlanningRecovery; leave all existing assertion paths unchanged. Add production home command destination regression and check search counters.",
     "status": "Fix prepared; exact-head retest pending."
+  },
+  {
+    "lesson": "LiteRT-LM 0.21.0 uses Java 25 class-file major 69; Kotlin 2.4 alone does not update AGP 8.7 D8. A legacy string-based Qwen2 ChatML template rejects structured Conversation content. Treat native session evidence separately from model quality and production routing.",
+    "evidence": "b54ce25c Studio run 50649565398 job 156287820095 mergeExtDexDebug Unsupported class file major version 69. bca2589f Studio run 50649859022 job 156288729159 opted-in APK and test APK compile plus model checksum passed; Android disconnected instrumentation reached nativeSendMessage but failed template string + sequence. Default job 156288728798 failed Maven Central HTTP429 error_prone_annotations:2.27.0.",
+    "fix": "Retain the verified opt-in R8 9.1.29 override. Select explicit raw Session + correct Qwen2 ChatML only for pinned fixture SHA, no silent fallback; retain Conversation route for other models, offline/digest assertions and native generation. Scope existing central mirror to observed throttled module.",
+    "status": "Template repair and dependency mitigation prepared; exact-head retest, real Thai quality/model choice and production integration pending."
   }
 ]
