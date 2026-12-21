@@ -2873,6 +2873,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }
         root.addView(versionRow, LinearLayout.LayoutParams(-1, -2))
+        root.addView(AiStatusPanel(this), LinearLayout.LayoutParams(-1,-2))
         
         flowHome()
         installHomeNavigation(host,tabHost,scroll)
@@ -2901,6 +2902,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)); setBackgroundColor(navy)
             }
             pane.addView(TextView(this).apply { text=labels[index]; textSize=DirectorUiMetrics.SECTION; setTextColor(gold); setPadding(0,0,0,dp(12)) })
+            pane.addView(AiStatusPanel(this,compact=true), LinearLayout.LayoutParams(-1,-2))
             if(index==1 || index==2) {
                 val art=if(index==1) listOf(0,2,3,5,3,1) else listOf(0,0,1,2,3,4)
                 pane.addView(DirectorHomeGrid.menu(this,actions[index].map { (label,action) ->
@@ -5935,6 +5937,7 @@ $context"""
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
         background = backdrop(navy, Color.rgb(15,36,58), Color.rgb(46,99,142))
+        addView(AiStatusPanel(this@StudioActivity,compact=true), LinearLayout.LayoutParams(-1,-2))
     }
 
     private fun progressLine(panel: LinearLayout, size: Float) = TextView(this).apply {

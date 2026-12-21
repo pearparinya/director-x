@@ -45,7 +45,11 @@ internal class CompatibleStoryClient(
         if (automaticRetry) StoryRequestRetry().execute(cancelled, onRetry) { request(prompt, schema) }
         else request(prompt, schema)
 
-    private fun request(prompt: String, schema: JSONObject): JSONObject {
+    private fun request(prompt: String, schema: JSONObject): JSONObject = AiStatusMonitor.observe(service.label, AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        requestObserved(prompt,schema)
+    }
+
+    private fun requestObserved(prompt: String, schema: JSONObject): JSONObject {
         if (cancelled()) throw CancellationException()
         require(service in activeServices) { "API นี้ถูกยกเลิกถาวร" }
         require(apiKey.isNotBlank()) { "ตั้งค่า ${service.label} API Key ก่อนเริ่ม" }

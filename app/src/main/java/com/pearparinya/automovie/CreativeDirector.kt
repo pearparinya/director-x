@@ -298,7 +298,11 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
         throw CreativeBudgetExhausted(step,CreativeBudgetRecovery.description(step,failure))
     }
 
-    fun create(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject {
+    fun create(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject = AiStatusMonitor.observe("MASTER AI DIRECTOR", AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        createObserved(stage,context,schema,validate)
+    }
+
+    private fun createObserved(stage:String,context:String,schema:JSONObject,validate:(JSONObject)->Unit):JSONObject {
         checkActive()
         require(stage.matches(Regex("[A-Za-z0-9_.-]+")))
         check(directory.isDirectory || directory.mkdirs())
@@ -364,8 +368,10 @@ internal class CreativeDirector(private val directory:File,private val api:Creat
             var audioFailure:CreativeSocial.AudioTextFailure?=null
             var timelineFailure:CreativeSocial.AudioTimelineFailure?=null
             val issue=try {
-                validate(draft)
-                if(job.optBoolean("public_identity_v1")) PublicContentPolicy.requireValid(stage,draft,job.optBoolean("short_owner_prefix_v2"))
+                AiStatusMonitor.observe("Kotlin", stage = AiStatusLedger.Stage.VALIDATING, success = AiStatusLedger.Outcome.STRUCTURE_VALID) {
+                    validate(draft)
+                    if(job.optBoolean("public_identity_v1")) PublicContentPolicy.requireValid(stage,draft,job.optBoolean("short_owner_prefix_v2"))
+                }
                 null
             } catch(e:Exception) {
                 if(e is CancellationException) throw e

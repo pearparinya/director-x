@@ -16,6 +16,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pearparinya.automovie.ApiTestCenterActivity
+import com.pearparinya.automovie.AiStatusMonitor
+import com.pearparinya.automovie.AiStatusLedger
 import com.pearparinya.automovie.CreativeMode
 import com.pearparinya.automovie.GeminiStoryEngine
 import org.json.JSONArray
@@ -59,6 +61,7 @@ class GemmaSignedInternalTest {
                 scenario.onActivity { activity ->
                     val root = activity.window.decorView
                     assertTrue(contains(root, "Gemma Local AI — Internal Shadow"))
+                    assertTrue(contains(root, "MASTER AI DIRECTOR • สถานะจริง"))
                     assertTrue(contains(root, expectedState))
                     assertTrue(contains(root, "นำเข้าโมเดล .litertlm"))
                     assertTrue(contains(root, "ดาวน์โหลด Gemma 4 E2B"))
@@ -142,9 +145,15 @@ class GemmaSignedInternalTest {
                     engine.localAiShadow = requireNotNull(GemmaStoryShadow.forStory(context.noBackupFilesDir, spec))
                     engine.onLocalAiShadow = { shadowCalls++; evidence = it }
                     val validate: (JSONObject) -> Unit = { assertEquals(fixture.toString(), it.toString()) }
+                    val apiBefore = AiStatusMonitor.snapshot().total
                     val story = engine.cached("EP01_01.json", "fixture", JSONObject(), validate = validate)
                     val snapshot = File(directory, "EP01_01.json").readBytes()
                     val actual = requireNotNull(evidence)
+                    val monitor = AiStatusMonitor.snapshot()
+                    assertEquals(apiBefore, monitor.total)
+                    assertEquals(AiStatusLedger.Outcome.MATCH, monitor.quality?.outcome)
+                    assertEquals("Gemma 4 E2B • Shadow", monitor.quality?.brain)
+                    assertTrue(monitor.active.isEmpty())
                     assertEquals(GemmaStoryShadow.Verdict.MATCH, actual.verdict)
                     assertEquals("stop", actual.finishReason)
                     assertEquals(fixture.toString(), story.toString())

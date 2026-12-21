@@ -27,7 +27,11 @@ internal class GeminiClient(private val apiKey: String, private val model: Strin
         require(images.map { it.first.lowercase() }.distinct().size==images.size) { "รหัส MASTER ซ้ำกัน" }
         return generateOnce(prompt,schema,images)
     }
-    private fun generateOnce(prompt: String,schema: JSONObject,images: List<Pair<String,java.io.File>> = emptyList()): JSONObject {
+    private fun generateOnce(prompt: String,schema: JSONObject,images: List<Pair<String,java.io.File>> = emptyList()): JSONObject = AiStatusMonitor.observe("Gemini", AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        generateOnceObserved(prompt,schema,images)
+    }
+
+    private fun generateOnceObserved(prompt: String,schema: JSONObject,images: List<Pair<String,java.io.File>> = emptyList()): JSONObject {
         if(cancelled()) throw CancellationException()
         val shortDeadline=shortTimeoutMillis?.let { android.os.SystemClock.elapsedRealtime()+it } ?: Long.MAX_VALUE
         require(Regex("gemini-[a-zA-Z0-9.-]+").matches(model))

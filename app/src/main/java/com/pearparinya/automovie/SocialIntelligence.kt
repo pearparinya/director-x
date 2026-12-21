@@ -236,7 +236,11 @@ internal class SocialIntelligence(private val context:Context,
             return true
         }
     }
-    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
+    fun generateShortSketch(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject = AiStatusMonitor.observe("MASTER AI DIRECTOR", AiStatusLedger.Work.SHORT, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        generateShortSketchObserved(topic,seconds,previous,stopped,active,repair,budget,base,advice,onRoute)
+    }
+
+    private fun generateShortSketchObserved(topic:String,seconds:Int,previous:List<String>,stopped:()->Boolean,active:AtomicReference<StoryTextClient?>,repair:String="",budget:ShortApiBudget=ShortApiBudget(),base:JSONObject?=null,advice:String="",onRoute:(String)->Unit={}):JSONObject {
         val role=if(base==null) "writer" else "reviewer"
         if(base!=null && budget.used.isEmpty()) {
             val previousProvider=StoryProvider.activeProviders.firstOrNull { it.id==base.optString("writerProvider") }
@@ -301,6 +305,7 @@ internal class SocialIntelligence(private val context:Context,
                     shortRoute(role,budget,route)
                 }.getOrNull() else null
                 if(replacement==null || !budget.takeRecovery()) throw IllegalArgumentException("JSON ไม่ครบ")
+                AiStatusMonitor.switched(route.provider.label,replacement.provider.label)
                 route=replacement
                 onRoute("JSON ไม่ครบ • เปลี่ยน API: "+route.label())
                 continue
@@ -344,6 +349,7 @@ internal class SocialIntelligence(private val context:Context,
             if(replacement==null && (status in setOf(500,502,503,504) || error is java.net.SocketTimeoutException)) error("HYBRID • "+reason+" • API ถูกพักชั่วคราว")
             if(status==429 && replacement==null) error("HYBRID • "+reason+" • API ถูกพักตามโควตา")
             if(replacement!=null) {
+                AiStatusMonitor.switched(route.provider.label,replacement.provider.label)
                 route=replacement
                 onRoute(reason+" • เปลี่ยน API: "+route.label())
             } else {
@@ -397,6 +403,11 @@ internal class SocialIntelligence(private val context:Context,
         } finally { active.compareAndSet(client,null) }
     }
     fun generate(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
+                 active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,job:SocialPostJob?=null,onStage:(String)->Unit):JSONObject = AiStatusMonitor.observe("MASTER AI DIRECTOR", AiStatusLedger.Work.POST, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        generateObserved(topic,size,previous,stopped,active,checkpoint,job,onStage)
+    }
+
+    private fun generateObserved(topic:String,size:Int,previous:List<JSONObject>,stopped:()->Boolean,
                  active:AtomicReference<StoryTextClient?>,checkpoint:SocialWriterCheckpoint?=null,job:SocialPostJob?=null,onStage:(String)->Unit):JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
         val savedRoute=checkpoint?.read()?.let { saved -> routes().firstOrNull { healthKey(it)==saved.optString("route") } }
@@ -477,6 +488,7 @@ internal class SocialIntelligence(private val context:Context,
                         throw StoryHttpFailure(e.status,e.retryAfter,
                             "HTTP ${e.status} • ไม่พบ API ผู้ตรวจอิสระที่พร้อมใช้งาน • เก็บงานเดิมไว้ กรุณาตรวจการตั้งค่า API",e.detail)
                     }
+                    AiStatusMonitor.switched(writer.provider.label,replacement.provider.label)
                     writer=replacement; reviewer=nextReviewer; fallbackUsed=true
                     persistBudget()
                     onStage("เปลี่ยนผู้สร้าง: "+writer.label())
@@ -508,6 +520,7 @@ internal class SocialIntelligence(private val context:Context,
                                         route("reviewer",exclude=writer,excludedRoutes=setOf(reviewer))
                                     } else route("reviewer",exclude=writer,excludedProviders=setOf(reviewer.provider))
                                 }.getOrElse { throw e }
+                                AiStatusMonitor.switched(reviewer.provider.label,replacement.provider.label)
                                 reviewer=replacement; fallbackUsed=true
                                 persistBudget()
                                 onStage("เปลี่ยนผู้ตรวจ: "+reviewer.label())

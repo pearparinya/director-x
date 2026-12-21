@@ -38,7 +38,11 @@ internal class OpenAiVisionClient(private val key: String, private val model: St
             .put("response_format",JSONObject().put("type","json_object"))
             .put("messages",JSONArray().put(JSONObject().put("role","user").put("content",content)))
     }
-    fun generate(prompt: String, schema: JSONObject, images: List<Pair<String,File>>): JSONObject {
+    fun generate(prompt: String, schema: JSONObject, images: List<Pair<String,File>>): JSONObject = AiStatusMonitor.observe(provider.label, AiStatusLedger.Work.VISION, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        generateObserved(prompt,schema,images)
+    }
+
+    private fun generateObserved(prompt: String, schema: JSONObject, images: List<Pair<String,File>>): JSONObject {
         val body=buildRequest(prompt,schema,images)
         val conn=URL(provider.url).openConnection() as HttpURLConnection
         try {
@@ -46,6 +50,7 @@ internal class OpenAiVisionClient(private val key: String, private val model: St
             conn.instanceFollowRedirects=false; conn.doOutput=true
             conn.setRequestProperty("Authorization","Bearer $key")
             conn.setRequestProperty("Content-Type","application/json; charset=utf-8")
+            AiStatusMonitor.apiAttempt(provider.label)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status=conn.responseCode
             require(status in 200..299) { "OpenAI ไม่พร้อมใช้งาน (HTTP $status) • ตรวจคีย์ โมเดล สิทธิ์ หรือโควตา" }

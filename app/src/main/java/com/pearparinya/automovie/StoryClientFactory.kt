@@ -40,6 +40,7 @@ object StoryHttpAttempts {
     fun record(provider: String) {
         counts.computeIfAbsent(provider) { java.util.concurrent.atomic.AtomicLong() }.incrementAndGet()
         scope.get()?.let { it.counter.incrementAndGet(); it.persist() }
+        AiStatusMonitor.apiAttempt(provider)
     }
     fun total(): Long = counts.values.sumOf { it.get() }
     fun count(provider: String): Long = counts[provider]?.get() ?: 0L

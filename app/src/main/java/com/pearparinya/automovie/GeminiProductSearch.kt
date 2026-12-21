@@ -9,7 +9,11 @@ import java.net.URL
 
 /** Grounded search only: display source titles and product links returned by Google, never model-invented URLs. */
 internal object GeminiProductSearch {
-    fun search(context: Context, query: String, platform: Int, key: String, control: ProductSearchControl = ProductSearchControl(), model: String = GeminiSettings.firstModel(context)): List<ProductSearch.Result> {
+    fun search(context: Context, query: String, platform: Int, key: String, control: ProductSearchControl = ProductSearchControl(), model: String = GeminiSettings.firstModel(context)): List<ProductSearch.Result> = AiStatusMonitor.observe("Gemini", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        searchObserved(context,query,platform,key,control,model)
+    }
+
+    private fun searchObserved(context: Context, query: String, platform: Int, key: String, control: ProductSearchControl = ProductSearchControl(), model: String = GeminiSettings.firstModel(context)): List<ProductSearch.Result> {
         val stores = listOf("TikTok Shop Thailand", "Shopee Thailand", "Lazada Thailand")
         require(platform in stores.indices && query.isNotBlank()) { "กรุณาเลือกแพลตฟอร์มและระบุคำค้น" }
         require(Regex("gemini-[A-Za-z0-9.-]+").matches(model)) { "โมเดล Gemini ไม่ถูกต้อง" }
@@ -21,6 +25,7 @@ internal object GeminiProductSearch {
         conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("x-goog-api-key", key)
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt("Gemini")
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) {

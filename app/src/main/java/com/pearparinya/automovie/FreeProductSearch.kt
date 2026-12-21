@@ -60,7 +60,11 @@ internal class FreeSearchSettings(private val context: Context) {
 internal object FreeProductSearch {
     // General web research reuses configured search keys and the SAME monthly counters.
     // One explicit request, no automatic fallback, raw page extraction or model call.
-    fun research(context:Context,provider:String,query:String,control:ProductSearchControl):JSONObject {
+    fun research(context:Context,provider:String,query:String,control:ProductSearchControl):JSONObject = AiStatusMonitor.observe(provider.takeIf { it in setOf("tavily","exa") } ?: "Web Research", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        researchObserved(context,provider,query,control)
+    }
+
+    private fun researchObserved(context:Context,provider:String,query:String,control:ProductSearchControl):JSONObject {
         require(provider in setOf("tavily","exa")) { "ยังไม่รองรับบริการค้นคว้านี้" }
         require(query.trim().length in 2..240) { "กรอกหัวข้อค้นหา 2–240 ตัวอักษร" }
         val settings=FreeSearchSettings(context)
@@ -84,6 +88,7 @@ internal object FreeProductSearch {
         if(provider=="tavily") conn.setRequestProperty("Authorization","Bearer $key") else conn.setRequestProperty("x-api-key",key)
         try {
             control.attach(conn)
+            AiStatusMonitor.apiAttempt(provider)
             conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val code=conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) {
@@ -122,6 +127,7 @@ internal object FreeProductSearch {
         if(provider=="firecrawl") conn.setRequestProperty("Authorization","Bearer $key")
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt(provider, if(provider=="serpapi") AiStatusLedger.Method.GET else AiStatusLedger.Method.POST)
             if(provider=="firecrawl") conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code=conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) {
@@ -145,7 +151,11 @@ internal object FreeProductSearch {
             return found
         } finally { control.detach(conn); conn.disconnect() }
     }
-    fun search(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> {
+    fun search(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> = AiStatusMonitor.observe(provider.takeIf { it in setOf("tavily","exa","serpapi","firecrawl") } ?: "Web Research", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        searchObserved(context,provider,query,store,control)
+    }
+
+    private fun searchObserved(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> {
         val settings=FreeSearchSettings(context); val key=settings.key(provider)
         if(key.isBlank()) throw ProductSearchError("ยังไม่ได้ตั้ง API Key")
         if(!settings.enabled(provider)) throw ProductSearchError("API นี้ถูกปิดใช้งาน")
@@ -164,6 +174,7 @@ internal object FreeProductSearch {
         if(provider=="tavily") conn.setRequestProperty("Authorization","Bearer $key") else conn.setRequestProperty("x-api-key",key)
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt(provider)
             conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val code=conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) { 401,403 -> "คีย์หรือสิทธิ์ไม่พร้อม (HTTP $code)"; 402,429 -> "โควตาหรืออัตราเรียกไม่พร้อม (HTTP $code)"; else -> "บริการค้นหาขัดข้อง (HTTP $code)" })

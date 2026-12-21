@@ -299,6 +299,7 @@ class ApiTestCenterActivity : Activity() {
             setBackgroundColor(navy)
         }
         root.addView(text("API TEST CENTER", 25f, true))
+        root.addView(AiStatusPanel(this,compact=true))
         addGemmaCard(root)
         root.addView(text("ตรวจสอบและจำลองการสลับ API แบบออฟไลน์", 16f))
         root.addView(text("การจำลองไม่ใช้เครดิต • ทดสอบออนไลน์ส่งคำขอจริงเมื่อกดยืนยัน • ไม่แสดงคีย์", 13f))

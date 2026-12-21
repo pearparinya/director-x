@@ -23,7 +23,11 @@ internal class GroqClient(private val apiKey: String,private val model: String,p
     }
     override fun availableDelayMillis(): Long = pacer.remainingMillis()
     override fun generate(prompt: String,schema: JSONObject): JSONObject = if(automaticRetry) retry.execute(cancelled,onRetry) { generateOnce(prompt,schema) } else generateOnce(prompt,schema)
-    private fun generateOnce(prompt: String,schema: JSONObject): JSONObject {
+    private fun generateOnce(prompt: String,schema: JSONObject): JSONObject = AiStatusMonitor.observe("Groq", AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        generateOnceObserved(prompt,schema)
+    }
+
+    private fun generateOnceObserved(prompt: String,schema: JSONObject): JSONObject {
         if(cancelled()) throw CancellationException()
         pacer.await(cancelled,onWait)
         onWait(0)

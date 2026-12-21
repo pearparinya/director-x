@@ -191,6 +191,7 @@ class GeminiStoryService : Service() {
                                         clients=connections.values.toList()+fallbackConnections.values.toList()+created
                                     }
                                 }
+                                AiStatusMonitor.switched(primary.label,backup.label)
                                 attempted.add(backup)
                                 status("running",lastPercent,
                                     "${primary.label} ไม่พร้อม (HTTP $code) • ลอง API สำรอง ${backup.label} ครั้งเดียว",

@@ -31,11 +31,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         }
         if(file.exists()) return GeminiStoryFiles.read(file).also(validate)
         val pending=File(folder,name+".pending.json")
-        var value=if(pending.isFile) GeminiStoryFiles.read(pending) else local?.invoke() ?: generate(prompt,schema)
+        var value=if(pending.isFile) GeminiStoryFiles.read(pending) else local?.let { compute -> AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.STORY) { compute() } } ?: generate(prompt,schema)
         check(); GeminiStoryFiles.write(pending,value); check()
         progress(lastPercent,"ได้รับคำตอบแล้ว • กำลังตรวจ $name")
         fun validateWithSpeechRecovery(): IllegalArgumentException? {
-            fun inspect(): IllegalArgumentException? = try { validate(value); null }
+            fun inspect(): IllegalArgumentException? = try { AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.VALIDATING, AiStatusLedger.Outcome.STRUCTURE_VALID) { validate(value) }; null }
                 catch(e: org.json.JSONException) { IllegalArgumentException("ข้อมูลซีนไม่ครบ: "+e.message.orEmpty(),e) }
                 catch(e: IllegalArgumentException) { e }
             val initial=inspect() ?: return null
@@ -167,7 +167,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         }
         return value
     }
-    fun run(spec: JSONObject): JSONObject {
+    fun run(spec: JSONObject): JSONObject = AiStatusMonitor.observe("MASTER AI DIRECTOR", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        runObserved(spec)
+    }
+
+    private fun runObserved(spec: JSONObject): JSONObject {
         ChannelCatalog.updateLegacyChannel(spec)
         val category=spec.getString("category"); val channel=spec.getString("channel"); val count=spec.optInt("episodes")
         require(CreativeMode.api(spec)==(creative!=null))

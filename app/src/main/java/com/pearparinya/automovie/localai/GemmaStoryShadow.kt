@@ -1,6 +1,8 @@
 package com.pearparinya.automovie.localai
 
 import com.pearparinya.automovie.CreativeMode
+import com.pearparinya.automovie.AiStatusMonitor
+import com.pearparinya.automovie.AiStatusLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -44,6 +46,17 @@ internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
         val prompt = schema.prompt(source, "ฉากปัจจุบัน")
         if (prompt.length > 900) return Evidence(Verdict.SKIPPED)
         attempted = true
+        return AiStatusMonitor.observeResult("Gemma 4 E2B • Shadow", AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.INFERENCE, { evidence: Evidence ->
+            when(evidence.verdict) {
+                Verdict.MATCH -> AiStatusLedger.Outcome.MATCH
+                Verdict.REJECTED -> AiStatusLedger.Outcome.REJECTED
+                Verdict.UNAVAILABLE, Verdict.SKIPPED -> AiStatusLedger.Outcome.UNAVAILABLE
+            }
+        }) { inferObserved(prompt, cancelled, location, action) }
+    }
+
+    private fun inferObserved(prompt: String, cancelled: () -> Boolean, location: String, action: String): Evidence {
+        val schema = ThaiCanonicalJsonContract.scene
         val start = System.nanoTime()
         val native = try {
             infer(prompt)

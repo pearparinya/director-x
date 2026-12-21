@@ -19,7 +19,11 @@ internal object ProductSearch {
         }
         return searchOpenRouter(context, query, platform)
     }
-    fun searchOpenRouter(context: Context, query: String, platform: Int, control: ProductSearchControl = ProductSearchControl()): List<Result> {
+    fun searchOpenRouter(context: Context, query: String, platform: Int, control: ProductSearchControl = ProductSearchControl()): List<Result> = AiStatusMonitor.observe("OpenRouter", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        searchOpenRouterObserved(context,query,platform,control)
+    }
+
+    private fun searchOpenRouterObserved(context: Context, query: String, platform: Int, control: ProductSearchControl = ProductSearchControl()): List<Result> {
         val settings = ExtraApiSettings(context, ExtraApiProvider.OPENROUTER)
         val key = settings.key()
         require(key.isNotBlank()) { "กรุณาตั้งค่า OpenRouter API ก่อนค้นหา" }
@@ -36,6 +40,7 @@ internal object ProductSearch {
         conn.setRequestProperty("Authorization", "Bearer $key"); conn.setRequestProperty("Content-Type", "application/json")
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt("OpenRouter")
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) {

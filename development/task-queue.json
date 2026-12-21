@@ -26,5 +26,11 @@
         "work": "Signed Historical menu snapshot and ZIP validation on API 34/35, isolated emulator catalog of 24 bundled and 20 synthetic imports. Verify artifacts for the resulting commit. User device and rendered media pending."
       }
     ]
+  },
+  {
+    "id": "AI-MONITOR-01",
+    "description": "Real-time process-local status from actual local inference, AI HTTP and research attempts, validation and fallback; shared home, production progress and test UI",
+    "status": "open",
+    "checkpoint": "7.85 / 1407 (internal 1406). Exact-head CI and actual handset UI acceptance pending. Read-only monitoring; no provider or API budget change. External apps and uninstrumented media endpoints are not counted."
   }
 ]
