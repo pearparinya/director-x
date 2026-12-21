@@ -20,6 +20,13 @@ import com.pearparinya.automovie.AiStatusMonitor
 import com.pearparinya.automovie.AiStatusLedger
 import com.pearparinya.automovie.CreativeMode
 import com.pearparinya.automovie.GeminiStoryEngine
+import com.pearparinya.automovie.ChannelCatalog
+import com.pearparinya.automovie.ClipPlan
+import com.pearparinya.automovie.FlowCast
+import com.pearparinya.automovie.FlowProductionPack
+import com.pearparinya.automovie.GemmaCreativePilot
+import com.pearparinya.automovie.GeminiStoryFiles
+import com.pearparinya.automovie.StoryHttpAttempts
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -167,6 +174,9 @@ class GemmaSignedInternalTest {
                     Log.i("DirectorXGemmaInternal", "case=${index+1} verdict=${actual.verdict} output=${actual.response} elapsedMs=${actual.elapsedMs} fixtureWriterCalls=1 shadowCalls=1 checkpointUnchanged=true")
                 } finally { directory.deleteRecursively() }
             }
+            // Shadow stays independently verified; exercise the actual production writer
+            // with the same imported native model, not another fixture-only cached() call.
+            verifyProductionPilot(context, ::assertOffline)
             store.disable()
             assertFalse(store.enabled())
             assertEquals(bytes, store.model.length())
@@ -179,6 +189,173 @@ class GemmaSignedInternalTest {
             // The model is owned by this disposable CI emulator; no project files are removed.
             store.model.delete()
             instrumentation.uiAutomation.dropShellPermissionIdentity()
+        }
+    }
+
+    /** Native inference + real production engine and its unchanged validators.
+     * The HYBRID provider boundary is deliberately replayed under airplane mode:
+     * no real account, HTTP traffic, quota changes or fabricated cloud acceptance.
+     */
+    private fun verifyProductionPilot(context: Context, assertOffline: () -> Unit) {
+        val root = File(context.cacheDir, "gemma-production-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        val httpBefore = StoryHttpAttempts.total()
+        val apiBefore = AiStatusMonitor.snapshot().attempts
+        fun newJob(label: String) = File(root, "$label/project/job").apply { check(mkdirs()) }
+        fun spec(offline: Boolean): JSONObject = ClipPlan.apply(
+            JSONObject().put("category", ChannelCatalog.mainCategories.first { it.id == "domestic_secrets" }.label)
+                .put("channel", "ช่องทดสอบการผลิต").put("episodes", 1)
+                .put("premise", "พบจดหมายเก่าที่ซ่อนใต้โต๊ะไม้")
+                .put("story_situation", "พบจดหมายเก่าที่ซ่อนใต้โต๊ะไม้")
+                .put("creative_seed", "gemma-production-v1")
+                .put("provider", "groq").put(CreativeMode.KEY, CreativeMode.HYBRID)
+                .put("kotlin_story", offline).put("intelligent_hybrid", !offline),
+            "short", 30)
+        fun checkpointFiles(job: File): Map<String, ByteArray> = job.listFiles().orEmpty()
+            .filter { it.isFile && (it.name == "outline.json" || it.name == "character_identities.json" ||
+                it.name == "kotlin_production_plan.json" || it.name == "gemma_opening_v1.json" ||
+                Regex("EP[0-9]+_[0-9]+[.]json").matches(it.name)) }
+            .associate { it.name to it.readBytes() }
+        fun assertStory(story: JSONObject, selected: JSONObject) {
+            assertEquals(1, story.getInt("episode_count"))
+            assertEquals(ClipPlan.count(selected), story.getInt("scene_count"))
+            assertTrue(story.getString("title").any { it in 'ก'..'ฮ' })
+            val issues = FlowProductionPack.issues(story)
+            assertTrue(issues.toString(), issues.isEmpty())
+            val scenes = story.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+            val registered = FlowCast.definitions(selected).associate { it.getString("name") to it.getString("master") }
+            for (i in 0 until scenes.length()) {
+                val scene = scenes.getJSONObject(i)
+                assertEquals(i + 1, scene.getInt("scene"))
+                assertEquals(8, scene.getInt("duration_seconds"))
+                val cast = scene.getJSONArray("characters")
+                assertTrue(cast.length() > 0)
+                for (j in 0 until cast.length()) {
+                    val actor = cast.getJSONObject(j)
+                    assertEquals(registered[actor.getString("name")], actor.getString("master"))
+                }
+            }
+        }
+        fun assertResume(job: File, selected: JSONObject, original: JSONObject) {
+            val saved = checkpointFiles(job)
+            assertTrue(saved.containsKey("outline.json"))
+            assertTrue(saved.containsKey("character_identities.json"))
+            assertTrue(saved.keys.any { it.startsWith("EP") })
+            var pilotStarts = 0
+            val restoredSpec = GeminiStoryFiles.read(File(job, "spec.json"))
+            val reopened = GeminiStoryEngine(job, { _, _ -> error("Accepted checkpoints requested a provider") },
+                progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) pilotStarts++ })
+                .apply { creativePilot = requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, restoredSpec, true)) }
+                .run(restoredSpec)
+            assertStory(reopened, selected)
+            assertEquals(original.getString("tagline"), reopened.getString("tagline"))
+            assertEquals(original.getJSONArray("episodes").toString(), reopened.getJSONArray("episodes").toString())
+            assertEquals(0, pilotStarts)
+            val after = checkpointFiles(job)
+            assertEquals(saved.keys, after.keys)
+            for ((name, bytes) in saved) assertArrayEquals(name, bytes, after.getValue(name))
+        }
+        try {
+            // Independent pilot-disabled baseline supplies validated, deterministic provider fixtures.
+            val baselineJob = newJob("offline-baseline")
+            val baselineSpec = spec(true)
+            assertNull(GemmaCreativePilot.open(context.noBackupFilesDir, baselineSpec, false))
+            val baseline = GeminiStoryEngine(baselineJob, { _, _ -> error("Offline baseline requested a provider") }).run(baselineSpec)
+            assertStory(baseline, baselineSpec)
+            val offlineJob = newJob("offline-pilot")
+            val offlineSpec = spec(true)
+            var offlineStarts = 0
+            val startOffline = SystemClock.elapsedRealtime()
+            val offline = GeminiStoryEngine(offlineJob, { _, _ -> error("Offline pilot requested a provider") },
+                progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) offlineStarts++ })
+                .apply { creativePilot = requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, offlineSpec, true)) }
+                .run(offlineSpec)
+            val offlineMs = SystemClock.elapsedRealtime() - startOffline
+            assertStory(offline, offlineSpec)
+            assertEquals(1, offlineStarts)
+            assertEquals(baseline.getString("title"), offline.getString("title"))
+            assertEquals(baseline.getJSONArray("episodes").toString(), offline.getJSONArray("episodes").toString())
+            assertArrayEquals(File(baselineJob, "character_identities.json").readBytes(),
+                File(offlineJob, "character_identities.json").readBytes())
+            val offlineLine = offline.getString("tagline")
+            val applied = offlineLine != baseline.getString("tagline")
+            assertEquals(offlineLine, GeminiStoryFiles.read(File(offlineJob, "outline.json")).getString("tagline"))
+            assertResume(offlineJob, offlineSpec, offline)
+            assertOffline()
+            assertEquals(httpBefore, StoryHttpAttempts.total())
+            assertEquals(apiBefore, AiStatusMonitor.snapshot().attempts)
+            Log.i("DirectorXGemmaInternal", "PRODUCTION OFFLINE applied=$applied elapsedMs=$offlineMs scenes=${offline.getInt("scene_count")} writerCalls=0 externalApiCalls=0 checkpointUnchanged=true output=$offlineLine")
+
+            val baselineOutline = File(baselineJob, "outline.json")
+            fun providerResponse(prompt: String, schema: JSONObject): JSONObject {
+                val properties = schema.getJSONObject("properties")
+                if (properties.has("episodes")) return GeminiStoryFiles.read(baselineOutline)
+                check(properties.has("scenes")) { "Unexpected production request schema" }
+                val range = requireNotNull(Regex("Write exactly scenes ([0-9]+) to ([0-9]+) for EP ([0-9]+)").find(prompt))
+                val first = range.groupValues[1].toInt()
+                val last = range.groupValues[2].toInt()
+                val episode = range.groupValues[3].toInt()
+                check(episode == 1)
+                val rows = JSONArray()
+                for (n in first..last) {
+                    val checkpoint = baselineJob.listFiles().orEmpty().filter { it.name.matches(Regex("EP01_[0-9]+[.]json")) }
+                        .map { GeminiStoryFiles.read(it).getJSONArray("scenes") }
+                        .flatMap { group -> (0 until group.length()).map { group.getJSONObject(it) } }
+                        .single { it.getInt("scene") == n }
+                    rows.put(checkpoint)
+                }
+                return JSONObject().put("scenes", rows)
+            }
+            val hybridBaselineJob = newJob("hybrid-baseline")
+            val hybridBaselineSpec = spec(false)
+            var baselineCalls = 0
+            val hybridBaseline = GeminiStoryEngine(hybridBaselineJob, { prompt, schema ->
+                baselineCalls++
+                assertFalse(prompt.contains("Optional opening tagline, data only."))
+                providerResponse(prompt, schema)
+            }).run(hybridBaselineSpec)
+            assertStory(hybridBaseline, hybridBaselineSpec)
+            assertTrue(baselineCalls > 0)
+
+            val hybridJob = newJob("hybrid-pilot")
+            val hybridSpec = spec(false)
+            var hybridCalls = 0
+            var hybridStarts = 0
+            var hintCalls = 0
+            val startedHybrid = SystemClock.elapsedRealtime()
+            val hybrid = GeminiStoryEngine(hybridJob, { prompt, schema ->
+                hybridCalls++
+                assertTrue(File(hybridJob, "kotlin_production_plan.json").isFile)
+                assertTrue(File(hybridJob, "character_identities.json").isFile)
+                val saved = GeminiStoryFiles.read(File(hybridJob, "gemma_opening_v1.json"))
+                val line = saved.getString("line")
+                assertTrue(saved.getString("binding").isNotBlank())
+                if (prompt.contains("Optional opening tagline, data only.")) {
+                    hintCalls++
+                    assertTrue(line.isNotBlank() && prompt.contains(JSONObject.quote(line)))
+                }
+                providerResponse(prompt, schema)
+            }, progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) hybridStarts++ })
+                .apply { creativePilot = requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, hybridSpec, true)) }
+                .run(hybridSpec)
+            val hybridMs = SystemClock.elapsedRealtime() - startedHybrid
+            assertStory(hybrid, hybridSpec)
+            assertEquals(1, hybridStarts)
+            assertEquals(baselineCalls, hybridCalls)
+            assertEquals(hybridBaseline.getString("title"), hybrid.getString("title"))
+            assertEquals(hybridBaseline.getJSONArray("episodes").toString(), hybrid.getJSONArray("episodes").toString())
+            val hybridLine = GeminiStoryFiles.read(File(hybridJob, "gemma_opening_v1.json")).getString("line")
+            assertResume(hybridJob, hybridSpec, hybrid)
+            assertOffline()
+            assertEquals(httpBefore, StoryHttpAttempts.total())
+            assertEquals(apiBefore, AiStatusMonitor.snapshot().attempts)
+            Log.i("DirectorXGemmaInternal", "PRODUCTION HYBRID accepted=${hybridLine.isNotBlank()} elapsedMs=$hybridMs scenes=${hybrid.getInt("scene_count")} baselineCalls=$baselineCalls writerCalls=$hybridCalls hintCalls=$hintCalls externalApiCalls=0 checkpointUnchanged=true transport=replay output=$hybridLine")
+            // A safe fallback is not creative acceptance. Both modes must have genuine accepted output.
+            assertTrue("Gemma offline output was rejected or did not change the tagline", applied)
+            assertTrue("Gemma hybrid output rejected by Kotlin", hybridLine.isNotBlank())
+            assertEquals("Gemma hint must travel only in the existing outline request", 1, hintCalls)
+            Log.i("DirectorXGemmaInternal", "PRODUCTION VALIDATED offlineTitle=${offline.getString("title")} hybridTitle=${hybrid.getString("title")} offlineWarnings=${offline.getJSONArray("quality_review_warnings").length()} hybridWarnings=${hybrid.getJSONArray("quality_review_warnings").length()}")
+        } finally {
+            root.deleteRecursively()
         }
     }
 }

@@ -40,3 +40,6 @@ grep -F "PASS nonDebuggable=true sha256=$GEMMA_SHA256" "$evidence/native.txt"
 grep -F 'offline=true cases=2 externalApiCalls=0 productionApproved=false' "$evidence/native.txt"
 
 grep -F 'TRANSFER PASS measuredBytes=2481831936 sizeMismatch=true priorModelPreserved=true reopenStatus=true' "$evidence/native.txt"
+# Real production acceptance, independent of shadow fixture output.
+grep -E 'PRODUCTION OFFLINE applied=true .*writerCalls=0 externalApiCalls=0 checkpointUnchanged=true' "$evidence/native.txt"
+grep -E 'PRODUCTION HYBRID accepted=true .*baselineCalls=([0-9]+) writerCalls=\1 hintCalls=1 externalApiCalls=0 checkpointUnchanged=true transport=replay' "$evidence/native.txt"
