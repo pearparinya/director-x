@@ -18,6 +18,7 @@ internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
     enum class Verdict { SKIPPED, MATCH, REJECTED, UNAVAILABLE }
     data class Evidence(val verdict: Verdict, val elapsedMs: Long = 0,
                         val response: String? = null, val finishReason: String? = null)
+    internal fun creativeAnswer(prompt: String): NativeAnswer = infer(prompt)
     private var attempted = false
 
     // At most one inference per engine instance. Restrict to declarative Thai

@@ -156,6 +156,15 @@ class ApiTestCenterActivity : Activity() {
         local.addView(cancelButton)
         local.addView(enableButton)
         local.addView(testButton)
+        val prefs = getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE)
+        local.addView(android.widget.CheckBox(this).apply {
+            text = "ทดลอง Gemma เขียนคำโปรย • ออฟไลน์ใช้ในบท ส่วน HYBRID ส่งแนวคิดพร้อมคำขอเดิม"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean(GemmaCreativePilot.KEY, false)
+            setOnCheckedChangeListener { _, selected ->
+                prefs.edit().putBoolean(GemmaCreativePilot.KEY, selected).apply()
+            }
+        })
         refreshGemma = {
             val ready = gemmaStore.hasModel()
             val enabled = gemmaStore.enabled()
@@ -177,7 +186,8 @@ class ApiTestCenterActivity : Activity() {
                 if (transfer.busy) append("\nห้ามถอนการติดตั้ง • ออกจากหน้านี้กลับมาตรวจได้ขณะที่แอปยังทำงาน")
             }
             val measured = transfer.bytes.coerceIn(0L, transfer.expectedBytes)
-            val hasEvidence = transfer.busy || transfer.bytes > 0 || transfer.success
+            transferDetails.visibility = if (transfer.busy || transfer.error != null) View.VISIBLE else View.GONE
+            val hasEvidence = transfer.busy
             transferProgress.visibility = if (hasEvidence) View.VISIBLE else View.GONE
             transferProgress.progress = ((measured * 1000) / transfer.expectedBytes).toInt()
             transferMeter.visibility = if (hasEvidence) View.VISIBLE else View.GONE

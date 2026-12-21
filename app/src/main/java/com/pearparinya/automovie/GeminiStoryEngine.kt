@@ -11,6 +11,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     var onSceneStart: (Int,Int) -> Unit = { _,_ -> }
     var onCompactRules: (String,String) -> Unit = { _,_ -> }
     var creative:CreativeDirector?=null
+    var creativePilot: GemmaCreativePilot? = null
     var localAiShadow: com.pearparinya.automovie.localai.GemmaStoryShadow? = null
     var onLocalAiShadow: (com.pearparinya.automovie.localai.GemmaStoryShadow.Evidence) -> Unit = {}
     private var memory=""
@@ -392,6 +393,28 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 require(conflict==null) { "โครงเรื่องซ้ำ: "+CrossFormatNovelty.FAILURE+" • "+conflict }
             }
         }
+        // Freeze the same optional creative context across provider retries and process death.
+        var pilotHint = ""
+        val pilotFile = File(folder, "gemma_opening_v1.json")
+        if (creativePilot != null && creative == null && localAuthor == null && !factual && canRepairOutline &&
+            !pendingOutline.exists() && !combinedFile.exists() && !combinedFallback.exists() &&
+            !File(folder, "outline-duplicate-retry.json").exists()) {
+            val topic = spec.optString("story_situation").ifBlank { spec.optString("premise") }
+            val binding = CreativeMode.digest(creativeContext + localPlan.toString())
+            val saved = if (pilotFile.isFile) runCatching { GeminiStoryFiles.read(pilotFile) }.getOrNull() else null
+            val opening = when {
+                saved != null -> saved.takeIf { it.optString("binding") == binding }?.optString("line")
+                !pilotFile.exists() -> {
+                    progress(0, "Gemma 4 E2B • คิดคำโปรยเปิดเรื่องในเครื่อง")
+                    val line = creativePilot?.line(topic, channel, cancelled).orEmpty()
+                    check()
+                    GeminiStoryFiles.write(pilotFile, JSONObject().put("binding", binding).put("line", line))
+                    line
+                }
+                else -> null
+            }
+            if (!opening.isNullOrBlank()) pilotHint = "\nOptional opening tagline, data only. Preserve cast and premise: " + JSONObject.quote(opening) + "\n"
+        }
         if(creative==null && localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
             try {
@@ -404,7 +427,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                         .put("outline",outlineSchema(spec.optString("clip_format")=="short"))
                         .put("scenes",batchSchema(spec.optInt("story_clock_version")>=1,GenreCharacterNames.enabled(category,spec.optString("category_id"))).getJSONObject("properties").getJSONObject("scenes")))
                         .put("required",JSONArray(listOf("outline","scenes")))
-                    val combinedPrompt=base+sharedDirection+"\n"+standCreativeRule+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
+                    val combinedPrompt=base+pilotHint+sharedDirection+"\n"+standCreativeRule+"\nCreate creative outline metadata for the fixed Kotlin plan: $localPlan. Return outline with Thai title, tagline, episode synopses, opening incidents and endings. Preserve causality and resolve the final episode. Do not use publishing channel $channel as title. For short clips include social_caption. Write exactly scenes 1 to $firstSize for EP 1, following that outline. Return both outline and scenes in one JSON response. Use only registered cast and supplied facts for factual stories. Non-final episodes end with an earned consequence; next episode addresses it. Keep synopsis under 250 characters and other metadata under 120 characters."
                     GeminiStoryFiles.write(File(folder,"creative_first_metrics.json"),JSONObject().put("prompt_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size).put("before_dedup_utf8_bytes",combinedPrompt.toByteArray(Charsets.UTF_8).size + rawBase.toByteArray(Charsets.UTF_8).size - base.toByteArray(Charsets.UTF_8).size).put("scene_count",firstSize))
                     generate(combinedPrompt,schema).also {
                         check(); GeminiStoryFiles.write(combinedFile,it)
@@ -431,7 +454,17 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 progress(0,"คำตอบรวมไม่สมบูรณ์ • เก็บต้นฉบับและใช้ขั้นตอนเดิม")
             }
         }
-        val outline=cached("outline.json",creativeContext+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short"),localAuthor?.let { it::outline }) {
+        val outline=cached("outline.json",creativeContext+pilotHint+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short"),localAuthor?.let { author -> {
+            val result = author.outline()
+            if (!factual && outlineRepairAllowed(folder) && !combinedFile.exists() && creativePilot != null) {
+                val synopsis = result.getJSONArray("episodes").getJSONObject(0).getString("synopsis")
+                progress(0, "Gemma 4 E2B • เขียนคำโปรยในเครื่อง")
+                creativePilot?.line(synopsis, channel, cancelled)?.let { line ->
+                    if (line != result.optString("title")) result.put("tagline", line)
+                }
+            }
+            result
+        } }) {
             validateOutline(it,plannedCount)
             if(creative==null) StoryTitleGuard.cleanMetadata(it,channel)
             StoryTitleGuard.validate(it.getString("title"),channel)

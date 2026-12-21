@@ -127,11 +127,13 @@ class GeminiStoryService : Service() {
                             status("complete",100,"AI API ONLY • ตรวจบทครบแล้ว")
                             return@Thread
                         }
+                        val pilot = GemmaCreativePilot.open(noBackupFilesDir, spec,
+                            getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE).getBoolean(GemmaCreativePilot.KEY, false))
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
                                 synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
                                 status("running",percent,message,"preparing")
-                            }.run(spec)
+                            }.apply { creativePilot = pilot }.run(spec)
                             if(cancelled) throw CancellationException()
                             val target=File(folder.parentFile,"story.json")
                             if(!target.exists()) GeminiStoryFiles.write(target,story)
@@ -236,6 +238,7 @@ class GeminiStoryService : Service() {
                             synchronized(statusLock) { liveStatus.setTask(message) }
                             status("running",percent,message,if(message.startsWith("บันทึกแล้ว")) "saved" else "preparing")
                         }.apply {
+                            creativePilot = pilot
                             // Explicitly opted-in shadow; never replaces the existing provider or validators.
                             localAiShadow = com.pearparinya.automovie.localai.GemmaStoryShadow.forStory(noBackupFilesDir, spec)
                             onLocalAiShadow = { evidence ->
