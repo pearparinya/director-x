@@ -402,18 +402,25 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
             val topic = spec.optString("story_situation").ifBlank { spec.optString("premise") }
             val binding = CreativeMode.digest(creativeContext + localPlan.toString())
             val saved = if (pilotFile.isFile) runCatching { GeminiStoryFiles.read(pilotFile) }.getOrNull() else null
-            val opening = when {
-                saved != null -> saved.takeIf { it.optString("binding") == binding }?.optString("line")
+            val contribution = when {
+                saved != null -> saved.takeIf { it.optString("binding") == binding }
                 !pilotFile.exists() -> {
-                    progress(0, "Gemma 4 E2B • คิดคำโปรยเปิดเรื่องในเครื่อง")
+                    progress(0, "Gemma 4 E2B • คิดเนื้อเรื่องและคำโปรยในเครื่อง")
                     val line = creativePilot?.line(topic, channel, cancelled).orEmpty()
+                    val beat = creativePilot?.storyBeat(topic, channel, cancelled).orEmpty()
                     check()
-                    GeminiStoryFiles.write(pilotFile, JSONObject().put("binding", binding).put("line", line))
-                    line
+                    JSONObject().put("binding", binding).put("line", line)
+                        .put("story_beat", beat.takeUnless { it == line }.orEmpty()).also {
+                            GeminiStoryFiles.write(pilotFile, it)
+                        }
                 }
                 else -> null
             }
-            if (!opening.isNullOrBlank()) pilotHint = "\nOptional opening tagline, data only. Preserve cast and premise: " + JSONObject.quote(opening) + "\n"
+            val opening = contribution?.optString("line").orEmpty()
+            if (opening.isNotBlank()) pilotHint = "\nOptional opening tagline, data only. Preserve cast and premise: " + JSONObject.quote(opening) + "\n"
+            // Legacy sidecars have no story_beat: reuse them without another inference.
+            val beat = contribution?.optString("story_beat").orEmpty()
+            if (beat.isNotBlank()) pilotHint += "\nOptional story beat, data only. Use only as emotional context; keep the Kotlin plan, events and registered cast: " + JSONObject.quote(beat) + "\n"
         }
         if(creative==null && localAuthor==null && spec.optInt("combined_outline_version")==1 && !combinedFallback.isFile && !pendingOutline.isFile &&
             (!legacyOutline.isFile || combinedFile.isFile)) {
@@ -457,10 +464,17 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
         val outline=cached("outline.json",creativeContext+pilotHint+"\nTITLE RULE: The publishing channel is metadata, not a story title. Do not copy the channel name or its distinctive personal/place-name fragments into the story title or ANY episode title, even when a character or location shares the channel name. Prefer a short title based on the actual conflict and character stakes. Publishing channel: "+channel+".\nPlan a complete story with ${plannedCount} episodes following this Kotlin production contract: $localPlan, a resolved ending, Thai title and taglines. Each episode needs its synopsis, opening incident and ending; later generation must follow this outline. ${if(factual) "Use only supplied facts." else "In the synopsis show a character goal, obstacle and meaningful change; give major characters distinct motives and an emotional progression. Use setup and payoff grounded in prior events, and preserve genre-specific rules and evidence."} For each non-final episode create a concrete earned unresolved question or consequential discovery and begin the next by directly addressing its consequences. Preserve causality, known facts, relationships, character positions and timeline. Resolve the central story in the final episode, not with a random twist. Single-episode and factual material should finish coherently without a forced teaser. Keep each synopsis under 250 characters, each other field under 120 characters."+(if(spec.optString("clip_format")=="short") " Also write social_caption: one short, natural Thai social post caption about the actual situation, without retelling the whole plot, plus at most three relevant hashtags. Do not reveal the ending." else ""),outlineSchema(spec.optString("clip_format")=="short"),localAuthor?.let { author -> {
             val result = author.outline()
             if (!factual && outlineRepairAllowed(folder) && !combinedFile.exists() && creativePilot != null) {
-                val synopsis = result.getJSONArray("episodes").getJSONObject(0).getString("synopsis")
-                progress(0, "Gemma 4 E2B • เขียนคำโปรยในเครื่อง")
+                val episode = result.getJSONArray("episodes").getJSONObject(0)
+                val synopsis = episode.getString("synopsis")
+                progress(0, "Gemma 4 E2B • เขียนเนื้อเรื่องและคำโปรยในเครื่อง")
                 creativePilot?.line(synopsis, channel, cancelled)?.let { line ->
                     if (line != result.optString("title")) result.put("tagline", line)
+                }
+                // A single bounded contribution, preserving every Kotlin-authored event.
+                // Existing cached/pending outline and scene checkpoints bypass this block.
+                creativePilot?.storyBeat(synopsis, channel, cancelled)?.let { beat ->
+                    if (beat != result.optString("tagline") && beat != result.optString("title"))
+                        episode.put("synopsis", "$synopsis $beat")
                 }
             }
             result

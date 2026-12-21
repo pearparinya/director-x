@@ -273,7 +273,18 @@ class GemmaSignedInternalTest {
             assertStory(offline, offlineSpec)
             assertEquals(1, offlineStarts)
             assertEquals(baseline.getString("title"), offline.getString("title"))
-            assertEquals(baseline.getJSONArray("episodes").toString(), offline.getJSONArray("episodes").toString())
+            val baselineEpisodes = baseline.getJSONArray("episodes")
+            val offlineEpisodes = offline.getJSONArray("episodes")
+            val baselineSynopsis = baselineEpisodes.getJSONObject(0).getString("synopsis")
+            val offlineSynopsis = offlineEpisodes.getJSONObject(0).getString("synopsis")
+            val storyApplied = offlineSynopsis != baselineSynopsis
+            assertTrue(offlineSynopsis.startsWith(baselineSynopsis))
+            val normalizedEpisodes = JSONArray(offlineEpisodes.toString())
+            normalizedEpisodes.getJSONObject(0).put("synopsis", baselineSynopsis)
+            // Every other field, including all scene/MASTER data, must remain identical.
+            assertEquals(baselineEpisodes.toString(), normalizedEpisodes.toString())
+            assertEquals(offlineSynopsis, GeminiStoryFiles.read(File(offlineJob, "outline.json"))
+                .getJSONArray("episodes").getJSONObject(0).getString("synopsis"))
             assertArrayEquals(File(baselineJob, "character_identities.json").readBytes(),
                 File(offlineJob, "character_identities.json").readBytes())
             val offlineLine = offline.getString("tagline")
@@ -321,6 +332,7 @@ class GemmaSignedInternalTest {
             var hybridCalls = 0
             var hybridStarts = 0
             var hintCalls = 0
+            var storyHintCalls = 0
             val startedHybrid = SystemClock.elapsedRealtime()
             val hybrid = GeminiStoryEngine(hybridJob, { prompt, schema ->
                 hybridCalls++
@@ -332,6 +344,11 @@ class GemmaSignedInternalTest {
                 if (prompt.contains("Optional opening tagline, data only.")) {
                     hintCalls++
                     assertTrue(line.isNotBlank() && prompt.contains(JSONObject.quote(line)))
+                }
+                if (prompt.contains("Optional story beat, data only.")) {
+                    storyHintCalls++
+                    val beat = saved.getString("story_beat")
+                    assertTrue(beat.isNotBlank() && prompt.contains(JSONObject.quote(beat)))
                 }
                 providerResponse(prompt, schema)
             }, progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) hybridStarts++ })
@@ -352,6 +369,8 @@ class GemmaSignedInternalTest {
             // A safe fallback is not creative acceptance. Both modes must have genuine accepted output.
             assertTrue("Gemma offline output was rejected or did not change the tagline", applied)
             assertTrue("Gemma hybrid output rejected by Kotlin", hybridLine.isNotBlank())
+            assertTrue("Gemma offline story beat was rejected", storyApplied)
+            assertEquals("Gemma story beat must travel only in the existing outline request", 1, storyHintCalls)
             assertEquals("Gemma hint must travel only in the existing outline request", 1, hintCalls)
             Log.i("DirectorXGemmaInternal", "PRODUCTION VALIDATED offlineTitle=${offline.getString("title")} hybridTitle=${hybrid.getString("title")} offlineWarnings=${offline.getJSONArray("quality_review_warnings").length()} hybridWarnings=${hybrid.getJSONArray("quality_review_warnings").length()}")
         } finally {

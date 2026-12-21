@@ -7,16 +7,31 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CancellationException
 
-/** One short creative line. No transport, scene, cast or provider authority. */
+/** Bounded local creative text. No transport, scene, cast or provider authority. */
 internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShadow.NativeAnswer) {
-    fun line(source: String, channel: String, cancelled: () -> Boolean): String? {
+    fun line(source: String, channel: String, cancelled: () -> Boolean): String? =
+        creativeText(source, channel, cancelled, story = false)
+
+    /** Adds an emotional story beat to an existing plot, never a new plot or cast. */
+    fun storyBeat(source: String, channel: String, cancelled: () -> Boolean): String? =
+        creativeText(source, channel, cancelled, story = true)
+
+    private fun creativeText(source: String, channel: String, cancelled: () -> Boolean, story: Boolean): String? {
         fun active() {
             if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("หยุดงาน Local AI")
         }
         active()
         val topic = source.trim().take(200)
         if (topic.count { it in 'ก'..'ฮ' } < 4) return null
-        val prompt = "เขียนคำโปรยเปิดเรื่องภาษาไทยเพียงหนึ่งบรรทัด ความยาวประมาณ 25 ถึง 45 ตัวอักษร " +
+        val prompt = if (story) {
+            "เขียนเนื้อเรื่องภาษาไทยหนึ่งประโยคบอกแรงจูงใจหรือความรู้สึกของตัวละครจากเหตุการณ์เดิม " +
+                "ไม่ใช่คำโปรยหรือคำถาม ใช้คำสำคัญเดิมอย่างน้อยหนึ่งคำที่ยาวตั้งแต่สี่ตัวอักษร " +
+                "ห้ามเพิ่มชื่อคน ตัวละคร สถานที่ สิ่งของ เหตุการณ์หรือเปลี่ยนบทจบ ใช้เฉพาะอักษรไทยและช่องว่าง " +
+                "ความยาวประมาณ 25 ถึง 55 ตัวอักษร ตอบแล้วจบทันที\n" +
+                "ตัวอย่างเหตุการณ์: พบกุญแจเก่าในห้องร้าง\n" +
+                "ตัวอย่างคำตอบ: กุญแจเก่าทำให้ตัวละครลังเลแต่ยังอยากรู้ความจริง\n" +
+                "เหตุการณ์จริง:\n" + topic + "\nคำตอบ:"
+        } else "เขียนคำโปรยเปิดเรื่องภาษาไทยเพียงหนึ่งบรรทัด ความยาวประมาณ 25 ถึง 45 ตัวอักษร " +
             "ใช้คำสำคัญจากเหตุการณ์เดิมอย่างน้อยหนึ่งคำที่ยาวตั้งแต่สี่ตัวอักษร แต่ไม่คัดลอกทั้งประโยค " +
             "ไม่ตั้งชื่อคน ไม่เฉลยตอนจบ ไม่ใส่หัวข้อ เครื่องหมายคำพูด หรือคำอธิบาย " +
             "ใช้เฉพาะอักษรไทยและช่องว่าง ตอบแล้วจบทันที\n" +
@@ -39,7 +54,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
             active()
             return null
         }
-        return AiStatusMonitor.observeResult("Kotlin • คำโปรย", AiStatusLedger.Work.STORY,
+        return AiStatusMonitor.observeResult(if (story) "Kotlin • เนื้อเรื่อง" else "Kotlin • คำโปรย", AiStatusLedger.Work.STORY,
             AiStatusLedger.Stage.VALIDATING, { value: String? ->
                 if (value == null) AiStatusLedger.Outcome.REJECTED else AiStatusLedger.Outcome.STRUCTURE_VALID
             }) {
@@ -54,7 +69,9 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
                     (channel.isBlank() || channel.replace(" ", "") !in compact) &&
                     listOf("คำโปรย", "ตอบเฉพาะ", "คำสั่ง", "เมื่อต้องการ").none { it in compact } &&
                     !Regex("(.{3,})\\1").containsMatchIn(compact) &&
-                    compact.windowed(4).any { it in context }
+                    compact.windowed(4).any { it in context } &&
+                    (!story || (line.length >= 15 && line.matches(Regex("[ก-๙ ]+")) &&
+                        !StoryTitleGuard.branded(line, channel)))
             }
         }
     }

@@ -31,6 +31,30 @@ class GemmaCreativePilotTest {
         assertNull(GemmaCreativePilot { error("busy") }.line(source, "") { false })
     }
 
+    @Test fun createsBoundedGroundedStoryBeatWithoutProvider() {
+        val beat = "จดหมายทำให้ตัวละครลังเลแต่ยังอยากรู้ความจริง"
+        var calls = 0
+        val before = AiStatusMonitor.snapshot().total
+        val pilot = GemmaCreativePilot {
+            calls++
+            assertTrue(it.contains(source))
+            assertTrue(it.contains("แรงจูงใจ"))
+            NativeAnswer(beat, "stop")
+        }
+        assertEquals(beat, pilot.storyBeat(source, "ช่องตัวอย่าง") { false })
+        assertEquals(1, calls)
+        assertEquals(before, AiStatusMonitor.snapshot().total)
+        for (answer in listOf(NativeAnswer(beat, "length"), NativeAnswer(source, "stop"),
+            NativeAnswer("จดหมายฉบับนี้ซ่อนความลับอะไรไว้?", "stop"),
+            NativeAnswer("จดหมายทำให้ช่องตัวอย่างอยากรู้เรื่องราว", "stop"),
+            NativeAnswer("ความรู้สึกเศร้าจากการเดินทางไกล", "stop"))) {
+            assertNull(GemmaCreativePilot { answer }.storyBeat(source, "ช่องตัวอย่าง") { false })
+        }
+        assertNull(GemmaCreativePilot { error("busy") }.storyBeat(source, "") { false })
+        assertTrue(runCatching { pilot.storyBeat(source, "") { true } }.exceptionOrNull() is CancellationException)
+        assertEquals(1, calls)
+    }
+
     @Test fun cancellationCannotFallThroughToProvider() {
         var stopped = false
         var calls = 0
