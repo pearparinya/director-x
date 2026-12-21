@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.View
@@ -59,6 +61,7 @@ class GemmaSignedInternalTest {
                     assertTrue(contains(root, "Gemma Local AI — Internal Shadow"))
                     assertTrue(contains(root, expectedState))
                     assertTrue(contains(root, "นำเข้าโมเดล .litertlm"))
+                    assertTrue(contains(root, "ดาวน์โหลด Gemma 4 E2B"))
                 }
             }
         }
@@ -72,12 +75,45 @@ class GemmaSignedInternalTest {
             }
             assertOffline()
             val source = instrumentation.uiAutomation.executeShellCommand("cat /data/local/tmp/director-x-gemma.litertlm")
-            val bytes = ParcelFileDescriptor.AutoCloseInputStream(source).use { store.importModel(it) }
+            var lastBytes = 0L
+            var sawCopy = false
+            var sawVerify = false
+            val bytes = ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
+                store.importModel(input, progress = { event ->
+                    assertTrue(event.bytes >= lastBytes)
+                    lastBytes = event.bytes
+                    if (event.phase == GemmaModelStore.Phase.COPYING && event.bytes > 0) sawCopy = true
+                    if (event.phase == GemmaModelStore.Phase.VERIFYING) sawVerify = true
+                })
+            }
             assertTrue(bytes > 0)
+            assertEquals(GemmaModelStore.MODEL_BYTES, bytes)
+            assertEquals(bytes, lastBytes)
+            assertTrue(sawCopy && sawVerify)
             assertEquals(GemmaStoryShadow.MODEL_SHA256, GemmaModelStore.digest(store.model))
             assertFalse(store.enabled())
             assertNull(GemmaStoryShadow.forStory(context.noBackupFilesDir, spec))
             assertPanel("มีโมเดล • ปิด Shadow")
+            // A real Android document stream with bad bytes exercises the same
+            // process-wide manager/UI as the owner-selected file import.
+            val wrong = File(context.cacheDir, "wrong-gemma-model.litertlm").apply { writeText("wrong") }
+            try {
+                assertTrue(GemmaTransferManager.startImport(context, Uri.fromFile(wrong)))
+                val deadline = SystemClock.elapsedRealtime() + 15000
+                while (GemmaTransferManager.snapshot(context).busy && SystemClock.elapsedRealtime() < deadline)
+                    SystemClock.sleep(50)
+                val failed = GemmaTransferManager.snapshot(context)
+                assertFalse(failed.busy)
+                assertEquals(GemmaModelStore.ImportError.SIZE, failed.error)
+                assertEquals(bytes, store.model.length())
+                ActivityScenario.launch(ApiTestCenterActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertTrue(contains(activity.window.decorView, failed.message))
+                        assertTrue(contains(activity.window.decorView, "มีโมเดล • ปิด Shadow"))
+                    }
+                }
+                Log.i("DirectorXGemmaInternal", "TRANSFER PASS measuredBytes=$lastBytes sizeMismatch=true priorModelPreserved=true reopenStatus=true")
+            } finally { wrong.delete() }
             assertTrue(runCatching { store.importModel(ByteArrayInputStream("corrupt".toByteArray())) }.isFailure)
             assertEquals(bytes, store.model.length())
             assertFalse(store.enabled())

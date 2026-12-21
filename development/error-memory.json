@@ -205,5 +205,11 @@
     "evidence": "756b6184 Studio 50658685742 job 156316367304 artifact 17379820851; Gemma actual transfer response province=สงขลา, weather=อากาศแดดจัด, strict expected แดดจัด; prior prompt did not specify the prefix. Exact head 9/9 verified.",
     "fix": "Add independent reusable two-field canonical schema/prompt builder and strict matcher with no expected answer input to prompt, explicit field rules, known failure replay, unseen context with distractor, and two scene continuity extraction cases. Keep both prior suites, inference and context settings unchanged; record raw outputs and separate qualification. No production activation.",
     "status": "New offline native evidence and exact-head CI pending."
+  },
+  {
+    "lesson": "Model import must show measured transfer progress, distinguish incomplete data from an incompatible digest, and preserve the active model until the entire replacement is verified.",
+    "evidence": "Owner screenshot from 7.83 internal Build 1402 reports rejected SHA-256 and no model. Baseline GemmaModelStore reads 1 MiB buffers but did not emit progress to UI. The actual owner-selected file and its digest are not available.",
+    "fix": "Use a single pinned-size/SHA streaming importer for SAF and explicit HTTPS download, atomic replacement, typed failures, cancellation and screen-independent status. Extend unit and signed offline emulator gates with real byte counts, rejection and prior model preservation; retain existing production restrictions.",
+    "status": "Implementation prepared; exact-head CI, signed emulator and physical-device acceptance pending."
   }
 ]
