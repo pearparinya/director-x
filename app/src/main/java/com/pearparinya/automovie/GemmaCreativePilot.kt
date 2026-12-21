@@ -16,7 +16,12 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
         active()
         val topic = source.trim().take(200)
         if (topic.count { it in 'ก'..'ฮ' } < 4) return null
-        val prompt = "เขียนคำโปรยเปิดเรื่องภาษาไทยสั้น ๆ หนึ่งบรรทัดจากเหตุการณ์นี้ ไม่ตั้งชื่อคน ไม่เฉลยตอนจบ ไม่ใส่หัวข้อหรือเครื่องหมายคำพูด ตอบเฉพาะคำโปรย\n" + topic
+        val prompt = "เขียนคำโปรยเปิดเรื่องภาษาไทยเพียงหนึ่งบรรทัด ความยาวประมาณ 25 ถึง 45 ตัวอักษร " +
+            "ใช้คำสำคัญจากเหตุการณ์เดิมอย่างน้อยหนึ่งคำที่ยาวตั้งแต่สี่ตัวอักษร แต่ไม่คัดลอกทั้งประโยค " +
+            "ไม่ตั้งชื่อคน ไม่เฉลยตอนจบ ไม่ใส่หัวข้อ เครื่องหมายคำพูด หรือคำอธิบาย " +
+            "ใช้เฉพาะอักษรไทยและช่องว่าง ตอบแล้วจบทันที\n" +
+            "ตัวอย่างเหตุการณ์: พบกุญแจเก่าในห้องร้าง\nตัวอย่างคำตอบ: กุญแจเก่าซ่อนความลับอะไรไว้\n" +
+            "เหตุการณ์จริง:\n" + topic + "\nคำตอบ:"
         val answer = try {
             AiStatusMonitor.observe("Gemma 4 E2B • Pilot", AiStatusLedger.Work.STORY,
                 AiStatusLedger.Stage.INFERENCE, AiStatusLedger.Outcome.RESPONSE) {
