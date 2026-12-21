@@ -61,7 +61,9 @@ class GemmaSignedInternalTest {
                 scenario.onActivity { activity ->
                     val root = activity.window.decorView
                     assertTrue(contains(root, "Gemma Local AI — Internal Shadow"))
-                    assertTrue(contains(root, "MASTER AI DIRECTOR • สถานะจริง"))
+                    val monitorPanel = root.findViewWithTag<TextView>("director_ai_status")
+                    assertNotNull("Real-time monitor panel must be attached", monitorPanel)
+                    assertTrue(requireNotNull(monitorPanel).text.toString().startsWith("MASTER AI DIRECTOR • สถานะจริง"))
                     assertTrue(contains(root, expectedState))
                     assertTrue(contains(root, "นำเข้าโมเดล .litertlm"))
                     assertTrue(contains(root, "ดาวน์โหลด Gemma 4 E2B"))
