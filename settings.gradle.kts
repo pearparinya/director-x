@@ -53,6 +53,8 @@ dependencyResolutionManagement {
             content {
                 includeModule("org.jsoup", "jsoup")
                 includeModule("org.jetbrains.kotlin", "kotlin-stdlib-common")
+                // Signed candidate API 35 hit Central HTTP 429 for kotlin-stdlib 2.4.0.
+                includeModule("org.jetbrains.kotlin", "kotlin-stdlib")
             }
         }
         mavenCentral()

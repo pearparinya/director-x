@@ -211,5 +211,11 @@
     "evidence": "Owner screenshot from 7.83 internal Build 1402 reports rejected SHA-256 and no model. Baseline GemmaModelStore reads 1 MiB buffers but did not emit progress to UI. The actual owner-selected file and its digest are not available.",
     "fix": "Use a single pinned-size/SHA streaming importer for SAF and explicit HTTPS download, atomic replacement, typed failures, cancellation and screen-independent status. Extend unit and signed offline emulator gates with real byte counts, rejection and prior model preservation; retain existing production restrictions.",
     "status": "Implementation prepared; exact-head CI, signed emulator and physical-device acceptance pending."
+  },
+  {
+    "lesson": "A new dependency resolution failure before compilation is not a Kotlin code failure.",
+    "evidence": "7802d48b signed candidate API35 job 156563630678 :app:checkDebugAarMetadata failed with Maven Central HTTP 429 for kotlin-stdlib:2.4.0 POM.",
+    "fix": "Extend only the existing observed-failure Central mirror module allowlist to kotlin-stdlib; retain Kotlin 2.4.0, Central fallback and all test gates.",
+    "status": "Exact-head CI pending."
   }
 ]
