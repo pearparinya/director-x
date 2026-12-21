@@ -14,7 +14,11 @@ import java.io.File
 /** User-controlled handoff only. No Google credentials, generation or video retrieval. */
 internal class SmartFlowBridge(private val activity:Activity) {
     data class Prepared(val frame:File,val mime:String,val prompt:String)
-    fun prepare(source:File,sceneId:String,prompt:String):Prepared {
+    fun prepare(source:File,sceneId:String,prompt:String):Prepared = AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.FLOW, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        prepareObserved(source,sceneId,prompt)
+    }
+
+    private fun prepareObserved(source:File,sceneId:String,prompt:String):Prepared {
         require(prompt.isNotBlank()) { "ยังไม่มีคำสั่งวิดีโอของฉากนี้" }
         require(source.isFile && source.length()>0) { "นำเข้าภาพเริ่มต้นของฉากนี้ก่อน" }
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }

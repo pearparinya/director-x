@@ -6,7 +6,7 @@ import java.util.concurrent.CancellationException
 internal class AiStatusLedger(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     enum class Work(val label: String) {
         GENERAL("งาน AI"), STORY("เขียนบท"), POST("โพสต์"), SHORT("คลิปสั้น"),
-        RESEARCH("ค้นคว้า"), VISION("ตรวจภาพ"), MEDIA("ผลิตสื่อ"), TEST("ทดสอบ")
+        RESEARCH("ค้นคว้า"), VISION("ตรวจภาพ"), FLOW("เตรียม Flow"), MEDIA("ผลิตสื่อ"), TEST("ทดสอบ")
     }
     enum class Stage(val label: String) {
         PREPARING("เตรียมข้อมูล"), PROCESSING("ประมวลผล"), REQUEST("รอคำตอบ API"),
@@ -16,7 +16,7 @@ internal class AiStatusLedger(private val clock: () -> Long = { System.nanoTime(
         COMPLETED("เสร็จ"), RESPONSE("ได้รับคำตอบ • ยังไม่รับรองคุณภาพ"),
         STRUCTURE_VALID("ผ่านโครงสร้าง"), MATCH("ตรงกับข้อมูลอ้างอิง"),
         REJECTED("ไม่ผ่าน"), UNAVAILABLE("ไม่พร้อม"), NEEDS_REVIEW("ต้องตรวจเพิ่ม"),
-        HUMAN_APPROVED("ผู้ใช้อนุมัติ"), FAILED("เกิดข้อผิดพลาด"), CANCELLED("ยกเลิก")
+        HUMAN_APPROVED("ผู้ใช้อนุมัติ"), FAILED("เกิดข้อผิดพลาด"), CANCELLED("ยกเลิก"), INTERRUPTED("ถูกขัดจังหวะ")
     }
     enum class Method { POST, GET }
     data class Entry(val id: Long, val brain: String, val work: Work, val stage: Stage,
@@ -44,6 +44,11 @@ internal class AiStatusLedger(private val clock: () -> Long = { System.nanoTime(
         val result = current.copy(elapsedMs = (clock() - current.started).coerceAtLeast(0), outcome = outcome)
         last = result
         if (current.stage == Stage.VALIDATING || current.stage == Stage.INFERENCE) quality = result
+    }
+    /** For asynchronous Android service work, closed only by its real terminal callback. */
+    fun beginDetached(brain: String, work: Work, stage: Stage): (Outcome) -> Unit {
+        val entry = begin(brain,work,stage)
+        return { outcome -> finish(entry,outcome) }
     }
     @Synchronized fun apiAttempt(provider: String, method: Method) {
         val key = Api(provider, method)
@@ -85,6 +90,7 @@ internal class AiStatusLedger(private val clock: () -> Long = { System.nanoTime(
 internal object AiStatusMonitor {
     private val ledger = AiStatusLedger()
     fun snapshot() = ledger.snapshot()
+    fun beginDetached(brain: String, work: AiStatusLedger.Work, stage: AiStatusLedger.Stage) = ledger.beginDetached(brain,work,stage)
     fun apiAttempt(provider: String, method: AiStatusLedger.Method = AiStatusLedger.Method.POST) = ledger.apiAttempt(provider,method)
     fun switched(from: String, to: String) = ledger.switched(from,to)
     fun <T> observe(brain: String, work: AiStatusLedger.Work = AiStatusLedger.Work.GENERAL,

@@ -33,6 +33,7 @@ class EpisodeRenderService : Service() {
     private lateinit var spec: JSONObject
     private lateinit var output: File
     private var creditOverlay:Bitmap?=null
+    private var finishMonitor: ((AiStatusLedger.Outcome) -> Unit)? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if(intent?.action==CANCEL) { if(::job.isInitialized) { if(intent.getStringExtra("job")==job.path) cancel() } else stopSelf(); return START_NOT_STICKY }
@@ -46,6 +47,7 @@ class EpisodeRenderService : Service() {
         val type=if(Build.VERSION.SDK_INT>=35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else if(Build.VERSION.SDK_INT>=29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         if(Build.VERSION.SDK_INT>=29) startForeground(ID,notification("กำลังเตรียมคลิป",0),type) else startForeground(ID,notification("กำลังเตรียมคลิป",0))
         wakeLock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"DIRECTORX:EpisodeRender").apply { acquire(30*60*1000L) }
+        finishMonitor = AiStatusMonitor.beginDetached("Kotlin • Android Media3", AiStatusLedger.Work.MEDIA, AiStatusLedger.Stage.PROCESSING)
         writeStatus("preparing",0,"กำลังเตรียมคลิป")
         Thread {
             try {
@@ -121,6 +123,13 @@ class EpisodeRenderService : Service() {
         val status=JSONObject().put("state",state).put("progress",progress).put("message",message).put("time",System.currentTimeMillis()).put("output",output.path)
         val temp=File(job,"status.pending"); temp.writeText(status.toString()); temp.renameTo(File(job,"status.json"))
         getSystemService(NotificationManager::class.java).notify(ID,notification(message,progress))
+        val outcome = when(state) {
+            "complete" -> AiStatusLedger.Outcome.COMPLETED
+            "cancelled" -> AiStatusLedger.Outcome.CANCELLED
+            "failed" -> AiStatusLedger.Outcome.FAILED
+            else -> null
+        }
+        if(outcome != null) { finishMonitor?.invoke(outcome); finishMonitor = null }
     }
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun runExport(cover: File, clips: JSONArray) {
@@ -212,6 +221,6 @@ class EpisodeRenderService : Service() {
     private fun cancel() { cancelled=true; transformer?.cancel(); transformer=null; if(::job.isInitialized) { writeStatus("cancelled",0,"ยกเลิกแล้ว • ไฟล์ต้นฉบับยังอยู่"); output.delete() }; finish() }
     private fun fail(e: Exception) { if(cancelled) return; transformer?.cancel(); transformer=null; output.delete(); writeStatus("failed",0,e.message ?: "รวมไม่สำเร็จ"); finish() }
     private fun finish() { creditOverlay=null; if(wakeLock?.isHeld==true) wakeLock?.release(); wakeLock=null; running=false; if(::job.isInitialized) { File(job,"inputs").deleteRecursively(); File(job,"intro.mp4").delete() }; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
-    override fun onDestroy() { if(wakeLock?.isHeld==true) wakeLock?.release(); wakeLock=null; transformer?.cancel(); transformer=null; running=false; handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { finishMonitor?.invoke(AiStatusLedger.Outcome.INTERRUPTED); finishMonitor=null; if(wakeLock?.isHeld==true) wakeLock?.release(); wakeLock=null; transformer?.cancel(); transformer=null; running=false; handler.removeCallbacksAndMessages(null); super.onDestroy() }
     override fun onTimeout(startId: Int, fgsType: Int) { fail(IllegalStateException("Android หยุดงานเพราะใช้เวลานานเกินไป กรุณารวมใหม่")) }
 }

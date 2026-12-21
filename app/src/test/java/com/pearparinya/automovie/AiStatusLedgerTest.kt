@@ -54,6 +54,18 @@ class AiStatusLedgerTest {
         assertTrue(ledger.snapshot().active.isEmpty())
         assertEquals(0L,ledger.snapshot().total)
     }
+    @Test fun detachedMediaClosesExactlyOnceFromTerminalCallback() {
+        var now = 50L
+        val ledger = AiStatusLedger { now }
+        val finish = ledger.beginDetached("Media3",AiStatusLedger.Work.MEDIA,AiStatusLedger.Stage.PROCESSING)
+        now += 450
+        assertEquals(450L,ledger.snapshot().active.single().elapsedMs)
+        finish(AiStatusLedger.Outcome.COMPLETED)
+        finish(AiStatusLedger.Outcome.INTERRUPTED)
+        assertTrue(ledger.snapshot().active.isEmpty())
+        assertEquals(AiStatusLedger.Outcome.COMPLETED,ledger.snapshot().last?.outcome)
+        assertEquals(0L,ledger.snapshot().total)
+    }
     @Test fun parallelWorkRemainsIndependent() {
         val ledger = AiStatusLedger()
         val started = CountDownLatch(1)

@@ -29,8 +29,8 @@
   },
   {
     "id": "AI-MONITOR-01",
-    "description": "Real-time process-local status from actual local inference, AI HTTP and research attempts, validation and fallback; shared home, production progress and test UI",
+    "description": "Real-time process-local monitor for actual Gemma, Kotlin, text, vision, research, Stand, Flow preparation and Media3 render callbacks. Home/production/test UI.",
     "status": "open",
-    "checkpoint": "7.85 / 1407 (internal 1406). Exact-head CI and actual handset UI acceptance pending. Read-only monitoring; no provider or API budget change. External apps and uninstrumented media endpoints are not counted."
+    "checkpoint": "7.85 / 1407 (internal 1406). Exact-head CI and physical handset UI acceptance pending. No provider or budget change. External app activity and requests outside recorded transport boundaries remain unobservable."
   }
 ]

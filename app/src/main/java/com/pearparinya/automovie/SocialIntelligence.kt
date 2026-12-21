@@ -287,8 +287,10 @@ internal class SocialIntelligence(private val context:Context,
                 for(field in listOf("title","caption")) if(base==null || answer.optString(field)!=base.optJSONObject("writerInput")?.optString(field))
                     metadata.put(field,answer.optString(field))
                 PublicContentPolicy.normalize("short",metadata)
-                PublicContentPolicy.requireValid("short",metadata)
-                require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
+                AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.SHORT, AiStatusLedger.Stage.VALIDATING, AiStatusLedger.Outcome.STRUCTURE_VALID) {
+                    PublicContentPolicy.requireValid("short",metadata)
+                    require(base==null || ShortTransitions.canonicalCast(base.optString("cast"))==candidate.optString("cast")) { "ตัวละครไม่ตรงกับต้นฉบับ" }
+                }
                 prefs.edit().putLong(ShortModelRouting.fingerprint(route,secret)+"_responded",System.currentTimeMillis()).apply()
                 return candidate.put("repairChanges",ShortTransitions.changes(raw,answer,base)).put("writerInput",answer).put("writerProvider",route.provider.id).put("writerModel",route.model).put("writerSlot",route.slot)
             } catch(e:Exception) {
@@ -526,7 +528,9 @@ internal class SocialIntelligence(private val context:Context,
                                 onStage("เปลี่ยนผู้ตรวจ: "+reviewer.label())
                                 call(reviewer,reviewPrompt,SocialReviewContract.schema())
                             }
-                            SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
+                            AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.POST, AiStatusLedger.Stage.VALIDATING, AiStatusLedger.Outcome.STRUCTURE_VALID) {
+                                SocialReviewContract.approved(JSONObject().put("candidates",eligible),result)
+                            }
                             checkpoint?.saveReview(prompt,healthKey(writer),healthKey(reviewer),reviewPrompt,result)
                             result
                         }
