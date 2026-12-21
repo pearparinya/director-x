@@ -13,22 +13,22 @@ if [[ "$profile" != smoke ]]; then diagnostics="$diagnostics/$profile"; fi
 mkdir -p "$diagnostics"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 cleanup() {
-  adb shell -T "run-as $package cat files/litert-probe/quality.json" > "$diagnostics/quality.json.tmp" 2>/dev/null && mv "$diagnostics/quality.json.tmp" "$diagnostics/quality.json" || rm -f "$diagnostics/quality.json.tmp"
+  adb shell -T "run-as $package cat no_backup/litert-probe/quality.json" > "$diagnostics/quality.json.tmp" 2>/dev/null && mv "$diagnostics/quality.json.tmp" "$diagnostics/quality.json" || rm -f "$diagnostics/quality.json.tmp"
   adb logcat -d -s DirectorXLiteRtProbe:I '*:S' > "$diagnostics/answers.txt" || true
   adb logcat -d -t 4000 > "$diagnostics/logcat.txt" || true
   adb shell cmd connectivity airplane-mode disable || true
   adb shell svc wifi enable || true
   adb shell svc data enable || true
-  adb shell run-as "$package" rm -f files/litert-probe/model.litertlm files/litert-probe/quality.json files/litert-probe/enable-story-shadow || true
+  adb shell run-as "$package" rm -f no_backup/litert-probe/model.litertlm no_backup/litert-probe/quality.json no_backup/litert-probe/enable-story-shadow || true
 }
 trap cleanup EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am force-stop "$package"
-adb shell run-as "$package" mkdir -p files/litert-probe
-adb shell run-as "$package" rm -f files/litert-probe/quality.json files/litert-probe/enable-story-shadow
+adb shell run-as "$package" mkdir -p no_backup/litert-probe
+adb shell run-as "$package" rm -f no_backup/litert-probe/quality.json no_backup/litert-probe/enable-story-shadow
 adb logcat -c
-adb shell -T "run-as $package sh -c 'cat > files/litert-probe/model.litertlm'" < "$model"
+adb shell -T "run-as $package sh -c 'cat > no_backup/litert-probe/model.litertlm'" < "$model"
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
@@ -40,7 +40,7 @@ timeout 300s adb shell am instrument -w -r \
   | tee "$diagnostics/instrumentation.txt"
 # adb may return success even if AndroidJUnitRunner reports failed tests.
 grep -Eq '^OK \(1 test\)' "$diagnostics/instrumentation.txt"
-adb shell -T "run-as $package cat files/litert-probe/quality.json" > "$diagnostics/quality.json"
+adb shell -T "run-as $package cat no_backup/litert-probe/quality.json" > "$diagnostics/quality.json"
 python3 - "$diagnostics/quality.json" "$sha" "$profile" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:

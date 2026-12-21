@@ -2,6 +2,14 @@ package com.pearparinya.automovie
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
+import com.pearparinya.automovie.localai.GemmaModelStore
+import com.pearparinya.automovie.localai.GemmaRuntimeFactory
+import com.pearparinya.automovie.localai.GemmaStoryShadow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CancellationException
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -31,6 +39,141 @@ class ApiTestCenterActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val probing = AtomicBoolean(false)
     private val preferences by lazy { getSharedPreferences("api_fallback_simulation", MODE_PRIVATE) }
+    private val gemmaWorker = Executors.newSingleThreadExecutor()
+    private val gemmaBusy = AtomicBoolean(false)
+    @Volatile private var gemmaClosed = false
+    private val gemmaStore by lazy { GemmaModelStore(noBackupFilesDir) }
+    private var gemmaResult: TextView? = null
+    private var refreshGemma: (() -> Unit)? = null
+
+    // This card does not exist in a normal release. Import is a user-chosen
+    // document stream, and "enable" is a separate explicit consent.
+    private fun addGemmaCard(root: LinearLayout) {
+        if (!GemmaRuntimeFactory.available) return
+        val local = card()
+        local.addView(text("Gemma Local AI — Internal Shadow", 18f, true))
+        local.addView(text("Gemma 4 E2B • ตรวจข้อมูลซีนภาษาไทยในโหมด HYBRID เท่านั้น ไม่แทนผู้เขียน ไม่เพิ่มคำขอ API", 13f))
+        val state = text("", 14f, true)
+        local.addView(state)
+        val result = text("ยังไม่ได้ทดสอบ Local AI", 14f)
+        gemmaResult = result
+        local.addView(result)
+        val importButton = Button(this).apply {
+            text = "นำเข้าโมเดล .litertlm"
+            setOnClickListener {
+                if (!gemmaBusy.get()) {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        type = "*/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, GEMMA_MODEL_REQUEST)
+                }
+            }
+        }
+        val enableButton = Button(this)
+        val testButton = Button(this).apply {
+            text = "ทดสอบภาษาไทยในเครื่อง"
+            setOnClickListener {
+                runGemma("กำลังทดสอบ Gemma ออฟไลน์…") {
+                    val runtime = requireNotNull(GemmaRuntimeFactory.create(gemmaStore.model)) { "ยังไม่มีโมเดล" }
+                    val rows = JSONArray()
+                        .put(JSONObject().put("scene", 1).put("location", "สวน").put("action", "เดินเล่น"))
+                        .put(JSONObject().put("scene", 2).put("location", "ตลาด").put("action", "เลือกผัก"))
+                    val evidence = runtime.observe(rows) { gemmaClosed }
+                    when (evidence.verdict) {
+                        GemmaStoryShadow.Verdict.MATCH -> "ผ่าน • ตลาด / เลือกผัก • ${evidence.elapsedMs} ms"
+                        GemmaStoryShadow.Verdict.REJECTED -> "ไม่ผ่าน • ผลภาษาไทยไม่ตรงสัญญาข้อมูล"
+                        else -> "ไม่ผ่าน • รุ่นเครื่องหรือโมเดลยังไม่พร้อม"
+                    }
+                }
+            }
+        }
+        enableButton.setOnClickListener {
+            if (gemmaStore.enabled()) {
+                runGemma("กำลังปิด Local AI…") { gemmaStore.disable(); "ปิดการตรวจ Shadow แล้ว • เก็บโมเดลเดิมไว้" }
+            } else {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("เปิด Gemma Shadow แบบทดลอง")
+                    .setMessage("ให้ Gemma ตรวจซีนภาษาไทยที่ผ่าน Validator ในโหมด HYBRID เท่านั้น ไม่เปลี่ยนผลงานหรือผู้ให้บริการ และไม่เรียก API เพิ่ม ผลทดลองยังไม่ใช่การรับรอง AI เต็มรูปแบบ")
+                    .setNegativeButton("ยกเลิก", null)
+                    .setPositiveButton("เปิดการทดลอง") { _, _ ->
+                        runGemma("กำลังตรวจ SHA-256 ก่อนเปิด…") {
+                            gemmaStore.enable { gemmaClosed }
+                            "เปิดการตรวจ Shadow แล้ว"
+                        }
+                    }.show()
+            }
+        }
+        local.addView(importButton)
+        local.addView(enableButton)
+        local.addView(testButton)
+        refreshGemma = {
+            val ready = gemmaStore.hasModel()
+            val enabled = gemmaStore.enabled()
+            state.text = when {
+                !ready -> "ยังไม่พบโมเดล • ปิดอยู่"
+                enabled -> "มีโมเดล • เปิด Shadow"
+                else -> "มีโมเดล • ปิด Shadow"
+            }
+            val idle = !gemmaBusy.get()
+            importButton.isEnabled = idle
+            enableButton.isEnabled = idle && ready
+            enableButton.text = if (enabled) "ปิด Shadow" else "เปิด Shadow"
+            testButton.isEnabled = idle && ready
+        }
+        refreshGemma?.invoke()
+        root.addView(local)
+    }
+
+    private fun runGemma(progress: String, action: () -> String) {
+        if (!GemmaRuntimeFactory.available || gemmaClosed || !gemmaBusy.compareAndSet(false, true)) return
+        gemmaResult?.text = progress
+        refreshGemma?.invoke()
+        gemmaWorker.execute {
+            val message = try {
+                action()
+            } catch (_: CancellationException) {
+                "ยกเลิกแล้ว"
+            } catch (e: IllegalArgumentException) {
+                e.message ?: "ไฟล์โมเดลไม่ผ่านการตรวจ"
+            } catch (_: Exception) {
+                "ไม่สำเร็จ • ตรวจไฟล์โมเดล พื้นที่ว่าง และความเข้ากันได้ของเครื่อง"
+            } catch (_: LinkageError) {
+                "ไม่สำเร็จ • เครื่องไม่รองรับ Native Runtime"
+            }
+            gemmaBusy.set(false)
+            mainHandler.post {
+                if (!gemmaClosed && !isFinishing && !isDestroyed) {
+                    gemmaResult?.text = message
+                    refreshGemma?.invoke()
+                }
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != GEMMA_MODEL_REQUEST || resultCode != RESULT_OK || !GemmaRuntimeFactory.available) return
+        val uri: Uri = data?.data ?: return
+        runGemma("กำลังนำเข้าและตรวจ SHA-256…") {
+            val bytes = requireNotNull(contentResolver.openInputStream(uri)) { "เปิดไฟล์โมเดลไม่ได้" }.use {
+                gemmaStore.importModel(it) { gemmaClosed }
+            }
+            "ตรวจ SHA-256 ผ่าน • ${bytes / (1024 * 1024)} MB • การนำเข้าไม่เปิด Shadow อัตโนมัติ"
+        }
+    }
+
+    override fun onDestroy() {
+        gemmaClosed = true
+        gemmaWorker.shutdownNow()
+        refreshGemma = null
+        gemmaResult = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val GEMMA_MODEL_REQUEST = 7816
+    }
 
     private fun approved(): Set<StoryProvider> {
         val ids = preferences.getStringSet("approved_ids", emptySet())?.toSet().orEmpty()
@@ -75,6 +218,8 @@ class ApiTestCenterActivity : Activity() {
         root.addView(text("การจำลองไม่ใช้เครดิต • ทดสอบออนไลน์ส่งคำขอจริงเมื่อกดยืนยัน • ไม่แสดงคีย์", 13f))
         root.addView(text("การอนุญาตในหน้านี้ใช้กับการจำลองเท่านั้น ยังไม่เปิดการสลับ API ในงานเขียนบทจริง", 13f, true))
         root.addView(text("ทดสอบออนไลน์ต้องเปิดผู้ให้บริการและตั้งค่า API Key ก่อน • อาจใช้โควตา • ไม่มีการทดสอบอัตโนมัติ", 13f, true))
+
+        addGemmaCard(root)
 
         val providers = card()
         providers.addView(text("สิทธิ์ API สำรองและลำดับการทดลอง", 18f, true))

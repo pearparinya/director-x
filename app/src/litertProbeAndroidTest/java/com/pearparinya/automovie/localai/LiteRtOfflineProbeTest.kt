@@ -26,7 +26,7 @@ class LiteRtOfflineProbeTest {
             "No model SHA-256 specified; cannot accept runtime evidence"
         }.lowercase()
         assertTrue("Invalid expected SHA-256", expected.matches(Regex("[a-f0-9]{64}")))
-        val file = File(context.filesDir, "litert-probe/model.litertlm")
+        val file = File(context.noBackupFilesDir, "litert-probe/model.litertlm")
         assertTrue("Local model is missing", file.isFile && file.length() > 0)
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
@@ -127,13 +127,13 @@ class LiteRtOfflineProbeTest {
                 .put("intelligent_hybrid", true)
             val marker = File(file.parentFile, "enable-story-shadow")
             assertFalse("Disposable probe must start without shadow opt-in", marker.exists())
-            assertEquals(null, GemmaStoryShadow.forStory(context.filesDir, hybridSpec))
+            assertEquals(null, GemmaStoryShadow.forStory(context.noBackupFilesDir, hybridSpec))
             if (inputFormat == LiteRtOfflineProbe.InputFormat.GEMMA4_E2B_CONVERSATION) {
                 check(marker.createNewFile())
                 try {
-                    assertEquals(null, GemmaStoryShadow.forStory(context.filesDir,
+                    assertEquals(null, GemmaStoryShadow.forStory(context.noBackupFilesDir,
                         org.json.JSONObject(hybridSpec.toString()).put("creative_mode", "AI API ONLY")))
-                    assertEquals(null, GemmaStoryShadow.forStory(context.filesDir,
+                    assertEquals(null, GemmaStoryShadow.forStory(context.noBackupFilesDir,
                         org.json.JSONObject(hybridSpec.toString()).put("kotlin_story", true)))
                     for ((index, values) in listOf(
                         listOf("สวน", "เดินเล่น", "ตลาด", "เลือกผัก"),
@@ -153,7 +153,7 @@ class LiteRtOfflineProbeTest {
                                 writerCalls++
                                 org.json.JSONObject(fixture.toString())
                             }).apply {
-                                localAiShadow = requireNotNull(GemmaStoryShadow.forStory(context.filesDir, hybridSpec))
+                                localAiShadow = requireNotNull(GemmaStoryShadow.forStory(context.noBackupFilesDir, hybridSpec))
                                 onLocalAiShadow = { shadowCalls++; observed = it }
                             }
                             val validate: (org.json.JSONObject) -> Unit = {

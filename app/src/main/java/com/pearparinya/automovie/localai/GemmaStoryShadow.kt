@@ -9,7 +9,7 @@ import java.util.concurrent.CancellationException
 /**
  * Bounded, read-only shadow of the freshly validated HYBRID story path.
  * Never writes a draft, replaces a validator, influences provider routing,
- * or consumes an external API budget. No activation in the signed release.
+ * or consumes an external API budget. The normal signed release has no runtime.
  */
 internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
     data class NativeAnswer(val text: String, val finishReason: String?)
@@ -68,12 +68,13 @@ internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
     companion object {
         const val MODEL_SHA256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
 
-        fun forStory(filesDir: File, spec: JSONObject): GemmaStoryShadow? {
+        fun forStory(storageRoot: File, spec: JSONObject): GemmaStoryShadow? {
             if (spec.optString(CreativeMode.KEY) != CreativeMode.HYBRID ||
                 spec.optBoolean("kotlin_story") || !spec.optBoolean("intelligent_hybrid")) return null
-            val directory = File(filesDir, "litert-probe")
-            if (!File(directory, "enable-story-shadow").isFile) return null
-            return GemmaRuntimeFactory.create(File(directory, "model.litertlm"))
+            if (!GemmaRuntimeFactory.available) return null
+            val store = GemmaModelStore(storageRoot)
+            if (!store.enabled()) return null
+            return GemmaRuntimeFactory.create(store.model)
         }
     }
 }

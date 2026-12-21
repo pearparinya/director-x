@@ -4,6 +4,8 @@ plugins {
 }
 
 val liteRtProbeEnabled = providers.gradleProperty("directorXLiteRtProbe").orNull == "true"
+val gemmaInternalEnabled = providers.gradleProperty("directorXGemmaInternal").orNull == "true"
+require(!(liteRtProbeEnabled && gemmaInternalEnabled)) { "Choose one experimental variant at a time" }
 
 android {
     namespace = "com.pearparinya.automovie"
@@ -14,9 +16,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1395
-        versionName = "7.79"
+        versionCode = 1397
+        versionName = "7.80"
     }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+        }
+        if (gemmaInternalEnabled) {
+            create("gemmaInternal") {
+                initWith(getByName("release"))
+                isDebuggable = false
+                matchingFallbacks += listOf("release")
+            }
+        }
+    }
+
+    // The normal release always contains the disabled factory.
+    // The owner-test APK is a distinct, non-debuggable, opt-in build type.
+    if (gemmaInternalEnabled) testBuildType = "gemmaInternal"
 
     sourceSets {
         if (liteRtProbeEnabled) {
@@ -26,16 +45,15 @@ android {
             getByName("debug").java.srcDir("src/localAiDisabled/java")
         }
         getByName("release").java.srcDir("src/localAiDisabled/java")
+        if (gemmaInternalEnabled) {
+            getByName("gemmaInternal").java.srcDir("src/litertProbe/java")
+            // The regular debug suite still runs in its original CI jobs.
+            getByName("androidTest").java.setSrcDirs(listOf("src/gemmaInternalAndroidTest/java"))
+        }
         getByName("main") {
             manifest.srcFile("src/main/AndroidManifest.xml")
             java.srcDirs("src/main/java")
             res.srcDirs("src/main/res")
-        }
-    }
-
-    buildTypes {
-        getByName("release") {
-            isMinifyEnabled = false
         }
     }
 
@@ -46,6 +64,22 @@ android {
 
 }
 
+// Reserve the next normal release build above the owner-test APK so a later
+// official release is an in-place upgrade, not a downgrade.
+if (gemmaInternalEnabled) {
+    val standardCode = requireNotNull(android.defaultConfig.versionCode)
+    val standardName = requireNotNull(android.defaultConfig.versionName)
+    require(standardCode > 1 && standardCode % 2 == 1) {
+        "Reserve an even internal build and the next odd normal release build; never reuse either code"
+    }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("gemmaInternal")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(standardCode - 1)
+            output.versionName.set("$standardName-internal")
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -53,9 +87,12 @@ kotlin {
 }
 
 dependencies {
-    // Only the explicitly opted-in debug variant can contain the experimental runtime.
+    // Neither the default debug nor the published release links the runtime.
     if (liteRtProbeEnabled) {
         debugImplementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    }
+    if (gemmaInternalEnabled) {
+        add("gemmaInternalImplementation", "com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     }
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
