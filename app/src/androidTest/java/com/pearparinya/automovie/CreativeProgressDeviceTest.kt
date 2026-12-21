@@ -50,8 +50,11 @@ class CreativeProgressDeviceTest {
         try {
             ins.runOnMainSync {
                 val card=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_home_recovery"))
-                assertTrue("Home recovery card is visible and actionable",card.isShown && card.isEnabled && card.isClickable)
-                assertTrue("Home Continue card",card.performClick())
+                assertFalse("Recovery detail no longer occupies Home",card.isShown)
+                val pending=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_nav_3"))
+                assertTrue("Open existing pending-work tab",pending.performClick())
+                assertTrue("Recovery card is visible and actionable in its dedicated tab",card.isShown && card.isEnabled && card.isClickable)
+                assertTrue("Continue saved work",card.performClick())
             }
             ins.waitForIdleSync()
             val automation=ins.uiAutomation
@@ -98,8 +101,11 @@ class CreativeProgressDeviceTest {
         try {
             ins.runOnMainSync {
                 val card=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_home_recovery"))
-                assertTrue("Home recovery card is visible and actionable",card.isShown && card.isEnabled && card.isClickable)
-                assertTrue("Home Continue card",card.performClick())
+                assertFalse("Recovery detail no longer occupies Home",card.isShown)
+                val pending=requireNotNull(activity.window.decorView.findViewWithTag<android.view.View>("director_nav_3"))
+                assertTrue("Open existing pending-work tab",pending.performClick())
+                assertTrue("Recovery card is visible and actionable in its dedicated tab",card.isShown && card.isEnabled && card.isClickable)
+                assertTrue("Continue saved work",card.performClick())
             }
             ins.waitForIdleSync()
             val automation=ins.uiAutomation

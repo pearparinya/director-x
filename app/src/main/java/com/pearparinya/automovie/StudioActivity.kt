@@ -2749,6 +2749,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
     }
     private var returnToHomeTab: (() -> Boolean)? = null
+    private var homeUpdateState="unknown"
     private fun render() {
         val storyFile = File(project, "story.json")
         val loadedStory = runCatching { storyFile.takeIf { it.isFile }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) } }
@@ -2767,18 +2768,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val isFantasyHome=plan?.let { ChannelFeaturePolicy.hasFantasyTools(it.optString("channel")) } == true
         val scroll = ScrollView(this).apply { background = backdrop(navy,if(isFantasyHome) Color.rgb(46,18,49) else Color.rgb(28,20,56)); isFillViewport = true; clipToPadding = false }
-        root = LinearLayout(this).apply { orientation = 1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
+        root = LinearLayout(this).apply { orientation = 1; tag="director_home_content"; setPadding(dp(16),dp(8),dp(16),dp(12)) }
         scroll.addView(root)
         val host = LinearLayout(this).apply { orientation = 1; setBackgroundColor(navy) }
         val tabHost=android.widget.FrameLayout(this)
         tabHost.addView(scroll,android.widget.FrameLayout.LayoutParams(-1,-1))
         host.addView(tabHost,LinearLayout.LayoutParams(-1,0,1f))
-        host.addView(TextView(this).apply {
-            text = "พัฒนาโดย : นายปริญญา จันทร์จักษุ"
-            textSize = DirectorUiMetrics.STATUS; gravity = Gravity.CENTER; setTextColor(muted)
-            setPadding(dp(10),dp(2),dp(10),dp(2))
-            background = backdrop(navy,navy)
-        })
         setContentView(host)
         ViewCompat.setOnApplyWindowInsetsListener(host) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -2810,71 +2805,22 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 contentDescription="แบนเนอร์ DIRECTOR X ต้นฉบับ"
                 setImageResource(R.drawable.cinema_header)
                 scaleType=ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds=true
-            },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-            addView(TextView(this@StudioActivity).apply {
-                text="MASTER AI DIRECTOR • ศูนย์บัญชาการสร้างสรรค์ด้วย AI"
-                textSize=DirectorUiMetrics.STATUS; setTextColor(muted)
-            })
+            },LinearLayout.LayoutParams(-1,dp(108)).apply { bottomMargin=dp(4) })
         }
         root.addView(identity)
-        val versionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
+        // Keep the existing published-release action available only when an update is verified.
+        val updateButton=TextView(this).apply {
+            tag="director_home_update"
+            text="อัปเดตใหม่"; textSize=DirectorUiMetrics.STATUS; setTextColor(gold)
+            gravity=Gravity.CENTER_VERTICAL; minimumHeight=dp(48); isClickable=true; isFocusable=true
+            visibility=if(homeUpdateState=="available") View.VISIBLE else View.GONE
+            setOnClickListener { if(!importing) updater.check(automatic=false) }
         }
-        val installed = packageManager.getPackageInfo(packageName, 0)
-        versionRow.addView(TextView(this).apply {
-            text = "Version ${installed.versionName} • Build ${installed.longVersionCode}"
-            textSize = DirectorUiMetrics.STATUS
-            gravity = Gravity.START
-            setTextColor(gold)
-        })
-        val refreshIcon = TextView(this).apply {
-            text = "↻"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER
+        root.addView(updateButton,LinearLayout.LayoutParams(-1,-2))
+        updater.onStatus={ state ->
+            homeUpdateState=state
+            updateButton.visibility=if(state=="available") View.VISIBLE else View.GONE
         }
-        val updateLabel = TextView(this).apply {
-            text = "ตรวจรุ่นเผยแพร่"; textSize = DirectorUiMetrics.STATUS
-            setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER_VERTICAL
-        }
-        val updateButton = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), 0, dp(5), 0)
-            isClickable = true; isFocusable = true
-            contentDescription = "ตรวจสอบอัปเดต DIRECTOR X"
-            addView(refreshIcon, LinearLayout.LayoutParams(dp(20), dp(42)))
-            addView(updateLabel)
-            setOnClickListener { updater.check(automatic = false) }
-        }
-        versionRow.addView(updateButton, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(5) })
-        updateButton.minimumHeight=dp(48)
-        var spinning: android.animation.ObjectAnimator? = null
-        updater.onStatus = { state ->
-            if (state == "checking") {
-                refreshIcon.text = "↻"; updateLabel.text = "กำลังตรวจสอบ"
-                val color = Color.rgb(34, 211, 238)
-                refreshIcon.setTextColor(color); updateLabel.setTextColor(color)
-                if (spinning == null) spinning = android.animation.ObjectAnimator.ofFloat(refreshIcon, "rotation", 0f, 360f).apply {
-                    duration = 1000L; repeatCount = android.animation.ValueAnimator.INFINITE
-                }
-                spinning?.start()
-            } else {
-                spinning?.cancel(); refreshIcon.rotation = 0f
-                val color = when (state) {
-                    "latest" -> Color.rgb(52, 211, 153)
-                    "available" -> Color.rgb(251, 191, 36)
-                    else -> Color.rgb(253, 186, 116)
-                }
-                refreshIcon.setTextColor(color); updateLabel.setTextColor(color)
-                when (state) {
-                    "latest" -> { refreshIcon.text = "✓"; updateLabel.text = "ไม่พบรุ่นใหม่" }
-                    "available" -> { refreshIcon.text = "↓"; updateLabel.text = "อัปเดตใหม่" }
-                    else -> { refreshIcon.text = "↻"; updateLabel.text = "ลองอีกครั้ง" }
-                }
-            }
-        }
-        root.addView(versionRow, LinearLayout.LayoutParams(-1, -2))
-        root.addView(AiStatusPanel(this), LinearLayout.LayoutParams(-1,-2))
-        
         flowHome()
         installHomeNavigation(host,tabHost,scroll)
     }
@@ -2894,20 +2840,21 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             listOf<Pair<String,()->Unit>>("โปรเจกต์ของฉัน" to { openHomeProject(plan) }, "เรื่องที่บันทึก" to { storiesMenu() },
                 "คลัง MASTER" to { unifiedMasterMenu() }, "คลังภาพโพสต์" to { socialPostHistory() },
                 "คลังคลิปสั้น" to { socialShortHistory(false) }, "นำเข้าไฟล์" to { openHomeImport(plan) }),
-            listOf<Pair<String,()->Unit>>("เปิดรายการงาน AI ที่บันทึกไว้" to { creativeJobMenu() },
-                "ทำงานต่อในโปรเจกต์ปัจจุบัน" to { continueHomeProject() })
+            listOf<Pair<String,()->Unit>>("ทำงานต่อในโปรเจกต์ปัจจุบัน" to { continueHomeProject() })
         )
         for(index in 1..3) {
             val pane=LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)); setBackgroundColor(navy)
             }
             pane.addView(TextView(this).apply { text=labels[index]; textSize=DirectorUiMetrics.SECTION; setTextColor(gold); setPadding(0,0,0,dp(12)) })
-            pane.addView(AiStatusPanel(this,compact=true), LinearLayout.LayoutParams(-1,-2))
+            pane.tag="director_tab_content_"+index
+            if(index==3) addRecoveryPanel(pane)
             if(index==1 || index==2) {
                 val art=if(index==1) listOf(0,2,3,5,3,1) else listOf(0,0,1,2,3,4)
                 pane.addView(DirectorHomeGrid.menu(this,actions[index].map { (label,action) ->
                     label to { if(!importing) action() }
                 },art))
+                if(index==1) studioProjectDetails(pane)
             } else actions[index].forEach { (label,action) ->
                 pane.addView(TextView(this).apply {
                     text=label; textSize=DirectorUiMetrics.MENU; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
@@ -5933,11 +5880,11 @@ $context"""
     private var imageDisplay: BatchDisplay? = null
     private var flowDisplay: BatchDisplay? = null
 
-    private fun progressPanel() = LinearLayout(this).apply {
+    private fun progressPanel(includeStatus:Boolean=true) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
         background = backdrop(navy, Color.rgb(15,36,58), Color.rgb(46,99,142))
-        addView(AiStatusPanel(this@StudioActivity,compact=true), LinearLayout.LayoutParams(-1,-2))
+        if(includeStatus) addView(AiStatusPanel(this@StudioActivity,compact=true), LinearLayout.LayoutParams(-1,-2))
     }
 
     private fun progressLine(panel: LinearLayout, size: Float) = TextView(this).apply {
@@ -7130,6 +7077,64 @@ $context"""
         }
     }
     private fun flowHome() {
+        val selectedChannel=prefs.getString("selected_story_channel",null)?.takeIf { it.isNotBlank() }
+        root.addView(TextView(this).apply {
+            tag="director_home_channel"
+            text="ช่องเรื่องใหม่: "+(selectedChannel ?: plan?.optString("channel")?.takeIf { it.isNotBlank() } ?: "ยังไม่ได้เลือก")
+            contentDescription="ช่องสำหรับเรื่องใหม่ • แตะเพื่อเลือกช่อง"
+            isClickable=true; isFocusable=true; minimumHeight=dp(48)
+            setOnClickListener { if(!importing) chooseStoryChannel { render() } }
+            textSize=DirectorUiMetrics.STATUS; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(6),dp(4),dp(6),dp(4))
+        })
+        root.addView(AiStatusPanel(this,summary=true,modeLabel=creativeMode,onOpen={ if(!importing) systemDiagnosticsCenter() }),
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
+        val command=EditText(this).apply {
+            tag="director_command_input"
+            hint="วันนี้อยากสร้างอะไร?"
+            setTextColor(ice); setHintTextColor(Color.rgb(182,195,215))
+            textSize=DirectorUiMetrics.DESCRIPTION
+            minimumHeight=dp(48); maxLines=3
+            filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+            setText(homeCommandDraft)
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { homeCommandDraft=s.toString() }
+                override fun afterTextChanged(s:android.text.Editable?) {}
+            })
+        }
+        root.addView(command,LinearLayout.LayoutParams(-1,-2))
+        button("เริ่มสร้างสรรค์",true) { dispatchHomeCommand(command.text.toString()) }
+        root.addView(DirectorHomeGrid.homeMenu(this,listOf<Pair<String,()->Unit>>(
+            "ภาพโพสต์และแคปชั่น" to { if(!importing) socialPostMenu() },
+            "สร้างคลิปสั้น" to { if(!importing) socialShortMenu() },
+            "🎬 สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
+            "ค้นหาข้อมูล" to { externalResearchMenu() }
+        ),listOf(5,3,0,2)))
+    }
+    private fun addRecoveryPanel(parent:LinearLayout) {
+        val creativePanel=progressPanel(includeStatus=false).apply { tag="director_home_recovery"; contentDescription="เปิดรายการงาน AI ที่บันทึกไว้"; minimumHeight=dp(48); isFocusable=true; isClickable=true; setOnClickListener { if(!importing) creativeJobMenu() } }
+        val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
+        val creativeUpdate=object:Runnable {
+            override fun run() {
+                if(!creativePanel.isShown) { creativePanel.postDelayed(this,1000L); return }
+                val jobs=recoveryHubRows()
+                val latest=jobs.firstOrNull { it.pending } ?: jobs.firstOrNull()
+                creativePanel.visibility=View.VISIBLE
+                if(latest!=null) {
+                    creativeLine.text="งานค้าง "+jobs.count { it.pending }+" รายการ • แตะเพื่อทำงานต่อ"
+                } else creativeLine.text="งานค้าง • ไม่พบงานที่บันทึกไว้"
+                creativePanel.postDelayed(this,1000L)
+            }
+        }
+        creativePanel.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) { creativeUpdate.run() }
+            override fun onViewDetachedFromWindow(v:View) { creativePanel.removeCallbacks(creativeUpdate) }
+        })
+        creativeLine.text="แตะเพื่อทำงานต่อ"
+        parent.addView(creativePanel)
+    }
+    private fun studioProjectDetails(parent:LinearLayout) {
         val current=plan
         val rawTitle=current?.optString("title").orEmpty().trim()
         val spec=if(current!=null) runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull() else null
@@ -7146,66 +7151,6 @@ $context"""
         val job=File(project,"gemini_job/spec.json").isFile
         val goldLight=Color.rgb(255,194,76)
         val cyan=Color.rgb(59,214,246)
-        val selectedChannel=prefs.getString("selected_story_channel",null)?.takeIf { it.isNotBlank() }
-        root.addView(TextView(this).apply {
-            tag="director_home_channel"
-            val projectChannel=current?.optString("channel")?.takeIf { it.isNotBlank() }
-            val shown=projectChannel ?: selectedChannel
-            text=buildString {
-                append("ช่อง: ").append(shown ?: "ยังไม่ได้เลือก")
-                if(projectChannel!=null && selectedChannel!=null && selectedChannel!=projectChannel)
-                    append("\nช่องเรื่องใหม่: ").append(selectedChannel)
-                if(shown!=SocialPostContract.brandCredit) append("\nช่องภาพโพสต์ / คลิปสั้น: ").append(SocialPostContract.brandCredit)
-            }
-            isClickable=true; isFocusable=true; minimumHeight=dp(48)
-            setOnClickListener { if(!importing) chooseStoryChannel { render() } }
-            textSize=DirectorUiMetrics.STATUS; setTextColor(ice); setPadding(dp(6),dp(8),dp(6),dp(8))
-        })
-        root.addView(TextView(this).apply {
-            text="ศูนย์บัญชาการ AI"; textSize=DirectorUiMetrics.SECTION
-            setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
-        })
-        button("โหมดสร้างงาน • "+creativeMode,false) { chooseCreativeMode() }
-        val command=EditText(this).apply {
-            tag="director_command_input"
-            hint="วันนี้อยากสร้างอะไร?"
-            setTextColor(ice); setHintTextColor(Color.rgb(182,195,215))
-            textSize=DirectorUiMetrics.DESCRIPTION
-            minimumHeight=dp(48); maxLines=3
-            filters=arrayOf(android.text.InputFilter.LengthFilter(240))
-            setText(homeCommandDraft)
-            addTextChangedListener(object:android.text.TextWatcher {
-                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
-                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { homeCommandDraft=s.toString() }
-                override fun afterTextChanged(s:android.text.Editable?) {}
-            })
-        }
-        root.addView(command,LinearLayout.LayoutParams(-1,-2))
-        button("สั่งงาน AI",true) { dispatchHomeCommand(command.text.toString()) }
-        root.addView(DirectorHomeGrid.menu(this,listOf<Pair<String,()->Unit>>(
-            "ภาพโพสต์และแคปชั่น" to { if(!importing) socialPostMenu() },
-            "สร้างคลิปสั้น" to { if(!importing) socialShortMenu() },
-            "🎬 สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
-            "ค้นหาข้อมูล" to { externalResearchMenu() }
-        ),listOf(5,3,0,2)))
-        val creativePanel=progressPanel().apply { tag="director_home_recovery"; minimumHeight=dp(48); isFocusable=true }
-        val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
-        val creativeUpdate=object:Runnable {
-            override fun run() {
-                val jobs=recoveryHubRows()
-                val latest=jobs.firstOrNull { it.pending } ?: jobs.firstOrNull()
-                creativePanel.visibility=View.VISIBLE
-                if(latest!=null) {
-                    creativeLine.text="งานค้าง "+jobs.count { it.pending }+" รายการ • แตะเพื่อทำงานต่อ"
-                } else creativeLine.text="งานค้าง • ไม่พบงานที่บันทึกไว้"
-                creativePanel.setOnClickListener { creativeJobMenu() }
-                creativePanel.postDelayed(this,1000L)
-            }
-        }
-        creativePanel.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v:View) { creativeUpdate.run() }
-            override fun onViewDetachedFromWindow(v:View) { creativePanel.removeCallbacks(creativeUpdate) }
-        })
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_project"
@@ -7274,8 +7219,7 @@ $context"""
             text="สถานะบทที่บันทึก • ไม่ใช่สถานะงาน AI ล่าสุดหรือวิดีโอสำเร็จ"
             textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
         })
-        root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
-        root.addView(creativePanel)
+        parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
         val exportStamp=File(project,"flow_pack_exported.sha256").takeIf { it.isFile }?.let {
@@ -7335,7 +7279,7 @@ $context"""
         if(current!=null) statusLine("ส่งออกบท",exportDetail,exportCurrent) { productionCheckMenu(current) }
         summary.tag="director_project_details"
         summary.visibility=View.GONE
-        root.addView(TextView(this).apply {
+        parent.addView(TextView(this).apply {
             tag="director_project_details_toggle"
             text="รายละเอียดโปรเจกต์  ›"
             textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
@@ -7348,9 +7292,9 @@ $context"""
                 text=if(expanded) "รายละเอียดโปรเจกต์  ›" else "ซ่อนรายละเอียดโปรเจกต์"
             }
         },LinearLayout.LayoutParams(-1,-2))
-        root.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        parent.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         for (imageJob in listOf(true,false)) {
-            val panel=progressPanel()
+            val panel=progressPanel(includeStatus=false)
             val line=progressLine(panel,15f)
             val batchBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
             val update=object: Runnable {
@@ -7369,7 +7313,7 @@ $context"""
                 override fun onViewAttachedToWindow(v: android.view.View) { update.run() }
                 override fun onViewDetachedFromWindow(v: android.view.View) { panel.removeCallbacks(update) }
             })
-            root.addView(panel)
+            parent.addView(panel)
         }
         if(job) {
             val status=readGeminiStatus()
@@ -7410,7 +7354,7 @@ $context"""
                 setPadding(0,dp(3),0,0)
             }
             mini.addView(miniStoryTime)
-            root.addView(mini,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
+            parent.addView(mini,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
             geminiProgressView=null
         } else {
             geminiStatusView=null; geminiProgressView=null
@@ -7431,7 +7375,7 @@ $context"""
                 card.addView(heading)
                 card.addView(bar,LinearLayout.LayoutParams(-1,dp(12)).apply { topMargin=dp(5) })
                 card.addView(caption)
-                root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
+                parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
                 val handler=android.os.Handler(android.os.Looper.getMainLooper())
                 val updater=object: Runnable {
                     override fun run() {
@@ -9604,7 +9548,9 @@ $context"""
                     if(n==0) plan?.let { productionCheckMenu(it) } ?: notice("ยังไม่มีโปรเจกต์ให้ตรวจ") else systemDiagnosticsCenter()
                 }
                 4 -> settingsMenu()
-                5 -> choiceMenu("เกี่ยวกับ DIRECTOR X",listOf("ตรวจสอบอัปเดต","ข้อมูลรุ่นและผู้พัฒนา")) { n ->
+                5 -> choiceMenu("เกี่ยวกับ DIRECTOR X",listOf("ตรวจสอบอัปเดต • "+when(homeUpdateState) {
+                    "checking" -> "กำลังตรวจสอบ"; "latest" -> "ไม่พบรุ่นใหม่"; "available" -> "มีรุ่นใหม่"; "error" -> "ตรวจไม่สำเร็จ"; else -> "ยังไม่ตรวจ"
+                },"ข้อมูลรุ่นและผู้พัฒนา")) { n ->
                     if(n==0) updater.check() else {
                         val info=packageManager.getPackageInfo(packageName,0)
                         notice("DIRECTOR X "+info.versionName+" • Build "+info.longVersionCode+"\nพัฒนาโดย : นายปริญญา จันทร์จักษุ")
@@ -9630,10 +9576,20 @@ $context"""
         )
         val message=checks.joinToString("\n\n")+
             "\n\nผลตรวจนี้อ่านจากข้อมูลในเครื่องเท่านั้น ไม่เรียก API ไม่เสียเครดิต และไม่รับรองว่าบริการภายนอกพร้อมใช้งาน"
+        val content=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(16),dp(8),dp(16),dp(8))
+        }
+        val monitor=AiStatusPanel(this)
+        content.addView(monitor,LinearLayout.LayoutParams(-1,-2))
+        content.addView(TextView(this).apply {
+            text=message; setTextColor(ice); textSize=DirectorUiMetrics.STATUS
+            setPadding(0,dp(12),0,dp(4))
+        },LinearLayout.LayoutParams(-1,-2))
         AlertDialog.Builder(this).setTitle("🩺 ศูนย์ตรวจสอบ AI และระบบ")
-            .setMessage(message)
+            .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("ปิด",null)
-            .setNeutralButton("คัดลอกผล") { _,_ -> copyCommand(message) }
+            .setNeutralButton("คัดลอกผล") { _,_ -> copyCommand(monitor.text.toString()+"\n\n"+message) }
             .showDirector()
     }
     private fun flowProviders() = StoryProvider.eligible(this).filter { it.hasKey(this) }

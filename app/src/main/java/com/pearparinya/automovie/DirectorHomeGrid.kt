@@ -73,12 +73,22 @@ internal object DirectorHomeGrid {
 
     // Shared presentation for the real studio and library routes; no numbered decoration.
     fun menu(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>):LinearLayout {
-        require(actions.size==art.size)
-        fun dp(n:Int)=(n*context.resources.displayMetrics.density+0.5f).toInt()
         val config=context.resources.configuration
         val columns=if(config.screenWidthDp<=320 || config.fontScale>=1.3f) 1 else 2
+        return actionGrid(context,actions,art,columns,false)
+    }
+
+    /** Home has exactly two columns; cards grow vertically for larger fonts. */
+    fun homeMenu(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>):LinearLayout =
+        actionGrid(context,actions,art,2,true)
+
+    private fun actionGrid(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>,
+                           columns:Int,home:Boolean):LinearLayout {
+        require(actions.size==art.size)
+        fun dp(n:Int)=(n*context.resources.displayMetrics.density+0.5f).toInt()
         return LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
+            if(home) tag="director_home_actions"
             actions.indices.chunked(columns).forEach { group ->
                 val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false }
                 group.forEachIndexed { col,index ->
@@ -86,7 +96,7 @@ internal object DirectorHomeGrid {
                     val tile=tiles[art[index]]
                     val card=LinearLayout(context).apply {
                         orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
-                        minimumHeight=dp(96); setPadding(dp(8),dp(8),dp(8),dp(10))
+                        minimumHeight=dp(if(home) 84 else 96); setPadding(dp(8),dp(6),dp(8),dp(8))
                         background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(tile.top,tile.bottom)).apply {
                             cornerRadius=dp(14).toFloat()
                         }
@@ -96,7 +106,7 @@ internal object DirectorHomeGrid {
                     card.addView(ImageView(context).apply {
                         setImageResource(tile.icon); scaleType=ImageView.ScaleType.FIT_CENTER
                         importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    },LinearLayout.LayoutParams(-1,dp(52)))
+                    },LinearLayout.LayoutParams(-1,dp(if(home) 44 else 52)))
                     card.addView(TextView(context).apply {
                         text=label; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(Color.WHITE)
                         gravity=Gravity.CENTER; setPadding(0,dp(6),0,0)

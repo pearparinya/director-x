@@ -62,7 +62,7 @@ class FlowProductionPackTest {
                     scenario.onActivity { activity ->
                         requireNotNull(activity.window.decorView.findViewWithTag<android.widget.EditText>("director_command_input")).setText(command)
                     }
-                    awaitControl("สั่งงาน AI",true)
+                    awaitControl("เริ่มสร้างสรรค์",true)
                     awaitControl(destination,false)
                 }
             }
@@ -94,6 +94,9 @@ class FlowProductionPackTest {
                 command.setText("เขียนแคปชั่น ชีวิตในชุมชน")
                 val details=requireNotNull(window.findViewWithTag<View>("director_project_details"))
                 val toggle=requireNotNull(window.findViewWithTag<View>("director_project_details_toggle"))
+                assertFalse(toggle.isShown)
+                assertTrue(requireNotNull(window.findViewWithTag<View>("director_nav_1")).performClick())
+                assertTrue(toggle.isShown)
                 assertEquals(View.GONE,details.visibility)
                 assertTrue(toggle.performClick())
                 assertEquals(View.VISIBLE,details.visibility)
@@ -442,6 +445,7 @@ class FlowProductionPackTest {
         }
         try {
             ActivityScenario.launch(StudioActivity::class.java).use {
+                tap("สตูดิโอ")
                 tap("โปรเจกต์ของฉัน")
                 tap("ส่งภาพไป ChatGPT")
                 awaitControl("HYBRID • แอปทำงานร่วมกับ AI", false)
@@ -483,6 +487,7 @@ class FlowProductionPackTest {
                 }
                 tap("ย้อนกลับ")
                 tap("ย้อนกลับ")
+                tap("สตูดิโอ")
                 tap("โปรเจกต์ของฉัน")
                 tap("คำสั่ง Flow")
                 awaitControl("HYBRID • แอปทำงานร่วมกับ AI", false)

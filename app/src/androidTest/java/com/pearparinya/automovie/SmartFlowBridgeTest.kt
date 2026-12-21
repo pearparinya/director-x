@@ -147,7 +147,8 @@ class SmartFlowBridgeTest {
                             assertFalse("No approval for scene $n",approved.invoke(a,scene) as Boolean)
                         }
                     }
-                    click(scenario,"Home / current project") { v -> v.tag=="director_home_project" }
+                    click(scenario,"Studio tab") { v -> v.tag=="director_nav_1" }
+                    click(scenario,"Studio / current project") { v -> v.tag=="director_home_project" }
                     click(scenario,"Project / Flow command") { v -> v.contentDescription?.toString()?.substringAfter(": ")=="คำสั่ง Flow" }
                     assertLabel(scenario,"HYBRID • แอปทำงานร่วมกับ AI")
                     click(scenario,"SMART FLOW BRIDGE") { v -> v is android.widget.Button && v.text.toString()=="🎬 เตรียมภาพและส่งไป Flow" }

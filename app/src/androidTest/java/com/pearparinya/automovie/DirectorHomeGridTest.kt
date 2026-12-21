@@ -48,6 +48,49 @@ class DirectorHomeGridTest {
         }
     }
 
+    @Test fun simplifiedHomeKeepsTwoColumnsAndUnclippedLabelsAtAllSixteenConfigurations() {
+        val ins=InstrumentationRegistry.getInstrumentation()
+        ins.runOnMainSync {
+            for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
+                val base=ins.targetContext
+                val ctx=base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+                    fontScale=scale; screenWidthDp=width
+                })
+                val density=ctx.resources.displayMetrics.density
+                val labels=listOf("ภาพโพสต์และแคปชั่น","สร้างคลิปสั้น","🎬 สร้างเรื่องอัจฉริยะ","ค้นหาข้อมูล")
+                val calls=mutableListOf<Int>()
+                val grid=DirectorHomeGrid.homeMenu(ctx,labels.mapIndexed { i,label ->
+                    label to { calls.add(i); Unit }
+                },listOf(5,3,0,2))
+                grid.measure(View.MeasureSpec.makeMeasureSpec(((width-32)*density).toInt(),View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
+                grid.layout(0,0,grid.measuredWidth,grid.measuredHeight)
+                assertEquals("Two rows at $width / $scale",2,grid.childCount)
+                for(r in 0 until 2) {
+                    val row=grid.getChildAt(r) as LinearLayout
+                    assertEquals(2,row.childCount)
+                    for(i in 0 until 2) {
+                        val card=row.getChildAt(i) as LinearLayout
+                        val label=card.getChildAt(1) as TextView
+                        assertEquals(labels[r*2+i],card.contentDescription)
+                        assertEquals(row.getChildAt(0).height,card.height)
+                        assertTrue(card.height>=48*density)
+                        assertTrue(card.right<=row.width)
+                        assertTrue(label.bottom<=card.height)
+                        val layout=label.layout
+                        assertEquals(label.text.length,layout.getLineEnd(layout.lineCount-1))
+                        for(line in 0 until layout.lineCount) {
+                            assertEquals(0,layout.getEllipsisCount(line))
+                            assertTrue(layout.getLineMax(line)<=label.width+1f)
+                        }
+                        assertTrue(card.performClick())
+                    }
+                }
+                assertEquals(listOf(0,1,2,3),calls)
+            }
+        }
+    }
+
     @Test fun sixDirectTilesFitAllSixteenWidthAndFontConfigurations() {
         val ins=InstrumentationRegistry.getInstrumentation()
         ins.runOnMainSync {

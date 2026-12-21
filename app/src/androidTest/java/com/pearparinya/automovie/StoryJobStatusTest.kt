@@ -100,10 +100,10 @@ class StoryJobStatusTest {
                     listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจบทและคำสั่งของโปรเจกต์") to "ตรวจคำสั่ง • ",
                     listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจสอบ AI และระบบ") to "🩺 ศูนย์ตรวจสอบ AI และระบบ",
                     listOf("ผลงาน","คลัง MASTER") to "คลัง MASTER • เลือกหมวด",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
                     listOf("สตูดิโอ","เครื่องมือผลิตภาพและวิดีโอ") to "🧰 เครื่องมือเพิ่มเติม",
                     listOf("ตั้งค่า") to "ตั้งค่า DIRECTOR X",
                     listOf("🎬 สร้างเรื่องอัจฉริยะ") to "ขั้นแรก • เลือกชื่อช่อง",
@@ -151,6 +151,20 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
+        fun measure(v:android.view.View) {
+            if(v is android.widget.TextView) {
+                val layout=requireNotNull(v.layout)
+                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                assertTrue("empty text bounds ${v.text}",available>0)
+                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                for(line in 0 until layout.lineCount) {
+                    assertEquals(0,layout.getEllipsisCount(line))
+                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
+                }
+            }
+            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+        }
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -176,30 +190,35 @@ class StoryJobStatusTest {
                         assertTrue(tabs.first().isSelected)
                         assertTrue(tabs.zipWithNext().all { (first,next) -> first.right<=next.left })
                         assertSame(identity.parent,channel.parent)
-                        assertSame(project.parent,recovery.parent)
+                        assertNotSame(project.parent,recovery.parent)
                         assertTrue(identity.bottom<=channel.top)
-                        assertTrue(channel.bottom<=project.top)
-                        assertTrue(project.bottom<=recovery.top)
-                        assertTrue(channel.text.startsWith("ช่อง:"))
-                        val tiles=tabs+listOf(project,recovery,gear,channel)
-                        fun measure(v:android.view.View) {
-                            if(v is android.widget.TextView) {
-                                val layout=requireNotNull(v.layout)
-                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
-                                assertTrue("empty text bounds ${v.text}",available>0)
-                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
-                                for(line in 0 until layout.lineCount) {
-                                    assertEquals(0,layout.getEllipsisCount(line))
-                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
-                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
-                                }
-                            }
-                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
-                        }
+                        val summary=requireNotNull(root.findViewWithTag<android.view.View>("director_home_ai_summary"))
+                        assertTrue(channel.bottom<=summary.top)
+                        assertTrue(channel.text.startsWith("ช่องเรื่องใหม่:"))
+                        assertFalse(project.isShown)
+                        assertFalse(recovery.isShown)
+                        val tiles=tabs+listOf(summary,gear,channel)
                         for(tile in tiles) {
                             assertTrue(tile.width>0 && tile.height>=48*activity.resources.displayMetrics.density)
                             measure(tile)
                         }
+                        assertTrue(tabs[1].performClick())
+                    }
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val project=requireNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                        assertTrue(project.isShown && project.width>0 && project.height>=48*activity.resources.displayMetrics.density)
+                        measure(project)
+                        assertTrue(requireNotNull(root.findViewWithTag<android.view.View>("director_nav_3")).performClick())
+                    }
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val recovery=requireNotNull(root.findViewWithTag<android.view.View>("director_home_recovery"))
+                        assertTrue(recovery.isShown && recovery.width>0 && recovery.height>=48*activity.resources.displayMetrics.density)
+                        measure(recovery)
+                        assertTrue(requireNotNull(root.findViewWithTag<android.view.View>("director_nav_0")).performClick())
                         android.util.Log.i("UI727","MEASURED_HOME $width/$scale PASS")
                     }
                 }
