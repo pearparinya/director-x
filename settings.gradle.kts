@@ -31,6 +31,8 @@ pluginManagement {
                 includeGroup("org.jetbrains.kotlin")
                 includeGroup("org.jetbrains.kotlin.android")
                 includeModule("com.google.errorprone", "error_prone_annotations")
+                // The annotations POM also needs its matching parent (observed Central 429).
+                includeModule("com.google.errorprone", "error_prone_parent")
                 includeGroup("com.google.code.gson")
                 includeGroup("org.jetbrains.kotlinx")
             }
