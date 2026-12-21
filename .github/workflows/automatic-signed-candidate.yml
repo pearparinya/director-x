@@ -237,7 +237,10 @@ jobs:
           [[ "$standard" =~ ^[0-9]+$ && "$version" =~ ^[0-9.]+$ ]]
           test $((standard % 2)) -eq 1
           printf 'CANDIDATE_BUILD=%s\nINTERNAL_VERSION=%s-internal\n' "$((standard - 1))" "$version" >> "$GITHUB_ENV"
-          gradle --no-daemon --stacktrace -PdirectorXGemmaInternal=true :app:assembleGemmaInternal :app:assembleGemmaInternalAndroidTest
+          # Lifecycle's Kotlin Analysis API changed KaCallableMemberCall from class to interface.
+          # Use the AndroidX-recommended compatible Lint version, NOT a disabled detector.
+          # Keep the standard candidate and all its existing checks on the original toolchain.
+          gradle --no-daemon --stacktrace -PdirectorXGemmaInternal=true -Pandroid.experimental.lint.version=8.8.2 :app:assembleGemmaInternal :app:assembleGemmaInternalAndroidTest
           unsigned="$(find app/build/outputs/apk/gemmaInternal -name '*unsigned*.apk' -print -quit)"
           internal_test="$(find app/build/outputs/apk/androidTest/gemmaInternal -name '*.apk' -print -quit)"
           test -s "$unsigned" && test -s "$internal_test"
