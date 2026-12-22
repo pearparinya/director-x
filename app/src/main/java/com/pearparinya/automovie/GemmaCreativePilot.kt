@@ -16,6 +16,61 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
     fun storyBeat(source: String, channel: String, cancelled: () -> Boolean): String? =
         creativeText(source, channel, cancelled, story = true)
 
+    /** A read-only local hint for the existing scene writer; Kotlin owns speaker, MASTER and timing. */
+    fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean): String? {
+        fun active() {
+            if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("หยุดงาน Local AI")
+        }
+        active()
+        val context = source.trim().take(220)
+        val canonical = speaker.trim()
+        if (context.count { it in 'ก'..'ฮ' } < 4 || canonical.isEmpty() || canonical.length > 50 ||
+            !canonical.matches(Regex("[ก-๙ ]+"))) return null
+        val prompt = "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
+            "เป็นคำพูดที่ตัวละครพูดได้ภายในแปดวินาที ใช้ถ้อยคำธรรมชาติ " +
+            "ห้ามใส่ชื่อผู้พูด คำบรรยาย เครื่องหมายคำพูด ชื่อคนหรือสถานที่ใหม่ " +
+            "ห้ามเพิ่มเหตุการณ์ อาวุธ ความสามารถ หรือเปลี่ยนเนื้อเรื่อง " +
+            "ใช้คำสำคัญจากบริบทเดิมอย่างน้อยสี่ตัวอักษร ตอบเฉพาะคำพูดหนึ่งบรรทัด " +
+            "ยาวไม่เกินหกสิบตัวอักษร\nผู้พูด: " + canonical +
+            "\nบริบทเดิม: " + context + "\nคำพูด:"
+        val answer = try {
+            AiStatusMonitor.observe("Gemma 4 E2B • Dialogue", AiStatusLedger.Work.STORY,
+                AiStatusLedger.Stage.INFERENCE, AiStatusLedger.Outcome.RESPONSE) {
+                infer(prompt).also { active() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Local AI ถูกขัดจังหวะ")
+        } catch (_: Exception) {
+            active()
+            return null
+        } catch (_: LinkageError) {
+            active()
+            return null
+        }
+        return AiStatusMonitor.observeResult("Kotlin • บทสนทนา", AiStatusLedger.Work.STORY,
+            AiStatusLedger.Stage.VALIDATING, { line: String? ->
+                if (line == null) AiStatusLedger.Outcome.REJECTED else AiStatusLedger.Outcome.STRUCTURE_VALID
+            }) {
+            active()
+            val line = answer.text.trim()
+            val compact = line.replace(" ", "")
+            val sourceCompact = context.replace(" ", "")
+            line.takeIf {
+                answer.finishReason == "stop" && line.length in 8..60 &&
+                    line.matches(Regex("[ก-๙ ?!]+")) && line.count { it in 'ก'..'ฮ' } >= 5 &&
+                    compact !in sourceCompact && sourceCompact !in compact &&
+                    !compact.contains(canonical.replace(" ", "")) &&
+                    (channel.isBlank() || !compact.contains(channel.replace(" ", ""))) &&
+                    listOf("ผู้พูด", "คำพูด", "คำบรรยาย", "ตอบเฉพาะ", "คำสั่ง").none { compact.contains(it) } &&
+                    !Regex("(.{3,})\\1").containsMatchIn(compact) &&
+                    compact.windowed(4).any { sourceCompact.contains(it) }
+            }
+        }
+    }
+
     private fun creativeText(source: String, channel: String, cancelled: () -> Boolean, story: Boolean): String? {
         fun active() {
             if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("หยุดงาน Local AI")
