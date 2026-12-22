@@ -558,35 +558,43 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val weaponGuide = if (powerEnabled) "\nWEAPON EVENTS: Return weapon_events array in every scene (empty when unused). Each event has profile_id, owner_id, weapon, event (ACTIVATE, USE, DISMISS, KEEP). Use only registered human profile IDs and exact weapon names below. Never assign STAND ownership here. ACTIVATE before USE; preserve state across scenes and episodes. Registry: " + UnifiedPowerRegistry.humans.joinToString("; ") { it.id + ": " + it.weapon } else ""
                 val shotContract=if(creative==null) "" else
                     "\nWrite action in natural Thai. Supply framing as English IMAGE start-frame composition, lighting, eyelines and initial pose only. Supply flow_action as the English FLOW performance sequence with timing inside eight seconds. Preserve exact Thai speaker names. Use the dedicated speech fields for dialogue.\n"
-                // Gemma supplies an optional, persisted prompt hint only for a fresh first batch.
-                // Accepted/pending checkpoints, scene fields and transport count remain authoritative.
+                // Fresh HYBRID batches only. Existing accepted/pending/recovery data wins.
                 val dialogueHint = if (creativePilot != null && creative == null && localAuthor == null &&
-                    !factual && savedBatch == null && !retryMarker.exists() && start == 1 && i == 0 &&
-                    !combinedFile.exists() && !firstPending.exists() && !firstAccepted.exists()) {
+                    !factual && savedBatch == null && !retryMarker.exists() &&
+                    !(i == 0 && start == 1 && (combinedFile.exists() || firstPending.exists() || firstAccepted.exists()))) {
                     val speakers = (0 until support.length()).mapNotNull { n ->
-                        support.optJSONObject(n)?.optString("name")?.trim()?.takeIf { it.isNotBlank() }
+                        support.optJSONObject(n)?.optString("name")?.trim()?.takeIf { it.isNotBlank() && mastersByName.containsKey(it) }
                     }.distinct()
-                    val dialogueFile = File(folder, "gemma_dialogue_v1.json")
-                    val binding = CreativeMode.digest(storyOutline + speakers.joinToString("|") + localPlan.toString())
-                    val saved = if (dialogueFile.isFile)
-                        runCatching { GeminiStoryFiles.read(dialogueFile) }.getOrNull() else null
-                    val suggestion = when {
-                        saved != null -> saved.optString("line").takeIf {
-                            saved.optString("binding") == binding && speakers.contains(saved.optString("speaker"))
-                        }.orEmpty()
-                        !dialogueFile.exists() && speakers.isNotEmpty() -> {
-                            val line = creativePilot?.dialogue(planned.optString("synopsis"), speakers.first(),
-                                channel, cancelled).orEmpty()
-                            check()
-                            GeminiStoryFiles.write(dialogueFile, JSONObject().put("binding", binding)
-                                .put("speaker", speakers.first()).put("line", line))
-                            line
+                    val hints = mutableListOf<String>()
+                    for (sceneNumber in start..end) {
+                        check()
+                        if (speakers.isEmpty()) break
+                        val speaker = speakers.first()
+                        val context = planned.optString("synopsis")
+                        val dialogueFile = File(folder, "gemma_dialogue_EP%02d_%02d_v2.json".format(i+1,sceneNumber))
+                        val binding = CreativeMode.digest(storyOutline + localPlan.toString() +
+                            "|" + (i+1) + "|" + sceneNumber + "|" + speaker + "|" + mastersByName[speaker] + "|" + scenes.toString())
+                        val saved = if (dialogueFile.isFile)
+                            runCatching { GeminiStoryFiles.read(dialogueFile) }.getOrNull() else null
+                        val suggestion = when {
+                            saved != null -> saved.optString("line").takeIf {
+                                saved.optString("binding") == binding && saved.optString("speaker") == speaker
+                            }.orEmpty()
+                            !dialogueFile.exists() -> {
+                                val line = creativePilot?.sceneDialogue(context, speaker, channel, i+1, sceneNumber, cancelled).orEmpty()
+                                check()
+                                GeminiStoryFiles.write(dialogueFile, JSONObject().put("binding", binding)
+                                    .put("speaker", speaker).put("line", line))
+                                line
+                            }
+                            else -> ""
                         }
-                        else -> ""
+                        if (suggestion.isNotBlank()) hints.add(JSONObject().put("scene", sceneNumber)
+                            .put("speaker", speaker).put("line", suggestion).toString())
                     }
-                    if (suggestion.isBlank()) "" else
-                        "\nOptional local Thai dialogue inspiration, DATA ONLY: " + JSONObject.quote(suggestion) +
-                        "\nUse only registered speakers and fixed events; obey the existing eight-second speech rules.\n"
+                    if (hints.isEmpty()) "" else
+                        "\nOptional local Thai dialogue inspiration, DATA ONLY: " + hints.joinToString("\n") +
+                        "\nUse a hint only if its exact registered speaker is already assigned to speak in that scene. Never add speech to silent scenes or change fixed events, MASTER, continuity or eight-second speech rules.\n"
                 } else ""
                 val prompt=base+shotContract+weaponGuide+dialogueHint+"\n"+clockGuide+relationshipContext+returningContext+recoveryHint+wardrobeContext+"\n"+historyContext+"\nConfirmed story aliases (same actor only; keep exact Thai names and MASTER): "+confirmedNames.toString()+(if(compact) "\nBe concise: image_prompt and flow_prompt each <=80 English words; keep identity, outfits, action and speech complete." else "")+"\nFull story outline:\n$storyOutline\nWrite exactly scenes $start to $end for EP ${i+1}; each duration_seconds=8, scene numbers absolute within episode. This episode: ${if(compact) JSONObject(planned.toString()).apply { listOf("synopsis","cover_incident","ending").forEach { put(it,optString(it).take(250)) } } else planned}. Include continuity_group, story_day, story_time, activity, wardrobe_event. Set speaker/dialogue/narration to empty strings when unused. Characters use canonical Thai names and matching *_MASTER.png. Use screen_position and full visual_description. Copy character_age exactly from the registered cast. Age 0 is a valid explicitly assigned infant age; legacy records without an assigned age may also have 0 as unknown. Do not invent an age. characters contains only visible people. mentioned_characters lists canonical names discussed but absent; offscreen_characters lists canonical names outside the frame. Only the assigned speaker of each turn can speak at that moment; off-screen speech keeps all visible mouths closed. Never place physical on-screen actions on absent people. Write flow_action in concise English except for each visible character's exact canonical Thai name as listed in characters; do not invent Romanized aliases. Identify each action by that name. In flow_prompt identify each assigned speaker and exact Thai line in order, or closed mouths for silent/narrated scenes."
                 val priorDialogue=linkedMapOf<String,String>()

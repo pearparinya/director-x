@@ -17,7 +17,11 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
         creativeText(source, channel, cancelled, story = true)
 
     /** A read-only local hint for the existing scene writer; Kotlin owns speaker, MASTER and timing. */
-    fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean): String? {
+    fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean): String? =
+        dialogue(source, speaker, channel, cancelled, 0, 0)
+
+    private fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean,
+                         episode: Int, scene: Int): String? {
         fun active() {
             if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("หยุดงาน Local AI")
         }
@@ -26,7 +30,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
         val canonical = speaker.trim()
         if (context.count { it in 'ก'..'ฮ' } < 4 || canonical.isEmpty() || canonical.length > 50 ||
             !canonical.matches(Regex("[ก-๙ ]+"))) return null
-        val prompt = "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
+        val prompt = (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
             "เป็นคำพูดที่ตัวละครพูดได้ภายในแปดวินาที ใช้ถ้อยคำธรรมชาติ " +
             "ห้ามใส่ชื่อผู้พูด คำบรรยาย เครื่องหมายคำพูด ชื่อคนหรือสถานที่ใหม่ " +
             "ห้ามเพิ่มเหตุการณ์ อาวุธ ความสามารถ หรือเปลี่ยนเนื้อเรื่อง " +
@@ -69,6 +73,12 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
                     compact.windowed(4).any { sourceCompact.contains(it) }
             }
         }
+    }
+
+    fun sceneDialogue(source: String, speaker: String, channel: String, episode: Int, scene: Int,
+                      cancelled: () -> Boolean): String? {
+        require(episode > 0 && scene > 0)
+        return dialogue(source, speaker, channel, cancelled, episode, scene)
     }
 
     private fun creativeText(source: String, channel: String, cancelled: () -> Boolean, story: Boolean): String? {

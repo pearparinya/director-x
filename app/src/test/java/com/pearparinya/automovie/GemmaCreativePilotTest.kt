@@ -89,6 +89,24 @@ class GemmaCreativePilotTest {
         }.exceptionOrNull() is CancellationException)
     }
 
+    @Test fun sceneDialogueKeepsCoordinatesAndCanonicalSpeakerOutsideModelOutput() {
+        val reply = "จดหมายฉบับนี้ทำให้ฉันต้องหาความจริง"
+        val prompts = mutableListOf<String>()
+        val before = AiStatusMonitor.snapshot().total
+        val pilot = GemmaCreativePilot { prompt ->
+            prompts.add(prompt)
+            NativeAnswer(reply, "stop")
+        }
+        assertEquals(reply, pilot.sceneDialogue(source, "เมย์", "", 2, 3) { false })
+        assertEquals(reply, pilot.sceneDialogue(source, "เมย์", "", 2, 4) { false })
+        assertTrue(prompts[0].contains("ตอน 2 ซีน 3"))
+        assertTrue(prompts[1].contains("ตอน 2 ซีน 4"))
+        assertTrue(prompts.all { it.contains("ผู้พูด: เมย์") && it.contains(source) })
+        assertEquals(before, AiStatusMonitor.snapshot().total)
+        assertTrue(runCatching { pilot.sceneDialogue(source, "เมย์", "", 2, 0) { false } }.isFailure)
+        assertEquals(2, prompts.size)
+    }
+
     @Test fun cancellationCannotFallThroughToProvider() {
         var stopped = false
         var calls = 0
