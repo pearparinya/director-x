@@ -142,6 +142,16 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
     }
 
     companion object {
+        /** Explicit offline jobs require a local runtime; never silently downgrade to a template or API. */
+        fun requireOffline(root: File, spec: JSONObject): GemmaCreativePilot {
+            require(spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE)
+            require(GemmaRuntimeFactory.available) { "Local AI runtime unavailable" }
+            val runtime = requireNotNull(GemmaRuntimeFactory.create(GemmaModelStore(root).model)) {
+                "Gemma model unavailable"
+            }
+            return GemmaCreativePilot(runtime::creativeAnswer)
+        }
+
         const val PREFS = "director_x_local_pilot"
         const val KEY = "creative_line_v1"
         fun open(root: File, spec: JSONObject, enabled: Boolean): GemmaCreativePilot? {
