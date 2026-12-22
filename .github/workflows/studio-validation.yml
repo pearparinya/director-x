@@ -24,7 +24,19 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/development
-          python3 scripts/development_profiler.py build/development/profile.json gradle :app:testDebugUnitTest :app:assembleDebug | tee build/development/build.log
+          # Retry only Maven Central rate limiting, never a failed test or compiler error.
+          for attempt in 1 2 3; do
+            if python3 scripts/development_profiler.py build/development/profile.json gradle :app:testDebugUnitTest :app:assembleDebug | tee build/development/build.log; then
+              exit 0
+            else
+              status=$?
+            fi
+            cp build/development/build.log "build/development/build-attempt-$attempt.log"
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' build/development/build.log; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
       - name: Classify build failures
         if: failure()
         run: |
