@@ -42,6 +42,24 @@ import java.util.UUID
  */
 @RunWith(AndroidJUnit4::class)
 class GemmaSignedInternalTest {
+    @Test fun runtimeRejectsMissingAndIncompleteModelBeforeInference() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.cacheDir, "gemma-invalid-${UUID.randomUUID()}")
+        assertTrue(directory.mkdirs())
+        try {
+            val model = File(directory, "model.litertlm")
+            assertNull(GemmaRuntimeFactory.create(model))
+            assertTrue(model.createNewFile())
+            assertNull(GemmaRuntimeFactory.create(model))
+            model.writeText("incomplete model")
+            assertNull(GemmaRuntimeFactory.create(model))
+            assertEquals("incomplete model", model.readText())
+            assertNull(GemmaRuntimeFactory.create(directory))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun signedCandidateImportsAndRunsRealOfflineShadowWithoutChangingStory() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
