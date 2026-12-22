@@ -107,6 +107,10 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
+                        // Fail closed before selecting a provider or reserving any API budget.
+                        require(spec.optString(CreativeMode.KEY) != "OFFLINE") {
+                            "ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API"
+                        }
                         require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
                         if(CreativeMode.api(spec)) {
                             require(!spec.optBoolean("kotlin_story"))
