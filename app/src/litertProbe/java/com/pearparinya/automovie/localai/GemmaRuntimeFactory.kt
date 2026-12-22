@@ -9,7 +9,7 @@ internal object GemmaRuntimeFactory {
     const val available = true
     private val inferenceLock = ReentrantLock()
     fun create(model: File): GemmaStoryShadow? {
-        if (!model.isFile || !model.canRead()) return null
+        if (!model.isFile || !model.canRead() || model.length() != GemmaModelStore.MODEL_BYTES) return null
         return GemmaStoryShadow { prompt ->
             check(Looper.myLooper() != Looper.getMainLooper())
             check(inferenceLock.tryLock()) { "Gemma runtime busy" }
