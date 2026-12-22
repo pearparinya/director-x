@@ -12489,6 +12489,11 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
+                    if(creativeMode==CreativeMode.OFFLINE) {
+                        saveDraft()
+                        showMenuNotice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บข้อมูลร่างไว้ • ไม่เรียก API",null)
+                        return@setOnClickListener
+                    }
                     if(StoryProvider.eligible(this@StudioActivity).none { it.hasKey(this@StudioActivity) }) {
                         saveDraft()
                         showMenuNotice("$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท",null)
