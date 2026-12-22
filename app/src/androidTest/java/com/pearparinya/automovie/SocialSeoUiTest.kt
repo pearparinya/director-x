@@ -114,6 +114,14 @@ class SocialSeoUiTest {
             val fields=listOf("Facebook" to "FACEBOOK POST","TikTok" to "TIKTOK CAPTION","YouTube" to "SEO TITLE","Description" to "DESCRIPTION","Tags" to "SEO TAGS","Instagram" to "INSTAGRAM CAPTION")
             for((tab,field) in fields) {
                 click(tab); val value="ข้อความทดสอบ "+field; set(value)
+                // Android restricts clipboard access to the focused window.
+                val deadline=android.os.SystemClock.uptimeMillis()+10000L
+                var focused=false
+                while (!focused && android.os.SystemClock.uptimeMillis()<deadline) {
+                    main { focused=dialog!!.window!!.decorView.hasWindowFocus() }
+                    if (!focused) android.os.SystemClock.sleep(100)
+                }
+                assertTrue("SEO dialog must have window focus before COPY",focused)
                 click("COPY "+field)
                 main {
                     val clipboard=activity!!.getSystemService(ClipboardManager::class.java)
