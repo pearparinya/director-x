@@ -7480,6 +7480,7 @@ $context"""
         }
     }
     private fun resumeHybridPost(saved:JSONObject) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
         if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID กรุณารอหรือพักงานเดิม")
         val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
         val fresh=runCatching { job.read() }.getOrNull()
@@ -7767,6 +7768,7 @@ $context"""
             .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
     }
     private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Boolean) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
         if(!CreativeExecution.start(identity)) return notice("กำลังสร้างงาน AI")
         creativeTaskStatus(identity,"running")
         val stopped=java.util.concurrent.atomic.AtomicBoolean()
@@ -8035,6 +8037,7 @@ $context"""
         if(job.optJSONObject("candidate")?.optJSONObject("quality")!=null) shortReview(job) else resumeHybridShort(job)
     }
     private fun resumeHybridShort(saved:JSONObject) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
         if(HybridShortRecovery.running()) return notice("มีงานกำลังประมวลผล")
         val id=saved.optString("jobId")
         val job=shortStore.read(id) ?: return notice("ไม่พบจุดทำต่อเดิม")
