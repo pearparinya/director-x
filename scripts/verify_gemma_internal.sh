@@ -31,7 +31,20 @@ sleep 5
 test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
 timeout 420s adb shell am instrument -w -r \
     -e class "$package.localai.GemmaSignedInternalTest" -e expectedBuild "$CANDIDATE_BUILD" -e expectedVersion "$INTERNAL_VERSION" "$runner" | tee "$evidence/instrumentation.txt"
-grep -Eq '^OK \(1 test\)' "$evidence/instrumentation.txt"
+# Both the runtime rejection regression and native production test must pass.
+grep -Eq '^OK \(2 tests\)[[:space:]]*
+adb logcat -d -s DirectorXGemmaInternal:I '*:S' | tee "$evidence/native.txt"
+for case in 1 2; do
+    grep -E "case=$case verdict=MATCH .*fixtureWriterCalls=1 shadowCalls=1 checkpointUnchanged=true" "$evidence/native.txt"
+done
+grep -F "PASS nonDebuggable=true sha256=$GEMMA_SHA256" "$evidence/native.txt"
+grep -F 'offline=true cases=2 externalApiCalls=0 productionApproved=false' "$evidence/native.txt"
+
+grep -F 'TRANSFER PASS measuredBytes=2481831936 sizeMismatch=true priorModelPreserved=true reopenStatus=true' "$evidence/native.txt"
+# Real production acceptance, independent of shadow fixture output.
+grep -E 'PRODUCTION OFFLINE applied=true .*writerCalls=0 externalApiCalls=0 checkpointUnchanged=true' "$evidence/native.txt"
+grep -E 'PRODUCTION HYBRID accepted=true .*baselineCalls=([0-9]+) writerCalls=\1 hintCalls=1 externalApiCalls=0 checkpointUnchanged=true transport=replay' "$evidence/native.txt"
+ "$evidence/instrumentation.txt"
 adb logcat -d -s DirectorXGemmaInternal:I '*:S' | tee "$evidence/native.txt"
 for case in 1 2; do
     grep -E "case=$case verdict=MATCH .*fixtureWriterCalls=1 shadowCalls=1 checkpointUnchanged=true" "$evidence/native.txt"
