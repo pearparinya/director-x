@@ -9,7 +9,12 @@ internal object CreativeMode {
     const val API = "AI API ONLY"
     const val HYBRID = "Kotlin / Hybrid"
     const val KEY = "creative_mode"
-    fun selected(value:String?) = if(value == HYBRID) HYBRID else API
+    const val OFFLINE = "OFFLINE"
+    fun selected(value:String?) = when(value) {
+        OFFLINE -> OFFLINE
+        HYBRID -> HYBRID
+        else -> API
+    }
     fun api(job:JSONObject) = job.optString(KEY)==API
     fun digest(value:String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
