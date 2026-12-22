@@ -139,6 +139,7 @@ class CreativeDirectorTest {
         assertEquals(CreativeMode.API,CreativeMode.selected(null))
         assertFalse(CreativeMode.api(JSONObject()))
         assertEquals(CreativeMode.HYBRID,CreativeMode.selected(CreativeMode.HYBRID))
+        assertEquals(CreativeMode.OFFLINE,CreativeMode.selected(CreativeMode.OFFLINE))
     }
     @Test fun rejectSelfReview() {
         val api=Fake { _,_-> text() }.apply { names=listOf("a") }
