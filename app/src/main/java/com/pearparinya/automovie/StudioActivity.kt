@@ -7927,6 +7927,7 @@ $context"""
         }.start()
     }
     private fun creativeShort(seconds:Int,topic:String,original:JSONObject?=null) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
         val source=runCatching { shortMaster(original) }.getOrElse { return notice("ตรวจ MASTER นายเปียก่อนสร้างคลิป") }
         val hash=MasterLibrary.digest(source.readBytes())
         creativeTask("short/$topic/$seconds/$hash/"+original?.optString("id").orEmpty(),{ director,id ->
@@ -7943,6 +7944,7 @@ $context"""
         },{ socialShortShow(it); true })
     }
     private fun creativePost(topic:String,size:Int) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
         val source=runCatching { piaSelectedMaster() }.getOrElse { return notice("ตรวจ MASTER ก่อนสร้างโพสต์") }
         val hash=MasterLibrary.digest(source.readBytes())
         creativeTask("post/$topic/$size/$hash",{ director,id ->
@@ -8005,6 +8007,7 @@ $context"""
         runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrNull()
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
     private fun socialShortCreate(seconds:Int,topic:String) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
         if(apiCreative) return creativeShort(seconds,topic)
         if(!HybridShortRecovery.start()) return
         socialShortHybrid(seconds,topic)
@@ -9014,6 +9017,7 @@ $context"""
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
         if(apiCreative) return creativePost(topic,size)
         if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID")
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
