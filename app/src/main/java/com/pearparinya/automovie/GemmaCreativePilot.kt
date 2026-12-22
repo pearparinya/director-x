@@ -146,7 +146,11 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
         fun requireOffline(root: File, spec: JSONObject): GemmaCreativePilot {
             require(spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE)
             require(GemmaRuntimeFactory.available) { "Local AI runtime unavailable" }
-            val runtime = requireNotNull(GemmaRuntimeFactory.create(GemmaModelStore(root).model)) {
+            val store = GemmaModelStore(root)
+            require(store.model.isFile && store.model.length() == GemmaModelStore.MODEL_BYTES) {
+                "Gemma model missing or incomplete"
+            }
+            val runtime = requireNotNull(GemmaRuntimeFactory.create(store.model)) {
                 "Gemma model unavailable"
             }
             return GemmaCreativePilot(runtime::creativeAnswer)
