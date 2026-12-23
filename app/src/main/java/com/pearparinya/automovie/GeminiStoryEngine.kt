@@ -632,7 +632,11 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                                 val flow = row.getString("flow_prompt")
                                 require(flow.endsWith(suffix)) { "Local dialogue prompt binding missing" }
                                 progress(0, "Gemma 4 E2B • บทสนทนา EP ${i+1} ซีน ${start+n}")
-                                val line = requireNotNull(pilot.sceneDialogue(original, speaker, channel, i+1, start+n, cancelled))
+                                // Ground the native writer in the actual scene, not just the short template utterance.
+                                val context = listOf(row.getString("action"), row.getString("end_state"), original)
+                                    .joinToString(" ")
+                                val line = requireNotNull(pilot.sceneDialogue(context, speaker, channel, i+1, start+n, cancelled))
+                                check(line != original) { "Strict offline Gemma did not contribute new scene dialogue" }
                                 row.put("dialogue", line)
                                 row.put("flow_prompt", flow.removeSuffix(suffix) + "$speaker speaks exactly: $line")
                             }
