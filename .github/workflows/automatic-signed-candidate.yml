@@ -56,14 +56,15 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          for attempt in 1 2 3; do
+          # Maven Central throttling persisted across all three previous attempts.
+          for attempt in 1 2 3 4 5; do
             log="$RUNNER_TEMP/release-build-attempt-$attempt.log"
             if gradle :app:testDebugUnitTest :app:assembleRelease 2>&1 | tee "$log"; then
               break
             else
               status=$?
             fi
-            if [ "$attempt" -eq 3 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$log"; then
+            if [ "$attempt" -eq 5 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$log"; then
               exit "$status"
             fi
             sleep "$((attempt * 60))"
