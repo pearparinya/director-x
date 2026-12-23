@@ -8,8 +8,8 @@ import java.io.File
 import java.util.concurrent.CancellationException
 
 /** Bounded local creative text. No transport, scene, cast or provider authority. */
-internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShadow.NativeAnswer) {
-    private var strictOffline = false
+internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
+                                  private val infer: (String) -> GemmaStoryShadow.NativeAnswer) {
 
     private fun accepted(value: String?, field: String): String? {
         check(!strictOffline || value != null) { "Strict offline Gemma rejected $field; no fallback permitted" }
@@ -159,7 +159,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
             val runtime = requireNotNull(GemmaRuntimeFactory.create(store.model)) {
                 "Gemma model unavailable"
             }
-            return GemmaCreativePilot(runtime::creativeAnswer).apply { strictOffline = true }
+            return GemmaCreativePilot(strictOffline = true, infer = runtime::creativeAnswer)
         }
 
         const val PREFS = "director_x_local_pilot"
@@ -169,7 +169,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
             if (!spec.optBoolean("kotlin_story") && !(spec.optString(CreativeMode.KEY) == CreativeMode.HYBRID &&
                     spec.optBoolean("intelligent_hybrid"))) return null
             val runtime = GemmaRuntimeFactory.create(GemmaModelStore(root).model) ?: return null
-            return GemmaCreativePilot(runtime::creativeAnswer)
+            return GemmaCreativePilot(infer = runtime::creativeAnswer)
         }
     }
 }
