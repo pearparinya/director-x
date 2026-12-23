@@ -107,9 +107,12 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
-                        // Fail closed before selecting a provider or reserving any API budget.
-                        require(spec.optString(CreativeMode.KEY) != CreativeMode.OFFLINE) {
-                            "ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API"
+                        // Explicit offline jobs must qualify the local runtime before any provider setup.
+                        val strictOffline = spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE
+                        if (strictOffline) {
+                            require(spec.optBoolean("kotlin_story") && !spec.optBoolean("intelligent_hybrid")) {
+                                "ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API"
+                            }
                         }
                         require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
                         if(CreativeMode.api(spec)) {
@@ -131,17 +134,19 @@ class GeminiStoryService : Service() {
                             status("complete",100,"AI API ONLY • ตรวจบทครบแล้ว")
                             return@Thread
                         }
-                        val pilot = GemmaCreativePilot.open(noBackupFilesDir, spec,
+                        val pilot = if (strictOffline) {
+                            GemmaCreativePilot.requireOffline(noBackupFilesDir, spec)
+                        } else GemmaCreativePilot.open(noBackupFilesDir, spec,
                             getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE).getBoolean(GemmaCreativePilot.KEY, false))
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
-                                synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
+                                synchronized(statusLock) { liveStatus.setTask(if (strictOffline) "Gemma Local AI • Offline" else "Kotlin เขียนบท") }
                                 status("running",percent,message,"preparing")
                             }.apply { creativePilot = pilot }.run(spec)
                             if(cancelled) throw CancellationException()
                             val target=File(folder.parentFile,"story.json")
                             if(!target.exists()) GeminiStoryFiles.write(target,story)
-                            status("complete",100,"Kotlin เขียนบทครบแล้ว • ${story.getInt("scene_count")} ซีน")
+                            status("complete",100,"${if (strictOffline) "Gemma Local AI • Offline" else "Kotlin"} เขียนบทครบแล้ว • ${story.getInt("scene_count")} ซีน")
                             return@Thread
                         }
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
