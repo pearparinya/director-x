@@ -39,7 +39,12 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         if (context.count { it in 'ก'..'ฮ' } < 4 || canonical.isEmpty() || canonical.length > 50 ||
             !canonical.matches(Regex("[ก-๙ ]+"))) return null
         val example = if (episode > 0) "ตัวอย่างบริบท: ฉันพบกุญแจเก่าในห้อง\nตัวอย่างคำตอบ: กุญแจเก่านี้เปิดอะไรได้บ้าง\n" else ""
-        val prompt = example + (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
+        // Provide literal anchors to the model rather than relying on an abstract overlap instruction.
+        val anchors = context.split(Regex("[^ก-๙]+")).filter { it.length >= 4 }
+            .sortedByDescending { it.length }.take(3).map { it.take(8) }
+        val anchorInstruction = if (episode > 0 && anchors.isNotEmpty())
+            "เลือกใช้ข้อความเดิมอย่างน้อยหนึ่งรายการนี้ในคำพูดโดยไม่เปลี่ยนตัวอักษร: ${anchors.joinToString(" / ")}\n" else ""
+        val prompt = example + anchorInstruction + (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
             "เป็นคำพูดที่ตัวละครพูดได้ภายในแปดวินาที ใช้ถ้อยคำธรรมชาติ " +
             "ห้ามใส่ชื่อผู้พูด คำบรรยาย เครื่องหมายคำพูด ชื่อคนหรือสถานที่ใหม่ " +
             "ห้ามเพิ่มเหตุการณ์ อาวุธ ความสามารถ หรือเปลี่ยนเนื้อเรื่อง " +
