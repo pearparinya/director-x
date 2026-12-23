@@ -83,11 +83,11 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
             }
             if (valid == null && strictOffline) {
                 // Metadata only: never log user dialogue or story content.
-                android.util.Log.w("DirectorXGemmaDialogue",
+                runCatching { android.util.Log.w("DirectorXGemmaDialogue",
                     "Rejected EP=$episode scene=$scene stop=${answer.finishReason == "stop"} " +
                     "length=${line.length} thai=${line.matches(Regex("[ก-๙ ?!]+"))} " +
                     "grounded=${compact.windowed(4).any { sourceCompact.contains(it) }} " +
-                    "copied=${compact in sourceCompact || sourceCompact in compact}")
+                    "copied=${compact in sourceCompact || sourceCompact in compact}") }
             }
             valid
         }
