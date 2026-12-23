@@ -9,6 +9,7 @@ mkdir -p "$evidence"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 echo "$GEMMA_SHA256  $model" | sha256sum --check
 cleanup() {
+    adb logcat -d -s DirectorXGemmaDialogue:W '*:S' | tee "$evidence/dialogue-diagnostics.txt" || true
     adb logcat -d -s DirectorXGemmaInternal:I '*:S' > "$evidence/native.txt" || true
     adb logcat -d -t 4000 > "$evidence/logcat.txt" || true
     adb shell rm -f /data/local/tmp/director-x-gemma.litertlm || true
