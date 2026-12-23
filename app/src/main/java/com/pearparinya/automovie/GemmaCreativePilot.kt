@@ -38,7 +38,8 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         val canonical = speaker.trim()
         if (context.count { it in 'ก'..'ฮ' } < 4 || canonical.isEmpty() || canonical.length > 50 ||
             !canonical.matches(Regex("[ก-๙ ]+"))) return null
-        val prompt = (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
+        val example = if (episode > 0) "ตัวอย่างบริบท: ฉันพบกุญแจเก่าในห้อง\nตัวอย่างคำตอบ: กุญแจเก่านี้เปิดอะไรได้บ้าง\n" else ""
+        val prompt = example + (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
             "เป็นคำพูดที่ตัวละครพูดได้ภายในแปดวินาที ใช้ถ้อยคำธรรมชาติ " +
             "ห้ามใส่ชื่อผู้พูด คำบรรยาย เครื่องหมายคำพูด ชื่อคนหรือสถานที่ใหม่ " +
             "ห้ามเพิ่มเหตุการณ์ อาวุธ ความสามารถ หรือเปลี่ยนเนื้อเรื่อง " +
@@ -86,7 +87,11 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
     fun sceneDialogue(source: String, speaker: String, channel: String, episode: Int, scene: Int,
                       cancelled: () -> Boolean): String? {
         require(episode > 0 && scene > 0)
-        return accepted(dialogue(source, speaker, channel, cancelled, episode, scene), "scene dialogue")
+        val first = dialogue(source, speaker, channel, cancelled, episode, scene)
+        // A bounded second native attempt, with the same validation and no provider fallback.
+        val second = if (first == null && strictOffline)
+            dialogue(source, speaker, channel, cancelled, episode, scene) else first
+        return accepted(second, "scene dialogue")
     }
 
     private fun creativeText(source: String, channel: String, cancelled: () -> Boolean, story: Boolean): String? {
