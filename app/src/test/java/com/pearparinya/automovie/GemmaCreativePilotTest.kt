@@ -107,6 +107,22 @@ class GemmaCreativePilotTest {
         assertEquals(2, prompts.size)
     }
 
+    @Test fun strictOfflineDialogueRejectsInvalidNativeOutputWithoutFallback() {
+        val before = AiStatusMonitor.snapshot().total
+        var calls = 0
+        val pilot = GemmaCreativePilot(strictOffline = true) {
+            calls++
+            NativeAnswer(line, "length")
+        }
+        val failure = runCatching {
+            pilot.sceneDialogue(source, "เมย์", "", 1, 1) { false }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals("Strict offline Gemma rejected scene dialogue; no fallback permitted", failure?.message)
+        assertEquals(1, calls)
+        assertEquals(before, AiStatusMonitor.snapshot().total)
+    }
+
     @Test fun cancellationCannotFallThroughToProvider() {
         var stopped = false
         var calls = 0
