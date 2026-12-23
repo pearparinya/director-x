@@ -71,7 +71,7 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
             val line = answer.text.trim()
             val compact = line.replace(" ", "")
             val sourceCompact = context.replace(" ", "")
-            line.takeIf {
+            val valid = line.takeIf {
                 answer.finishReason == "stop" && line.length in 8..60 &&
                     line.matches(Regex("[ก-๙ ?!]+")) && line.count { it in 'ก'..'ฮ' } >= 5 &&
                     compact !in sourceCompact && sourceCompact !in compact &&
@@ -81,6 +81,15 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
                     !Regex("(.{3,})\\1").containsMatchIn(compact) &&
                     compact.windowed(4).any { sourceCompact.contains(it) }
             }
+            if (valid == null && strictOffline) {
+                // Metadata only: never log user dialogue or story content.
+                android.util.Log.w("DirectorXGemmaDialogue",
+                    "Rejected EP=$episode scene=$scene stop=${answer.finishReason == "stop"} " +
+                    "length=${line.length} thai=${line.matches(Regex("[ก-๙ ?!]+"))} " +
+                    "grounded=${compact.windowed(4).any { sourceCompact.contains(it) }} " +
+                    "copied=${compact in sourceCompact || sourceCompact in compact}")
+            }
+            valid
         }
     }
 
