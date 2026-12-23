@@ -177,7 +177,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
         val strictOffline = spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE
         if (strictOffline) {
             require(spec.optBoolean("kotlin_story")) { "Strict offline requires the local production writer" }
-            require(creativePilot != null && creative == null) { "Strict offline requires Gemma and no API writer" }
+            require(creativePilot?.isStrictOffline == true && creative == null) { "Strict offline requires qualified strict Gemma and no API writer" }
         }
         ChannelCatalog.updateLegacyChannel(spec)
         val category=spec.getString("category"); val channel=spec.getString("channel"); val count=spec.optInt("episodes")
