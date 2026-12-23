@@ -11,6 +11,8 @@ import java.util.concurrent.CancellationException
 internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
                                   private val infer: (String) -> GemmaStoryShadow.NativeAnswer) {
 
+    internal val isStrictOffline: Boolean get() = strictOffline
+
     private fun accepted(value: String?, field: String): String? {
         check(!strictOffline || value != null) { "Strict offline Gemma rejected $field; no fallback permitted" }
         return value
