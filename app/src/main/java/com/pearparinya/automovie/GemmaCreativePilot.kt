@@ -29,7 +29,7 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         accepted(dialogue(source, speaker, channel, cancelled, 0, 0), "dialogue")
 
     private fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean,
-                         episode: Int, scene: Int): String? {
+                         episode: Int, scene: Int, repair: Boolean = false): String? {
         fun active() {
             if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("หยุดงาน Local AI")
         }
@@ -44,7 +44,9 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
             .sortedByDescending { it.length }.take(3).map { it.take(8) }
         val anchorInstruction = if (episode > 0 && anchors.isNotEmpty())
             "เลือกใช้ข้อความเดิมอย่างน้อยหนึ่งรายการนี้ในคำพูดโดยไม่เปลี่ยนตัวอักษร: ${anchors.joinToString(" / ")}\n" else ""
-        val prompt = example + anchorInstruction + (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
+        val repairInstruction = if (repair && anchors.isNotEmpty())
+            "แก้คำตอบใหม่: เริ่มประโยคด้วยข้อความนี้ตรงตัว: ${anchors.first()} แล้วเติมคำพูดภาษาไทยให้เป็นธรรมชาติ ห้ามคัดลอกบริบททั้งหมด\n" else ""
+        val prompt = repairInstruction + example + anchorInstruction + (if (episode > 0) "ตอน $episode ซีน $scene\n" else "") + "เสนอบทสนทนาภาษาไทยหนึ่งประโยคสำหรับตัวละครที่ระบุจากบริบทเดิมเท่านั้น " +
             "เป็นคำพูดที่ตัวละครพูดได้ภายในแปดวินาที ใช้ถ้อยคำธรรมชาติ " +
             "ห้ามใส่ชื่อผู้พูด คำบรรยาย เครื่องหมายคำพูด ชื่อคนหรือสถานที่ใหม่ " +
             "ห้ามเพิ่มเหตุการณ์ อาวุธ ความสามารถ หรือเปลี่ยนเนื้อเรื่อง " +
@@ -104,7 +106,7 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         val first = dialogue(source, speaker, channel, cancelled, episode, scene)
         // A bounded second native attempt, with the same validation and no provider fallback.
         val second = if (first == null && strictOffline)
-            dialogue(source, speaker, channel, cancelled, episode, scene) else first
+            dialogue(source, speaker, channel, cancelled, episode, scene, repair = true) else first
         return accepted(second, "scene dialogue")
     }
 
