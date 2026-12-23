@@ -24,6 +24,8 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'feat/') || startsWith(github.head_ref, 'fix/') || startsWith(github.head_ref, 'release/'))
     strategy:
       fail-fast: false
+      # Avoid concurrent identical dependency resolution during Maven Central throttling.
+      max-parallel: 1
       matrix:
         api-level: [34, 35]
     runs-on: ubuntu-latest
