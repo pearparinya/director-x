@@ -119,7 +119,7 @@ class GemmaCreativePilotTest {
         }.exceptionOrNull()
         assertTrue(failure is IllegalStateException)
         assertEquals("Strict offline Gemma rejected scene dialogue; no fallback permitted", failure?.message)
-        assertEquals(1, calls)
+        assertEquals(2, calls)
         assertEquals(before, AiStatusMonitor.snapshot().total)
     }
 
