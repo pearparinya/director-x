@@ -125,7 +125,22 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile opt-in LiteRT-LM Android probe
-        run: gradle --no-daemon --stacktrace -PdirectorXLiteRtProbe=true :app:assembleDebug :app:assembleDebugAndroidTest
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p app/build/litert-probe-evidence
+          for attempt in 1 2 3; do
+            log="app/build/litert-probe-evidence/compile-attempt-$attempt.log"
+            if gradle --no-daemon --stacktrace -PdirectorXLiteRtProbe=true :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$log"; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
       - name: Download pinned public smoke-test model (not a production model)
         run: |
           curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 300 \
