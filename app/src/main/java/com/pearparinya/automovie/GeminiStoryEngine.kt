@@ -616,7 +616,29 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 if(creative==null) for(e in 0 until output.length()) checkDialogue(output.getJSONObject(e).getJSONArray("scenes"),e+1,priorDialogue)
                 if(creative==null) checkDialogue(scenes,i+1,priorDialogue)
                 val batch=try { cached("EP%02d_%02d.json".format(i+1,start),prompt,batchSchema(spec.optInt("story_clock_version") >= 1, powerEnabled, creative!=null),
-                    localAuthor?.let { author -> { author.batch(i+1,start,size) } }) {
+                    localAuthor?.let { author -> {
+                        val generated = author.batch(i+1,start,size)
+                        // Opt-in production dialogue pilot: only fresh fictional scenes, never recovery.
+                        if (strictOffline && spec.optBoolean("gemma_scene_dialogue_v1") && !factual && !retryMarker.exists()) {
+                            val pilot = requireNotNull(creativePilot)
+                            val rows = generated.getJSONArray("scenes")
+                            for (n in 0 until rows.length()) {
+                                check()
+                                val row = rows.getJSONObject(n)
+                                val speaker = row.getString("speaker")
+                                val original = row.getString("dialogue")
+                                if (speaker.isBlank() || original.isBlank()) continue
+                                val suffix = "$speaker speaks exactly: $original"
+                                val flow = row.getString("flow_prompt")
+                                require(flow.endsWith(suffix)) { "Local dialogue prompt binding missing" }
+                                progress(0, "Gemma 4 E2B • บทสนทนา EP ${i+1} ซีน ${start+n}")
+                                val line = requireNotNull(pilot.sceneDialogue(original, speaker, channel, i+1, start+n, cancelled))
+                                row.put("dialogue", line)
+                                row.put("flow_prompt", flow.removeSuffix(suffix) + "$speaker speaks exactly: $line")
+                            }
+                        }
+                        generated
+                    } }) {
                     val nameRows=it.optJSONArray("scenes")
                         ?: throw IllegalArgumentException("EP ${i+1} ซีน $start: ข้อมูลซีนไม่ครบ กรุณาสร้างซีนใหม่")
                     for(n in 0 until nameRows.length()) {
