@@ -324,7 +324,7 @@ jobs:
           printf 'PREVIOUS_BUILD=%s\n' "$previous_build" >> "$GITHUB_ENV"
       - name: Download pinned Gemma model for disposable emulator only
         run: |
-          curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 600 \
+          curl --fail --location --retry 5 --retry-max-time 1200 --connect-timeout 30 --max-time 600 \
             'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3ceb300961612fa38b314dd4ff8dfabea0/gemma-4-E2B-it.litertlm' \
             --output "$RUNNER_TEMP/gemma4-e2b.litertlm"
           echo "$GEMMA_SHA256  $RUNNER_TEMP/gemma4-e2b.litertlm" | sha256sum --check
