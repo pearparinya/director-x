@@ -173,6 +173,12 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
     }
 
     private fun runObserved(spec: JSONObject): JSONObject {
+        // Strict offline must never enter the provider-backed writer path.
+        val strictOffline = spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE
+        if (strictOffline) {
+            require(spec.optBoolean("kotlin_story")) { "Strict offline requires the local production writer" }
+            require(creativePilot != null && creative == null) { "Strict offline requires Gemma and no API writer" }
+        }
         ChannelCatalog.updateLegacyChannel(spec)
         val category=spec.getString("category"); val channel=spec.getString("channel"); val count=spec.optInt("episodes")
         require(CreativeMode.api(spec)==(creative!=null))
