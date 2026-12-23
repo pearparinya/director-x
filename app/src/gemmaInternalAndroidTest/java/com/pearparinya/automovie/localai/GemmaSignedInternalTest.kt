@@ -47,6 +47,20 @@ class GemmaSignedInternalTest {
         val directory = File(context.cacheDir, "gemma-invalid-${UUID.randomUUID()}")
         assertTrue(directory.mkdirs())
         try {
+            val strictSpec = JSONObject().put(CreativeMode.KEY, CreativeMode.OFFLINE)
+            val strictStore = GemmaModelStore(directory)
+            fun assertStrictRejected() {
+                val failure = runCatching {
+                    GemmaCreativePilot.requireOffline(directory, strictSpec)
+                }.exceptionOrNull()
+                assertTrue("Strict offline must reject an invalid model", failure is IllegalArgumentException)
+                assertEquals("Gemma model missing or incomplete", failure?.message)
+            }
+            assertStrictRejected()
+            strictStore.model.parentFile?.mkdirs()
+            strictStore.model.writeText("incomplete strict model")
+            assertStrictRejected()
+            assertEquals("incomplete strict model", strictStore.model.readText())
             val model = File(directory, "model.litertlm")
             assertNull(GemmaRuntimeFactory.create(model))
             assertTrue(model.createNewFile())
