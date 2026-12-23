@@ -9,16 +9,22 @@ import java.util.concurrent.CancellationException
 
 /** Bounded local creative text. No transport, scene, cast or provider authority. */
 internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShadow.NativeAnswer) {
+    private var strictOffline = false
+
+    private fun accepted(value: String?, field: String): String? {
+        check(!strictOffline || value != null) { "Strict offline Gemma rejected $field; no fallback permitted" }
+        return value
+    }
     fun line(source: String, channel: String, cancelled: () -> Boolean): String? =
-        creativeText(source, channel, cancelled, story = false)
+        accepted(creativeText(source, channel, cancelled, story = false), "tagline")
 
     /** Adds an emotional story beat to an existing plot, never a new plot or cast. */
     fun storyBeat(source: String, channel: String, cancelled: () -> Boolean): String? =
-        creativeText(source, channel, cancelled, story = true)
+        accepted(creativeText(source, channel, cancelled, story = true), "story beat")
 
     /** A read-only local hint for the existing scene writer; Kotlin owns speaker, MASTER and timing. */
     fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean): String? =
-        dialogue(source, speaker, channel, cancelled, 0, 0)
+        accepted(dialogue(source, speaker, channel, cancelled, 0, 0), "dialogue")
 
     private fun dialogue(source: String, speaker: String, channel: String, cancelled: () -> Boolean,
                          episode: Int, scene: Int): String? {
@@ -78,7 +84,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
     fun sceneDialogue(source: String, speaker: String, channel: String, episode: Int, scene: Int,
                       cancelled: () -> Boolean): String? {
         require(episode > 0 && scene > 0)
-        return dialogue(source, speaker, channel, cancelled, episode, scene)
+        return accepted(dialogue(source, speaker, channel, cancelled, episode, scene), "scene dialogue")
     }
 
     private fun creativeText(source: String, channel: String, cancelled: () -> Boolean, story: Boolean): String? {
@@ -153,7 +159,7 @@ internal class GemmaCreativePilot(private val infer: (String) -> GemmaStoryShado
             val runtime = requireNotNull(GemmaRuntimeFactory.create(store.model)) {
                 "Gemma model unavailable"
             }
-            return GemmaCreativePilot(runtime::creativeAnswer)
+            return GemmaCreativePilot(runtime::creativeAnswer).apply { strictOffline = true }
         }
 
         const val PREFS = "director_x_local_pilot"
