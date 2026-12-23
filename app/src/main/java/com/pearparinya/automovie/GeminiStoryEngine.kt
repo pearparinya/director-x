@@ -473,6 +473,7 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 val episode = result.getJSONArray("episodes").getJSONObject(0)
                 val synopsis = episode.getString("synopsis")
                 progress(0, "Gemma 4 E2B • เขียนเนื้อเรื่องและคำโปรยในเครื่อง")
+                val originalTagline = result.optString("tagline")
                 creativePilot?.line(synopsis, channel, cancelled)?.let { line ->
                     if (line != result.optString("title")) result.put("tagline", line)
                 }
@@ -481,6 +482,14 @@ Exactly $sceneCount scenes per episode, 8 seconds each (${sceneCount*8} seconds 
                 creativePilot?.storyBeat(synopsis, channel, cancelled)?.let { beat ->
                     if (beat != result.optString("tagline") && beat != result.optString("title"))
                         episode.put("synopsis", "$synopsis $beat")
+                }
+                if (strictOffline) {
+                    check(result.optString("tagline") != originalTagline) {
+                        "Strict offline Gemma did not contribute a new tagline"
+                    }
+                    check(episode.getString("synopsis") != synopsis) {
+                        "Strict offline Gemma did not contribute a story beat"
+                    }
                 }
             }
             result
