@@ -299,6 +299,7 @@ class GemmaSignedInternalTest {
             assertStory(baseline, baselineSpec)
             val offlineJob = newJob("offline-pilot")
             val offlineSpec = spec(true).put(CreativeMode.KEY, CreativeMode.OFFLINE)
+                .put("gemma_scene_dialogue_v1", true)
             var offlineStarts = 0
             val startOffline = SystemClock.elapsedRealtime()
             val offline = GeminiStoryEngine(offlineJob, { _, _ -> error("Offline pilot requested a provider") },
@@ -307,7 +308,7 @@ class GemmaSignedInternalTest {
                 .run(offlineSpec)
             val offlineMs = SystemClock.elapsedRealtime() - startOffline
             assertStory(offline, offlineSpec)
-            assertEquals(1, offlineStarts)
+            assertTrue("Expected outline and scene dialogue inference", offlineStarts > 1)
             assertEquals(baseline.getString("title"), offline.getString("title"))
             val baselineEpisodes = baseline.getJSONArray("episodes")
             val offlineEpisodes = offline.getJSONArray("episodes")
@@ -317,7 +318,23 @@ class GemmaSignedInternalTest {
             assertTrue(offlineSynopsis.startsWith(baselineSynopsis))
             val normalizedEpisodes = JSONArray(offlineEpisodes.toString())
             normalizedEpisodes.getJSONObject(0).put("synopsis", baselineSynopsis)
-            // Every other field, including all scene/MASTER data, must remain identical.
+            val baselineScenes = baselineEpisodes.getJSONObject(0).getJSONArray("scenes")
+            val generatedScenes = normalizedEpisodes.getJSONObject(0).getJSONArray("scenes")
+            var changedDialogue = 0
+            for (n in 0 until baselineScenes.length()) {
+                val original = baselineScenes.getJSONObject(n)
+                val generated = generatedScenes.getJSONObject(n)
+                val line = generated.getString("dialogue")
+                if (line != original.getString("dialogue")) {
+                    changedDialogue++
+                    assertTrue(line.isNotBlank())
+                    assertTrue(generated.getString("flow_prompt").contains(line))
+                    generated.put("dialogue", original.getString("dialogue"))
+                    generated.put("flow_prompt", original.getString("flow_prompt"))
+                }
+            }
+            assertTrue("Native Gemma must contribute actual scene dialogue", changedDialogue > 0)
+            // Only synopsis and synchronized dialogue may change.
             assertEquals(baselineEpisodes.toString(), normalizedEpisodes.toString())
             assertEquals(offlineSynopsis, GeminiStoryFiles.read(File(offlineJob, "outline.json"))
                 .getJSONArray("episodes").getJSONObject(0).getString("synopsis"))
