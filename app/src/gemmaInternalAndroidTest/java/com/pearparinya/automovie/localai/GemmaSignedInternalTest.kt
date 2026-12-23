@@ -276,7 +276,11 @@ class GemmaSignedInternalTest {
             val restoredSpec = GeminiStoryFiles.read(File(job, "spec.json"))
             val reopened = GeminiStoryEngine(job, { _, _ -> error("Accepted checkpoints requested a provider") },
                 progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) pilotStarts++ })
-                .apply { creativePilot = requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, restoredSpec, true)) }
+                .apply {
+                    creativePilot = if (restoredSpec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE)
+                        GemmaCreativePilot.requireOffline(context.noBackupFilesDir, restoredSpec)
+                    else requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, restoredSpec, true))
+                }
                 .run(restoredSpec)
             assertStory(reopened, selected)
             assertEquals(original.getString("tagline"), reopened.getString("tagline"))
@@ -294,12 +298,12 @@ class GemmaSignedInternalTest {
             val baseline = GeminiStoryEngine(baselineJob, { _, _ -> error("Offline baseline requested a provider") }).run(baselineSpec)
             assertStory(baseline, baselineSpec)
             val offlineJob = newJob("offline-pilot")
-            val offlineSpec = spec(true)
+            val offlineSpec = spec(true).put(CreativeMode.KEY, CreativeMode.OFFLINE)
             var offlineStarts = 0
             val startOffline = SystemClock.elapsedRealtime()
             val offline = GeminiStoryEngine(offlineJob, { _, _ -> error("Offline pilot requested a provider") },
                 progress = { _, message -> if (message.startsWith("Gemma 4 E2B")) offlineStarts++ })
-                .apply { creativePilot = requireNotNull(GemmaCreativePilot.open(context.noBackupFilesDir, offlineSpec, true)) }
+                .apply { creativePilot = GemmaCreativePilot.requireOffline(context.noBackupFilesDir, offlineSpec) }
                 .run(offlineSpec)
             val offlineMs = SystemClock.elapsedRealtime() - startOffline
             assertStory(offline, offlineSpec)
@@ -322,6 +326,7 @@ class GemmaSignedInternalTest {
             val offlineLine = offline.getString("tagline")
             val applied = offlineLine != baseline.getString("tagline")
             assertEquals(offlineLine, GeminiStoryFiles.read(File(offlineJob, "outline.json")).getString("tagline"))
+            assertEquals(CreativeMode.OFFLINE, GeminiStoryFiles.read(File(offlineJob, "spec.json")).getString(CreativeMode.KEY))
             assertResume(offlineJob, offlineSpec, offline)
             assertOffline()
             assertEquals(httpBefore, StoryHttpAttempts.total())
