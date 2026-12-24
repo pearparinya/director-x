@@ -54,7 +54,10 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             if(!ProductionCommandCheck.normalizeDuplicateSpeech(rows.getJSONObject(target))) return initial
             GeminiStoryFiles.write(pending,value)
             progress(lastPercent,"ซีน $sceneNumber • รวมบทพูดที่ซ้ำกันโดยไม่เรียก API เพิ่ม")
-            return inspect()
+            check()
+            val recovered=inspect()
+            check()
+            return recovered
         }
         var problem: IllegalArgumentException? = validateWithSpeechRecovery()
         if (local != null && problem != null) throw problem
@@ -77,6 +80,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 }
                 val local = LocalSceneRecovery.repair(rows.getJSONObject(target), problemText)
                 if (local != null) {
+                    check()
                     val backup = File(folder, name + ".repair-original.json")
                     if (!backup.exists()) GeminiStoryFiles.write(backup, value)
                     localRepairs++
@@ -147,6 +151,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                     "Base the title on the actual premise and story outline, not channel branding. "+
                     "Keep all plot events and episode names unchanged. Previous title: "+originalTitle+
                     ". Story outline: "+value.toString().take(10000)+marker,titleSchema).optString("title").trim()
+                check()
                 if(proposal.isNotBlank() && proposal!=originalTitle) value.put("title",proposal)
             } else if (name.startsWith("EP") && value.optJSONArray("scenes") != null) {
                 // A batch-level defect is not permission to rewrite already generated scenes.
