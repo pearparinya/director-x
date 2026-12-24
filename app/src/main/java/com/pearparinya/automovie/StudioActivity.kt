@@ -7409,7 +7409,7 @@ $context"""
     private val creativeMode get()=CreativeMode.selected(prefs.getString(CreativeMode.KEY,null))
     private val apiCreative get()=creativeMode==CreativeMode.API
     private fun chooseCreativeMode() {
-        val choices=listOf(CreativeMode.API,CreativeMode.HYBRID)
+        val choices=listOf(CreativeMode.OFFLINE,CreativeMode.API,CreativeMode.HYBRID)
         choiceMenu("ระบบสร้างงานใหม่ • งานที่บันทึกไว้คงโหมดเดิม",choices,onCancel={ }) { n ->
             prefs.edit().putString(CreativeMode.KEY,choices[n]).apply()
             render()
@@ -12489,12 +12489,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
-                    if(creativeMode==CreativeMode.OFFLINE) {
-                        saveDraft()
-                        showMenuNotice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บข้อมูลร่างไว้ • ไม่เรียก API",null)
-                        return@setOnClickListener
-                    }
-                    if(StoryProvider.eligible(this@StudioActivity).none { it.hasKey(this@StudioActivity) }) {
+                    if(creativeMode!=CreativeMode.OFFLINE && StoryProvider.eligible(this@StudioActivity).none { it.hasKey(this@StudioActivity) }) {
                         saveDraft()
                         showMenuNotice("$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท",null)
                         return@setOnClickListener
@@ -12562,7 +12557,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
                         val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        require(storyProviders.isNotEmpty()) { "$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
+                        require(creativeMode==CreativeMode.OFFLINE || storyProviders.isNotEmpty()) { "$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->
@@ -12581,12 +12576,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             put(JSONObject().put("prop_id",id).put("name",propCatalog[n]).put("owner_library_id",owner))
                         } }
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).apply {
-                            put("kotlin_story",false)
-                            put("auto_pipeline",true)
-                            put("intelligent_hybrid",true)
+                            put("kotlin_story",creativeMode==CreativeMode.OFFLINE)
+                            put("auto_pipeline",creativeMode!=CreativeMode.OFFLINE)
+                            put("intelligent_hybrid",creativeMode!=CreativeMode.OFFLINE)
                             put("story_shared_memory_v1",1)
                             put(CreativeMode.KEY,creativeMode)
-                            put("provider",storyProviders.first().id)
+                            if(creativeMode!=CreativeMode.OFFLINE) put("provider",storyProviders.first().id)
                             storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }
                         }.put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
