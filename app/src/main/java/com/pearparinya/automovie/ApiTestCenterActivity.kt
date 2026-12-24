@@ -160,7 +160,7 @@ class ApiTestCenterActivity : Activity() {
         local.addView(android.widget.CheckBox(this).apply {
             text = "ทดลอง Gemma เขียนคำโปรย • ออฟไลน์ใช้ในบท ส่วน HYBRID ส่งแนวคิดพร้อมคำขอเดิม"
             setTextColor(Color.WHITE)
-            isChecked = prefs.getBoolean(GemmaCreativePilot.KEY, false)
+            isChecked = prefs.getBoolean(GemmaCreativePilot.KEY, true)
             setOnCheckedChangeListener { _, selected ->
                 prefs.edit().putBoolean(GemmaCreativePilot.KEY, selected).apply()
             }
