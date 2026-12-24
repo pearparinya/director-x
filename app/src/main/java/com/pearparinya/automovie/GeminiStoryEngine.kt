@@ -30,7 +30,11 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 GeminiStoryFiles.write(file,value)
             return value
         }
-        if(file.exists()) return GeminiStoryFiles.read(file).also(validate)
+        if(file.exists()) return GeminiStoryFiles.read(file).also { value ->
+            check()
+            validate(value)
+            check()
+        }
         val pending=File(folder,name+".pending.json")
         var value=if(pending.isFile) GeminiStoryFiles.read(pending) else local?.let { compute -> AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.STORY) { compute() } } ?: generate(prompt,schema)
         check(); GeminiStoryFiles.write(pending,value); check()
