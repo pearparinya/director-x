@@ -42,6 +42,27 @@ class GeminiStoryTest {
             assertFalse(File(folder,"outline.json.pending.json").exists())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun cancellationDuringCachedValidationPreservesCheckpoint() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cancel-cache-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val file=File(folder,"outline.json")
+            GeminiStoryFiles.write(file,JSONObject().put("saved",true))
+            val snapshot=file.readBytes()
+            var stopped=false
+            var calls=0
+            val engine=GeminiStoryEngine(folder,{ _,_ -> calls++; JSONObject() },{stopped})
+            val failure=runCatching {
+                engine.cached("outline.json","unused",JSONObject()) { value ->
+                    assertTrue(value.getBoolean("saved"))
+                    stopped=true
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(0,calls)
+            assertArrayEquals(snapshot,file.readBytes())
+            assertFalse(File(folder,"outline.json.pending.json").exists())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun interruptedBatchSplitResumesWithoutReplacingExistingFragment() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"split-${UUID.randomUUID()}").apply { mkdirs() }
         try {
