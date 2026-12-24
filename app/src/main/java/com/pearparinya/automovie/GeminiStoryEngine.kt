@@ -43,7 +43,10 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
             fun inspect(): IllegalArgumentException? = try { AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.VALIDATING, AiStatusLedger.Outcome.STRUCTURE_VALID) { validate(value) }; null }
                 catch(e: org.json.JSONException) { IllegalArgumentException("ข้อมูลซีนไม่ครบ: "+e.message.orEmpty(),e) }
                 catch(e: IllegalArgumentException) { e }
-            val initial=inspect() ?: return null
+            check()
+            val initial=inspect()
+            check()
+            if(initial==null) return null
             if(!initial.message.orEmpty().contains("บทสนทนาหลายคนต้องไม่ใช้ร่วมกับบทเดี่ยวหรือบรรยาย")) return initial
             val rows=value.optJSONArray("scenes") ?: return initial
             val sceneNumber=Regex("ซีน ([0-9]+)").find(initial.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: return initial
@@ -91,6 +94,7 @@ internal class GeminiStoryEngine(private val folder: File, private val generate:
                 val focused="Write exactly scenes $sceneNumber to $sceneNumber for EP $episode. Repair only the reported defect. Return JSON with one scene in scenes array. Preserve original narrative and cast fields. AUDIO FIELDS: preserve exact speaker and dialogue; remove narration only when mixed audio is the reported defect."
                 val replacement=generate(focused+marker+"Your previous JSON failed validation: "+issue.message.orEmpty().take(600)+
                     "\nRepair ONLY scene $sceneNumber. Return scenes array with exactly this one scene. Keep its events and registered identities. Other scenes are frozen. Preserve registered MASTERs, wardrobe, location, time and continuity unless the reported defect requires a correction. Scene to repair:\n"+rows.getJSONObject(target)+ "\nPrevious adjacent scene (read-only):\n"+(rows.optJSONObject(target-1)?.toString() ?: "Not in this batch")+"\nNext adjacent scene (read-only):\n"+(rows.optJSONObject(target+1)?.toString() ?: "Not in this batch"),schema).optJSONArray("scenes")
+                check()
                 if(replacement==null || replacement.length()!=1 || replacement.optJSONObject(0)?.optInt("scene")!=sceneNumber) {
                     // Keep the original pending batch and try the next route. Do not
                     // commit a malformed repair or overwrite unrelated scenes.
