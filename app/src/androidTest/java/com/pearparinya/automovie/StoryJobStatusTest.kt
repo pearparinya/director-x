@@ -506,6 +506,25 @@ class StoryJobStatusTest {
                 }
                 // Back is asynchronous. Do not close the scenario while its parent
                 // dialog is being restored or let Back land in the next route.
+                // The accessibility title can appear before the destination window
+                // owns input focus. Dispatch Back only after that window is ready.
+                var destinationFocused=false
+                val focusDeadline=android.os.SystemClock.uptimeMillis()+8000
+                do {
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        fun hasDestination(v:android.view.View):Boolean {
+                            if(v is android.widget.TextView && v.isShown && v.text.toString()==title) return true
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount)
+                                if(hasDestination(v.getChildAt(i))) return true
+                            return false
+                        }
+                        destinationFocused=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .any { it.isShown && it.hasWindowFocus() && hasDestination(it) }
+                    }
+                    if(!destinationFocused) android.os.SystemClock.sleep(100)
+                } while(!destinationFocused && android.os.SystemClock.uptimeMillis()<focusDeadline)
+                assertTrue("Destination did not acquire input focus: "+title,destinationFocused)
                 assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
                 val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "AI สร้างเนื้อหา • "+SocialPostContract.brandCredit
                 val deadline=android.os.SystemClock.uptimeMillis()+8000
