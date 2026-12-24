@@ -56,6 +56,7 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         val answer = try {
             AiStatusMonitor.observe("Gemma 4 E2B • Dialogue", AiStatusLedger.Work.STORY,
                 AiStatusLedger.Stage.INFERENCE, AiStatusLedger.Outcome.RESPONSE) {
+                active()
                 infer(prompt).also { active() }
             }
         } catch (e: CancellationException) {
@@ -134,6 +135,7 @@ internal class GemmaCreativePilot(private val strictOffline: Boolean = false,
         val answer = try {
             AiStatusMonitor.observe("Gemma 4 E2B • Pilot", AiStatusLedger.Work.STORY,
                 AiStatusLedger.Stage.INFERENCE, AiStatusLedger.Outcome.RESPONSE) {
+                active()
                 infer(prompt).also { active() }
             }
         } catch (e: CancellationException) {
