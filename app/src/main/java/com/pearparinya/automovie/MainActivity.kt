@@ -207,6 +207,7 @@ class MainActivity : AppCompatActivity() {
         ))
 
         root.addView(headerRow, full())
+        root.addView(AiStatusPanel(this,compact=true), full())
 
         timeLabel = TextView(this).apply {
             textSize = 11f

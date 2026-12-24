@@ -17,12 +17,15 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   candidate:
     if: github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'feat/') || startsWith(github.head_ref, 'fix/') || startsWith(github.head_ref, 'release/'))
     strategy:
       fail-fast: false
+      # Avoid concurrent identical dependency resolution during Maven Central throttling.
+      max-parallel: 1
       matrix:
         api-level: [34, 35]
     runs-on: ubuntu-latest
@@ -52,7 +55,53 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
       - name: Unit tests and release build
-        run: gradle :app:testDebugUnitTest :app:assembleRelease
+        shell: bash
+        run: |
+          set -o pipefail
+          # Maven Central throttling persisted across all three previous attempts.
+          for attempt in 1 2 3 4 5; do
+            log="$RUNNER_TEMP/release-build-attempt-$attempt.log"
+            if gradle :app:testDebugUnitTest :app:assembleRelease 2>&1 | tee "$log"; then
+              break
+            else
+              status=$?
+            fi
+            if [ "$attempt" -eq 5 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$log"; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
+          python3 - <<'PYTEST'
+          import xml.etree.ElementTree as ET
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid741Test.xml").getroot()
+          print("HYBRID 741", result.attrib)
+          assert len(result.findall("testcase")) >= 61 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid742Test.xml").getroot()
+          print("HYBRID 742", result.attrib)
+          assert len(result.findall("testcase")) >= 25 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid743Test.xml").getroot()
+          print("HYBRID 743", result.attrib)
+          assert len(result.findall("testcase")) >= 24 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid744Test.xml").getroot()
+          print("HYBRID 744", result.attrib)
+          assert len(result.findall("testcase")) >= 32 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid745Test.xml").getroot()
+          print("HYBRID 745", result.attrib)
+          assert len(result.findall("testcase")) >= 110 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid746Test.xml").getroot()
+          print("HYBRID 746", result.attrib)
+          assert len(result.findall("testcase")) >= 98 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.Hybrid747Test.xml").getroot()
+          print("HYBRID 747", result.attrib)
+          assert len(result.findall("testcase")) >= 100 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortOutcomeTest.xml").getroot()
+          print("Causal acceptance", result.attrib)
+          assert len(result.findall("testcase")) >= 26 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortReclaimedPropTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 10 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          result=ET.parse("app/build/test-results/testDebugUnitTest/TEST-com.pearparinya.automovie.ShortContentChangeTest.xml").getroot()
+          assert len(result.findall("testcase")) >= 14 and all(int(result.get(k)) == 0 for k in ("skipped","failures","errors"))
+          PYTEST
       - name: Sign and verify candidate
         shell: bash
         env:
@@ -64,6 +113,8 @@ jobs:
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           UNSIGNED="$(find app/build/outputs/apk/release -name '*unsigned*.apk' -print -quit)"
           test -s "$UNSIGNED"
+          # A normal candidate must never carry the experimental native runtime.
+          python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); assert not any(n.endswith("/liblitertlm_jni.so") for n in z.namelist())' "$UNSIGNED"
           "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$RUNNER_TEMP/candidate.apk" "$UNSIGNED"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/candidate.apk"
           (cd "$RUNNER_TEMP" && sha256sum candidate.apk > candidate.apk.sha256 && sha256sum --check candidate.apk.sha256)
@@ -119,9 +170,200 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           script: bash scripts/verify_navigation_upgrade.sh
+      - name: Verify pinned 7.47 candidate baseline for 1365
+        if: env.CANDIDATE_BUILD == '1365'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v747"
+          cd "$RUNNER_TEMP/v747"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16884652343/zip" > baseline.zip
+          echo "64cc288138ef8b838577cdb23f282b2e43a1497d7f8f9f719ffc7ab967f97165  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk candidate.apk.sha256
+          sha256sum --check candidate.apk.sha256
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/aapt" dump badging candidate.apk | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='1363' versionName='7.47'"
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > old.cert
+          diff old.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/first1364"
+          cd "$RUNNER_TEMP/first1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16893517418/zip" > baseline.zip
+          echo "440230f07bbdb459f2615e500e4bc51ae1e6829fecbd498888aef7d513a701ab  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "d714c8f9a3c26489228d2ee808e56ac3b59ac08d9116c3a4aae92a501bdb657f  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > first.cert
+          diff first.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/second1364"
+          cd "$RUNNER_TEMP/second1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16914798014/zip" > baseline.zip
+          echo "d066a4a17c8250df008e405603d1296e39362d1b422f37554f5e70115a3ba7a3  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "95292184f3b213b6f3281f94bcbe6feb1850537b319e417e677c9fdc4378825a  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > second.cert
+          diff second.cert "$RUNNER_TEMP/candidate.apk.cert"
+          mkdir "$RUNNER_TEMP/third1364"
+          cd "$RUNNER_TEMP/third1364"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16943777343/zip" > baseline.zip
+          echo "54d4d3ce22e1b90b5ce32810f19ac8990c274706c8c4c37c8e491f7cef7a4d13  baseline.zip" | sha256sum --check
+          unzip baseline.zip candidate.apk
+          echo "6c4a6ee767c0fd3d2da63ee66299bc8b4c4999925da751a2792e9df6e24c2348  candidate.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs candidate.apk | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > third.cert
+          diff third.cert "$RUNNER_TEMP/candidate.apk.cert"
+      - name: Verify 1363 and 1364 to 1365 and recovery checkpoints
+        if: env.CANDIDATE_BUILD == '1365'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          force-avd-creation: true
+          script: bash scripts/verify_short_recovery.sh
       - name: Publish historical menu evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: historical-menu-api${{ matrix.api-level }}
           path: ${{ runner.temp }}/historical-menu-evidence/
+
+  gemma-internal:
+    # Separate owner-test APK. The normal release/candidate is unchanged.
+    # The existing same-repository trust gate is also required for signing.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/viral-director-735'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GEMMA_SHA256: 3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build isolated non-debuggable Gemma variant and dedicated tests
+        run: |
+          set -euo pipefail
+          python3 scripts/check_release_config.py
+          standard="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
+          version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          [[ "$standard" =~ ^[0-9]+$ && "$version" =~ ^[0-9.]+$ ]]
+          test $((standard % 2)) -eq 1
+          printf 'CANDIDATE_BUILD=%s\nINTERNAL_VERSION=%s-internal\n' "$((standard - 1))" "$version" >> "$GITHUB_ENV"
+          # Lifecycle's Kotlin Analysis API changed KaCallableMemberCall from class to interface.
+          # Use the AndroidX-recommended compatible Lint version, NOT a disabled detector.
+          # Keep the standard candidate and all its existing checks on the original toolchain.
+          gradle --no-daemon --stacktrace -PdirectorXGemmaInternal=true -Pandroid.experimental.lint.version=8.8.2 :app:assembleGemmaInternal :app:assembleGemmaInternalAndroidTest
+          unsigned="$(find app/build/outputs/apk/gemmaInternal -name '*unsigned*.apk' -print -quit)"
+          internal_test="$(find app/build/outputs/apk/androidTest/gemmaInternal -name '*.apk' -print -quit)"
+          test -s "$unsigned" && test -s "$internal_test"
+          cp "$unsigned" "$RUNNER_TEMP/internal-unsigned.apk"
+          cp "$internal_test" "$RUNNER_TEMP/internal-test-unsigned.apk"
+          python3 - "$RUNNER_TEMP/internal-unsigned.apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = set(z.namelist())
+              for abi in ("arm64-v8a", "x86_64"):
+                  assert "lib/" + abi + "/liblitertlm_jni.so" in names, abi
+              assert not any(n.endswith(".litertlm") for n in names), "Model must not be bundled"
+          PY
+      - name: Prepare existing upgrade tests without the experimental variant
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleDebugAndroidTest
+          test_apk="$(find app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)"
+          test -s "$test_apk"
+          cp "$test_apk" "$RUNNER_TEMP/upgrade-test-unsigned.apk"
+      - name: Sign internal APK and test APKs with original key; verify package and V2/V3
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/internal.jks"
+          trap 'rm -f "$RUNNER_TEMP/internal.jks"' EXIT
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          sign() {
+            "$tools/apksigner" sign --ks "$RUNNER_TEMP/internal.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$2" "$1"
+          }
+          sign "$RUNNER_TEMP/internal-unsigned.apk" "$RUNNER_TEMP/candidate.apk"
+          sign "$RUNNER_TEMP/internal-test-unsigned.apk" "$RUNNER_TEMP/internal-test.apk"
+          sign "$RUNNER_TEMP/upgrade-test-unsigned.apk" "$RUNNER_TEMP/upgrade-test.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/candidate.apk" | tee "$RUNNER_TEMP/internal-signature.txt"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/internal-signature.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/internal-signature.txt"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/internal-badging.txt"
+          grep -m1 "^package: name='com.pearparinya.automovie' versionCode='$CANDIDATE_BUILD' versionName='$INTERNAL_VERSION'" "$RUNNER_TEMP/internal-badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/internal-badging.txt"
+          (cd "$RUNNER_TEMP" && sha256sum candidate.apk > candidate.apk.sha256 && sha256sum --check candidate.apk.sha256)
+      - name: Verify previous published signer and monotonic candidate versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          normal="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
+          test "$normal" -gt "$CANDIDATE_BUILD"
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [[ "$tag" =~ ^v[0-9.]+-build([0-9]+)$ ]]
+          previous_build="${BASH_REMATCH[1]}"
+          test "$previous_build" -lt "$CANDIDATE_BUILD"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/previous"
+          previous="$(find "$RUNNER_TEMP/previous" -name '*.apk')"
+          "$tools/aapt" dump badging "$previous" | sed -n '1p' | grep -F "name='com.pearparinya.automovie' versionCode='$previous_build'"
+          for apk in "$previous" "$RUNNER_TEMP/candidate.apk"; do
+            "$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u > "$apk.cert"
+            test -s "$apk.cert"
+          done
+          diff "$previous.cert" "$RUNNER_TEMP/candidate.apk.cert"
+          printf 'PREVIOUS_BUILD=%s\n' "$previous_build" >> "$GITHUB_ENV"
+      - name: Download pinned Gemma model for disposable emulator only
+        run: |
+          curl --fail --location --retry 5 --retry-max-time 1200 --connect-timeout 30 --max-time 600 \
+            'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3ceb300961612fa38b314dd4ff8dfabea0/gemma-4-E2B-it.litertlm' \
+            --output "$RUNNER_TEMP/gemma4-e2b.litertlm"
+          echo "$GEMMA_SHA256  $RUNNER_TEMP/gemma4-e2b.litertlm" | sha256sum --check
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Verify signed internal upgrade and real disconnected Gemma
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          ram-size: 5120M
+          disk-size: 12288M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            bash scripts/verify_navigation_upgrade.sh
+            bash scripts/verify_gemma_internal.sh
+      - name: Upload signed internal candidate (not an official release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: director-x-gemma-internal-signed-b${{ env.CANDIDATE_BUILD }}
+          path: |
+            ${{ runner.temp }}/candidate.apk
+            ${{ runner.temp }}/candidate.apk.sha256
+            ${{ runner.temp }}/candidate.apk.cert
+            ${{ runner.temp }}/internal-signature.txt
+            ${{ runner.temp }}/internal-badging.txt
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload internal upgrade and native test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma-internal-evidence-b${{ env.CANDIDATE_BUILD }}
+          path: |
+            ${{ runner.temp }}/gemma-internal-evidence/
+            ${{ runner.temp }}/historical-menu-evidence/
+          if-no-files-found: warn

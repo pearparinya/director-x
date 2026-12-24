@@ -32,16 +32,22 @@ class HomeIconDistinctnessTest {
             val clicked=mutableListOf<Int>()
             val actions=(0..5).map { index -> { clicked.add(index); Unit } }
             val grid=DirectorHomeGrid.create(context,actions)
-            assertEquals(2,grid.childCount)
-            for(r in 0..1) {
+            val config=context.resources.configuration
+            val columns=if(config.screenWidthDp<=360 || config.fontScale>=1.3f) 2 else 3
+            assertEquals(6/columns,grid.childCount)
+            for(r in 0 until grid.childCount) {
                 val row=grid.getChildAt(r) as LinearLayout
-                assertEquals(3,row.childCount)
-                for(c in 0..2) {
+                assertEquals(columns,row.childCount)
+                for(c in 0 until columns) {
                     val card=row.getChildAt(c) as LinearLayout
                     val icon=card.getChildAt(1) as ImageView
                     assertEquals(ImageView.ScaleType.CENTER_CROP,icon.scaleType)
                     assertEquals((64*context.resources.displayMetrics.density+0.5f).toInt(),icon.layoutParams.height)
                     assertNotNull(icon.drawable)
+                    val index=r*columns+c
+                    assertEquals("director_home_tile_"+(index+1),card.tag)
+                    val tile=DirectorHomeGrid.tiles[index]
+                    assertEquals(tile.label+" • "+tile.description,card.contentDescription)
                     assertTrue(card.performClick())
                 }
             }

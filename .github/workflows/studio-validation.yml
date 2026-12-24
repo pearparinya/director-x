@@ -24,7 +24,19 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/development
-          python3 scripts/development_profiler.py build/development/profile.json gradle :app:testDebugUnitTest :app:assembleDebug | tee build/development/build.log
+          # Retry only Maven Central rate limiting, never a failed test or compiler error.
+          for attempt in 1 2 3; do
+            if python3 scripts/development_profiler.py build/development/profile.json gradle :app:testDebugUnitTest :app:assembleDebug | tee build/development/build.log; then
+              exit 0
+            else
+              status=$?
+            fi
+            cp build/development/build.log "build/development/build-attempt-$attempt.log"
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' build/development/build.log; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
       - name: Classify build failures
         if: failure()
         run: |
@@ -92,4 +104,79 @@ jobs:
             app/build/outputs/androidTest-results/connected/**
             app/build/reports/androidTests/connected/**
             app/build/emulator-diagnostics/**
+          if-no-files-found: warn
+  litert-probe:
+    # Keep the existing unit and full instrumentation jobs unchanged.
+    # This additional job explicitly compiles the pinned opt-in debug runtime.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODEL_SHA256: 0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157
+      GEMMA_SHA256: 3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415
+      # A larger model is evaluated only in the authorized current development branch.
+      RUN_GEMMA_CANDIDATE: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/viral-director-735' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile opt-in LiteRT-LM Android probe
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p app/build/litert-probe-evidence
+          for attempt in 1 2 3; do
+            log="app/build/litert-probe-evidence/compile-attempt-$attempt.log"
+            if gradle --no-daemon --stacktrace -PdirectorXLiteRtProbe=true :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$log"; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
+      - name: Download pinned public smoke-test model (not a production model)
+        run: |
+          curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 300 \
+            'https://huggingface.co/litert-community/Qwen2-0.5B-Instruct/resolve/0e209e163e1bc302c19d0fb67101e6ca2cdd1fcb/Qwen2_0.5B_Instruct.litertlm' \
+            --output "$RUNNER_TEMP/probe.litertlm"
+          echo "$MODEL_SHA256  $RUNNER_TEMP/probe.litertlm" | sha256sum --check
+      - name: Download SHA-pinned Gemma 4 E2B candidate
+        if: env.RUN_GEMMA_CANDIDATE == 'true'
+        run: |
+          curl --fail --location --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 600 \
+            'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3ceb300961612fa38b314dd4ff8dfabea0/gemma-4-E2B-it.litertlm' \
+            --output "$RUNNER_TEMP/gemma4-e2b.litertlm"
+          echo "$GEMMA_SHA256  $RUNNER_TEMP/gemma4-e2b.litertlm" | sha256sum --check
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Real disconnected LiteRT-LM inference
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          ram-size: 5120M
+          disk-size: 12288M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            bash scripts/litert_offline_probe.sh "$RUNNER_TEMP/probe.litertlm" "$MODEL_SHA256"
+            if [ "$RUN_GEMMA_CANDIDATE" = true ]; then bash scripts/litert_offline_probe.sh "$RUNNER_TEMP/gemma4-e2b.litertlm" "$GEMMA_SHA256" gemma4-e2b; fi
+      - name: Upload LiteRT-LM probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: litert-offline-probe
+          path: app/build/litert-probe-evidence/
           if-no-files-found: warn

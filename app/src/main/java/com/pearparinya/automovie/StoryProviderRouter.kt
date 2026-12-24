@@ -21,6 +21,7 @@ internal class StoryProviderRouter(
         for(candidate in order) {
             if(cancelled()) throw CancellationException()
             if((blockedUntil[candidate] ?: 0L)>now()) continue
+            if(candidate!=preferred) AiStatusMonitor.switched(preferred.label,candidate.label)
             onRoute(candidate,candidate!=preferred)
             try {
                 val result=request(candidate)

@@ -91,5 +91,131 @@
     "lesson": "Use existing debug-only Groq connection injection with real loopback HTTP server; compare server-observed POSTs against StoryHttpAttempts and verify exact HTTP status. Do not confuse provider-client tests with full social pipeline or signed-device acceptance.",
     "evidence": "01a798b CI 9/9. Existing StoryClientFactory debugGroqConnection and story process reopen fixture.",
     "status": "11 HTTP status cases added to Android StoryClientFactoryTest; execution and coverage of other providers, timeout, social process death and 100 E2E pending."
+  },
+  {
+    "lesson": "android-emulator-runner invokes each YAML script line in its own /usr/bin/sh; a shell-local fixture variable does not survive between lines.",
+    "evidence": "dc1646c1, Smart Workflow run 50230456148: Invalid userId -2 after empty hybrid_fixture argument; SmartFlowBridgeTest 3/3 and StoryWorkflow write/read/step-three succeeded.",
+    "fix": "Run the HYBRID write/force-stop/read/manual sequence in one strict Bash script with a checked UUID and explicit Android user; retain assertions and test output.",
+    "status": "Exact-head Android verification pending."
+  },
+  {
+    "lesson": "When changing public identity policy, distinguish legacy saved captions and AI-authored metadata from new publication text. An old owner-tag assertion is not a retention invariant.",
+    "evidence": "2d32ccd05dfd68d5172bb806cd76f68865cd3598; On-demand Android verification 50252384547 job 154990647620: 1437 tests, one failing SocialIntelligenceTest.savedCaptionAndCreationTimeSurviveMetadataUpdateAndReopen line 503; both signed candidate jobs also failed the same assertion.",
+    "fix": "Require no automatic owner hashtag for new content, independently assert legacy saved owner hashtag and creation time remain unchanged. Add publication-only edit sidecar without changing draft/job/history or claiming new AI approval.",
+    "status": "Exact-head regression and Android acceptance pending."
+  },
+  {
+    "lesson": "Removing a public owner hashtag between other words must not leave duplicate horizontal whitespace; paragraph breaks and text without owner tags must stay unchanged.",
+    "evidence": "f34df18dd2068a409d7753471ba8e32062d3b912 On-demand Android verification run 50254269680 job 154996861249: 1442 JVM tests, only SocialPostContractTest.publicOwnerProseIsRejectedAndPlatformTagsAreRemovedForNewPost line 22 comparison failure.",
+    "fix": "Collapse repeated horizontal whitespace after an actual owner-tag removal; preserve line breaks and do not touch strings without removed tags. Add direct regression and retain original failing assertion.",
+    "status": "New HEAD CI pending."
+  },
+  {
+    "lesson": "A local exhausted-job replay must honor the same targeted metadata repair binding as the original orchestrator; a provider repair response may contain unrelated changed scenes.",
+    "evidence": "2692355032cd1edc4008249894f6c35582c08ecb source inspection: CreativeDirector records public_fields, but CreativeShortRecovery.preview did not read it and only replayed audio-specific bindings.",
+    "fix": "Replay only bound public fields, apply opted-in public validation to local preview, and allow private manual title/caption edit with existing bound local recovery sidecar and no API or independent approval.",
+    "status": "New exact-head acceptance pending."
+  },
+  {
+    "lesson": "Persisted legacy posts predating materialized savedCaption must retain the historical render contract even when newly generated posts use a different owner-tag policy. Metadata-only saves must not replace that historical caption or invent a creation time.",
+    "evidence": "a59e0a193ee1ad893a861785f75b82c220bb26c8 signed candidate run 50255087776 API 34/35 jobs 154999541892 and 154999541550: V2/V3 and prior certificate comparison passed; 129 files' fingerprints matched on each emulator; NavigationUpgradeTest.retainsSocialPostHistoryAcrossSignedUpgrade:108 failed because the old rendered owner tag disappeared.",
+    "fix": "Use one shared caption formatter with separate legacy and new generation tag policies, preserve legacy rendered caption on metadata save, retain unknown creation time, exercise old and upgraded signed runtime and add JVM byte-preservation/legacy/new-post regression.",
+    "status": "New exact-head CI and signed upgrade acceptance pending."
+  },
+  {
+    "lesson": "Device UI acceptance must target the visible enabled production save control using its stable accessible label, not exact presentation text which can be styled. Keep the save action reachable when the keyboard is shown. Offline generation tests must distinguish new public owner-free captions from historical caption retention.",
+    "evidence": "1c7543b279293af5a561aff69423ef88127909e1 Studio run 50257401911/job 155007339688: XML artifact 17208759390 reported ShortPublicMetadataDeviceTest line 60 Save button assertion, and SocialShortVideoTest line 24 obsolete mandatory owner hashtag. Signed upgrade API 34/35 both passed including legacy caption seed/verify and 129-file fingerprint.",
+    "fix": "Adjust editor resize/accessibility, test actual visible enabled save action by stable ID/description with keyboard dismissal, replace only obsolete owner-tag expectation with topical/short tags and owner-free policy. Retain all saved draft, MASTER, HTTP count and visible title assertions.",
+    "status": "Exact-head CI and Android acceptance pending."
+  },
+  {
+    "lesson": "A typed Flow audio interval without a colon is not an ambiguous clip duration when every event label exactly matches its structured audio timeline. Do not relax the total-duration validator or regenerate an exhausted draft.",
+    "evidence": "Owner 7.60 Build 1376 phone at 17:05 ICT and two-scene JSON; 877386f4 CreativeSocial beatRange expects colon, both actual prompts had five unmatched intervals. PR discussion 7837160295 and 7837218662.",
+    "fix": "Kotlin normalizes only complete matching typed audio intervals; original duration validation still runs, old checkpoint semantics remain pinned, existing local sidecar binding remains reproducible, add private per-scene Flow edit and short owner-action metadata checks. Real two-scene regression and negative cases added.",
+    "status": "Implementation prepared; exact-head CI and owner phone recovery pending."
+  },
+  {
+    "lesson": "Retained HYBRID selection must be rechecked against actually archived same-job candidates using current rules and history, not inferred from a historical score report. An empty vessel cannot spill its contents without an established refill; reaching to pick up is not completed possession.",
+    "evidence": "Owner phone 7.60/1376 18:51 ICT: round 1 structure failed; round 2 87/100 and 27.59% similarity; selected round 3 84/100 and 23.33% similarity, both continuity 5/5; observed rice bowl draft and UNRESOLVED_PAYOFF. PR comments 7839563050 and 7839585809. Round 2 full source and critical count unavailable.",
+    "fix": "Protect passed candidate; re-assess archived, same-job/identity/context drafts offline, only select strictly better, create new revision with original archive untouched and retain budget. Explicit local inspection/recovery menu; detect linked spill from explicitly empty prop and incomplete reach transfer. Add observed score-pair and narrow semantic regression plus archive/no-write regression. Retain owner-free new-generation policy and existing public metadata editor.",
+    "status": "Code and regression added; exact-head CI and physical-device acceptance pending. No release authorization from test fixture."
+  },
+  {
+    "lesson": "Semantic blockers must supplement, not replace, actionable rubric evidence. New archive regression must exercise real persistence without invoking an unmocked Android AtomicFile in plain JVM.",
+    "evidence": "00115433 On-demand unit artifact 17225409548 SHA-256 3f029532735a1ab258af64379be9d73c63ba9ed2b55170522717eeeb9ee27fec; Hybrid744Test.scoreEvidence line 133 assertion and ShortRecoveryTest.retainedArchiveRecheckedWithoutChangingJobOrBudget line 96 Android AtomicFile.startWrite not mocked. 1454 tests, 2 failures.",
+    "fix": "Append rubric gaps to blocker display; keep critical error gate. Share existing fsynced same-directory rename writer for new round archives and job journal; preserve legacy .bak AtomicFile handling and actual disk regression; extend scoreEvidence to verify both error and rubric details. No tests bypassed.",
+    "status": "Prepared corrective source and regression; new exact-head CI pending."
+  },
+  {
+    "lesson": "API ONLY post public metadata failure must permit targeted all-platform private recovery after repair budget exhaustion.",
+    "evidence": "Real device 7.60 Build 1376 at 20:40: post • SCHEMA • ชื่อผู้ใช้ในข้อมูลสาธารณะ: youtube; only restart/close. Exact rejected YouTube value not supplied.",
+    "fix": "New post journals target only rejected metadata fields; deterministic standalone owner attribution cleanup; fsynced bound private field edits; recovery center entry. Original validator, review, journal and request budgets retained. Synthetic platform and legacy journal regression.",
+    "status": "Code/regression prepared; exact-head CI and real device Acceptance pending; no release."
+  },
+  {
+    "lesson": "Per-step API budget exhaustion is terminal for that step, not an ordinary resumable failure; malformed independent review must never be treated as accepted.",
+    "evidence": "Real device screenshot 21:30 after 75df898a candidate delivery, AI API ONLY, review1 REVIEW_SCHEMA groq dependencies must be nonblank; dialog offered ทำต่อ despite exhausted budget. Rejected raw reviewer response and exact job identity not supplied.",
+    "fix": "Typed budget-exhausted exception, derived recovery state for legacy indexed jobs, read-only exact validated draft snapshot for review exhaustion, raw-only legacy preview, explicit UI without false resume, reviewer retry feedback within existing three-call cap. No validator or acceptance bypass.",
+    "status": "Code and synthetic regressions prepared; exact-head CI and physical acceptance pending."
+  },
+  {
+    "lesson": "API ONLY post novelty must be verified before independent review and against live history before storage, not just exact quote comparison after generation.",
+    "evidence": "Owner 2026-12-19 06:21 screenshot: successful post e16dae862139, Wi-Fi/free laughter quote and caption, owner reports it had been generated before. Original prior post text and actual engine not visible; prior fixture is a constructed paraphrase.",
+    "fix": "Reuse existing SocialPostContract near duplicate and meaning checks with frozen complete lightweight history for new API ONLY jobs, content-coherent repair within original round caps, recheck live history at save, retain blocked draft and legacy bindings. HYBRID existing checks retained.",
+    "status": "Source and three synthetic regressions prepared; exact-head CI, signed candidate and physical novelty acceptance pending."
+  },
+  {
+    "lesson": "Post structural validation must report the failing field and open any exhausted schema draft, not only identity/novelty failures.",
+    "evidence": "Owner 2026-12-19 07:51 screenshot AI API ONLY: post SCHEMA Failed requirement after two repairs; 07:53 second job c58edf18f87b succeeded with money/rain caption unlike previous Wi-Fi. Exact failed JSON unavailable; cannot identify which unnamed requirement failed.",
+    "fix": "Preserve original rules, add field-specific diagnostics for nonblank fields, Thai quote/caption, 5–320 caption and exact image quote; targeted field repair within same round caps, replay old bindings, open generic schema drafts and permit sequential private field edits, no independent review bypass. Add 3 synthetic regression tests.",
+    "status": "Source/regression prepared; exact-head CI and actual phone first-run/recovery acceptance pending."
+  },
+  {
+    "lesson": "Preserve the established three-argument flowPlanning JVM signature when adding command input; do not replace it with a four-argument default method.",
+    "evidence": "4802a1ec / Smart Workflow Functional Acceptance run 50625362532 job 156211995887: four StoryWorkflowRecoveryInstrumentedTest cases threw NoSuchMethodException for flowPlanning(boolean, Integer, Function1).",
+    "fix": "Restore original entry point and send only explicit new topic commands to existing flowPlanningRecovery; leave all existing assertion paths unchanged. Add production home command destination regression and check search counters.",
+    "status": "Fix prepared; exact-head retest pending."
+  },
+  {
+    "lesson": "LiteRT-LM 0.21.0 uses Java 25 class-file major 69; Kotlin 2.4 alone does not update AGP 8.7 D8. A legacy string-based Qwen2 ChatML template rejects structured Conversation content. Treat native session evidence separately from model quality and production routing.",
+    "evidence": "b54ce25c Studio run 50649565398 job 156287820095 mergeExtDexDebug Unsupported class file major version 69. bca2589f Studio run 50649859022 job 156288729159 opted-in APK and test APK compile plus model checksum passed; Android disconnected instrumentation reached nativeSendMessage but failed template string + sequence. Default job 156288728798 failed Maven Central HTTP429 error_prone_annotations:2.27.0.",
+    "fix": "Retain the verified opt-in R8 9.1.29 override. Select explicit raw Session + correct Qwen2 ChatML only for pinned fixture SHA, no silent fallback; retain Conversation route for other models, offline/digest assertions and native generation. Scope existing central mirror to observed throttled module.",
+    "status": "0726b66b actual 9/9 CI, native offline API 35 passed and both prompts produced Thai. Artifact 17375019768 ZIP SHA256 128f3fb421d3c8697854c6d30e5684c44600eb96dd7c9db35ec082c1dfb7d3ac. Qwen2 fixture incorrect arithmetic 2+3=6; runtime accepted, model quality not accepted."
+  },
+  {
+    "lesson": "Native inference PASS and Thai-character presence cannot approve a model: verify factual accuracy, grounded extraction, structured output and human creative review independently, with checksum-bound model and output evidence.",
+    "evidence": "0726b66b Studio run 50650556680 job 156290928729, answers.txt: 2+3 response 6 (1844 ms), creative response about love rather than helping (2447 ms), initialization 1954 ms on disconnected API35 emulator.",
+    "fix": "Keep the pinned smoke fixture, add a shared four-case Thai evidence suite with explicit rejection/review states and regressions for wrong and mixed-number answers. Evaluate pinned Gemma 4 E2B only on active development branch, sequentially, no production/provider changes; never infer model approval from CI.",
+    "status": "7df809d0 Qwen2 four-case benchmark completed offline, arithmetic FAIL, grounded fact FAIL, JSON PASS, creative REVIEW_REQUIRED. Gemma download and opt-in Compile passed but failed during first native invocation; artifact 17377885203."
+  },
+  {
+    "lesson": "Gemma 4 E2B needs model-specific total context capacity, not Qwen2's 512-token context. A DYNAMIC_UPDATE_SLICE shape assertion is not evidence of heap exhaustion.",
+    "evidence": "7df809d0 Studio 50653246400 job 156299343199 artifact 17377885203 SHA256 9043a0c1bd443ec12814e65885efb39b6d0f1f180eb2002a786cde5f3c44a1d3; model had prefill_1024 signature, native magic number target 512, DYNAMIC_UPDATE_SLICE operand dimension smaller than update. Upstream maintainer https://github.com/google-ai-edge/LiteRT-LM/issues/2018 documents 1024+512 minimum = 1536 for same model/error.",
+    "fix": "Set explicit checksum-bound Gemma context profile to 1536 (1024 prefill + 512 sliding window), retain Qwen2 512 context and 64 output budget, reject unidentified SHA instead of assuming generic profile; add regression and context evidence. Keep the four native offline cases and every CI gate.",
+    "status": "f5692b40 verified exact-head 9/9, both disconnected Android API35 native probes passed; Gemma context 1536, 6656ms initialize, 4 raw outputs. Artifact 17377398626 ZIP sha256 14f81efac1e80e40d814be654e384ed9f54bbf26f376779514546cb4a19417bf. Gemma runtime accepted; baseline quality rejected."
+  },
+  {
+    "lesson": "Gemma E2B can answer correctly in Thai yet violate the output contract. Correct arithmetic wrapped in Markdown and a fenced JSON object are not strict output-format passes; do not rewrite model output or loosen the original gate.",
+    "evidence": "f5692b40 Studio 50654213690 job 156302329002 artifact 17377398626: Gemma arithmetic actual answer five plus equation (baseline FAIL, 6168ms), creative alternatives REVIEW_REQUIRED (6526ms), grounded Satun PASS (1378ms), fenced correct JSON FAIL (3387ms). Qwen2 arithmetic and grounded extraction FAIL. Both actual offline tests pass; all nine workflows success.",
+    "fix": "Keep baseline prompts, verdicts and qualification unchanged; add separate explicit output-contract cases for both pinned models with strict one-word answer, plain Thai creative line requiring human review, grounded extraction, raw JSON and a new fact-transfer JSON case. Record raw native outputs and independently validate evidence; no production approval or threshold dilution.",
+    "status": "756b6184 verified 9/9; both native tests OK (9 real cases/model), artifact 17379820851 ZIP SHA256 0aac20671b6be50bab946bd1e142ce7f5b5e52e8d9e4cdd79755e0c08937d0af. Gemma explicit arithmetic, grounded fact and raw JSON PASS, creative REVIEW_REQUIRED, transfer JSON FAIL for 'อากาศแดดจัด' vs canonical 'แดดจัด'. Qwen2 objective follow-up cases FAIL."
+  },
+  {
+    "lesson": "A raw JSON object can be syntactically valid and semantically grounded but fail a canonical field contract. Explicitly specify which Thai prefixes to omit and which source scope is authoritative; don't silently normalize the model response or revise historical FAIL verdicts.",
+    "evidence": "756b6184 Studio 50658685742 job 156316367304 artifact 17379820851; Gemma actual transfer response province=สงขลา, weather=อากาศแดดจัด, strict expected แดดจัด; prior prompt did not specify the prefix. Exact head 9/9 verified.",
+    "fix": "Add independent reusable two-field canonical schema/prompt builder and strict matcher with no expected answer input to prompt, explicit field rules, known failure replay, unseen context with distractor, and two scene continuity extraction cases. Keep both prior suites, inference and context settings unchanged; record raw outputs and separate qualification. No production activation.",
+    "status": "New offline native evidence and exact-head CI pending."
+  },
+  {
+    "lesson": "Model import must show measured transfer progress, distinguish incomplete data from an incompatible digest, and preserve the active model until the entire replacement is verified.",
+    "evidence": "Owner screenshot from 7.83 internal Build 1402 reports rejected SHA-256 and no model. Baseline GemmaModelStore reads 1 MiB buffers but did not emit progress to UI. The actual owner-selected file and its digest are not available.",
+    "fix": "Use a single pinned-size/SHA streaming importer for SAF and explicit HTTPS download, atomic replacement, typed failures, cancellation and screen-independent status. Extend unit and signed offline emulator gates with real byte counts, rejection and prior model preservation; retain existing production restrictions.",
+    "status": "Implementation prepared; exact-head CI, signed emulator and physical-device acceptance pending."
+  },
+  {
+    "lesson": "A new dependency resolution failure before compilation is not a Kotlin code failure.",
+    "evidence": "7802d48b signed candidate API35 job 156563630678 :app:checkDebugAarMetadata failed with Maven Central HTTP 429 for kotlin-stdlib:2.4.0 POM.",
+    "fix": "Extend only the existing observed-failure Central mirror module allowlist to kotlin-stdlib; retain Kotlin 2.4.0, Central fallback and all test gates.",
+    "status": "Exact-head CI pending."
   }
 ]

@@ -60,18 +60,14 @@ class StoryJobStatusTest {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val root=activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-                    val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO","🎬 สร้างเรื่องอัจฉริยะ")
-                    val tiles=mutableListOf<android.view.View>()
-                    fun collect(v: android.view.View) {
-                        if(v.contentDescription?.toString() in labels || (v is android.widget.Button && v.text.toString() in labels)) tiles.add(v)
-                        if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
-                    }
-                    collect(root)
-                    assertEquals(4,tiles.size)
-                    assertTrue(tiles.all { it.height>0 })
-                    val pair=tiles.filter { it.contentDescription?.toString() in labels && it.contentDescription?.toString()!="สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO" }
-                    assertEquals(2,pair.size)
-                    assertEquals(pair[0].height,pair[1].height)
+                    val nav=requireNotNull(root.findViewWithTag<android.widget.LinearLayout>("director_bottom_navigation"))
+                    assertEquals(4,nav.childCount)
+                    assertEquals(listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง"),(0 until nav.childCount).map { nav.getChildAt(it).contentDescription.toString() })
+                    val targets=(0 until nav.childCount).map { nav.getChildAt(it) }
+                    assertTrue(targets.all { it.width>0 && it.height>=48*activity.resources.displayMetrics.density })
+                    assertTrue(targets.zipWithNext().all { (first,next) -> first.right<=next.left })
+                    assertNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                    assertNotNull(root.findViewWithTag<android.view.View>("director_global_settings"))
                 }
                 }
                 shell("wm size ${width}x${height}")
@@ -100,16 +96,18 @@ class StoryJobStatusTest {
                     fail("Cannot open dashboard menu: $label")
                 }
                 val destinations=listOf(
-                    listOf("ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO") to "SMART SOCIAL SEO",
-                    listOf("คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์") to "คลัง MASTER • เลือกหมวด",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
-                    listOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
-                    listOf("⚙ ตั้งค่า","เครื่องมือเพิ่มเติม") to "🧰 เครื่องมือเพิ่มเติม",
-                    listOf("⚙ ตั้งค่า","ตั้งค่า DIRECTOR X") to "ตั้งค่า DIRECTOR X",
+                    listOf("สตูดิโอ","สื่อพร้อมโพสต์","ข้อมูลพร้อมโพสต์ของเรื่อง") to "สื่อเผยแพร่และการค้นหา",
+                    listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจบทและคำสั่งของโปรเจกต์") to "ตรวจคำสั่ง • ",
+                    listOf("ตั้งค่า","มาตรฐานคุณภาพ","ตรวจสอบ AI และระบบ") to "🩺 ศูนย์ตรวจสอบ AI และระบบ",
+                    listOf("ผลงาน","คลัง MASTER") to "คลัง MASTER • เลือกหมวด",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ตรวจบท") to "ตรวจคำสั่ง • ",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","ส่งภาพไป ChatGPT") to "🎬 สร้างภาพ",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","คำสั่ง Flow") to "🎬 คำสั่ง Flow",
+                    listOf("สตูดิโอ","โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ","เรื่องที่บันทึก") to "📚 เลือกชื่อช่อง",
+                    listOf("สตูดิโอ","เครื่องมือผลิตภาพและวิดีโอ") to "🧰 เครื่องมือเพิ่มเติม",
+                    listOf("ตั้งค่า") to "ตั้งค่า DIRECTOR X",
                     listOf("🎬 สร้างเรื่องอัจฉริยะ") to "ขั้นแรก • เลือกชื่อช่อง",
-                    listOf("สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO") to "สื่อพร้อมโพสต์"
+                    listOf("สตูดิโอ","สื่อพร้อมโพสต์") to "สื่อพร้อมโพสต์"
                 )
                 fun destinationVisible(node: android.view.accessibility.AccessibilityNodeInfo, expected: String): Boolean {
                     val title=node.text?.toString().orEmpty()
@@ -153,7 +151,20 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val labels=setOf("โปรเจกต์ของฉัน • เปิดเรื่อง • ทำงานต่อ","คลัง MASTER • ตัวละคร • ชุด • อุปกรณ์","สื่อพร้อมโพสต์ • ภาพ • แคปชั่น • SEO")
+        fun measure(v:android.view.View) {
+            if(v is android.widget.TextView) {
+                val layout=requireNotNull(v.layout)
+                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
+                assertTrue("empty text bounds ${v.text}",available>0)
+                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
+                for(line in 0 until layout.lineCount) {
+                    assertEquals(0,layout.getEllipsisCount(line))
+                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
+                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
+                }
+            }
+            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
+        }
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -166,40 +177,48 @@ class StoryJobStatusTest {
                         val config=activity.resources.configuration
                         assertTrue("width=$width actual=${config.screenWidthDp}",config.screenWidthDp in width-2..width)
                         assertEquals(scale,config.fontScale,0.01f)
-                        val tiles=mutableListOf<android.view.View>()
-                        fun collect(v:android.view.View) {
-                            if(v.visibility!=android.view.View.VISIBLE) return
-                            if(v.contentDescription?.toString() in labels) tiles.add(v)
-                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
-                        }
-                        collect(activity.findViewById<android.view.View>(android.R.id.content))
-                        assertEquals(3,tiles.size)
-                        fun measure(v:android.view.View) {
-                            if(v is android.widget.TextView) {
-                                val layout=requireNotNull(v.layout)
-                                val available=v.width-v.compoundPaddingLeft-v.compoundPaddingRight
-                                assertTrue("empty text bounds ${v.text}",available>0)
-                                assertTrue("clipped height ${v.text}",layout.height<=v.height-v.compoundPaddingTop-v.compoundPaddingBottom+2)
-                                for(line in 0 until layout.lineCount) {
-                                    assertEquals(0,layout.getEllipsisCount(line))
-                                    // getLineWidth includes trailing spaces at soft wraps; getLineMax measures visible text.
-                                    assertTrue("clipped width ${v.text} line=$line visible=${layout.getLineMax(line)} available=$available",layout.getLineMax(line)<=available+1f)
-                                }
-                            }
-                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount) measure(v.getChildAt(i))
-                        }
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val identity=requireNotNull(root.findViewWithTag<android.view.View>("director_home_identity"))
+                        val channel=requireNotNull(root.findViewWithTag<android.widget.TextView>("director_home_channel"))
+                        val project=requireNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                        val recovery=requireNotNull(root.findViewWithTag<android.view.View>("director_home_recovery"))
+                        val gear=requireNotNull(root.findViewWithTag<android.view.View>("director_global_settings"))
+                        val nav=requireNotNull(root.findViewWithTag<android.widget.LinearLayout>("director_bottom_navigation"))
+                        assertEquals(4,nav.childCount)
+                        val tabs=(0 until nav.childCount).map { nav.getChildAt(it) }
+                        assertEquals(listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง"),tabs.map { it.contentDescription.toString() })
+                        assertTrue(tabs.first().isSelected)
+                        assertTrue(tabs.zipWithNext().all { (first,next) -> first.right<=next.left })
+                        assertSame(identity.parent,channel.parent)
+                        assertNotSame(project.parent,recovery.parent)
+                        assertTrue(identity.bottom<=channel.top)
+                        val summary=requireNotNull(root.findViewWithTag<android.view.View>("director_home_ai_summary"))
+                        assertTrue(channel.bottom<=summary.top)
+                        assertTrue(channel.text.startsWith("ช่องเรื่องใหม่:"))
+                        assertFalse(project.isShown)
+                        assertFalse(recovery.isShown)
+                        val tiles=tabs+listOf(summary,gear,channel)
                         for(tile in tiles) {
                             assertTrue(tile.width>0 && tile.height>=48*activity.resources.displayMetrics.density)
                             measure(tile)
                         }
-                        val pair=tiles.filter { it.contentDescription.toString().startsWith("โปรเจกต์") || it.contentDescription.toString().startsWith("คลัง MASTER") }
-                        assertEquals(2,pair.size)
-                        val parent=pair[0].parent as android.widget.LinearLayout
-                        assertSame(parent,pair[1].parent)
-                        if(parent.orientation==android.widget.LinearLayout.HORIZONTAL) {
-                            assertEquals(pair[0].height,pair[1].height)
-                            assertTrue(pair[0].right<=pair[1].left)
-                        } else assertTrue(pair[0].bottom<=pair[1].top)
+                        assertTrue(tabs[1].performClick())
+                    }
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val project=requireNotNull(root.findViewWithTag<android.view.View>("director_home_project"))
+                        assertTrue(project.isShown && project.width>0 && project.height>=48*activity.resources.displayMetrics.density)
+                        measure(project)
+                        assertTrue(requireNotNull(root.findViewWithTag<android.view.View>("director_nav_3")).performClick())
+                    }
+                    ins.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        val root=activity.findViewById<android.view.View>(android.R.id.content)
+                        val recovery=requireNotNull(root.findViewWithTag<android.view.View>("director_home_recovery"))
+                        assertTrue(recovery.isShown && recovery.width>0 && recovery.height>=48*activity.resources.displayMetrics.density)
+                        measure(recovery)
+                        assertTrue(requireNotNull(root.findViewWithTag<android.view.View>("director_nav_0")).performClick())
                         android.util.Log.i("UI727","MEASURED_HOME $width/$scale PASS")
                     }
                 }
@@ -237,7 +256,9 @@ class StoryJobStatusTest {
                             if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
                         }
                         android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collect(it) }
-                        assertEquals("social menu rows $width/$scale",21,rows.size)
+                        assertEquals("social menu rows $width/$scale",6,rows.size)
+                        assertEquals(SocialPostContract.postMenuLabels,rows.map { it.contentDescription.toString().substringAfter(": ") })
+                        assertTrue(rows.none { it.contentDescription.toString().contains("กำหนดหัวข้อเอง") })
                         fun measure(v:android.view.View) {
                             if(v is android.widget.TextView) {
                                 val layout=requireNotNull(v.layout)
@@ -260,6 +281,39 @@ class StoryJobStatusTest {
                         android.util.Log.i("UI727","MEASURED_SOCIAL_MENU $width/$scale PASS")
                     }
                 }
+                // Exercise the actual feedback form at the same measured configuration.
+                // Never persist this UI fixture to the user's draft directory.
+                androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertTrue(activity.resources.configuration.screenWidthDp in width-2..width)
+                        assertEquals(scale,activity.resources.configuration.fontScale,0.01f)
+                        StudioActivity::class.java.getDeclaredMethod("editShortFeedback",JSONObject::class.java)
+                            .apply { isAccessible=true }.invoke(activity,JSONObject())
+                    }
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        val fields=mutableListOf<android.widget.EditText>()
+                        fun collectFields(view:android.view.View) {
+                            if(view is android.widget.EditText && view.contentDescription?.toString().orEmpty() in ShortFeedback.labels) fields.add(view)
+                            if(view is android.view.ViewGroup) for(i in 0 until view.childCount) collectFields(view.getChildAt(i))
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { collectFields(it) }
+                        assertEquals("feedback $width/$scale",ShortFeedback.labels,fields.map { it.contentDescription.toString() })
+                        for(field in fields) {
+                            val panel=field.parent as android.view.ViewGroup
+                            val label=panel.getChildAt(panel.indexOfChild(field)-1) as android.widget.TextView
+                            val layout=requireNotNull(label.layout)
+                            assertTrue(field.isEnabled && field.width>0 && field.height>0)
+                            assertTrue(label.text.toString().startsWith(field.contentDescription.toString()))
+                            assertTrue(layout.height<=label.height-label.compoundPaddingTop-label.compoundPaddingBottom+2)
+                            for(line in 0 until layout.lineCount) {
+                                assertEquals(0,layout.getEllipsisCount(line))
+                                assertTrue(layout.getLineMax(line)<=label.width-label.compoundPaddingLeft-label.compoundPaddingRight+1f)
+                            }
+                        }
+                        android.util.Log.i("UI735","MEASURED_SHORT_FEEDBACK $width/$scale PASS")
+                    }
+                }
             }
         } finally {
             shell("wm size "+(size ?: "reset"))
@@ -274,7 +328,7 @@ class StoryJobStatusTest {
         val size=Regex("Override size: (\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val density=Regex("Override density: (\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         val font=shell("settings get system font_scale")
-        val menus=listOf("flowSettings" to 6,"apiSettingsCenter" to 5,"socialBrainMenu" to 11,"socialPostSize" to 2)
+        val menus=listOf("globalSettingsMenu" to 6,"apiSettingsCenter" to 7,"socialBrainMenu" to 11,"socialPostSize" to 2)
         try {
             shell("wm density 320")
             for(width in listOf(320,360,393,411)) for(scale in listOf(1f,1.15f,1.3f,1.5f)) {
@@ -313,6 +367,7 @@ class StoryJobStatusTest {
                         ins.runOnMainSync {
                             val rows=collectRows()
                             assertEquals("$menu $width/$scale",count,rows.size)
+                            if(menu=="socialPostSize") assertEquals(listOf("4:5 • 1080 × 1350","9:16 • 1080 × 1920"),rows.map { it.contentDescription.toString().substringAfter(": ") })
                             assertTrue("Dialog rows not measured: $menu $width/$scale",ready)
                             fun measure(v:android.view.View) {
                                 if(v is android.widget.TextView) {
@@ -350,14 +405,14 @@ class StoryJobStatusTest {
         val automation=ins.uiAutomation
         fun open(label:String) {
             var clicked=false
-            repeat(35) {
+            repeat(60) {
                 ins.waitForIdleSync()
                 ins.runOnMainSync {
                     fun find(view:android.view.View):android.view.View? {
                         val desc=view.contentDescription?.toString().orEmpty()
                         val text=(view as? android.widget.TextView)?.text?.toString().orEmpty()
                         if(view.isShown && view.isEnabled && view.isClickable &&
-                            (desc==label || desc.endsWith(": "+label) || text==label)) return view
+                            (desc==label || desc.endsWith(": "+label) || desc.substringAfter(": ").substringBefore("\n")==label || text==label)) return view
                         if(view is android.view.ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
                         return null
                     }
@@ -369,7 +424,7 @@ class StoryJobStatusTest {
                             if(parent is android.widget.ScrollView) {
                                 val rect=android.graphics.Rect(0,0,row.width,row.height)
                                 parent.offsetDescendantRectToMyCoords(row,rect)
-                                parent.scrollTo(0,(rect.top+parent.scrollY-parent.height/3).coerceAtLeast(0))
+                                parent.scrollTo(0,(rect.top-parent.height/3).coerceAtLeast(0))
                             }
                             parent=parent.parent
                         }
@@ -394,11 +449,11 @@ class StoryJobStatusTest {
             return contains(root)
         }
         for((route,title) in listOf(
-            listOf("กำหนดหัวข้อเอง") to "กำหนดหัวข้อเอง",
-            listOf("ตั้งค่าสมอง AI","เลือกผู้คิดเนื้อหา") to "เลือก AI",
-            listOf("ตั้งค่าสมอง AI","เลือกผู้ตรวจสอบ") to "เลือก AI",
-            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
-            listOf("ตั้งค่าสมอง AI","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
+            listOf("เลือกหมวดหมู่") to "เลือกหมวดหมู่ภาพโพสต์",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกผู้คิดเนื้อหา") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกผู้ตรวจสอบ") to "เลือก AI",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกโมเดลผู้คิด") to "เลือกโมเดล",
+            listOf("ตั้งค่า AI และเครดิต","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","เลือกโมเดลผู้ตรวจ") to "เลือกโมเดล"
         )) {
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -414,10 +469,240 @@ class StoryJobStatusTest {
                     }
                 }
                 assertTrue("Wrong destination: "+route.joinToString(" / "),found)
-                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-                ins.waitForIdleSync()
+                if(route.size==1 && route.first()=="เลือกหมวดหมู่") {
+                    // Accessibility may expose the destination title before its decor
+                    // receives focus (observed on API 35 after the menu transition).
+                    // Read only the visible window containing the exact destination
+                    // title; wait for layout, then require all eight rendered rows.
+                    var rows=emptyList<String>()
+                    val expected=SocialPostContract.groupLabels()
+                    val deadline=android.os.SystemClock.uptimeMillis()+8000
+                    do {
+                        ins.waitForIdleSync()
+                        ins.runOnMainSync {
+                            fun hasTitle(v:android.view.View):Boolean {
+                                if(v is android.widget.TextView && v.isShown && v.text.toString()==title) return true
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount)
+                                    if(hasTitle(v.getChildAt(i))) return true
+                                return false
+                            }
+                            val window=android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed()
+                                .firstOrNull { it.isShown && hasTitle(it) }
+                            val rendered=mutableListOf<String>()
+                            fun collect(v:android.view.View) {
+                                if(v.isClickable && v.isEnabled && v.isShown && v.width>0 && v.height>0 &&
+                                    v.contentDescription?.toString()?.startsWith("ตัวเลือก ")==true)
+                                    rendered.add(v.contentDescription.toString().substringAfter(": "))
+                                if(v is android.view.ViewGroup) for(i in 0 until v.childCount) collect(v.getChildAt(i))
+                            }
+                            if(window!=null) collect(window)
+                            rows=rendered
+                        }
+                        if(rows==expected) break
+                        android.os.SystemClock.sleep(100)
+                    } while(android.os.SystemClock.uptimeMillis()<deadline)
+                    assertEquals("Rendered category labels in destination window",expected,rows)
+                    assertEquals(8,rows.size)
+                }
+                // Back is asynchronous. Do not close the scenario while its parent
+                // dialog is being restored or let Back land in the next route.
+                // The accessibility title can appear before the destination window
+                // owns input focus. Dispatch Back only after that window is ready.
+                var destinationFocused=false
+                val focusDeadline=android.os.SystemClock.uptimeMillis()+8000
+                do {
+                    ins.waitForIdleSync()
+                    ins.runOnMainSync {
+                        fun hasDestination(v:android.view.View):Boolean {
+                            if(v is android.widget.TextView && v.isShown && v.text.toString()==title) return true
+                            if(v is android.view.ViewGroup) for(i in 0 until v.childCount)
+                                if(hasDestination(v.getChildAt(i))) return true
+                            return false
+                        }
+                        destinationFocused=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .any { it.isShown && it.hasWindowFocus() && hasDestination(it) }
+                    }
+                    if(!destinationFocused) android.os.SystemClock.sleep(100)
+                } while(!destinationFocused && android.os.SystemClock.uptimeMillis()<focusDeadline)
+                assertTrue("Destination did not acquire input focus: "+title,destinationFocused)
+                assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                val parentTitle=if(route.size==1) "8. ภาพโพสต์และแคปชั่น" else "AI สร้างเนื้อหา • "+SocialPostContract.brandCredit
+                val deadline=android.os.SystemClock.uptimeMillis()+8000
+                while(!visibleTitle(parentTitle) && android.os.SystemClock.uptimeMillis()<deadline) {
+                    ins.waitForIdleSync()
+                    android.os.SystemClock.sleep(100)
+                }
+                val actualWindow=automation.rootInActiveWindow?.let { root ->
+                    val texts=mutableListOf<String>()
+                    fun collect(node:android.view.accessibility.AccessibilityNodeInfo) {
+                        if(node.isVisibleToUser) node.text?.toString()?.let { texts.add(it) }
+                        for(i in 0 until node.childCount) node.getChild(i)?.let { collect(it) }
+                    }
+                    collect(root)
+                    texts.take(20).joinToString(" | ")
+                }.orEmpty()
+                assertTrue("Back did not restore "+parentTitle+" after "+route.joinToString(" / ")+"; visible="+actualWindow,visibleTitle(parentTitle))
             }
         }
+    }
+
+    @Test fun actualPostCreditPixelsAndSourceArePreservedAcrossImports() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"brand-test-"+java.util.UUID.randomUUID())
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0).put("quote","ชีวิตเรียบง่าย")
+        val source=android.graphics.Bitmap.createBitmap(1080,1350,android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.BLUE)
+        val raw=java.io.ByteArrayOutputStream().use {
+            assertTrue(source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+        }
+        source.recycle()
+        try {
+            val out=PostBrandImage.render(root,post,raw.inputStream())
+            val original=java.io.File(out.parentFile,"original")
+            assertArrayEquals(raw,original.readBytes())
+            assertEquals(out,PostBrandImage.verified(root,post))
+            assertEquals(out,PostBrandImage.render(root,post,raw.inputStream()))
+            val bitmap=android.graphics.BitmapFactory.decodeFile(out.path)
+            try {
+                assertEquals(1080,bitmap.width); assertEquals(1350,bitmap.height)
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(50,50))
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(10,1340))
+                assertEquals(android.graphics.Color.BLUE,bitmap.getPixel(1070,1280))
+                var glyphPixels=0
+                for(y in 1230..1340) for(x in 270..810)
+                    if(bitmap.getPixel(x,y)==android.graphics.Color.WHITE) glyphPixels++
+                assertTrue("credit glyph pixels not rendered",glyphPixels>50)
+            } finally { bitmap.recycle() }
+            assertTrue(runCatching { out.inputStream().use { PostBrandImage.render(root,post,it) } }.isFailure)
+            assertEquals(out,PostBrandImage.verified(root,post))
+            out.appendBytes(byteArrayOf(42))
+            assertTrue(runCatching { PostBrandImage.verified(root,post) }.isFailure)
+            assertArrayEquals(raw,original.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun confirmedCreditDoesNotStampAgain() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"brand-confirmed-"+java.util.UUID.randomUUID())
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0).put("quote","ทดสอบเครดิตเดิม")
+        val source=android.graphics.Bitmap.createBitmap(1080,1350,android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.BLUE)
+        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color=android.graphics.Color.WHITE; textSize=32f
+        }
+        android.graphics.Canvas(source).drawText(SocialPostContract.brandCredit,300f,1280f,paint)
+        val raw=java.io.ByteArrayOutputStream().use {
+            assertTrue(source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+        }
+        try {
+            val out=PostBrandImage.render(root,post,raw.inputStream(),true)
+            val actual=android.graphics.BitmapFactory.decodeFile(out.path)
+            try { assertTrue(source.sameAs(actual)) } finally { actual.recycle() }
+            assertArrayEquals(raw,java.io.File(out.parentFile,"original").readBytes())
+            assertEquals("user_confirmed",JSONObject(java.io.File(out.parentFile,"evidence.json").readText()).getString("creditSource"))
+            assertEquals(out,PostBrandImage.verified(root,post))
+        } finally { source.recycle(); root.deleteRecursively() }
+    }
+
+    @Test fun contentResearchPersistsOnlyRealReferenceEvidenceWithoutModelBudget() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"research-"+java.util.UUID.randomUUID())
+        val journal=java.io.File(root,"job.json")
+        val topic="เขียนบทความ"
+        try {
+            val job=SocialPostJob(journal)
+            val initial=job.begin(topic,3,"history")
+            var fetches=0
+            val result=requireNotNull(job.research(topic) {
+                SocialContentResearch.retrieve(topic) { url ->
+                    fetches++
+                    assertEquals("https://dltv.ac.th/teachplan/episode/81533",url)
+                    "<html><body><h3>สาระสำคัญ/ความคิดรวมยอด</h3><p>การเขียนแสดงความคิดเห็นอย่างมีเหตุผล ใช้ภาษาอย่างสร้างสรรค์</p><h3>ตัวชี้วัด/จุดประสงค์การเรียนรู้</h3></body></html>"
+                }
+            })
+            assertEquals("retrieved",result.getString("status"))
+            assertEquals(0,result.getInt("modelRequests"))
+            assertTrue(SocialContentResearch.guidance(result).contains("DLTV"))
+            val reopened=SocialPostJob(journal)
+            assertEquals(result.toString(),reopened.research(topic) { error("must not repeat lookup") }.toString())
+            assertEquals(1,fetches)
+            val row=requireNotNull(reopened.read())
+            assertEquals(initial.getString("jobId"),row.getString("jobId"))
+            assertEquals(initial.optInt("clientCallsLifetime"),row.optInt("clientCallsLifetime"))
+            assertEquals(initial.optLong("httpPostsLifetime"),row.optLong("httpPostsLifetime"))
+            val unavailable=SocialContentResearch.retrieve(topic) { error("offline") }
+            assertEquals("unavailable",unavailable.getString("status"))
+            assertFalse(unavailable.has("url"))
+            assertEquals("unavailable",SocialContentResearch.retrieve(topic) { "<html>unrelated page</html>" }.getString("status"))
+            assertTrue(SocialContentResearch.guidance(unavailable).contains("ไม่มีข้อมูลเว็บ"))
+            val ordinary=SocialContentResearch.retrieve("ชีวิตและข้อคิด") { error("ordinary creative work must not fetch") }
+            assertEquals("not_required",ordinary.getString("status"))
+            assertFalse(ordinary.has("url"))
+            assertEquals(0,ordinary.getInt("modelRequests"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun dualAspectCreditFilesStayIndependentAndKeepParentIdentity() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root=java.io.File(context.cacheDir,"dual-brand-"+java.util.UUID.randomUUID())
+        val parent=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("jobId",java.util.UUID.randomUUID().toString())
+            .put("size",3).put("quote","ชีวิตเรียบง่าย").put("caption","พักให้ใจได้หายใจ")
+        val originalParent=parent.toString()
+        val first=SocialPostContract.imageVariant(parent,0)
+        val second=SocialPostContract.imageVariant(parent,2)
+        fun png(height:Int,color:Int):ByteArray {
+            val b=android.graphics.Bitmap.createBitmap(1080,height,android.graphics.Bitmap.Config.ARGB_8888)
+            return try {
+                b.eraseColor(color)
+                java.io.ByteArrayOutputStream().use {
+                    assertTrue(b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)); it.toByteArray()
+                }
+            } finally { b.recycle() }
+        }
+        val rawFirst=png(1350,android.graphics.Color.BLUE)
+        val rawSecond=png(1920,android.graphics.Color.GREEN)
+        try {
+            val a=PostBrandImage.render(root,first,rawFirst.inputStream())
+            val savedFirst=a.readBytes()
+            assertTrue(runCatching { PostBrandImage.render(root,second,rawFirst.inputStream()) }.isFailure)
+            val b=PostBrandImage.render(root,second,rawSecond.inputStream())
+            assertNotEquals(a,b)
+            assertArrayEquals(savedFirst,a.readBytes())
+            assertEquals(a,PostBrandImage.verified(root,first))
+            assertEquals(b,PostBrandImage.verified(root,second))
+            assertArrayEquals(rawFirst,java.io.File(a.parentFile,"original").readBytes())
+            assertArrayEquals(rawSecond,java.io.File(b.parentFile,"original").readBytes())
+            for((file,height) in listOf(a to 1350,b to 1920)) {
+                val image=android.graphics.BitmapFactory.decodeFile(file.path)
+                try {
+                    assertEquals(1080,image.width); assertEquals(height,image.height)
+                    var glyphs=0
+                    for(y in (height*0.91).toInt() until height) for(x in 270..810)
+                        if(image.getPixel(x,y)==android.graphics.Color.WHITE) glyphs++
+                    assertTrue("missing credit at height "+height,glyphs>50)
+                } finally { image.recycle() }
+            }
+            assertEquals(parent.getString("id"),first.getString("id"))
+            assertEquals(parent.getString("jobId"),second.getString("jobId"))
+            assertEquals(first.getString("caption"),second.getString("caption"))
+            assertEquals(originalParent,parent.toString())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun smartVisualDraftUsesNoMasterWhenNatureSelected() {
+        val post=JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("size",0)
+            .put("topic",SocialPostContract.shareCategories[12]).put("quote","ใจสงบ")
+            .put("caption","พักใจในธรรมชาติ")
+        val kind=SocialPostContract.chooseVisualKind(post,emptyList())
+        assertEquals("nature",kind)
+        post.put("visualKind",kind)
+        val prompt=SocialPostContract.visualDraftPrompt(post)
+        assertTrue(prompt.contains("ไม่ใช้ MASTER"))
+        assertTrue(prompt.contains("ใจสงบ"))
+        assertTrue(prompt.contains("ฝังข้อความ "+SocialPostContract.brandCredit+" หนึ่งครั้ง"))
+        assertTrue(prompt.contains("ไม่สร้างแถบสี"))
+        assertFalse(prompt.contains("9%"))
+        assertEquals("MASTER",SocialPostContract.visualKind(JSONObject()))
     }
 
     @Test fun savedSocialPostReopensThroughLatestAndHistoryAndCopiesExactCaption() {
@@ -460,6 +745,15 @@ class StoryJobStatusTest {
                         instrumentation.waitForIdleSync()
                     }
                     if(methodName=="socialPostHistory") clickText(SocialPostContract.historyLabel(post))
+                    scenario.onActivity {
+                        fun contains(view:android.view.View,value:String):Boolean {
+                            if(view is android.widget.TextView && view.text.toString()==value) return true
+                            return view is android.view.ViewGroup && (0 until view.childCount).any { contains(view.getChildAt(it),value) }
+                        }
+                        val windows=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        assertFalse(windows.any { contains(it,"นำเข้าภาพต้นฉบับและประทับเครดิต") })
+                        assertTrue(windows.any { contains(it,"จัดการไฟล์ภาพ") })
+                    }
                     clickText("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก")
                     scenario.onActivity { activity ->
                         val clipboard=activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -706,12 +1000,19 @@ class StoryJobStatusTest {
 
 
 
-    @Test fun createNewStoryWithoutApiPreservesDraftAndDoesNotGenerate() {
+    @Test fun createNewStoryWithoutApiPreservesDraftAndDoesNotGenerate() = verifyMissingStoryApi(CreativeMode.HYBRID)
+
+    @Test fun createNewStoryApiOnlyWithoutApiPreservesDraftAndDoesNotGenerate() = verifyMissingStoryApi(CreativeMode.API)
+
+    private fun verifyMissingStoryApi(mode: String) {
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val prefs=context.getSharedPreferences("studio",android.content.Context.MODE_PRIVATE)
         val oldProject=prefs.getString("project",null)
         val oldChannel=prefs.getString("selected_story_channel",null)
+        val oldMode=prefs.getString(CreativeMode.KEY,null)
+        val draftKey="story_workflow_draft_false"
+        val oldDraft=prefs.getString(draftKey,null)
         val allowed=StoryProvider.allowedIds(context)
         val base=java.io.File(context.filesDir,"studio")
         val before=base.listFiles().orEmpty().toSet()
@@ -744,32 +1045,37 @@ class StoryJobStatusTest {
             fail("Could not click Studio control: $text")
         }
         try {
+            assertTrue(prefs.edit().putString(CreativeMode.KEY,mode).remove(draftKey).commit())
+            assertEquals(mode,CreativeMode.selected(prefs.getString(CreativeMode.KEY,null)))
             val providers=context.getSharedPreferences("story_provider",android.content.Context.MODE_PRIVATE)
             assertTrue(providers.edit().putStringSet("allowed_providers",emptySet()).commit())
             assertTrue(StoryProvider.eligible(context).isEmpty())
             androidx.test.core.app.ActivityScenario.launch(StudioActivity::class.java).use {
                 val category=ChannelCatalog.filmCategories.first { it.id=="cinema_mystery" }
-                click("สร้างเรื่องอัจฉริยะ")
+                click("สร้างเรื่องอัจฉริยะ",scroll=true)
                 click(ChannelCatalog.channel)
                 click(category.menuLabel)
                 click(ChannelCatalog.shortTopics(category.id).first())
-                click("คลิปสั้น")
+                click("คลิปยาว")
                 click("แนะนำเริ่มต้น")
                 click("กดครั้งเดียว",scroll=true)
-                // Without an eligible provider, Hybrid must preserve the draft, not silently create a Kotlin story.
+                // Without an eligible provider, either mode must preserve the draft and never generate a story.
                 val deadline=android.os.SystemClock.elapsedRealtime()+20000
                 var blocked=false
                 while(android.os.SystemClock.elapsedRealtime()<deadline) {
                     instrumentation.waitForIdleSync()
                     val nodes=instrumentation.uiAutomation.rootInActiveWindow
-                        ?.findAccessibilityNodeInfosByText("Intelligent Hybrid ต้องมี API").orEmpty()
+                        ?.findAccessibilityNodeInfosByText("$mode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว").orEmpty()
                     if(nodes.any { it.isVisibleToUser }) { blocked=true; break }
                     Thread.sleep(100)
                 }
                 assertTrue("Missing API must be reported explicitly",blocked)
                 assertEquals(oldProject,prefs.getString("project",null))
                 assertFalse(prefs.contains("pending_kotlin_project"))
-                assertTrue("Draft must remain saved",prefs.contains("story_workflow_draft_false"))
+                assertTrue("Draft must remain saved",prefs.contains(draftKey))
+                val draft=JSONObject(prefs.getString(draftKey,"{}") ?: "{}")
+                assertEquals(ChannelCatalog.channel,draft.getString("channel"))
+                assertEquals(ChannelCatalog.shortTopics(category.id).first(),draft.getString("topic"))
                 assertTrue((base.listFiles().orEmpty().toSet()-before).none {
                     java.io.File(it,"story.json").isFile || java.io.File(it,"gemini_job/spec.json").isFile
                 })
@@ -778,7 +1084,8 @@ class StoryJobStatusTest {
             }
         } finally {
             instrumentation.runOnMainSync { context.stopService(android.content.Intent(context,GeminiStoryService::class.java)) }
-            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel).commit()
+            prefs.edit().putString("project",oldProject).putString("selected_story_channel",oldChannel)
+                .putString(CreativeMode.KEY,oldMode).putString(draftKey,oldDraft).commit()
             StoryProvider.setAllowed(context,allowed)
             (base.listFiles().orEmpty().toSet()-before).filter { java.io.File(it,"gemini_job/spec.json").isFile }
                 .forEach { it.deleteRecursively() }

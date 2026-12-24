@@ -39,5 +39,26 @@ internal object IntelligenceAgentRoles {
     fun socialPrompt(base: String, review: Boolean, hasLegacy: (String)->Boolean): String =
         if(hasLegacy(base)) base else base+"\n"+guidance(social(review))
 
+    // Seven cooperating responsibilities inside the existing writer/reviewer requests.
+    // These are prompt responsibilities, not claims of seven trained models.
+    enum class Brain(val direction:String) {
+        COGNITIVE("Understand intent, compare plausible approaches and choose a coherent one."),
+        CREATIVE("Develop a genuinely distinct idea, not a paraphrase of history."),
+        MEMORY("Use relevant supplied history and preferences; never invent memory."),
+        KNOWLEDGE("Use supplied reliable evidence; distinguish fact from invention."),
+        VISUAL("Keep visible state, composition, identity and action consistent."),
+        QUALITY("Check natural Thai, cause and effect, novelty and concrete defects."),
+        SYSTEM("Honor existing locks, schema, duration and repair boundaries.")
+    }
+
+    fun brains(stage:String,review:Boolean):List<Brain> {
+        val common=listOf(Brain.COGNITIVE,Brain.MEMORY,Brain.KNOWLEDGE,Brain.QUALITY,Brain.SYSTEM)
+        return if(review) common+(if(stage in setOf("plan","short","post")) listOf(Brain.VISUAL) else emptyList())
+        else common+Brain.CREATIVE+(if(stage in setOf("plan","short","post")) listOf(Brain.VISUAL) else emptyList())
+    }
+
+    fun cognitiveGuidance(stage:String,review:Boolean):String =
+        brains(stage,review).joinToString(" ") { it.direction }
+
     fun guidance(roles: List<Role>): String = roles.distinct().joinToString(" ") { it.direction }
 }

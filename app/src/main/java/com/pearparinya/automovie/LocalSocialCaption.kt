@@ -1009,7 +1009,11 @@ internal object LocalSocialCaption {
     private fun key(value:String)=java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC).replace(Regex("[\\p{P}\\p{Z}\\s]+"),"").lowercase()
     fun count(topic:String)=library[SocialPostContract.categories.take(10).indexOf(topic)].size
     fun supports(topic:String)=SocialPostContract.categories.take(10).contains(topic)
-    fun generate(topic:String,previous:List<JSONObject>):JSONObject {
+    fun generate(topic:String,previous:List<JSONObject>):JSONObject = AiStatusMonitor.observe("Kotlin", AiStatusLedger.Work.POST, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        generateObserved(topic,previous)
+    }
+
+    private fun generateObserved(topic:String,previous:List<JSONObject>):JSONObject {
         val index=SocialPostContract.categories.take(10).indexOf(topic)
         require(index>=0) { "หัวข้อเฉพาะต้องใช้โหมด AI" }
         val used=previous.map { key(it.optString("quote")) }.toSet()

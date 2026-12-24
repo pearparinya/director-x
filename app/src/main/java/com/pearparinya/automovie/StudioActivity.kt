@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.*
 import android.view.Gravity
+import android.view.View
 import android.content.res.ColorStateList
 import android.graphics.PorterDuff
 import androidx.core.view.ViewCompat
@@ -125,6 +126,8 @@ class StudioActivity : AppCompatActivity() {
     private var miniStoryPercent: TextView?=null
     private var miniStoryTime: TextView?=null
     private var geminiLiveDialog: TextView?=null
+    private var pendingStoryBar:RainbowStoryProgress?=null
+    private var pendingStoryPercent:TextView?=null
     private fun reconcilePendingKotlinProject() {
         val id=prefs.getString("pending_kotlin_project",null) ?: return
         val valid=Regex("[a-zA-Z0-9-]+").matches(id)
@@ -189,7 +192,9 @@ class StudioActivity : AppCompatActivity() {
         if(!pendingStoryWindowActive || isFinishing || isDestroyed || !root.isAttachedToWindow) return
         if(pendingStoryPanel?.isShowing==true) return
         val panel=progressPanel()
-        val live=progressLine(panel,14f).apply { text="Intelligent Hybrid • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
+        pendingStoryPercent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        pendingStoryBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
+        val live=progressLine(panel,14f).apply { text="HYBRID • กำลังเตรียมสร้างบทใหม่"; setTextIsSelectable(true) }
         geminiLiveDialog=live
         val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างบทใหม่")
             .setView(ScrollView(this).apply { addView(panel) }).setCancelable(false)
@@ -212,7 +217,7 @@ class StudioActivity : AppCompatActivity() {
         dialog.setOnDismissListener {
             previousPage.visibility = android.view.View.VISIBLE
             if(geminiLiveDialog===live) geminiLiveDialog=null
-            if(pendingStoryPanel===dialog) pendingStoryPanel=null
+            if(pendingStoryPanel===dialog) { pendingStoryPanel=null; pendingStoryBar=null; pendingStoryPercent=null }
         }
     }
     private val storyPoll=object: Runnable { override fun run() {
@@ -233,6 +238,11 @@ class StudioActivity : AppCompatActivity() {
                 "⏱ ${MiniStoryProgress.preciseElapsed(status)}\n${MiniStoryProgress.requests(status)}"
             geminiProgressView?.progress=status?.optInt("percent")?.coerceIn(0,100) ?: 0
             pendingStoryPanel?.let { refreshPendingControls(it,status,alive) }
+            if(geminiLiveDialog!=null) {
+                val percent=MiniStoryProgress.percent(status)
+                pendingStoryPercent?.text="${MiniStoryProgress.stage(status,alive)} • $percent%"
+                pendingStoryBar?.show(percent,MiniStoryProgress.waiting(status) && alive)
+            }
             geminiLiveDialog?.text=geminiStatusText(status,true,progressFolder)+if(pendingId==null && status?.optString("state")=="running" && alive) "\n\nระบบจะทำต่อเองระหว่างรอ • กดหยุดเมื่อต้องการพักงาน" else ""
             if(plan==null && File(project,"story.json").isFile && !importing) render()
             storyUiHandler.postDelayed(this,1000)
@@ -302,6 +312,7 @@ class StudioActivity : AppCompatActivity() {
     private fun menuIcon(index: Int) = listOf("🎭", "🎨", "📚", "🎬", "💡")[index % 5]
     private var pendingMenuBack: (() -> Unit)? = null
     private var pendingMenuScroll: Int = 0
+    private var activeChoiceBack: (() -> Unit)? = null
     private fun takeMenuBack(): (() -> Unit)? {
         val back = pendingMenuBack
         pendingMenuBack = null
@@ -310,17 +321,17 @@ class StudioActivity : AppCompatActivity() {
 
     // All navigable dialogs use one cancellation route. Never restore a parent
     // from a detached window or override a caller's dismissal cleanup.
-    private fun installDialogBackKey(dialog: AlertDialog) {
+    private fun installDialogBackKey(dialog: AlertDialog, navigateBack: () -> Unit = { dialog.cancel() }) {
         dialog.setOnKeyListener { _, keyCode, event ->
             if (keyCode != android.view.KeyEvent.KEYCODE_BACK) false
             else {
-                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && dialog.isShowing) dialog.cancel()
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && dialog.isShowing) navigateBack()
                 true
             }
         }
         // ComponentDialog also receives dispatcher-based Back on modern Android.
         dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (dialog.isShowing) dialog.cancel() }
+            override fun handleOnBackPressed() { if (dialog.isShowing) navigateBack() }
         })
     }
 
@@ -363,6 +374,7 @@ class StudioActivity : AppCompatActivity() {
         doneLabel: String = "สร้างรูป",
         inlineImageProgress: (() -> Pair<Int,Int>)? = null,
         compactImageMenu: Boolean = false,
+        recoveryDetails: String? = null,
         action: (Int) -> Unit) {
         val parentMenu = pendingMenuBack
         pendingMenuBack = null
@@ -396,7 +408,7 @@ class StudioActivity : AppCompatActivity() {
             setPadding(0,0,0,dp(14))
         })
         if(choices.size>1) panel.addView(TextView(this).apply {
-            text = "✦ เลือกเมนูเพื่อดำเนินการ • กดย้อนกลับได้ทุกเมื่อ"
+            text = if(title=="⚙️ ตั้งค่าและจัดการ AI") "จัดการผู้ให้บริการและตรวจสอบความพร้อมของระบบ" else "✦ เลือกเมนูเพื่อดำเนินการ • กดย้อนกลับได้ทุกเมื่อ"
             textSize = DirectorUiMetrics.STATUS; setTextColor(Color.rgb(187,200,221)); setPadding(0,0,0,dp(10))
         })
         }
@@ -411,6 +423,16 @@ class StudioActivity : AppCompatActivity() {
         // Reserve space for the heading and back actions during the first measurement.
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val dialog = AlertDialog.Builder(this).setView(panel).setCancelable(cancelable).create()
+        if(recoveryDetails!=null || title=="ร่างรอตรวจ HYBRID") dialog.window?.setDimAmount(1f)
+        if(recoveryDetails!=null) list.addView(TextView(this).apply {
+            text=recoveryDetails
+            textSize=DirectorUiMetrics.DESCRIPTION
+            setTextColor(ice)
+            setPadding(dp(8),dp(6),dp(8),dp(12))
+        })
+        val useActivityBackFallback = cancelable && inlineImageProgress==null && toggleImageDone==null &&
+            (parentMenu!=null || onCancel!=null || title=="ตั้งค่า DIRECTOR X" || title=="เลือก AI" || title=="เลือกโมเดล")
+        var explicitChoiceExit = false
         val liveImageMenuLabels=mutableListOf<TextView>()
         choices.forEachIndexed { index, value ->
             val flowTools=title=="เครื่องมือเพิ่มเติม • Flow"
@@ -430,11 +452,7 @@ class StudioActivity : AppCompatActivity() {
                 2 -> menuColors[3] // Analyze: rose
                 3 -> menuColors[4] // API: teal
                 else -> menuColors[1] // Review: amber
-            } else when(MenuChoiceStyle.role(value)) {
-                MenuChoiceStyle.AI -> menuColors[2]
-                MenuChoiceStyle.EDIT -> menuColors[1]
-                else -> menuColors[index % menuColors.size]
-            }
+            } else menuColors[MenuChoiceStyle.palette(title,value,index) % menuColors.size]
             val row=LinearLayout(this).apply {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 minimumHeight=dp(if(compactImageMenu) 54 else if(flowTools) 76 else 72); setPadding(dp(12),dp(if(compactImageMenu) 6 else 10),dp(12),dp(if(compactImageMenu) 6 else 10))
@@ -449,12 +467,13 @@ class StudioActivity : AppCompatActivity() {
                     if(index==0 && inlineImageProgress!=null && title.startsWith("สร้างภาพ •")) action(index)
                     else {
                         val position = scroll.scrollY
+                        explicitChoiceExit = true
                         dialog.dismiss()
                         pendingMenuBack = {
                             pendingMenuBack = parentMenu
                             pendingMenuScroll = position
                             choiceMenu(title, choices, cancel, cancelable, onCancel, imageDone,
-                                toggleImageDone, doneLabel, inlineImageProgress, compactImageMenu, action)
+                                toggleImageDone, doneLabel, inlineImageProgress, compactImageMenu, recoveryDetails, action)
                         }
                         try { action(index) } finally { pendingMenuBack = null }
                     }
@@ -466,7 +485,7 @@ class StudioActivity : AppCompatActivity() {
                 background=backdrop(palette[2],palette[0])
                 importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },LinearLayout.LayoutParams(dp(if(compactImageMenu) 32 else 38),dp(if(compactImageMenu) 32 else 38)).apply { marginEnd=dp(if(compactImageMenu) 8 else 12) })
-            if((title=="ตั้งค่าคีย์ API • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
+            if((title=="AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ" && index<StoryProvider.activeProviders.size) || title=="หมวดช่อง • นายเปีย บ้านคลองขุด" || title=="8. ภาพโพสต์และแคปชั่น" || title=="เลือกหมวดหมู่ภาพโพสต์" || (title.contains("คำสั่ง") && title.contains("เลือกตอน") && value.contains("\n"))) {
                 val parts=value.split("\n", limit=2)
                 val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                 labels.addView(TextView(this).apply { text=parts[0]; textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD); })
@@ -538,7 +557,7 @@ class StudioActivity : AppCompatActivity() {
                     val (done,total)=inlineImageProgress()
                     val elapsed=if(aiPromptStart==0L) 0 else (((imageDisplay?.ended?.takeIf { it>=0 } ?: android.os.SystemClock.elapsedRealtime())-aiPromptStart)/1000).coerceAtLeast(0)
                     val pct=if(aiPromptTotal==0) 0 else aiPromptDone*100/aiPromptTotal
-                    aiStatus.text="AI Prompt $aiPromptDone/$aiPromptTotal • $pct% • "+("%02d:%02d".format(elapsed/60,elapsed%60))+
+                    aiStatus.text="คำสั่ง AI $aiPromptDone/$aiPromptTotal • $pct% • "+("%02d:%02d".format(elapsed/60,elapsed%60))+
                         "\nKotlin: $aiPromptKotlin • API: $aiPromptApi"
                     if(title.startsWith("สร้างภาพ •")) {
                         val unlocked=total>0 && done==total
@@ -567,7 +586,7 @@ class StudioActivity : AppCompatActivity() {
             }
         }
         if(title=="8. ภาพโพสต์และแคปชั่น") list.addView(TextView(this).apply {
-            text=SocialIntelligence(this@StudioActivity).status(); textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
+            text=SocialIntelligence(this@StudioActivity).status().replace("HYBRID",creativeMode); textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(8),0,dp(12))
         })
         if (choices.isEmpty()) list.addView(TextView(this).apply {
             text = "📭 ยังไม่มีรายการ"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(ice); setPadding(0,dp(12),0,dp(12))
@@ -578,12 +597,16 @@ class StudioActivity : AppCompatActivity() {
             backRestored = true
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (!isFinishing && !isDestroyed) {
-                    if (parentMenu != null && onCancel == null) parentMenu.invoke() else onCancel?.invoke()
+                    // Restore the captured parent, including its own parent and scroll state.
+                    // Cancellation does not modify the selected provider or model.
+                    if (parentMenu != null) parentMenu.invoke() else onCancel?.invoke()
                 }
             }
         }
         fun goBack() {
-            dialog.dismiss()
+            if (!dialog.isShowing || explicitChoiceExit) return
+            // Route explicit and system Back through the same cancellation path.
+            dialog.cancel()
             restoreParentMenu()
         }
         panel.addView(TextView(this).apply {
@@ -598,11 +621,21 @@ class StudioActivity : AppCompatActivity() {
                 minHeight = dp(48); isFocusable = true
                 background = backdrop(Color.rgb(18,38,65),navy,Color.rgb(181,131,53))
                 layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) }
-                setOnClickListener { dialog.dismiss(); render() }
+                setOnClickListener { explicitChoiceExit = true; dialog.dismiss(); render() }
             })
         }
         dialog.setOnCancelListener { restoreParentMenu() }
-        if (cancelable) installDialogBackKey(dialog)
+        if (cancelable) installDialogBackKey(dialog, ::goBack)
+        // Activity-level fallback if platform Back is delivered during dialog focus transfer.
+        if (useActivityBackFallback) {
+            val fallback: () -> Unit = { if(dialog.isShowing && !explicitChoiceExit) goBack() else if(!explicitChoiceExit) restoreParentMenu() }
+            activeChoiceBack = fallback
+            // A previous dialog's delayed dismissal must not clear the new dialog's Back route.
+            dialog.setOnDismissListener {
+                if (activeChoiceBack === fallback) activeChoiceBack = null
+                if (!explicitChoiceExit) restoreParentMenu()
+            }
+        }
         // Avoid initial child focus moving the viewport after restoring its saved offset.
         if (restoredScroll > 0) {
             scroll.isFocusableInTouchMode = true
@@ -628,26 +661,33 @@ class StudioActivity : AppCompatActivity() {
         // Fresh menus already start at zero. Never install a delayed reset that
         // could override a user's first swipe or accessibility reveal.
         if (restoredScroll == 0) return
-        // Window resizing is asynchronous. A posted scroll alone can run before
-        // the weighted viewport is laid out, clamping the restored offset to zero.
-        val restoreOnLayout = object : android.view.View.OnLayoutChangeListener {
-            override fun onLayoutChange(v: android.view.View, left: Int, top: Int, right: Int, bottom: Int,
-                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
-                if (!dialog.isShowing || bottom <= top || scroll.isLayoutRequested ||
-                    list.isLayoutRequested || list.height <= 0) return
-                scroll.removeOnLayoutChangeListener(this)
+        // Restore only after the final weighted viewport and its content have
+        // been measured. An onLayout callback can run while the child is still
+        // requesting layout; a posted scroll may then clamp against stale bounds.
+        val observer=scroll.viewTreeObserver
+        val restoreOnPreDraw=object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if(!dialog.isShowing) {
+                    if(observer.isAlive) observer.removeOnPreDrawListener(this)
+                    return true
+                }
+                if(scroll.height<=0 || list.height<=0 || scroll.isLayoutRequested || list.isLayoutRequested) return true
+                if(observer.isAlive) observer.removeOnPreDrawListener(this)
+                // Keep the container focused so a child cannot reveal itself
+                // and overwrite the restored position on return.
+                scroll.requestFocus()
                 scroll.scrollTo(0,restoredScroll)
+                return true
             }
         }
-        scroll.addOnLayoutChangeListener(restoreOnLayout)
-        // Also cover the case where the final layout already completed.
-        scroll.post {
-            if (dialog.isShowing && !scroll.isLayoutRequested && !list.isLayoutRequested &&
-                scroll.height > 0 && list.height > 0) {
-                scroll.removeOnLayoutChangeListener(restoreOnLayout)
-                scroll.scrollTo(0,restoredScroll)
+        observer.addOnPreDrawListener(restoreOnPreDraw)
+        scroll.addOnAttachStateChangeListener(object: android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) = Unit
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                if(observer.isAlive) observer.removeOnPreDrawListener(restoreOnPreDraw)
+                v.removeOnAttachStateChangeListener(this)
             }
-        }
+        })
     }
     private val legacyCategories = listOf(
         "The Broken Vows | บันทึกรอยร้าวชีวิตคู่",
@@ -1166,14 +1206,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val project = com.pearparinya.automovie.stand.StandProject(chosen, projectId)
                 val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
                 val key = "writing:" + project.channel.id + ":" + project.projectId
-                val modes = com.pearparinya.automovie.stand.StandWritingMode.values()
-                val selected = modes.indexOfFirst { it.name == settings.getString(key, null) }.coerceAtLeast(0)
-                AlertDialog.Builder(this).setTitle("โหมดเขียนบทสแตนด์")
-                    .setSingleChoiceItems(arrayOf("Kotlin", "AI + Kotlin"), selected) { dialog, modeIndex ->
-                        settings.edit().putString(key, modes[modeIndex].name).apply()
-                        dialog.dismiss()
-                        standOwnerMenu(project)
-                    }.setNegativeButton("กลับ", null).showNavigationDirector()
+                settings.edit().putString(key, com.pearparinya.automovie.stand.StandWritingMode.values().first { it != com.pearparinya.automovie.stand.StandWritingMode.KOTLIN }.name).apply()
+                standOwnerMenu(project)
         }
         if (channel != null) openChannel(channel)
         else AlertDialog.Builder(this).setTitle("หมวดหมู่สแตนด์")
@@ -1225,58 +1259,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val entries = com.pearparinya.automovie.stand.StandCatalog.all
         val settings = getSharedPreferences("stand_projects", MODE_PRIVATE)
-        val mode = com.pearparinya.automovie.stand.StandWritingMode.values().firstOrNull {
-            it.name == settings.getString("writing:" + project.channel.id + ":" + project.projectId, null)
-        } ?: com.pearparinya.automovie.stand.StandWritingMode.KOTLIN
         AlertDialog.Builder(this).setTitle(project.channel.title)
-            .setPositiveButton(if (mode == com.pearparinya.automovie.stand.StandWritingMode.KOTLIN) "สร้างบท Kotlin" else "สร้างบท AI + Kotlin") { _, _ ->
-                if (mode != com.pearparinya.automovie.stand.StandWritingMode.KOTLIN) {
-                    standAiEpisode(project, store)
-                } else {
-                    val types = com.pearparinya.automovie.stand.StandStoryType.values()
-                    AlertDialog.Builder(this).setTitle("ประเภทเรื่อง")
-                        .setItems(types.map { it.name }.toTypedArray()) { _, index ->
-                            chooseStandEpisodeLocation(project, store) { destination, travelReason ->
-                            val archive = com.pearparinya.automovie.stand.StandUniverseArchive(settings)
-                            val result = runCatching {
-                                val initial = store.load(project)
-                                val history = archive.migrateLegacy(project, initial)
-                                check(history.lastOrNull()?.arc == null) { "โครงการมีแผน AI อยู่แล้ว กรุณาใช้โหมดเดิม" }
-                                val story = com.pearparinya.automovie.stand.StandStoryProduction.generate(initial, types[index],
-                                    priorVitals = history.lastOrNull()?.vitals.orEmpty(),
-                                    availableOwners = standAvailableHumanOwners(),
-                                    previousLocation = destination ?: history.lastOrNull { it.currentLocation != null }?.currentLocation)
-                                standHumanReferences(story.ownership.snapshot().values.toSet())
-                                Triple(initial, history, story)
-                            }
-                            val generated = result.getOrNull()
-                            if (generated == null) notice("สร้างบทไม่สำเร็จ: " + (result.exceptionOrNull()?.message ?: "ไม่ทราบสาเหตุ"))
-                            else {
-                                val (initial, history, story) = generated
-                                val draft = story.beats.joinToString("\n\n") { "ฉาก " + it.scene.number + ": " + it.narrative }
-                                AlertDialog.Builder(this).setTitle("EP " + (history.size + 1) + " • ตัวอย่างบทสแตนด์").setMessage(draft)
-                                    .setPositiveButton("บันทึก EP และคัดลอกบท") { _, _ ->
-                                        val saved = runCatching {
-                                            val current = store.load(project)
-                                            check(current.snapshot() == initial.snapshot())
-                                            archive.append(project, history, com.pearparinya.automovie.stand.StandPersistentEpisode(
-                                                history.size + 1, draft, story.ownership.snapshot(), story.vitals,
-                                                history.lastOrNull()?.relationships.orEmpty(), goals=history.lastOrNull()?.goals.orEmpty(),
-                                                plots=history.lastOrNull()?.plots.orEmpty(), beats=story.beats, currentLocation=story.currentLocation, travelReason=travelReason))
-                                        }.getOrDefault(false)
-                                        if (saved) {
-                                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Stand story", draft))
-                                            standScenePromptMenu(story.ownership, story.beats, history.size + 1)
-                                        } else notice("ข้อมูลเจ้าของเปลี่ยนแปลง กรุณาสร้างบทใหม่")
-                                    }.setNegativeButton("ยกเลิก", null).showNavigationDirector()
-                            }
-                            }
-                        }.setNegativeButton("กลับ", null).showNavigationDirector()
-                }
-            }
+            .setPositiveButton("สร้างบท HYBRID") { _, _ -> standAiEpisode(project, store) }
             .setNeutralButton("EP ที่บันทึกไว้") { _, _ -> standSavedEpisodes(project) }
-            .setItems((listOf("ลงทะเบียน COSTUME MASTER") + entries.map { it.id + " • " + it.name + " • " +
+            .setItems((listOf("ลงทะเบียน MASTER เครื่องแต่งกาย") + entries.map { it.id + " • " + it.name + " • " +
                 (state.ownerOf(it.id) ?: "ยังไม่กำหนดเจ้าของ") }).toTypedArray()) { _, index ->
                 if (index == 0) { standCostumeImportMenu(); return@setItems }
                 val entry = entries[index - 1]
@@ -1334,7 +1320,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     private fun standCostumeImportMenu() {
         val entries = com.pearparinya.automovie.stand.StandOwnershipRegistry.all
         val missing = standCostumeStore().missing().toSet()
-        AlertDialog.Builder(this).setTitle("COSTUME MASTER")
+        AlertDialog.Builder(this).setTitle("MASTER เครื่องแต่งกาย")
             .setItems(entries.map { it.alias + " • " + it.costumeId + if (it.costumeId in missing) " • รอภาพ" else " • พร้อม" }.toTypedArray()) { _, index ->
                 val entry = entries[index]
                 if (entry.costumeId !in missing) notice("ชุดนี้ลงทะเบียนแล้ว")
@@ -1395,8 +1381,11 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun standExportMovie(ownership: com.pearparinya.automovie.stand.StandOwnership,
         beats: List<com.pearparinya.automovie.stand.StandStoryBeat>, episode: Int) {
-        val progress = AlertDialog.Builder(this).setMessage("ตรวจสอบและรวมคลิป MP4").setCancelable(false).create()
-        progress.show()
+        if(EpisodeRenderService.running) return notice("มีงานรวมวิดีโอกำลังทำอยู่")
+        val panel=progressPanel()
+        val label=progressLine(panel,DirectorUiMetrics.DESCRIPTION).apply { text="ตรวจสอบและรวมคลิป MP4 • 0%" }
+        val bar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))); it.show(0,true,cyan) }
+        val progress=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
         Thread {
             val result = runCatching {
                 val records = com.pearparinya.automovie.stand.VerifiedStandMasters.records
@@ -1405,22 +1394,55 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                     StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet()))
                 }.toList()
-                val job = File(filesDir,"stand_exports/"+UUID.randomUUID()).apply { mkdirs() }
-                val output = File(job,"output.mp4")
-                try {
-                    EpisodeMedia.remux(clips,output,{ false }) { percent -> runOnUiThread { progress.setMessage("รวมคลิป " + percent + "%") } }
-                    EpisodeMedia.inspect(output)
+                require(clips.isNotEmpty())
+                val channel=standCredit(ownership.project)
+                val hashes=clips.map(EpisodeMedia::digest)
+                val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
+                    (ownership.project.projectId+"|"+channel+"|"+episode+"|"+hashes.joinToString("|")).toByteArray(Charsets.UTF_8)
+                ).joinToString("") { "%02x".format(it.toInt() and 255) }
+                val root=File(filesDir,"stand_exports").apply { mkdirs() }
+                val prior=root.listFiles().orEmpty().firstOrNull { job ->
+                    runCatching {
+                        val old=JSONObject(File(job,"spec.json").readText())
+                        old.optString("fingerprint")==fingerprint && readMovieState(job).optString("state")=="complete" &&
+                            SmartAutoCredit.verifyVideoEvidence(job,File(job,"output.mp4")).let { true }
+                    }.getOrDefault(false)
+                }
+                if(prior!=null) prior else {
+                    val infos=clips.map(EpisodeMedia::inspect)
+                    val job=File(root,UUID.randomUUID().toString()).apply { check(mkdirs()) }
+                    val bitrate=maxOf(24_000_000,infos.maxOf { it.bitrate }).coerceAtMost(80_000_000)
+                    val fps=kotlin.math.round(infos.first().fps).toInt().coerceIn(1,120)
+                    val spec=JSONObject().put("stand_video",true).put("channel_credit",channel).put("ep",episode)
+                        .put("clips",JSONArray(clips.map { it.path })).put("stand_hashes",JSONArray(hashes))
+                        .put("duration_ms",infos.sumOf { it.durationMs }).put("fps",fps).put("bitrate",bitrate)
+                        .put("has_audio",infos.any { it.audioMime!=null }).put("fingerprint",fingerprint).put("filename","STAND_EP"+episode+".mp4")
+                    File(job,"spec.json").writeText(spec.toString())
+                    File(job,"status.json").writeText(JSONObject().put("state","queued").put("message","กำลังตรวจเครดิต").toString())
                     job
-                } catch(e: Exception) { job.deleteRecursively(); throw e }
+                }
             }
             runOnUiThread {
                 progress.dismiss()
                 val job = result.getOrElse { notice("ส่งออกไม่สำเร็จ: " + it.message); return@runOnUiThread }
-                prefs.edit().putString("movie_download_job",job.path).commit()
-                movieDownloadPicker.launch("STAND_EP"+episode+".mp4")
+                fun download() {
+                    prefs.edit().putString("movie_download_job",job.path).commit()
+                    movieDownloadPicker.launch("STAND_EP"+episode+".mp4")
+                }
+                if(readMovieState(job).optString("state")=="complete") download()
+                else {
+                    if(EpisodeRenderService.running) return@runOnUiThread notice("มีงานรวมวิดีโอกำลังทำอยู่")
+                    runCatching {
+                        androidx.core.content.ContextCompat.startForegroundService(this,Intent(this,EpisodeRenderService::class.java).putExtra("job",job.path))
+                        showRenderProgress(job,"รวมหนังสแตนด์ EP $episode","ตรวจเครดิตสำเร็จ • บันทึก MP4 ได้") { download() }
+                    }.onFailure { notice(it.message ?: "เริ่มรวมวิดีโอไม่ได้") }
+                }
             }
         }.start()
     }
+    private fun standCredit(project:com.pearparinya.automovie.stand.StandProject):String =
+        if(project.channel==com.pearparinya.automovie.stand.StandChannel.PIA) SocialPostContract.brandCredit else ChannelCatalog.channel
+
     private fun standAvailableHumanOwners(): List<String> {
         val catalog = castingCatalog()
         return (0 until catalog.length()).map { catalog.getJSONObject(it) }
@@ -1491,7 +1513,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         runOnUiThread {
                             val request = result.getOrElse { notice("สร้างโปสเตอร์ไม่สำเร็จ: " + it.message); return@runOnUiThread }
                             standPosterTestObserver?.let { it(request); return@runOnUiThread }
-                            standShareBoundImage(request.prompt, beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
+                            standShareBoundImage(GlobalChannelCredit.handoff(request.prompt,standCredit(ownership.project)), beats.flatMap { it.scene.presences }.map { it.ownerId }.toSet(), request.references, request.costumeReferences)
                         }
                     }.start()
                     return@setItems
@@ -1507,24 +1529,26 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                     runOnUiThread {
                         val request = result.getOrElse { notice("สร้าง Prompt ไม่สำเร็จ: " + it.message); return@runOnUiThread }
                         AlertDialog.Builder(this).setTitle("EP " + episode + " • ฉาก " + beat.scene.number)
-                            .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ")) { _, choice ->
+                            .setItems(arrayOf("ChatGPT • ภาพ START STATE", "นำเข้าภาพ", "ตรวจและอนุมัติภาพ", "Google Flow • วิดีโอ 8 วินาที", "นำเข้าวิดีโอ", "เล่นวิดีโอ", "บันทึกภาพเผยแพร่")) { _, choice ->
                                 val folder = standMediaFolder(ownership.project,episode,beat.scene.number)
                                 val stamp = runCatching { StandSceneMedia.stamp(folder,request,standFlowTestHumans?.filter { it.first in beat.scene.presences.map { p -> p.ownerId } } ?: standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }.getOrNull()
                                 val approved = StandSceneMedia.approved(folder,stamp)
                                 when(choice) {
-                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(request.imagePrompt, beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
+                                    0 -> { val observer = standSceneTestObserver; if (observer != null) observer(request) else standShareBoundImage(GlobalChannelCredit.handoff(request.imagePrompt,standCredit(ownership.project)), beat.scene.presences.map { it.ownerId }.toSet(), request.references, request.costumeReferences) }
                                     1 -> standPickMedia(folder,"image")
                                     2 -> standReviewFrame(folder,request,beat.scene.presences.map { it.ownerId }.toSet())
-                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",request.videoPrompt,"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
+                                    3 -> if(approved) { val observer = standFlowTestObserver; if (observer != null) observer(request.videoPrompt) else showFlowCode("GOOGLE FLOW",GlobalChannelCredit.handoff(request.videoPrompt,standCredit(ownership.project),true),"EP"+episode+"_SC"+beat.scene.number+"_FLOW.txt") } else notice("ต้องอนุมัติภาพก่อน")
                                     4 -> if(approved) standPickMedia(folder,"video",stamp) else notice("ต้องอนุมัติภาพก่อน")
                                     5 -> runCatching { StandSceneMedia.verifiedClip(folder, request, standHumanReferences(beat.scene.presences.map { it.ownerId }.toSet())) }
                                         .onSuccess { playMediaFile(it, "ฉาก " + beat.scene.number) }
                                         .onFailure { notice("คลิปยังไม่ผ่านการตรวจสอบของฉากนี้") }
+                                    6 -> if(approved) savePublishedImage(File(folder,"frame.png"),standCredit(ownership.project),"STAND_EP"+episode+"_SC"+beat.scene.number) else notice("ต้องอนุมัติภาพก่อน")
                                 }
                             }.setNegativeButton("กลับ") { _, _ -> standScenePromptMenu(ownership, beats, episode) }.showNavigationDirector()
                     }
                 }.start()
-            }.setNeutralButton("รวมคลิป MP4") { _, _ -> standExportMovie(ownership,beats,episode) }
+            }
+            .setNeutralButton("รวมและบันทึก MP4") { _, _ -> standExportMovie(ownership,beats,episode) }
             .setNegativeButton("กลับ") { _, _ -> standOwnerMenu(ownership.project) }.showNavigationDirector()
     }
     private fun standSavedEpisodes(project: com.pearparinya.automovie.stand.StandProject) {
@@ -1588,12 +1612,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         if (providers.isEmpty() && standTestResponse == null) { notice("กรุณาตั้งค่า API เขียนบทก่อน"); return }
         val archive = com.pearparinya.automovie.stand.StandUniverseArchive(getSharedPreferences("stand_projects", MODE_PRIVATE))
         val types = com.pearparinya.automovie.stand.StandStoryType.values()
-        AlertDialog.Builder(this).setTitle("AI + Kotlin • เลือกประเภทเรื่อง")
+        AlertDialog.Builder(this).setTitle("HYBRID • เลือกประเภทเรื่อง")
             .setItems(types.map { it.name }.toTypedArray()) { _, index ->
                 chooseStandEpisodeLocation(project, store) { destination, travelReason ->
                 val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
                 val active = java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
-                val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท AI + Kotlin")
+                val progress = AlertDialog.Builder(this).setMessage("กำลังเขียนบท HYBRID")
                     .setNegativeButton("หยุด", null).showNavigationDirector()
                 progress.setOnDismissListener { stopped.set(true); active.get()?.cancel() }
                 Thread {
@@ -1767,7 +1791,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                         }
                         panel.addView(ScrollView(this).apply { addView(message) },
                             LinearLayout.LayoutParams(-1, -2, 1f))
-                        val dialog = AlertDialog.Builder(this).setTitle("MASTER Asset Verification")
+                        val dialog = AlertDialog.Builder(this).setTitle("ตรวจไฟล์ MASTER")
                             .setView(panel).create()
                         fun action(viewId: Int, label: String, run: () -> Unit) {
                             panel.addView(Button(this).apply {
@@ -2277,8 +2301,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val report="ตรวจ ${all.size} รายการ • มนุษย์ ${all.count { it.category=="มนุษย์" }} รายการ\n\n"+lines.joinToString("\n\n")
         val view=TextView(this).apply { text=report; setTextIsSelectable(true); setPadding(dp(12),dp(12),dp(12),dp(12)) }
-        AlertDialog.Builder(this).setTitle("MASTER Identity Audit").setView(ScrollView(this).apply { addView(view) })
-            .setPositiveButton("คัดลอกผลตรวจ") { _,_ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(ClipData.newPlainText("MASTER Identity Audit",report)) }
+        AlertDialog.Builder(this).setTitle("ตรวจเอกลักษณ์ตัวละครเทียบ MASTER").setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("คัดลอกผลตรวจ") { _,_ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(ClipData.newPlainText("ตรวจเอกลักษณ์ตัวละครเทียบ MASTER",report)) }
             .setNegativeButton("ย้อนกลับ",null).showNavigationDirector()
     }
     private fun manageLibraryMasters(all: List<UnifiedMasterItem>, trash: Boolean) {
@@ -2724,6 +2748,8 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             }
         }
     }
+    private var returnToHomeTab: (() -> Boolean)? = null
+    private var homeUpdateState="unknown"
     private fun render() {
         val storyFile = File(project, "story.json")
         val loadedStory = runCatching { storyFile.takeIf { it.isFile }?.let { ChannelCatalog.updateLegacyChannel(JSONObject(it.readText())) } }
@@ -2742,16 +2768,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         }
         val isFantasyHome=plan?.let { ChannelFeaturePolicy.hasFantasyTools(it.optString("channel")) } == true
         val scroll = ScrollView(this).apply { background = backdrop(navy,if(isFantasyHome) Color.rgb(46,18,49) else Color.rgb(28,20,56)); isFillViewport = true; clipToPadding = false }
-        root = LinearLayout(this).apply { orientation = 1; setPadding(dp(16),dp(12),dp(16),dp(12)) }
+        root = LinearLayout(this).apply { orientation = 1; tag="director_home_content"; setPadding(dp(16),dp(8),dp(16),dp(12)) }
         scroll.addView(root)
         val host = LinearLayout(this).apply { orientation = 1; setBackgroundColor(navy) }
-        host.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        host.addView(TextView(this).apply {
-            text = "Veo 3.1 Lite • ${plan?.optInt("duration_seconds",8) ?: 8} วินาที • ${plan?.optString("aspect_ratio","9:16") ?: "9:16"}\nพัฒนาโดย : นายปริญญา จันทร์จักษุ"
-            textSize = DirectorUiMetrics.STATUS; gravity = Gravity.CENTER; setTextColor(muted)
-            setPadding(dp(10),dp(2),dp(10),dp(2))
-            background = backdrop(navy,navy)
-        })
+        val tabHost=android.widget.FrameLayout(this)
+        tabHost.addView(scroll,android.widget.FrameLayout.LayoutParams(-1,-1))
+        host.addView(tabHost,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(host)
         ViewCompat.setOnApplyWindowInsetsListener(host) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -2759,74 +2781,169 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
             insets
         }
         ViewCompat.requestApplyInsets(host)
-        val hero = ImageView(this).apply {
-            setImageResource(R.drawable.cinema_header)
-            scaleType=ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds=true
-            contentDescription="DIRECTOR X • ภาพผู้กำกับในโรงภาพยนตร์"
+        // Restore the original owner-approved banner without cropping or regenerating the asset.
+        val header=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                addView(TextView(this@StudioActivity).apply {
+                    text="DIRECTOR X"; textSize=DirectorUiMetrics.SECTION
+                    setTextColor(gold); setTypeface(null,Typeface.BOLD)
+                },LinearLayout.LayoutParams(0,-2,1f))
+                addView(TextView(this@StudioActivity).apply {
+                    text="⚙"; textSize=24f; setTextColor(ice); gravity=Gravity.CENTER
+                    tag="director_global_settings"; contentDescription="ตั้งค่า"
+                    isClickable=true; isFocusable=true; minimumWidth=dp(48); minimumHeight=dp(48)
+                    setOnClickListener { if(!importing) globalSettingsMenu() }
+                },LinearLayout.LayoutParams(dp(48),dp(48)))
         }
-        hero.maxHeight=dp(160)
-        root.addView(hero,LinearLayout.LayoutParams(-1,-2))
-        // The header scrolls out with content; avoid changing measured height during scrolling.
-        scroll.setOnScrollChangeListener { _,_,y,_,_ ->
-            hero.alpha=(1f-y.toFloat()/dp(160).coerceAtLeast(1)).coerceIn(0f,1f)
+        header.setPadding(dp(16),0,dp(16),0)
+        host.addView(header,0,LinearLayout.LayoutParams(-1,-2))
+        val identity=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            tag="director_home_identity"
+            addView(ImageView(this@StudioActivity).apply {
+                tag="director_home_banner"
+                contentDescription="แบนเนอร์ DIRECTOR X ต้นฉบับ"
+                setImageResource(R.drawable.cinema_header)
+                scaleType=ImageView.ScaleType.FIT_CENTER
+            },LinearLayout.LayoutParams(-1,dp(108)).apply { bottomMargin=dp(4) })
         }
-        val versionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        root.addView(identity)
+        // Keep the existing published-release action available only when an update is verified.
+        val updateButton=TextView(this).apply {
+            tag="director_home_update"
+            text="อัปเดตใหม่"; textSize=DirectorUiMetrics.STATUS; setTextColor(gold)
+            gravity=Gravity.CENTER_VERTICAL; minimumHeight=dp(48); isClickable=true; isFocusable=true
+            visibility=if(homeUpdateState=="available") View.VISIBLE else View.GONE
+            setOnClickListener { if(!importing) updater.check(automatic=false) }
         }
-        val installed = packageManager.getPackageInfo(packageName, 0)
-        versionRow.addView(TextView(this).apply {
-            text = "DIRECTOR X ${installed.versionName} • Build ${installed.longVersionCode}"
-            textSize = DirectorUiMetrics.STATUS
-            gravity = Gravity.END
-            setTextColor(gold)
-        })
-        val refreshIcon = TextView(this).apply {
-            text = "↻"; textSize = DirectorUiMetrics.CARD_TITLE; setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER
+        root.addView(updateButton,LinearLayout.LayoutParams(-1,-2))
+        updater.onStatus={ state ->
+            homeUpdateState=state
+            updateButton.visibility=if(state=="available") View.VISIBLE else View.GONE
         }
-        val updateLabel = TextView(this).apply {
-            text = "ตรวจสอบ"; textSize = DirectorUiMetrics.STATUS
-            setTextColor(Color.rgb(34, 211, 238)); gravity = Gravity.CENTER_VERTICAL
+        flowHome()
+        installHomeNavigation(host,tabHost,scroll)
+    }
+    private fun installHomeNavigation(host:LinearLayout,tabHost:android.widget.FrameLayout,home:ScrollView) {
+        val labels=listOf("หน้าหลัก","สตูดิโอ","ผลงาน","งานค้าง")
+        val icons=listOf("⌂","▣","▤","◷")
+        val nav=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; tag="director_bottom_navigation"; setBackgroundColor(Color.rgb(16,26,43))
+            setPadding(dp(4),dp(4),dp(4),dp(4))
         }
-        val updateButton = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), 0, dp(5), 0)
-            isClickable = true; isFocusable = true
-            contentDescription = "ตรวจสอบอัปเดต DIRECTOR X"
-            addView(refreshIcon, LinearLayout.LayoutParams(dp(20), dp(42)))
-            addView(updateLabel)
-            setOnClickListener { updater.check(automatic = false) }
+        val views=mutableListOf<ScrollView>(home)
+        val actions=listOf(
+            emptyList<Pair<String,()->Unit>>(),
+            listOf<Pair<String,()->Unit>>("สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
+                "ภาพโพสต์และแคปชั่น" to { socialPostMenu() }, "คลิปสั้นและแคปชั่น" to { socialShortMenu() },
+                "สื่อพร้อมโพสต์" to { socialContentMenu() }, "เครื่องมือผลิตภาพและวิดีโอ" to { extraToolsMenu(plan) }, "เครื่องมือเพิ่มเติมและ MASTER เดิม" to { toolsMenu() }),
+            listOf<Pair<String,()->Unit>>("โปรเจกต์ของฉัน" to { openHomeProject(plan) }, "เรื่องที่บันทึก" to { storiesMenu() },
+                "คลัง MASTER" to { unifiedMasterMenu() }, "คลังภาพโพสต์" to { socialPostHistory() },
+                "คลังคลิปสั้น" to { socialShortHistory(false) }, "นำเข้าไฟล์" to { openHomeImport(plan) }),
+            listOf<Pair<String,()->Unit>>("ทำงานต่อในโปรเจกต์ปัจจุบัน" to { continueHomeProject() })
+        )
+        for(index in 1..3) {
+            val pane=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)); setBackgroundColor(navy)
+            }
+            pane.addView(TextView(this).apply { text=labels[index]; textSize=DirectorUiMetrics.SECTION; setTextColor(gold); setPadding(0,0,0,dp(12)) })
+            pane.tag="director_tab_content_"+index
+            if(index==3) addRecoveryPanel(pane)
+            if(index==1 || index==2) {
+                val art=if(index==1) listOf(0,2,3,5,3,1) else listOf(0,0,1,2,3,4)
+                pane.addView(DirectorHomeGrid.menu(this,actions[index].map { (label,action) ->
+                    label to { if(!importing) action() }
+                },art))
+                if(index==1) studioProjectDetails(pane)
+            } else actions[index].forEach { (label,action) ->
+                pane.addView(TextView(this).apply {
+                    text=label; textSize=DirectorUiMetrics.MENU; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
+                    minHeight=dp(56); setPadding(dp(12),dp(8),dp(12),dp(8))
+                    background=backdrop(Color.rgb(22,33,53),Color.rgb(22,33,53))
+                    isClickable=true; isFocusable=true; setOnClickListener { if(!importing) action() }
+                },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+            }
+            views.add(ScrollView(this).apply { addView(pane); visibility=View.GONE; isFillViewport=true })
+            tabHost.addView(views.last(),android.widget.FrameLayout.LayoutParams(-1,-1))
         }
-        versionRow.addView(updateButton, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(5) })
-        var spinning: android.animation.ObjectAnimator? = null
-        updater.onStatus = { state ->
-            if (state == "checking") {
-                refreshIcon.text = "↻"; updateLabel.text = "กำลังตรวจสอบ"
-                val color = Color.rgb(34, 211, 238)
-                refreshIcon.setTextColor(color); updateLabel.setTextColor(color)
-                if (spinning == null) spinning = android.animation.ObjectAnimator.ofFloat(refreshIcon, "rotation", 0f, 360f).apply {
-                    duration = 1000L; repeatCount = android.animation.ValueAnimator.INFINITE
-                }
-                spinning?.start()
-            } else {
-                spinning?.cancel(); refreshIcon.rotation = 0f
-                val color = when (state) {
-                    "latest" -> Color.rgb(52, 211, 153)
-                    "available" -> Color.rgb(251, 191, 36)
-                    else -> Color.rgb(253, 186, 116)
-                }
-                refreshIcon.setTextColor(color); updateLabel.setTextColor(color)
-                when (state) {
-                    "latest" -> { refreshIcon.text = "✓"; updateLabel.text = "ล่าสุดแล้ว" }
-                    "available" -> { refreshIcon.text = "↓"; updateLabel.text = "อัปเดตใหม่" }
-                    else -> { refreshIcon.text = "↻"; updateLabel.text = "ลองอีกครั้ง" }
-                }
+        val controls=mutableListOf<TextView>()
+        var selected=0
+        fun select(index:Int) {
+            if(importing) return
+            selected=index
+            views.forEachIndexed { i,view -> view.visibility=if(i==index) View.VISIBLE else View.GONE }
+            controls.forEachIndexed { i,control ->
+                control.isSelected=i==index
+                val color=if(i==index) Color.rgb(37,69,119) else Color.rgb(16,26,43)
+                control.background=backdrop(color,color)
+                control.setTextColor(if(i==index) Color.WHITE else muted)
             }
         }
-        root.addView(versionRow, LinearLayout.LayoutParams(-1, -2))
-        
-        flowHome()
+        labels.forEachIndexed { i,label ->
+            val control=TextView(this).apply {
+                tag="director_nav_"+i; contentDescription=label; text=icons[i]+"\n"+label
+                gravity=Gravity.CENTER; textSize=13f; minHeight=dp(56); setPadding(dp(2),dp(4),dp(2),dp(4))
+                isClickable=true; isFocusable=true; setOnClickListener { select(i) }
+            }
+            controls.add(control); nav.addView(control,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        host.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        select(0)
+        returnToHomeTab={ if(selected!=0) { select(0); true } else false }
+    }
+    private fun openStoryCreation(initialTopic:String?=null) {
+        if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน")
+        else if(initialTopic.isNullOrBlank()) flowPlanning()
+        else flowPlanningRecovery(false,null,null,null,null,initialTopic)
+    }
+
+    private var homeCommandDraft=""
+    private fun dispatchHomeCommand(raw:String) {
+        if(importing) return
+        if(raw.trim().length<2) return notice("พิมพ์สิ่งที่ต้องการสร้างหรือค้นหาก่อน")
+        val command=UnifiedIntelligenceCore.routeCommand(raw)
+        fun open(route:UnifiedIntelligenceCore.CommandRoute, topic:String) {
+            when(route) {
+                UnifiedIntelligenceCore.CommandRoute.POST -> if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
+                UnifiedIntelligenceCore.CommandRoute.SHORT -> if(topic.isBlank()) socialShortMenu() else
+                    choiceMenu("เลือกความยาวคลิป",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" }) { index ->
+                        socialShortCreate(SocialShortVideo.durations[index],topic)
+                    }
+                UnifiedIntelligenceCore.CommandRoute.STORY -> openStoryCreation(topic.takeIf { it.isNotBlank() })
+                UnifiedIntelligenceCore.CommandRoute.RESEARCH -> externalResearchMenu(topic)
+            }
+        }
+        val routes=UnifiedIntelligenceCore.CommandRoute.values()
+        if(command.route!=null) open(command.route,command.topic)
+        else choiceMenu("ต้องการทำอะไรกับโจทย์นี้?",listOf("ภาพโพสต์และแคปชั่น","คลิปสั้น","สร้างเรื่องใหม่","ค้นหาข้อมูล")) { index ->
+            open(routes[index],raw.trim())
+        }
+    }
+    private fun continueHomeProject() {
+        val current=plan
+        val original={ if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu()
+            else if(current!=null) continueFlowOneTap(current)
+            else if(File(project,"gemini_job/spec.json").isFile) geminiJobMenu() else flowPlanning() }
+        if(recoveryHubRows().any { it.pending }) creativeJobMenu(original) else original()
+    }
+    private fun openHomeProject(current:JSONObject?) {
+        val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
+        choiceMenu("โปรเจกต์ของฉัน",options) { index ->
+            if(current==null) storiesMenu() else when(index) {
+                0 -> continueFlowOneTap(current)
+                1 -> imageDashboard(current)
+                2 -> launchSmartImagePicker()
+                3 -> commandCardsMenu()
+                4 -> productionCheckMenu(current)
+                else -> storiesMenu()
+            }
+        }
+    }
+    private fun openHomeImport(current:JSONObject?) {
+        val options=if(current==null) listOf("นำเข้าบท / ZIP ชุดงาน") else listOf("นำเข้าภาพฉาก","นำเข้าบท / ZIP / วิดีโอ MP4")
+        choiceMenu("นำเข้าไฟล์",options) { i ->
+            if(current!=null && i==0) launchSmartImagePicker() else packagePicker.launch(arrayOf("*/*"))
+        }
     }
     private fun splitActions(left: String, right: String, leftAction: () -> Unit, rightAction: () -> Unit, colors: List<IntArray> = listOf(menuColors[1], menuColors[2])) {
         val row = LinearLayout(this).apply {
@@ -3167,7 +3284,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     private fun notice(text: String) = showMenuNotice(text, takeMenuBack())
 
     private fun showMenuNotice(text: String, back: (() -> Unit)?) {
-        val dialog = AlertDialog.Builder(this).setIcon(R.drawable.studio_movie).setMessage(text)
+        val dialog = AlertDialog.Builder(this).setIcon(R.drawable.studio_movie).setMessage(DirectorThaiUi.explainNotice(text))
             .setPositiveButton("ตกลง") { _, _ -> back?.invoke() }.showDirector()
         dialog.setOnCancelListener { back?.invoke() }
     }
@@ -3553,9 +3670,10 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
     }
     private fun shareProductionImage(story: JSONObject?, people: List<JSONObject>, command: String,
                                      references: List<Pair<String, File>>, labels: Map<String, String> = emptyMap()) {
+        val creditedCommand=GlobalChannelCredit.handoff(command,story?.optString("channel").orEmpty())
         val standCategory = story != null && GenreCharacterNames.standEnabled(story.optString("category"), story.optString("category_id"))
         if (!standCategory && people.none { it.has("stand_owner_id") || it.has("costume_id") }) {
-            shareImageCommand(command, references, labels)
+            shareImageCommand(creditedCommand, references, labels)
             return
         }
         runCatching {
@@ -3584,7 +3702,7 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
                 val owner = requireNotNull(com.pearparinya.automovie.stand.StandOwnershipRegistry.owner(id))
                 "Reference image " + (references.size + costumes.size + index + 1) + ": " + id + " | Stand of " + owner.humanId + " | preserve original Stand appearance; never swap owners."
             }
-            shareImageCommand(command + "\n" + (directions + standDirections).joinToString("\n"),
+            shareImageCommand(creditedCommand + "\n" + (directions + standDirections).joinToString("\n"),
                 references + costumes.map { it.costumeId to it.file } + activeStands, labels + costumes.associate { it.costumeId to it.humanId },
                 lockedMasterDigests = costumes.associate { it.costumeId to it.sha256 } + activeStands.associate { (id, file) -> id to MasterLibrary.digest(file.readBytes()) })
         }.onFailure { notice(it.message ?: "ตรวจภาพ MASTER ไม่สำเร็จ") }
@@ -4152,7 +4270,12 @@ private fun piaMasterChoices(includeHidden: Boolean = false): List<Pair<String,F
         val eps = p.getJSONArray("episodes")
         choiceMenu("🎨 สร้าง / ปรับปกจากภาพฉาก", listOf("สร้างปกทุก EP") + (0 until eps.length()).map { i ->
             val ep = eps.getJSONObject(i)
-            "EP ${ep.getInt("ep")} • ${ep.optString("title")}" }) { index ->
+            "EP ${ep.getInt("ep")} • ${ep.optString("title")}" } + listOf("บันทึกปกเผยแพร่")) { index ->
+            if(index==eps.length()+1) {
+                val available=coverNames(p).filter { coverFile(it).isFile }
+                if(available.isEmpty()) notice("ยังไม่มีไฟล์ปก") else choiceMenu("เลือกปกเผยแพร่",available) { i -> savePublishedImage(coverFile(available[i]),p.optString("channel"),available[i]) }
+                return@choiceMenu
+            }
             if (index == 0) {
                 val references = (0 until eps.length()).map { i ->
                     rows(p).lastOrNull { it.getInt("ep") == eps.getJSONObject(i).getInt("ep") && image(it).exists() }
@@ -4899,7 +5022,7 @@ $context"""
                 return
             }
             runCatching { file.readText(Charsets.UTF_8) }
-                .onSuccess { content -> showFlowScenes("Kotlin • EP.$ep", content, file.name) }
+                .onSuccess { content -> showFlowScenes("งานเดิม (ไม่ใช้ API) • EP.$ep", content, file.name) }
                 .onFailure { notice("เปิดคำสั่งไม่ได้: ${it.message}") }
         }
         fun moreTools() {
@@ -4939,8 +5062,8 @@ $context"""
         val completedFlowScenes=allFlowScenes.filter { verifiedFlowAi(it) }
         val flowAiProgress=PromptMenuStatus.flow(completedFlowScenes.size, allFlowScenes.size, flowAiBatchRunning && flowBatchProject==project.name, if(flowBatchProject==project.name) flowFailures else 0)
         fun viewKotlin() {
-            if (episodeNumbers.isEmpty()) notice("ยังไม่มีตอนสำหรับคำสั่ง Kotlin")
-            else choiceMenu("📋 คำสั่ง Kotlin • เลือกตอน", episodeNumbers.map { ep ->
+            if (episodeNumbers.isEmpty()) notice("ยังไม่มีตอนสำหรับคำสั่งงานเดิม")
+            else choiceMenu("📋 คำสั่งงานเดิม (ไม่ใช้ API) • เลือกตอน", episodeNumbers.map { ep ->
                 val episode=(0 until eps.length()).map { eps.getJSONObject(it) }.first { it.optInt("ep")==ep }
                 val episodeTitle=episode.optString("title").trim().ifBlank { "ยังไม่ระบุชื่อตอน" }
                 "EP.$ep • $episodeTitle\n" + if (ep in readyEpisodes) "พร้อมใช้งาน" else "ยังไม่มีคำสั่ง"
@@ -4973,8 +5096,9 @@ $context"""
         },{ ai -> listOf(
             Triple("ตรวจความพร้อมการผลิต",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ characterQualityMenu(story) }),
             Triple("📄 ดูคำสั่ง Flow สร้างวิดีโอ",Color.rgb(0,133,220) to Color.rgb(5,55,120),{ if(ai) viewAi() else viewKotlin() }),
+            Triple("🎬 เตรียมภาพและส่งไป Flow",Color.rgb(22,51,85) to Color.rgb(10,25,48),{ viewAi() }),
             Triple("✨ ประมวลผลคำสั่ง Flow",Color.rgb(171,52,185) to Color.rgb(77,28,130),{ pendingMenuBack=null; if(ai) startFlowAiBatch(allFlowScenes,direct=true) else autoFlowAllEpisodes(story) }),
-            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ flowApiSettings() }),
+            Triple("⚙ ตั้งค่า API",Color.rgb(0,133,132) to Color.rgb(4,66,80),{ apiSettingsCenter() }),
             Triple("🔵 ตรวจสอบบท / สร้างคำสั่งใหม่",Color.rgb(181,102,0) to Color.rgb(104,47,0),{ if(ai) productionCheckMenu(story) else moreTools() }),
             Triple("✖ ยกเลิก",Color.rgb(8,71,123) to Color.rgb(6,35,70),{ pendingMenuBack=null })
         ) }, failures = { ai -> if (ai && flowBatchProject == project.name) flowFailures else 0 }, hybridOnly=true)
@@ -4986,8 +5110,8 @@ $context"""
         fun current(): Boolean = !isFinishing && !isDestroyed && project.name == openedProject && plan === story
         if (!current()) return
         val compact = resources.configuration.screenWidthDp <= 360 || resources.configuration.fontScale >= 1.2f
-        var useAi=hybridOnly || prefs.getBoolean(modeKey,defaultAi)
-        if(hybridOnly) prefs.edit().putBoolean(modeKey,true).apply()
+        val useAi=true
+        prefs.edit().putBoolean(modeKey,true).apply()
         val category=DisplayText.category(story.optString("category")).ifBlank { "ยังไม่ระบุหมวด" }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -5002,19 +5126,7 @@ $context"""
         }
         line(title,if(compact) 20f else 24f,gold).setTypeface(null,Typeface.BOLD)
         line("เรื่อง: "+story.optString("title").ifBlank { "ไม่ระบุชื่อ" }+"\nหมวด: "+category,15f,ice)
-        line(if(hybridOnly) "Intelligent Hybrid • อัตโนมัติ" else "⚙ เลือกโหมดการทำงาน",18f,gold).setTypeface(null,Typeface.BOLD)
-        val group=android.widget.RadioGroup(this).apply { orientation=LinearLayout.VERTICAL }
-        fun modeCard(label: String, top: Int, bottom: Int): android.widget.RadioButton =
-            android.widget.RadioButton(this).apply {
-                id=android.view.View.generateViewId(); text=label; contentDescription="เลือกโหมด "+label.substringBefore("\n"); textSize=DirectorUiMetrics.CARD_TITLE; setTextColor(ice)
-                buttonTintList=ColorStateList.valueOf(ice)
-                background=backdrop(top,bottom,cyan)
-                setPadding(dp(12),dp(8),dp(12),dp(8))
-                group.addView(this,android.widget.RadioGroup.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
-            }
-        val kotlinMode=modeCard("Kotlin\nสร้างคำสั่งรวดเร็ว ไม่ใช้ API",Color.rgb(0,111,173),Color.rgb(8,54,105))
-        val aiMode=modeCard("AI + Kotlin\nใช้ AI ปรับปรุงคำสั่ง",Color.rgb(114,46,171),Color.rgb(51,24,96))
-        if(!hybridOnly) panel.addView(group)
+        line("HYBRID • แอปทำงานร่วมกับ AI",18f,gold).setTypeface(null,Typeface.BOLD)
         val status=line("",if(compact) 15f else 17f,Color.rgb(143,231,180)).apply { tag = "production_prompt_status" }
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=1
@@ -5029,15 +5141,9 @@ $context"""
             val label=when { total<=0 -> "ไม่มีรายการให้ประมวลผล"; running -> "กำลังประมวลผล"; failed > 0 && count < total -> "ประมวลผลไม่สำเร็จ ($failed รายการ)"; count==0 -> "ยังไม่ได้ประมวลผล"; count==total -> "พร้อมใช้งานทั้งหมด"; else -> "พร้อมใช้งานบางส่วน" }
             val color=when { total<=0 -> Color.LTGRAY; running -> cyan; failed > 0 && count < total -> Color.rgb(255,112,112); count==0 -> Color.LTGRAY; count==total -> Color.rgb(143,231,180); else -> Color.rgb(255,180,75) }
             status.setTextColor(color)
-            status.text="สถานะคำสั่ง ("+(if(useAi) "AI + Kotlin" else "Kotlin")+")\n"+label+" $count/$total รายการ"
+            status.text="สถานะคำสั่ง (HYBRID)\n"+label+" $count/$total รายการ"
             progress.max=total.coerceAtLeast(1); progress.progress=count.coerceIn(0,total.coerceAtLeast(0))
             progress.progressTintList=ColorStateList.valueOf(color)
-        }
-        group.check(if(useAi) aiMode.id else kotlinMode.id)
-        group.setOnCheckedChangeListener { _, checked ->
-            useAi=hybridOnly || checked==aiMode.id
-            prefs.edit().putBoolean(modeKey,useAi).apply()
-            refreshStatus()
         }
         val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { tag = "production_prompt_scroll"; isFillViewport = true; addView(panel) }).create()
         fun action(label: String, top: Int, bottom: Int, work: () -> Unit) {
@@ -5091,7 +5197,7 @@ $context"""
                 }),
                 Triple("ดูคำสั่งภาพ • ตรวจอย่างเดียว",Color.rgb(28,20,56) to Color.rgb(17,14,35),{ openReady() }),
                 Triple("เครื่องมือเพิ่มเติม",Color.rgb(28,20,56) to Color.rgb(17,14,35),{
-                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","Character Studio","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่า API","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
+                    choiceMenu("เครื่องมือภาพ",listOf("ตรวจความพร้อมการผลิต","จัดการตัวละคร","จัดการอุปกรณ์ประกอบฉาก","ตั้งค่าและจัดการ AI","ตรวจสอบบท","ปรับคำสั่งที่ยังไม่ผ่าน")) { i ->
                         when(i) {
                             0 -> characterQualityMenu(story)
                             1 -> characterStudioMenu(story)
@@ -5410,7 +5516,202 @@ $context"""
             .setPositiveButton("แก้ซีนที่เลือก") { _,_ ->
                 val scenes=rows(story)
                 choiceMenu("แก้เฉพาะซีน • ไม่เขียนเรื่องใหม่",scenes.map { key(it)+" • "+it.optString("action").take(50) }) { editScene(scenes[it]) }
-            }.setNeutralButton("แก้ข้อความปก") { _,_ -> editProductionCover(story) }.setNegativeButton("ปิด",null).showNavigationDirector()
+            }.setNeutralButton("ปรับปรุงบทด้วย HYBRID") { _,_ ->
+                choiceMenu("ปรับปรุงบทละคร",listOf("วิเคราะห์บทเดิมด้วย API","แก้ข้อความปก","ตรวจบททั้งเรื่อง (HYBRID)","ตรวจบทเฉพาะ EP (HYBRID)"),onCancel={ productionCheckMenu(story) }) { index ->
+                    when(index) {
+                        0 -> reviewHistoricalStoryHybrid(story)
+                        1 -> editProductionCover(story)
+                        2 -> reviewStoryBatch(story,null)
+                        3 -> { val episodes=rows(story).map { it.getInt("ep") }.distinct(); choiceMenu("เลือก EP",episodes.map { "EP.$it" }) { selected -> reviewStoryBatch(story,episodes[selected]) } }
+                    }
+                }
+            }.setNegativeButton("ปิด",null).showNavigationDirector()
+    }
+    private val storyReviewBusy=java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun reviewStoryBatch(story: JSONObject, episode: Int?) {
+        val all=rows(story)
+        val selected=all.indices.filter { episode==null || all[it].optInt("ep")==episode }
+        if(selected.isEmpty()) return notice("ไม่พบฉากสำหรับตรวจบท")
+        val folder=project
+        val snapshot=story.toString()
+        val context=ProductionBatchContext(folder,story,snapshot)
+        fun current()=context.isCurrent(project,plan,story.toString(),!isFinishing && !isDestroyed)
+        val digest=promptHash(snapshot)
+        val records=File(folder,"story_hybrid_reviews/"+digest)
+        fun record(index:Int)=File(records,promptHash(key(all[index]))+".json")
+        fun verified(index:Int):JSONObject? = runCatching {
+            readProductionPrompt(record(index)).takeIf {
+                it.optString("source_sha256")==digest && it.optString("scene_id")==key(all[index]) &&
+                    it.optString("api_provider").isNotBlank() && it.optString("advice").trim().length in 20..12000 &&
+                    it.optInt("repair_schema")==1 && listOf("image_prompt","flow_prompt").all { field -> it.has(field) && it.optString(field).length<=14000 }
+            }
+        }.getOrNull()
+        fun results() {
+            if(!current()) return
+            val completed=selected.mapNotNull { index -> verified(index)?.let { index to it } }
+            choiceMenu("ผลตรวจบท • "+completed.size+"/"+selected.size,
+                completed.map { (index,_) -> key(all[index]) }+"ประมวลผลใหม่เฉพาะรายการที่ไม่ผ่าน",
+                onCancel={ productionCheckMenu(story) }) { chosen ->
+                if(chosen==completed.size) reviewStoryBatch(story,episode)
+                else {
+                    val (index,result)=completed[chosen]
+                    AlertDialog.Builder(this).setTitle(key(all[index])+" • HYBRID")
+                        .setMessage(result.optString("api_provider")+"\n\n"+result.optString("advice"))
+                        .setPositiveButton("ตรวจข้อเสนอและแก้บท") { _,_ ->
+                            if(current()) {
+                                val scene=all[index]
+                                val candidate=JSONObject(scene.toString())
+                                val fields=listOf("image_prompt","flow_prompt")
+                                fields.forEach { field -> result.optString(field).takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                                val draft=File(folder,"drafts/"+key(scene)+".json")
+                                if(draft.exists() || candidate.toString()==scene.toString()) editScene(scene)
+                                else AlertDialog.Builder(this).setTitle("ตรวจข้อเสนอ • "+key(scene))
+                                    .setMessage(fields.joinToString("\n\n") { field -> field+"\nเดิม: "+scene.optString(field)+"\nเสนอ: "+candidate.optString(field) })
+                                    .setPositiveButton("ใช้เป็นร่างแก้ไข") { _,_ ->
+                                        if(current()) {
+                                            val saved=runCatching {
+                                                check(draft.parentFile!!.isDirectory || draft.parentFile!!.mkdirs())
+                                                check(draft.createNewFile()) { "มีร่างเดิมอยู่แล้ว" }
+                                                try { writeProductionPrompt(draft,candidate) } catch(error:Throwable) { draft.delete(); throw error }
+                                            }.isSuccess
+                                            if(saved) editScene(scene) else notice("บันทึกร่างไม่สำเร็จ • คงบทเดิม")
+                                        }
+                                    }.setNegativeButton("กลับ") { _,_ -> results() }.showDirector()
+                            }
+                        }
+                        .setNegativeButton("กลับ") { _,_ -> results() }.showDirector()
+                }
+            }
+        }
+        val pending=selected.filter { verified(it)==null }
+        if(pending.isEmpty()) { results(); return }
+        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
+        if(providers.isEmpty()) return notice("กรุณาตั้งค่า API ก่อนตรวจบท")
+        AlertDialog.Builder(this).setTitle("ตรวจบท HYBRID "+(episode?.let { "EP.$it" } ?: "ทั้งเรื่อง"))
+            .setMessage("ตรวจใหม่ "+pending.size+" ฉาก • ใช้ผลเดิม "+(selected.size-pending.size)+" ฉาก • อาจใช้โควตา API • ไม่แก้บทต้นฉบับ")
+            .setPositiveButton("เริ่มตรวจ") { _,_ ->
+                if(!current() || !storyReviewBusy.compareAndSet(false,true)) return@setPositiveButton
+                val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+                val progress=AlertDialog.Builder(this).setMessage("HYBRID • 0/"+pending.size)
+                    .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
+                Thread {
+                    try {
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().apply { listOf("advice","image_prompt","flow_prompt").forEach { put(it,JSONObject().put("type","string")) } }).put("required",JSONArray(listOf("advice","image_prompt","flow_prompt")))
+                        for((position,index) in pending.withIndex()) {
+                            if(stopped.get() || !current()) break
+                            val id=key(all[index])
+                            runOnUiThread { if(progress.isShowing) progress.setMessage("HYBRID • "+(position+1)+"/"+pending.size+" • "+id) }
+                            val neighbors=all.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(all.size))
+                            val instruction="Review existing scene "+id+" in Thai. Return JSON advice, image_prompt and flow_prompt. Clarify only existing visual instructions; return empty strings for unchanged prompts. Check continuity, dialogue, duration and visual instructions. Suggest minimal corrections without changing cast, MASTER, clothing, plot or scene count. Context: "+JSONArray(neighbors).toString()
+                            for(provider in providers) {
+                                if(stopped.get() || !current()) break
+                                val answer=runCatching {
+                                    StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
+                                        { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema)
+                                }.getOrNull() ?: continue
+                                val advice=answer.optString("advice").trim()
+                                if(advice.length !in 20..12000) continue
+                                val fields=listOf("image_prompt","flow_prompt")
+                                if(fields.any { !answer.has(it) || answer.optString(it).length>14000 }) continue
+                                val scene=all[index]
+                                val candidate=JSONObject(scene.toString())
+                                fields.forEach { field -> answer.optString(field).trim().takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                                val before=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(scene,story)) }.getOrNull() ?: continue
+                                val after=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate,story)) }.getOrNull() ?: continue
+                                if(after.any { it !in before }) continue
+                                if(stopped.get() || !current()) break
+                                val saved=runCatching { writeProductionPrompt(record(index),JSONObject().put("source_sha256",digest).put("scene_id",id).put("api_provider",provider.label).put("advice",advice).put("repair_schema",1).put("image_prompt",answer.optString("image_prompt").trim()).put("flow_prompt",answer.optString("flow_prompt").trim())) }.isSuccess
+                                if(saved && verified(index)!=null) break
+                            }
+                        }
+                    } finally {
+                        storyReviewBusy.set(false)
+                        runOnUiThread {
+                            if(!isFinishing && !isDestroyed) {
+                                progress.dismiss()
+                                if(current() && !stopped.get()) results()
+                            }
+                        }
+                    }
+                }.start()
+            }.setNegativeButton("กลับ",null).showNavigationDirector()
+    }
+    private fun reviewHistoricalStoryHybrid(story: JSONObject) {
+        val providers=StoryProvider.eligible(this).filter { it.hasKey(this) }
+        if(providers.isEmpty()) return notice("กรุณาตั้งค่า API ก่อนปรับปรุงบทด้วย HYBRID")
+        val folder=project
+        val snapshot=story.toString()
+        val context=ProductionBatchContext(folder,story,snapshot)
+        fun current()=context.isCurrent(project,plan,story.toString(),!isFinishing && !isDestroyed)
+        val scenes=rows(story)
+        if(scenes.isEmpty()) return notice("ไม่พบฉากสำหรับตรวจบท")
+        choiceMenu("เลือกฉากที่ต้องการวิเคราะห์",scenes.map { key(it)+" • "+it.optString("action").take(50) },onCancel={ productionCheckMenu(story) }) { selected ->
+            val scene=scenes[selected]
+            val sceneId=key(scene)
+            val index=selected
+            val neighbors=scenes.subList((index-1).coerceAtLeast(0),(index+2).coerceAtMost(scenes.size))
+            val instruction="Review the existing scene in Thai. Return JSON advice and optional corrected image_prompt and flow_prompt. Only clarify existing visual instructions; never modify the scene action or dialogue. Return empty strings when no correction is required. Identify continuity, dialogue and timing issues and suggest minimal corrections. Preserve all characters, MASTER references, outfits, plot, locations, episode and scene counts and duration. Do not rewrite the story or invent facts. Target: "+sceneId+"; context: "+JSONArray(neighbors).toString()
+            AlertDialog.Builder(this).setTitle("ตรวจบท "+sceneId+" ด้วย HYBRID")
+                .setMessage("ส่งข้อมูลบทฉากและฉากข้างเคียงให้ API วิเคราะห์ • อาจใช้โควตา • ไม่เขียนทับบทหรือ MASTER")
+                .setPositiveButton("เริ่มวิเคราะห์") { _,_ ->
+                    if(!current()) return@setPositiveButton
+                    val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+                    val progress=AlertDialog.Builder(this).setMessage("HYBRID • กำลังตรวจบท "+sceneId)
+                        .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true) }.setCancelable(false).showDirector()
+                    Thread {
+                        val schema=JSONObject().put("type","object").put("properties",JSONObject().apply { listOf("advice","image_prompt","flow_prompt").forEach { put(it,JSONObject().put("type","string")) } }).put("required",JSONArray(listOf("advice","image_prompt","flow_prompt")))
+                        var advice=""
+                        var source=""
+                        var proposal: JSONObject?=null
+                        for(provider in providers) {
+                            if(stopped.get() || !current()) break
+                            val result=runCatching {
+                                StoryClientFactory.create(provider,provider.key(this@StudioActivity),provider.model(this@StudioActivity),
+                                    { stopped.get() || !current() },automaticRetry=false,context=this@StudioActivity).generate(instruction,schema)
+                            }.getOrNull() ?: continue
+                            val notes=result.optString("advice").trim()
+                            if(notes.length !in 20..12000) continue
+                            val candidate=JSONObject(scene.toString())
+                            val allowed=listOf("image_prompt","flow_prompt")
+                            if(allowed.any { result.optString(it).length>14000 }) continue
+                            allowed.forEach { field -> result.optString(field).trim().takeIf { it.isNotBlank() }?.let { candidate.put(field,it) } }
+                            val before=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(scene,story)) }.getOrNull() ?: continue
+                            val after=runCatching { FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate,story)) }.getOrNull() ?: continue
+                            if(after.any { it !in before }) continue
+                            advice=notes; source=provider.label; proposal=candidate; break
+                        }
+                        runOnUiThread {
+                            if(!isFinishing && !isDestroyed) progress.dismiss()
+                            if(!stopped.get() && current()) {
+                                if(advice.isBlank()) showMenuNotice("API ไม่ผ่าน • คงบทเดิม") { reviewHistoricalStoryHybrid(story) }
+                                else AlertDialog.Builder(this).setTitle("ผลวิเคราะห์ "+sceneId+" • HYBRID")
+                                    .setMessage(source+"\n\n"+advice)
+                                    .setPositiveButton("ตรวจข้อเสนอและแก้บท") { _,_ ->
+                                        if(current()) {
+                                            val candidate=proposal
+                                            val draft=File(folder,"drafts/$sceneId.json")
+                                            if(candidate==null || draft.exists() || candidate.toString()==scene.toString()) editScene(scene)
+                                            else AlertDialog.Builder(this).setTitle("ตรวจคำสั่งที่เสนอ • "+sceneId)
+                                                .setMessage(listOf("image_prompt","flow_prompt").joinToString("\n\n") { field -> field+"\nเดิม: "+scene.optString(field)+"\nเสนอ: "+candidate.optString(field) })
+                                                .setPositiveButton("ใช้เป็นร่างแก้ไข") { _,_ ->
+                                                    if(current()) {
+                                                        val saved=runCatching {
+                                                            check(draft.parentFile!!.isDirectory || draft.parentFile!!.mkdirs())
+                                                            check(draft.createNewFile()) { "มีร่างเดิมอยู่แล้ว" }
+                                                            draft.writeText(candidate.toString(2))
+                                                        }
+                                                        if(saved.isSuccess) editScene(scene) else notice("ไม่สามารถบันทึกร่างใหม่ • บทเดิมยังอยู่")
+                                                    }
+                                                }.setNegativeButton("กลับ",null).showNavigationDirector()
+                                        }
+                                    }
+                                    .setNeutralButton("คัดลอกผลวิเคราะห์") { _,_ -> copyCommand(advice,false) }
+                                    .setNegativeButton("กลับ") { _,_ -> productionCheckMenu(story) }.showNavigationDirector()
+                            }
+                        }
+                    }.start()
+                }.setNegativeButton("กลับ",null).showNavigationDirector()
+        }
     }
     private fun editProductionCover(story: JSONObject) {
         val eps=story.getJSONArray("episodes")
@@ -5567,21 +5868,23 @@ $context"""
             }
         }
         var resultLabel = ""
+        fun percent():Int = if(total<=0) 0 else (done*100/total).coerceIn(0,if(ended<0) 99 else 100)
         fun summary(): String {
             val now = if (ended >= 0) ended else android.os.SystemClock.elapsedRealtime()
             val elapsed = (now - started).coerceAtLeast(0)
             val estimate = BatchTiming.remaining(elapsed, initial, done, total, ended >= 0)
-            return "$done/$total รายการ · ${done * 100 / total}%\nใช้เวลา ${StoryStatusText.duration(elapsed)}" +
+            return "$done/$total รายการ · ${percent()}%\nใช้เวลา ${StoryStatusText.duration(elapsed)}" +
                 (estimate?.let { " · เหลือประมาณ ${StoryStatusText.duration(it)}" } ?: "")
         }
     }
     private var imageDisplay: BatchDisplay? = null
     private var flowDisplay: BatchDisplay? = null
 
-    private fun progressPanel() = LinearLayout(this).apply {
+    private fun progressPanel(includeStatus:Boolean=true) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
         background = backdrop(navy, Color.rgb(15,36,58), Color.rgb(46,99,142))
+        if(includeStatus) addView(AiStatusPanel(this@StudioActivity,compact=true), LinearLayout.LayoutParams(-1,-2))
     }
 
     private fun progressLine(panel: LinearLayout, size: Float) = TextView(this).apply {
@@ -5595,11 +5898,8 @@ $context"""
         if (job.progressDialog?.isShowing == true) return
         val panel = progressPanel()
         val heading = progressLine(panel, 18f)
-        val bar = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48,196,244))
-            max = job.total
-        }
-        panel.addView(bar)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
         val info = progressLine(panel, 15f)
         val dialog = AlertDialog.Builder(this).setTitle(job.title).setView(panel)
             .setPositiveButton("เปิดผลลัพธ์") { _,_ -> if(project.name==job.projectId) job.action() }
@@ -5620,7 +5920,7 @@ $context"""
                 }
                 val finished = job.ended >= 0
                 heading.text = if (!finished) "กำลังทำงาน" else if (job.done == job.total) "พร้อมใช้งานทั้งหมด" else if (job.done == 0) "ประมวลผลไม่สำเร็จ" else "พร้อมใช้งานบางส่วน"
-                bar.progress = job.done
+                bar.show(job.percent(),!finished,if(finished && job.done==job.total) Color.rgb(105,225,165) else if(finished) Color.rgb(220,80,80) else cyan)
                 info.text = job.summary() + "\n" + job.detail
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
                     visibility = if (finished) android.view.View.VISIBLE else android.view.View.GONE
@@ -5640,7 +5940,11 @@ $context"""
     private fun showImageAnalysisProgress() { imageDisplay?.let { showBatch(it) } }
 
     private fun refineImagePromptsAll(story: JSONObject, onComplete: (() -> Unit)? = null) {
-        val entries=runCatching { allImagePromptEntries(story) }.getOrElse {
+        refineImagePromptsScoped(story,onComplete,null,null)
+    }
+
+    private fun refineImagePromptsScoped(story: JSONObject, onComplete: (() -> Unit)?, episode: Int?, taskId: String?) {
+        val entries=runCatching { allImagePromptEntries(story).filter { (ep,task) -> (episode==null || ep==episode) && (taskId==null || task.id==taskId) } }.getOrElse {
             aiPromptKotlin="ตรวจข้อมูลไม่สำเร็จ: "+(it.message ?: "unknown")
             notice(aiPromptKotlin); return
         }
@@ -5678,7 +5982,7 @@ $context"""
         val failedItems = mutableListOf<String>()
         job.action = {
             if(!current()) Unit
-            else if(job.done < job.total) refineImagePromptsAll(story, onComplete)
+            else if(job.done < job.total) refineImagePromptsScoped(story,onComplete,episode,taskId)
             else if(onComplete != null) job.continueOnce(onComplete)
             else {
                 prefs.edit().putBoolean("image_api_assist_${project.name}",true).apply()
@@ -5880,7 +6184,7 @@ $context"""
                         else notice(error.message ?: "ตรวจคำสั่ง Flow ก่อนคัดลอก")
                         return@setOnClickListener
                     }
-                    copyCommand(value)
+                    copyCommand(GlobalChannelCredit.handoff(value,story.optString("channel"),true))
                     return@setOnClickListener
                 }
                 if(problems.isNotEmpty()) { productionCheckMenu(story); return@setOnClickListener }
@@ -6048,7 +6352,7 @@ $context"""
             background = backdrop(Color.rgb(29,35,77), Color.rgb(24,31,66), Color.rgb(95,74,147))
         }
         val heading = TextView(this).apply {
-            text = "📋 คำสั่ง Kotlin"
+            text = "📋 คำสั่งงานเดิม (ไม่ใช้ API)"
             textSize = DirectorUiMetrics.MENU; setTypeface(null, Typeface.BOLD); setTextColor(gold)
             setPadding(dp(6), 0, dp(6), dp(5))
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -6127,6 +6431,8 @@ $context"""
     // per-scene copy button. Never copy or export multiple AI scenes together.
     private fun showFlowAiPager(ep: Int, scenes: List<JSONObject>, start: Int) {
         if(scenes.isEmpty()) { notice("ไม่มีฉากใน EP.$ep"); return }
+        val openedProject=project.name
+        val openedStory=plan
         val savedIndexKey="flow_ai_scene_index_${project.name}_EP$ep"
         val legacyKey="flow_ai_v2_scene_index_${project.name}_EP$ep"
         if (prefs.contains(legacyKey)) {
@@ -6173,7 +6479,7 @@ $context"""
             setBackgroundColor(navy)
         }
         val scroll=ScrollView(this).apply { addView(prompt) }
-        panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(220)))
         val navigation=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val previous=Button(this).apply { text="◀ ก่อนหน้า"; isAllCaps=false; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(110,83,181)) }
         val next=Button(this).apply { text="ถัดไป ▶"; isAllCaps=false; setTextColor(Color.WHITE); backgroundTintList=ColorStateList.valueOf(Color.rgb(35,147,210)) }
@@ -6189,6 +6495,24 @@ $context"""
             background=backdrop(Color.rgb(255,210,93),Color.rgb(224,157,45))
         }
         panel.addView(copy,LinearLayout.LayoutParams(-1,dp(54)))
+        val bridgeStatus=TextView(this).apply { setTextColor(gold); textSize=DirectorUiMetrics.DESCRIPTION }
+        panel.addView(bridgeStatus)
+        fun bridgeButton(label:String,height:Int=48,work:()->Unit) {
+            panel.addView(Button(this).apply {
+                text=label; isAllCaps=false; setTextColor(gold)
+                setSingleLine(false); maxLines=Int.MAX_VALUE; ellipsize=null
+                textSize=DirectorUiMetrics.DESCRIPTION; minimumHeight=dp(height)
+                setPadding(dp(8),dp(8),dp(8),dp(8))
+                backgroundTintList=ColorStateList.valueOf(Color.rgb(12,29,54))
+                setOnClickListener { work() }
+            },LinearLayout.LayoutParams(-1,-2))
+        }
+        fun approvedFrame(scene:JSONObject):File {
+            require(image(scene).isFile) { "นำเข้าภาพเริ่มต้นของฉากนี้ก่อน" }
+            require(sceneFrameApproved(scene)) { "ตรวจสอบและยืนยัน MASTER ของภาพฉากนี้ก่อน" }
+            require(FlowScenePrompt.issues(flowSpec(scene)).isEmpty()) { "ตรวจสอบคำสั่ง Flow ของฉากนี้ก่อน" }
+            return image(scene)
+        }
         val storyTitle=plan?.optString("title").orEmpty().trim().ifBlank { "ยังไม่ระบุชื่อเรื่อง" }
         val category=DisplayText.category(plan?.optString("category").orEmpty()).ifBlank { "ยังไม่ระบุหมวดหมู่" }
         val episodeTitle=plan?.optJSONArray("episodes")?.let { episodes ->
@@ -6197,6 +6521,66 @@ $context"""
                 ?.optString("title").orEmpty().trim()
         }.orEmpty()
         var currentCommand: String?=null
+        fun bridgeAction(send:Boolean) {
+            runCatching {
+                check(project.name==openedProject && plan===openedStory) { "โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
+                val scene=scenes[index]
+                val command=checkNotNull(currentCommand) { "ยังไม่มีคำสั่ง Flow ที่ตรวจสอบแล้ว" }
+                val original=ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
+                val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
+                check(validFlowPrompt(record,promptHash(original),key(scene)) && flowEnhancedCommand(scene,original)==command) {
+                    "คำสั่ง Flow เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"
+                }
+                val bridge=SmartFlowBridge(this)
+                val prepared=bridge.prepare(approvedFrame(scene),key(scene),command)
+                if(send) {
+                    check(copyCommand(command,false)) { "คัดลอกคำสั่งไม่สำเร็จ" }
+                    bridge.send(prepared)
+                } else { bridge.save(prepared); notice("บันทึกภาพฉากนี้แล้ว") }
+            }.onFailure { notice(it.message ?: "เตรียมฉากไม่สำเร็จ") }
+        }
+        val bridgePreview=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="ภาพตัวอย่างฉาก"
+            visibility=android.view.View.GONE
+        }
+        panel.addView(bridgePreview,LinearLayout.LayoutParams(-1,dp(160)))
+        var pagerDialog:AlertDialog?=null
+        var refreshFrame:()->Unit={}
+        fun currentPager():Boolean =
+            !isDestroyed && pagerDialog?.isShowing==true && project.name==openedProject && plan===openedStory
+        fun currentScene(scene:JSONObject):Boolean = currentPager() && scenes[index]===scene
+        bridgeButton("📥 นำเข้าภาพฉากนี้",56) {
+            val scene=scenes[index]
+            if(!currentScene(scene)) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(image(scene).exists()) { notice("ฉากนี้มีภาพแล้ว • ใช้เมนูภาพฉากหากต้องการเปลี่ยนภาพ"); return@bridgeButton }
+            if(importing || pendingBridgeFrameImport!=null || pendingBridgeBatchImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
+            pendingBridgeFrameImport=BridgeFrameImport(scene,image(scene),{ currentScene(scene) },{ refreshFrame() })
+            runCatching { bridgeFramePicker.launch(arrayOf("image/*")) }.onFailure {
+                pendingBridgeFrameImport=null
+                notice("เปิดตัวเลือกภาพไม่ได้")
+            }
+        }
+        bridgeButton("📥 นำเข้าภาพหลายฉาก",56) {
+            if(!currentPager()) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(importing || pendingBridgeFrameImport!=null || pendingBridgeBatchImport!=null) { notice("กำลังนำเข้าภาพ กรุณารอ"); return@bridgeButton }
+            val targets=scenes.filter { !image(it).exists() }.map { BridgeFrameTarget(it,image(it)) }
+            if(targets.isEmpty()) { notice("ทุกฉากในตอนนี้มีภาพแล้ว"); return@bridgeButton }
+            pendingBridgeBatchImport=BridgeBatchImport(targets,{ currentPager() },{ refreshFrame() })
+            runCatching { bridgeBatchPicker.launch(arrayOf("image/*")) }.onFailure {
+                pendingBridgeBatchImport=null
+                notice("เปิดตัวเลือกภาพไม่ได้")
+            }
+        }
+        bridgeButton("ตรวจภาพเทียบ MASTER",56) {
+            val scene=scenes[index]
+            if(!currentScene(scene)) { notice("โปรเจกต์เปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@bridgeButton }
+            if(!image(scene).isFile) { notice("นำเข้าภาพเริ่มต้นของฉากนี้ก่อน"); return@bridgeButton }
+            compareScene(scene) { if(currentScene(scene)) refreshFrame() }
+        }
+        bridgeButton("🎬 ส่งภาพและคำสั่งไป Flow") { bridgeAction(true) }
+        bridgeButton("🖼 บันทึกภาพลงเครื่อง") { bridgeAction(false) }
+        bridgeButton("🔗 เปิด Google Flow") { runCatching { SmartFlowBridge(this).open() }.onFailure { notice(it.message ?: "เปิด Flow ไม่สำเร็จ") } }
         fun refresh() {
             val scene=scenes[index]
             val original=runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
@@ -6208,7 +6592,12 @@ $context"""
             episodeRow.text="ตอนที่ $ep • ${episodeTitle.ifBlank { "ยังไม่ระบุชื่อตอน" }}"
             sceneRow.text="ฉากที่ ${index+1} / ${scenes.size}"
             prompt.text=currentCommand ?: "ฉากนี้ยังไม่มีผลการวิเคราะห์ AI ที่ตรวจสอบแล้ว\\nกรุณาเลือกวิเคราะห์คำสั่ง AI ก่อน"
-            copy.text=if(currentCommand!=null) "📋 คัดลอกคำสั่ง" else "✨ วิเคราะห์ฉากนี้"
+            copy.text=if(currentCommand!=null) "📋 คัดลอกคำสั่ง Flow" else "✨ วิเคราะห์ฉากนี้"
+            bridgeStatus.text=when { !image(scene).isFile -> "ภาพเริ่มต้นฉาก: ยังไม่มีภาพ"; !sceneFrameApproved(scene) -> "ภาพเริ่มต้นฉาก: รอตรวจ MASTER"; currentCommand==null -> "รอคำสั่ง Flow ที่ผ่านการตรวจสอบ"; else -> "มีภาพที่ยืนยันและคำสั่งแล้ว • ตรวจความพร้อมก่อนส่ง" }
+            val framePreview=if(image(scene).isFile) previewBitmap(Uri.fromFile(image(scene))) else null
+            // A null bitmap can still leave an empty BitmapDrawable; never reserve preview space without pixels.
+            if(framePreview==null) bridgePreview.setImageDrawable(null) else bridgePreview.setImageBitmap(framePreview)
+            bridgePreview.visibility=if(framePreview!=null) android.view.View.VISIBLE else android.view.View.GONE
             copy.isEnabled=true
             previous.isEnabled=index>0
             next.isEnabled=index<scenes.lastIndex
@@ -6223,10 +6612,12 @@ $context"""
         }
         val backToEpisodes = pendingMenuBack
         pendingMenuBack = null
-        val dialog=AlertDialog.Builder(this).setView(panel)
-            .setNeutralButton("บันทึกฉากนี้",null)
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) })
+            .setNeutralButton("บันทึกคำสั่งฉาก",null)
             .setNegativeButton(if(backToEpisodes != null) "◀ ย้อนกลับ" else "ปิด") { _,_ -> backToEpisodes?.invoke() }
             .showDirector()
+        pagerDialog=dialog
+        refreshFrame={ refresh() }
         if(backToEpisodes != null) dialog.setOnCancelListener { backToEpisodes.invoke() }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             currentCommand?.let { command ->
@@ -6245,7 +6636,7 @@ $context"""
             setPadding(dp(12), dp(12), dp(12), dp(6))
             background = backdrop(Color.rgb(29,35,77), Color.rgb(24,31,66), Color.rgb(95,74,147))
         }
-        val mode = if(prefs.getBoolean("image_api_assist_${project.name}",false)) "AI + Kotlin" else "Kotlin"
+        val mode = "HYBRID"
         val files = task.references.count { masterFor(it).isFile }
         val heading = TextView(this).apply {
             text = "คำสั่งสร้างภาพ • $mode"
@@ -6260,7 +6651,7 @@ $context"""
         })
         val scroll = ScrollView(this).apply {
             addView(TextView(this@StudioActivity).apply {
-                text = task.command
+                text = GlobalChannelCredit.handoff(task.command,story.optString("channel"))
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setTextColor(ice)
@@ -6310,7 +6701,7 @@ $context"""
         refreshCompletion()
         panel.addView(Button(this).apply {
             text = "คัดลอกคำสั่งภาพ"
-            setOnClickListener { copyCommand(task.command) }
+            setOnClickListener { copyCommand(GlobalChannelCredit.handoff(task.command,story.optString("channel"))) }
         })
         val dialog = AlertDialog.Builder(this).setView(panel)
             .setNeutralButton("แก้เฉพาะรายการนี้",null)
@@ -6441,7 +6832,7 @@ $context"""
         val beats = CharacterContinuity.beats(story)
         val issues = CharacterContinuity.issues(beats)
         val actors = beats.groupBy { it.master.ifBlank { it.actor } }
-        choiceMenu("Character Timeline • ตรวจพบ ${issues.size} รายการ",listOf("ตรวจความต่อเนื่องทั้งหมด")+actors.values.map { it.first().actor+" • "+it.size+" ฉาก" }) { selected ->
+        choiceMenu("ตรวจความต่อเนื่องตัวละคร • พบ ${issues.size} รายการ",listOf("ตรวจความต่อเนื่องทั้งหมด")+actors.values.map { it.first().actor+" • "+it.size+" ฉาก" }) { selected ->
             if(selected==0) notice(if(issues.isEmpty()) "ไม่พบข้อสังเกตจากข้อมูลที่มี" else issues.joinToString("\n"))
             else notice(actors.values.elementAt(selected-1).joinToString("\n\n") { b ->
                 listOf(b.scene+" • "+b.day+" "+b.time,b.location,b.outfit,"ต้นฉาก: "+b.state.ifBlank { "ยังไม่ระบุ" },"ท้ายฉาก: "+b.endState.ifBlank { "ยังไม่ระบุ" }).joinToString("\n")
@@ -6473,7 +6864,7 @@ $context"""
 
     private fun characterQualityMenu(story: JSONObject) {
         val report = characterQualityReport(story)
-        choiceMenu("ตรวจความพร้อมการผลิต",listOf("ดูผลตรวจทั้งหมด","จัดการ Casting และชุด","ตรวจ Timeline","ตรวจบทและคำสั่ง Flow")) { selected ->
+        choiceMenu("ตรวจความพร้อมการผลิต",listOf("ดูผลตรวจทั้งหมด","จัดการนักแสดงและชุด","ตรวจความต่อเนื่อง","ตรวจบทและคำสั่ง Flow")) { selected ->
             when(selected) {
                 0 -> notice(report.summary())
                 1 -> castOutfitMenu(story)
@@ -6487,8 +6878,8 @@ $context"""
         val missing = rows(story).flatMap { FlowReferencePrompt.people(it) }
             .filter { it.optString("master").isBlank() || !masterFor(it).isFile }
             .map { it.optString("name") }.distinct()
-        val title = "Character Studio • จัดการตัวละคร\n${castingStatus(story)}"
-        choiceMenu(title,listOf("🎭 Casting นักแสดงและเครื่องแต่งกาย","ตรวจและแก้ไขชุดในบท","ตรวจรายการ MASTER ที่ขาด","ตั้งค่าล็อกตัวละคร","Timeline และตรวจความต่อเนื่อง","ตรวจความพร้อมการผลิต")) { selected ->
+        val title = "จัดการตัวละคร\n${castingStatus(story)}"
+        choiceMenu(title,listOf("🎭 นักแสดงและเครื่องแต่งกาย","ตรวจและแก้ไขชุดในบท","ตรวจรายการ MASTER ที่ขาด","ตั้งค่าล็อกตัวละคร","ตรวจความต่อเนื่องของตัวละคร","ตรวจความพร้อมการผลิต")) { selected ->
             when(selected) {
                 0 -> castOutfitMenu(story)
                 1 -> wardrobeMenu(story)
@@ -6665,7 +7056,7 @@ $context"""
         check()
     }
     private fun extraToolsMenu(current: JSONObject?) {
-        val options=mutableListOf("📥 นำเข้าบทที่มีอยู่","⚙️ DIRECTOR X • ภาพและวิดีโอ","🧪 ทดสอบสร้างวิดีโอ","🧪 API TEST CENTER","🎭 แม่แบบและคลังตัวละคร")
+        val options=mutableListOf("📥 นำเข้าบทที่มีอยู่","⚙️ DIRECTOR X • ภาพและวิดีโอ","🧪 ทดสอบสร้างวิดีโอ","🎭 แม่แบบและคลังตัวละคร")
         if(current!=null) options.add("📋 ข้อมูลโพสต์ Facebook / TikTok")
         if(current!=null && current.optString("clip_format")=="short") options.add("💬 ชื่อเรื่อง เรื่องย่อ และแคปชั่น")
         if(current!=null && prefs.getInt("last_image_deck_${project.name}",0)>0) options.add("↩ กลับรายการรูป / ซีนล่าสุด")
@@ -6676,7 +7067,6 @@ $context"""
                 "📥 นำเข้าบทที่มีอยู่" -> packagePicker.launch(arrayOf("*/*"))
                 "⚙️ DIRECTOR X • ภาพและวิดีโอ" -> autoDirectorMenu()
                 "🧪 ทดสอบสร้างวิดีโอ" -> flowTestMenu()
-                "🧪 API TEST CENTER" -> startActivity(Intent(this@StudioActivity, ApiTestCenterActivity::class.java))
                 "🎭 แม่แบบและคลังตัวละคร" -> choiceMenu("ตัวละคร",listOf("สร้างตัวละครจากแม่แบบ","คลังตัวละครใหม่","ตัวละครของเรื่องที่เปิด")) { when(it) { 0 -> bodyTemplateMenu(); 1 -> actorCatalogMenu(); else -> castMenu() } }
                 "📋 ข้อมูลโพสต์ Facebook / TikTok" -> if(current!=null) postDetails(current)
                 "💬 ชื่อเรื่อง เรื่องย่อ และแคปชั่น" -> if(current!=null) AlertDialog.Builder(this).setTitle("ข้อมูลและแคปชั่นคลิปสั้น").setMessage(ShortStoryDetails.text(current)).setPositiveButton("คัดลอกทั้งหมด") { _,_ -> copyCommand(ShortStoryDetails.text(current)) }.setNegativeButton("ปิด",null).showNavigationDirector()
@@ -6687,6 +7077,64 @@ $context"""
         }
     }
     private fun flowHome() {
+        val selectedChannel=prefs.getString("selected_story_channel",null)?.takeIf { it.isNotBlank() }
+        root.addView(TextView(this).apply {
+            tag="director_home_channel"
+            text="ช่องเรื่องใหม่: "+(selectedChannel ?: plan?.optString("channel")?.takeIf { it.isNotBlank() } ?: "ยังไม่ได้เลือก")
+            contentDescription="ช่องสำหรับเรื่องใหม่ • แตะเพื่อเลือกช่อง"
+            isClickable=true; isFocusable=true; minimumHeight=dp(48)
+            setOnClickListener { if(!importing) chooseStoryChannel { render() } }
+            textSize=DirectorUiMetrics.STATUS; setTextColor(ice); gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(6),dp(4),dp(6),dp(4))
+        })
+        root.addView(AiStatusPanel(this,summary=true,modeLabel=creativeMode,onOpen={ if(!importing) systemDiagnosticsCenter() }),
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
+        val command=EditText(this).apply {
+            tag="director_command_input"
+            hint="วันนี้อยากสร้างอะไร?"
+            setTextColor(ice); setHintTextColor(Color.rgb(182,195,215))
+            textSize=DirectorUiMetrics.DESCRIPTION
+            minimumHeight=dp(48); maxLines=3
+            filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+            setText(homeCommandDraft)
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { homeCommandDraft=s.toString() }
+                override fun afterTextChanged(s:android.text.Editable?) {}
+            })
+        }
+        root.addView(command,LinearLayout.LayoutParams(-1,-2))
+        button("เริ่มสร้างสรรค์",true) { dispatchHomeCommand(command.text.toString()) }
+        root.addView(DirectorHomeGrid.homeMenu(this,listOf<Pair<String,()->Unit>>(
+            "ภาพโพสต์และแคปชั่น" to { if(!importing) socialPostMenu() },
+            "สร้างคลิปสั้น" to { if(!importing) socialShortMenu() },
+            "🎬 สร้างเรื่องอัจฉริยะ" to { openStoryCreation() },
+            "ค้นหาข้อมูล" to { externalResearchMenu() }
+        ),listOf(5,3,0,2)))
+    }
+    private fun addRecoveryPanel(parent:LinearLayout) {
+        val creativePanel=progressPanel(includeStatus=false).apply { tag="director_home_recovery"; contentDescription="เปิดรายการงาน AI ที่บันทึกไว้"; minimumHeight=dp(48); isFocusable=true; isClickable=true; setOnClickListener { if(!importing) creativeJobMenu() } }
+        val creativeLine=progressLine(creativePanel,DirectorUiMetrics.DESCRIPTION)
+        val creativeUpdate=object:Runnable {
+            override fun run() {
+                if(!creativePanel.isShown) { creativePanel.postDelayed(this,1000L); return }
+                val jobs=recoveryHubRows()
+                val latest=jobs.firstOrNull { it.pending } ?: jobs.firstOrNull()
+                creativePanel.visibility=View.VISIBLE
+                if(latest!=null) {
+                    creativeLine.text="งานค้าง "+jobs.count { it.pending }+" รายการ • แตะเพื่อทำงานต่อ"
+                } else creativeLine.text="งานค้าง • ไม่พบงานที่บันทึกไว้"
+                creativePanel.postDelayed(this,1000L)
+            }
+        }
+        creativePanel.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) { creativeUpdate.run() }
+            override fun onViewDetachedFromWindow(v:View) { creativePanel.removeCallbacks(creativeUpdate) }
+        })
+        creativeLine.text="แตะเพื่อทำงานต่อ"
+        parent.addView(creativePanel)
+    }
+    private fun studioProjectDetails(parent:LinearLayout) {
         val current=plan
         val rawTitle=current?.optString("title").orEmpty().trim()
         val spec=if(current!=null) runCatching { GeminiStoryFiles.read(File(project,"gemini_job/spec.json")) }.getOrNull() else null
@@ -6705,9 +7153,16 @@ $context"""
         val cyan=Color.rgb(59,214,246)
         val card=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
+            tag="director_home_project"
+            contentDescription="โปรเจกต์ของฉัน • เปิดเรื่องและทำงานต่อ"
+            isClickable=true; isFocusable=true; setOnClickListener { if(!importing) openHomeProject(current) }
             setPadding(dp(15),dp(10),dp(15),dp(10))
             background=backdrop(Color.rgb(28,20,56),navy,cyan)
         }
+        card.addView(TextView(this).apply {
+            text="โปรเจกต์ของฉัน"; textSize=DirectorUiMetrics.SECTION
+            setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
+        })
         card.addView(TextView(this).apply {
             text="🎬  ${if(scriptComplete) "มีบทพร้อมใช้งาน" else if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) "กำลังทำงาน" else "พร้อมสร้างเรื่อง"}\n${HomeStoryLabels.channel(channel)}"
             textSize=DirectorUiMetrics.STATUS; setTextColor(goldLight); setTypeface(null,Typeface.BOLD)
@@ -6720,7 +7175,7 @@ $context"""
             textSize=DirectorUiMetrics.STATUS; setTextColor(ice)
         })
         val progress=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+            orientation=LinearLayout.VERTICAL
             setPadding(0,dp(6),0,dp(2))
         }
         val flowEpisodes = current?.optJSONArray("episodes")
@@ -6738,54 +7193,33 @@ $context"""
                 (!intelligentHybridEnabled() && verifiedFlowFile(number))
         }
         listOf(
-            "ตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
-            "ภาพฉาก $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
-            "Flow $flowReady/${expectedFlow.size}" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
-        ).forEachIndexed { index,item ->
+            "ชุดตัวละคร" to (current!=null && wardrobe=="ยืนยันชุดในบทแล้ว"),
+            "ภาพฉากที่อนุมัติ $approvedImages/${scenes.size}" to (scenes.isNotEmpty() && approvedImages==scenes.size),
+            "คำสั่ง Flow พร้อม $flowReady/${expectedFlow.size} ตอน" to (expectedFlow.isNotEmpty() && flowReady==expectedFlow.size)
+        ).forEach { item ->
             progress.addView(TextView(this).apply {
                 text=(if(item.second) "✓ " else "○ ")+item.first
-                textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER
-                
-                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                textSize=DirectorUiMetrics.STATUS; gravity=Gravity.START
                 setTextColor(if(item.second) Color.rgb(105,225,165) else goldLight)
-            },LinearLayout.LayoutParams(0,dp(28),if(index==2) 1.2f else if(index==1) 1.1f else 0.9f))
+            },LinearLayout.LayoutParams(-1,-2))
         }
         card.addView(progress)
-        root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
-        if(current!=null) root.addView(LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            gravity=Gravity.CENTER_VERTICAL
-            minimumHeight=dp(64)
-            setPadding(dp(14),dp(8),dp(14),dp(8))
-            background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(0,67,165),Color.rgb(80,35,160))).apply {
-                cornerRadius=dp(18).toFloat()
-                setStroke(dp(1),Color.rgb(67,205,255))
-            }
-            isFocusable=true
-            contentDescription="ข้อมูลพร้อมโพสต์ • SMART SOCIAL SEO"
-            androidx.core.view.ViewCompat.setAccessibilityDelegate(this,object: androidx.core.view.AccessibilityDelegateCompat() {
-                override fun onInitializeAccessibilityNodeInfo(host: android.view.View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
-                    super.onInitializeAccessibilityNodeInfo(host,info)
-                    info.className=Button::class.java.name
-                }
+        if(current!=null) {
+            val imageFiles=scenes.count { image(it).isFile && image(it).length()>0 }
+            val videoFiles=scenes.count { video(it).isFile && video(it).length()>0 }
+            val promptFiles=scenes.count { it.optString("image_prompt").isNotBlank() }
+            card.addView(TextView(this).apply {
+                text="ฉากที่มีข้อความคำสั่งภาพ: $promptFiles/${scenes.size}"+
+                    "\nไฟล์ภาพที่พบ: $imageFiles/${scenes.size} • ไฟล์วิดีโอที่พบ: $videoFiles/${scenes.size}"+
+                    "\nพบไฟล์ไม่เท่ากับผ่านการตรวจเครดิตหรือคุณภาพ"
+                textSize=DirectorUiMetrics.STATUS; setTextColor(ice)
             })
-            foreground=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),null,GradientDrawable().apply { cornerRadius=dp(18).toFloat(); setColor(Color.WHITE) })
-            addView(TextView(this@StudioActivity).apply { text="📱"; textSize=DirectorUiMetrics.ICON; gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(44),-2))
-            addView(LinearLayout(this@StudioActivity).apply {
-                orientation=LinearLayout.VERTICAL
-                gravity=Gravity.CENTER_VERTICAL
-                setPadding(dp(8),0,dp(8),0)
-                importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(TextView(this@StudioActivity).apply { text="ข้อมูลพร้อมโพสต์"; textSize=DirectorUiMetrics.SECTION; setTextColor(Color.WHITE); setTypeface(null,Typeface.BOLD) })
-                addView(TextView(this@StudioActivity).apply {
-                    text="SMART SOCIAL SEO"; textSize=DirectorUiMetrics.STATUS; setTextColor(Color.rgb(25,20,10)); setTypeface(null,Typeface.BOLD)
-                    setPadding(dp(9),dp(3),dp(9),dp(3))
-                    background=GradientDrawable().apply { cornerRadius=dp(12).toFloat(); setColor(Color.rgb(255,204,77)) }
-                },LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(4) })
-            },LinearLayout.LayoutParams(0,-2,1f))
-            addView(TextView(this@StudioActivity).apply { text="›"; textSize=DirectorUiMetrics.CHEVRON; setTextColor(Color.WHITE); gravity=Gravity.CENTER; importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(24),-2))
-            setOnClickListener { postDetails(current) }
-        },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        }
+        card.addView(TextView(this).apply {
+            text="สถานะบทที่บันทึก • ไม่ใช่สถานะงาน AI ล่าสุดหรือวิดีโอสำเร็จ"
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
+        })
+        parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(5); bottomMargin=dp(9) })
         // Compact, accessible production status: keep the original workflow visible
         // without restoring the oversized step cards removed by the dashboard redesign.
         val exportStamp=File(project,"flow_pack_exported.sha256").takeIf { it.isFile }?.let {
@@ -6833,7 +7267,7 @@ $context"""
                 setOnClickListener { onTap() }
             })
         }
-        statusLine("🎭 Character Studio",current?.let { castingStatus(it) } ?: "รอสร้างบท") {
+        statusLine("🎭 จัดการตัวละคร",current?.let { castingStatus(it) } ?: "รอสร้างบท") {
             current?.let { characterStudioMenu(it) } ?: notice("รอสร้างบท")
         }
         statusLine("ตรวจชุดตัวละคร",wardrobeDetail,wardrobe=="ยืนยันชุดในบทแล้ว") {
@@ -6843,16 +7277,33 @@ $context"""
             current?.let { reviewSceneProps(it) } ?: notice("รอสร้างบท")
         }
         if(current!=null) statusLine("ส่งออกบท",exportDetail,exportCurrent) { productionCheckMenu(current) }
-        root.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        summary.tag="director_project_details"
+        summary.visibility=View.GONE
+        parent.addView(TextView(this).apply {
+            tag="director_project_details_toggle"
+            text="รายละเอียดโปรเจกต์  ›"
+            textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
+            minimumHeight=dp(48); gravity=Gravity.CENTER_VERTICAL
+            isClickable=true; isFocusable=true
+            setPadding(dp(12),0,dp(12),0)
+            setOnClickListener {
+                val expanded=summary.visibility==View.VISIBLE
+                summary.visibility=if(expanded) View.GONE else View.VISIBLE
+                text=if(expanded) "รายละเอียดโปรเจกต์  ›" else "ซ่อนรายละเอียดโปรเจกต์"
+            }
+        },LinearLayout.LayoutParams(-1,-2))
+        parent.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         for (imageJob in listOf(true,false)) {
-            val panel=progressPanel()
+            val panel=progressPanel(includeStatus=false)
             val line=progressLine(panel,15f)
+            val batchBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
             val update=object: Runnable {
                 override fun run() {
                     val task=(if(imageJob) imageDisplay else flowDisplay)?.takeIf { it.projectId==project.name }
                     panel.visibility=if(task==null) android.view.View.GONE else android.view.View.VISIBLE
                     if(task!=null) {
                         line.text=task.title+" · "+(if(task.ended<0) "กำลังทำงาน" else if(task.done==task.total) "สำเร็จ" else "สำเร็จบางส่วน")+"\n"+task.summary()
+                        batchBar.show(task.percent(),task.ended<0,if(task.ended<0) cyan else if(task.done==task.total) Color.rgb(105,225,165) else Color.rgb(220,80,80))
                         panel.setOnClickListener { showBatch(task) }
                     }
                     panel.postDelayed(this,1000)
@@ -6862,7 +7313,7 @@ $context"""
                 override fun onViewAttachedToWindow(v: android.view.View) { update.run() }
                 override fun onViewDetachedFromWindow(v: android.view.View) { panel.removeCallbacks(update) }
             })
-            root.addView(panel)
+            parent.addView(panel)
         }
         if(job) {
             val status=readGeminiStatus()
@@ -6903,7 +7354,7 @@ $context"""
                 setPadding(0,dp(3),0,0)
             }
             mini.addView(miniStoryTime)
-            root.addView(mini,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
+            parent.addView(mini,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
             geminiProgressView=null
         } else {
             geminiStatusView=null; geminiProgressView=null
@@ -6924,7 +7375,7 @@ $context"""
                 card.addView(heading)
                 card.addView(bar,LinearLayout.LayoutParams(-1,dp(12)).apply { topMargin=dp(5) })
                 card.addView(caption)
-                root.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
+                parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) })
                 val handler=android.os.Handler(android.os.Looper.getMainLooper())
                 val updater=object: Runnable {
                     override fun run() {
@@ -6948,59 +7399,595 @@ $context"""
                 { if(aiPromptRunning) "เรียกแล้ว $aiApiAttempts/$aiApiTotal • "+aiPromptApi else if(aiApiError.isNotBlank()) aiApiError else "งาน API ล่าสุด • "+aiPromptApi }
             )
             addLiveDiagnosticBar(
-                { "🌈 Kotlin • ตรวจสอบ Prompt" },
+                { "🌈 HYBRID • ตรวจสอบ Prompt" },
                 { val gate=imagePromptGate(current); gate.verified to gate.total },
                 { if(aiPromptRunning) aiPromptKotlin else imagePromptGate(current).reason }
             )
         }
-        button("🎬 สร้างเรื่องอัจฉริยะ",true) { if(GeminiStoryService.running) notice("กำลังเขียนบท กรุณารอให้เสร็จหรือหยุดงานก่อน") else flowPlanning() }
-        root.addView(TextView(this).apply {
-            text="เครื่องมือผู้กำกับ"; textSize=DirectorUiMetrics.SECTION; setTextColor(goldLight)
-            setTypeface(null,Typeface.BOLD); setPadding(dp(3),dp(8),0,dp(7))
-        })
-        fun projectMenu() {
-            val options=if(current==null) listOf("เรื่องที่บันทึก") else listOf("ทำงานต่อ","ส่งภาพไป ChatGPT","นำเข้าภาพฉาก","คำสั่ง Flow","ตรวจบท","เรื่องที่บันทึก")
-            choiceMenu("โปรเจกต์ของฉัน",options) { index ->
-                if(current==null) storiesMenu() else when(index) {
-                    0 -> continueFlowOneTap(current)
-                    1 -> imageDashboard(current)
-                    2 -> launchSmartImagePicker()
-                    3 -> commandCardsMenu()
-                    4 -> productionCheckMenu(current)
-                    else -> storiesMenu()
+
+    }
+    private val creativeMode get()=CreativeMode.selected(prefs.getString(CreativeMode.KEY,null))
+    private val apiCreative get()=creativeMode==CreativeMode.API
+    private fun chooseCreativeMode() {
+        val choices=listOf(CreativeMode.OFFLINE,CreativeMode.API,CreativeMode.HYBRID)
+        choiceMenu("ระบบสร้างงานใหม่ • งานที่บันทึกไว้คงโหมดเดิม",choices,onCancel={ }) { n ->
+            prefs.edit().putString(CreativeMode.KEY,choices[n]).apply()
+            render()
+        }
+    }
+    private fun styleCreativeDialog(dialog:AlertDialog) {
+        dialog.window?.setBackgroundDrawable(backdrop(Color.rgb(12,29,54),Color.rgb(7,17,35),gold))
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(ice)
+        val titleId=resources.getIdentifier("alertTitle","id",packageName)
+        if(titleId!=0) dialog.findViewById<TextView>(titleId)?.setTextColor(gold)
+        for(which in listOf(AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL)) {
+            dialog.getButton(which)?.apply {
+                background=backdrop(Color.rgb(250,218,155),Color.rgb(202,151,65))
+                setTextColor(Color.rgb(12,24,41))
+            }
+        }
+    }
+    private fun creativeJobIndex()=CreativeJobIndex(File(noBackupFilesDir,"creative"))
+    private fun creativeTaskStatus(identity:String,state:String,jobId:String?=null,posts:Long?=null,incomplete:Boolean?=null) {
+        runCatching { creativeJobIndex().record(identity,state,jobId,posts,incomplete) }
+            .onFailure { android.util.Log.e("CreativeJobs","Unable to persist job status",it) }
+    }
+    private class RecoveryHubRow(val label:String,val pending:Boolean,val open:()->Unit)
+    private fun recoveryHubRows():List<RecoveryHubRow> {
+        val rows=mutableListOf<RecoveryHubRow>()
+        val folder=project
+        val story=readGeminiStatus(folder)
+        if(File(folder,"gemini_job/spec.json").isFile && story?.optString("state")!="complete") {
+            val alive=GeminiStoryService.running && GeminiStoryService.projectId==folder.name
+            rows.add(RecoveryHubRow("เขียนบทโครงการปัจจุบัน • "+MiniStoryProgress.provider(story)+" • "+MiniStoryProgress.stage(story,alive),true) {
+                if(project.name==folder.name) geminiJobMenu() else notice("โครงการเปลี่ยนแล้ว กรุณาเปิดงานเดิม")
+            })
+        }
+        val postJob=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val postFile=File(filesDir,"social_recovery_1339/job.json")
+        val post=runCatching { postJob.read() }.getOrNull()
+        if(post!=null && post.optString("state")!="COMPLETED") {
+            val state=runCatching { SocialJobState.valueOf(post.optString("state")).label }.getOrDefault("ไม่ทราบสถานะ")
+            val label=if(HybridPostExecution.running()) "กำลังทำงาน" else
+                if(post.optJSONObject("final")!=null) "มีผลบันทึกไว้ • ตรวจและกู้คืน" else if(RecoveryHub.postBudgetExhausted(post)) "ครบงบ API • เก็บร่างเดิม" else "มีจุดกู้คืน • $state"
+            rows.add(RecoveryHubRow("ภาพโพสต์ HYBRID • "+post.optString("topic")+" • $label",true) { resumeHybridPost(post) })
+        } else if(post==null && postFile.isFile) {
+            rows.add(RecoveryHubRow("ภาพโพสต์ HYBRID • อ่านจุดกู้คืนไม่ได้",true) { notice("ข้อมูลกู้คืนอ่านไม่ได้ • เก็บไฟล์เดิมไว้ ไม่ส่ง API ใหม่") })
+        }
+        shortStore.pending().forEach { saved ->
+            val id=saved.optString("jobId")
+            rows.add(RecoveryHubRow("คลิปสั้น HYBRID • "+hybridShortLabel(saved),true) { openHybridShort(id) })
+        }
+        creativeJobIndex().rows().forEach { saved ->
+            val identity=saved.optString("identity")
+            val active=CreativeExecution.running(identity)
+            val count=if(saved.has("posts") && !active) " • HTTP POST "+saved.optLong("posts")+
+                (if(saved.optBoolean("incomplete")) " (ไม่รวมประวัติก่อนเริ่มนับ)" else "") else ""
+            rows.add(RecoveryHubRow("AI API ONLY • "+CreativeJobIndex.name(saved)+" • "+CreativeJobIndex.label(saved,active)+count,saved.optString("state")!="complete") {
+                val fresh=creativeJobIndex().rows().firstOrNull { it.optString("identity")==identity }
+                if(fresh==null) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่") else creativeOpenJob(fresh)
+            })
+        }
+        return rows
+    }
+    private fun creativeJobMenu()=creativeJobMenu(null)
+    private fun creativeJobMenu(original:(()->Unit)?) {
+        val jobs=recoveryHubRows().sortedByDescending { it.pending }
+        if(jobs.isEmpty()) { if(original!=null) original() else notice("ยังไม่มีงานที่บันทึกไว้"); return }
+        val labels=jobs.map { it.label }+if(original!=null) listOf("ทำงานต่อในโครงการ / เปิดบทเดิม") else emptyList()
+        choiceMenu("ศูนย์ทำงานต่อ • งาน AI ที่บันทึกไว้",labels) { index ->
+            if(index<jobs.size) jobs[index].open() else original?.invoke()
+        }
+    }
+    private fun resumeHybridPost(saved:JSONObject) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
+        if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID กรุณารอหรือพักงานเดิม")
+        val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
+        val fresh=runCatching { job.read() }.getOrNull()
+        val previous=SocialPostContract.read(socialHistory)
+        val history=SocialPostJob.historyKey(previous)
+        if(!RecoveryHub.samePost(saved,fresh)) return notice("งานเปลี่ยนแล้ว • ไม่ส่ง API ใหม่")
+        val row=fresh ?: return notice("ไม่พบจุดทำต่อเดิม")
+        val topic=row.optString("topic")
+        val size=row.optInt("size",-1)
+        if(topic.isBlank() || size !in 0..1) return notice("ข้อมูลหัวข้อหรือขนาดเดิมไม่สมบูรณ์ • ไม่ส่ง API ใหม่")
+        val final=runCatching { job.recoverFinal(topic,size,history,previous) }.getOrNull()
+        if(final==null && (row.optString("history")!=history || RecoveryHub.postBudgetExhausted(row)))
+            return notice("งานเดิมไม่ตรงข้อมูล หรือครบงบ API แล้ว • เก็บร่างเดิมไว้ ไม่ส่ง API ใหม่")
+        AlertDialog.Builder(this).setTitle("ทำงานต่อ • ภาพโพสต์ HYBRID")
+            .setMessage(topic+" • "+SocialPostContract.dimensions(size)+"\nใช้ Job ID และงบเดิม ไม่เริ่มงานใหม่")
+            .setPositiveButton("ทำต่อ") { _,_ ->
+                val now=runCatching { job.read() }.getOrNull()
+                if(!RecoveryHub.samePost(row,now)) notice("งานเปลี่ยนแล้ว • ไม่ส่ง API ใหม่")
+                else runSocialPostGeneration(topic,size,SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json")))
+            }.setNegativeButton("ย้อนกลับ") { _,_ -> creativeJobMenu() }.showNavigationDirector { creativeJobMenu() }
+    }
+    private fun creativeOpenJob(row:JSONObject) {
+        val identity=row.optString("identity")
+        val kind=row.optString("kind")
+        val state=row.optString("state")
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        if(state=="budget_exhausted") return creativeBudgetPreview(identity)
+        if(kind=="legacy-short") {
+            choiceMenu("เลือกระยะเวลาเดิมของร่าง • ตรวจในเครื่องเท่านั้น",SocialShortVideo.durations.map { "$it วินาที" }) { n ->
+                creativeLocalPreview(identity+"/"+SocialShortVideo.durations[n])
+            }
+            return
+        }
+        if(state in setOf("running","paused","failed")) {
+            if(kind=="seo") return creativeResumeSeo(identity)
+            if(kind=="cast") return creativeResumeCast(identity)
+        }
+        if(state=="complete" || state=="ready") {
+            val id=row.optString("jobId")
+            if(state=="complete" && id.isNotBlank()) {
+                if(kind=="short") socialShortDrafts().firstOrNull { it.optString("id")==id }?.let { return socialShortShow(it) }
+                if(kind=="post") SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==id }?.let { return showSocialPost(it) }
+            }
+            val result=runCatching {
+                val safe=UUID.fromString(row.optString("jobId")).toString()
+                GeminiStoryFiles.read(File(File(File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity)),safe),"result.json"))
+            }.getOrNull()
+            if(result!=null) {
+                val builder=AlertDialog.Builder(this).setTitle("ผลที่ผ่านการตรวจ AI")
+                    .setMessage(result.toString(2)+"\n\nตรวจสอบและนำไปใช้ในเมนูต้นทาง")
+                    .setPositiveButton("คัดลอกผล") { _,_-> copyCommand(result.optString("text").ifBlank { result.toString(2) },false) }
+                    .setNegativeButton("ปิด",null)
+                if(state=="ready" && kind=="seo") builder.setNeutralButton("นำไปใช้") { _,_-> creativeResumeSeo(identity) }
+                if(state=="ready" && kind=="cast") builder.setNeutralButton("นำไปใช้") { _,_-> creativeResumeCast(identity) }
+                builder.showDirector().also { styleCreativeDialog(it) }
+                return
+            }
+            if(kind=="short" && state=="complete") return socialShortHistory(false)
+            if(kind=="post" && state=="complete") return socialPostHistory()
+        }
+        if(kind in listOf("short","post")) return creativeResumeLatest(row)
+        notice("เปิดเมนูต้นทางและเลือกข้อมูลเดิมเพื่อทำต่อ • ไม่เริ่มคำขอใหม่จากหน้าหลัก")
+    }
+    private fun creativeResumeSeo(identity:String) {
+        val story=plan ?: return notice("เปิดโครงการต้นทางก่อนทำต่อ")
+        val store=getSharedPreferences("social_post_drafts",MODE_PRIVATE)
+        val target=CreativeRecoveryRoute.seo(identity,project.absolutePath,story) { store.getString(it,"").orEmpty() }
+            ?: return notice("โครงการ ตอน หรือข้อความเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่")
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        if(!File(parent,"pending.json").isFile) return notice("ไม่พบจุดทำต่อเดิม")
+        AlertDialog.Builder(this).setTitle("ทำต่อ • ข้อมูลเผยแพร่")
+            .setMessage("เปิดตอนและแพลตฟอร์มเดิม • ใช้ Checkpoint เดิม")
+            .setPositiveButton("ทำต่อ") { _,_->
+                val verified=if(plan===story) CreativeRecoveryRoute.seo(identity,project.absolutePath,story) { store.getString(it,"").orEmpty() } else null
+                if(verified==target) postDetailsRecovery(story,target) else notice("ข้อมูลต้นทางเปลี่ยน • ไม่ส่ง API ใหม่")
+            }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeCastOrigin(identity:String)=File(File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity)),"cast-origin.json")
+    private fun creativeResumeCast(identity:String) {
+        if(!apiCreative) return notice("งานเดิมใช้ AI API ONLY • กรุณาเลือกโหมดเดิมก่อนทำต่อ")
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        if(!File(parent,"pending.json").isFile) return notice("ไม่พบจุดทำต่อเดิม")
+        val origin=runCatching { GeminiStoryFiles.read(creativeCastOrigin(identity)) }.getOrNull()
+            ?: return notice("งานเดิมยังไม่มีข้อมูลเมนูต้นทาง • เปิดร่างสร้างบทเดิมและวิเคราะห์ด้วยข้อมูลเดิม")
+        val draft=CreativeRecoveryRoute.castDraft(origin) { prefs.getString("story_workflow_draft_"+it,null) }
+            ?: return notice("ร่างสร้างบทเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่")
+        if(draft.optInt("category",-1) !in categories.indices) return notice("ไม่พบหมวดเดิม")
+        AlertDialog.Builder(this).setTitle("ทำต่อ • เสนอตัวละคร")
+            .setMessage("เปิดร่างสร้างบทเดิมและตรวจ MASTER อีกครั้งก่อนใช้ Checkpoint")
+            .setPositiveButton("ทำต่อ") { _,_->
+                val verified=CreativeRecoveryRoute.castDraft(origin) { prefs.getString("story_workflow_draft_"+it,null) }
+                if(apiCreative && verified!=null) flowPlanningRecovery(origin.getBoolean("autoDirector"),null,null,identity,verified)
+                else notice("ข้อมูลหรือโหมดต้นทางเปลี่ยน • ไม่ส่ง API ใหม่")
+            }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeLocalPreview(identity:String) {
+        val input=runCatching {
+            if(identity.startsWith("legacy-short/")) {
+                val folder=CreativeJobIndex.legacyFolder(File(noBackupFilesDir,"creative"),identity.substringBeforeLast("/")) ?: error("ไม่พบร่างเดิม")
+                val seconds=identity.substringAfterLast("/").toInt()
+                require(seconds in SocialShortVideo.durations)
+                folder to seconds
+            } else {
+                val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+                val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+                File(parent,id) to identity.substringBeforeLast("/").substringBeforeLast("/").substringAfterLast("/").toInt()
+            }
+        }.getOrNull() ?: return notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม")
+        val (folder,seconds)=input
+        val preview=runCatching { CreativeShortRecovery.editable(folder,seconds) }.getOrNull()
+            ?: return notice("ไม่พบร่างที่ตรวจได้ • ไม่ได้ส่ง API เพิ่ม")
+        val status=if(preview.issue==null) "โครงสร้างผ่านในเครื่อง • ยังไม่ผ่านการตรวจ AI อิสระ จึงยังไม่เผยแพร่"
+            else "ยังไม่ผ่าน: "+preview.issue
+        val body="$status\n${if(preview.changed) "มีการแก้ไขเฉพาะจุด" else "ไม่มีการเปลี่ยนแปลงที่ปลอดภัย"} • API เพิ่ม 0\n\n"+preview.draft.toString(2)
+        AlertDialog.Builder(this).setTitle("ตรวจร่างเดิมในเครื่อง").setMessage(body)
+            .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
+            .setNeutralButton("แก้เฉพาะจุด") { _,_->
+                choiceMenu("แก้ร่างในเครื่อง • API เพิ่ม 0",listOf("แก้เวลาเสียง","แก้ชื่อเรื่องและแคปชั่น","แก้คำสั่ง Flow เฉพาะฉาก"),onCancel={ creativeLocalPreview(identity) }) {
+                    when(it) {
+                        0 -> creativeEditTiming(identity,folder,seconds,preview.draft)
+                        1 -> creativeEditPublicMetadata(identity,folder,seconds,preview.draft)
+                        else -> creativeEditFlow(identity,folder,seconds,preview.draft)
+                    }
+                }
+            }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeEditFlow(identity:String,folder:File,seconds:Int,draft:JSONObject) {
+        val rows=draft.optJSONArray("scenes") ?: return notice("ไม่พบฉาก")
+        if(rows.length()==0) return notice("ไม่พบฉาก")
+        choiceMenu("เลือกฉากที่จะแก้คำสั่ง Flow",(0 until rows.length()).map { "ฉาก ${it+1} • 8 วินาที" },
+            onCancel={ creativeLocalPreview(identity) }) { scene ->
+            val row=rows.optJSONObject(scene) ?: return@choiceMenu
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+            panel.addView(TextView(this).apply { text="ร่างส่วนตัว • ระยะเวลา 8 วินาที • ไม่ส่ง API • ต้องตรวจคุณภาพก่อนเผยแพร่" })
+            val flow=EditText(this).apply { setSingleLine(false); minLines=6; setText(row.optString("flow_prompt")) }
+            panel.addView(flow)
+            val dialog=AlertDialog.Builder(this).setTitle("แก้คำสั่ง Flow ฉาก ${scene+1}")
+                .setView(ScrollView(this).apply { addView(panel) })
+                .setPositiveButton("บันทึกร่าง",null).setNegativeButton("ย้อนกลับ") { _,_->creativeLocalPreview(identity) }.showDirector()
+            styleCreativeDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching { CreativeShortRecovery.editFlow(folder,seconds,scene,flow.text.toString()) }
+                    .onSuccess { dialog.dismiss(); creativeLocalPreview(identity) }
+                    .onFailure { flow.error=it.message ?: "ตรวจคำสั่ง Flow อีกครั้ง" }
+            }
+        }
+    }
+    private fun creativeEditPublicMetadata(identity:String,folder:File,seconds:Int,draft:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        panel.addView(TextView(this).apply { text="แก้ร่างส่วนตัว • ไม่ใช้ API และยังไม่ผ่านการตรวจ AI อิสระ" })
+        panel.addView(TextView(this).apply { text="ชื่อเรื่อง" })
+        val title=EditText(this).apply { setSingleLine(true); setText(draft.optString("title")) }
+        panel.addView(title)
+        panel.addView(TextView(this).apply { text="แคปชั่น" })
+        val caption=EditText(this).apply { setSingleLine(false); minLines=3; setText(draft.optString("caption")) }
+        panel.addView(caption)
+        val dialog=AlertDialog.Builder(this).setTitle("แก้ชื่อเรื่องและแคปชั่นของร่าง")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึกร่าง",null).setNegativeButton("ย้อนกลับ") { _,_-> creativeLocalPreview(identity) }.showDirector()
+        styleCreativeDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching { CreativeShortRecovery.editMetadata(folder,seconds,title.text.toString(),caption.text.toString()) }
+                .onSuccess { dialog.dismiss(); creativeLocalPreview(identity) }
+                .onFailure { caption.error=it.message ?: "ตรวจข้อความอีกครั้ง" }
+        }
+    }
+    private fun creativeEditTiming(identity:String,folder:File,seconds:Int,draft:JSONObject) {
+        val events=mutableListOf<Triple<Int,Int,JSONObject>>()
+        val scenes=draft.optJSONArray("scenes") ?: return notice("ไม่พบฉาก")
+        for(i in 0 until scenes.length()) {
+            val audio=scenes.optJSONObject(i)?.optJSONArray("audio_timeline") ?: continue
+            for(j in 0 until audio.length()) audio.optJSONObject(j)?.let { events.add(Triple(i,j,it)) }
+        }
+        if(events.isEmpty()) return notice("ไม่พบรายการเสียง")
+        choiceMenu("เลือกเสียงที่ต้องการแก้เวลา",events.map { (i,j,row) ->
+            "ฉาก ${i+1} • เสียง ${j+1} • ${row.optString("type")} ${row.optString("start")}–${row.optString("end")} วินาที\n"+row.optString("text").take(80)
+        },onCancel={creativeLocalPreview(identity)}) { selected ->
+            val (i,j,row)=events[selected]
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12)) }
+            fun field(label:String,value:String):EditText {
+                panel.addView(TextView(this).apply { text=label; setTextColor(ice) })
+                return EditText(this).apply {
+                    inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setText(value); panel.addView(this)
+                }
+            }
+            val start=field("เวลาเริ่ม (วินาที)",row.optString("start"))
+            val end=field("เวลาจบ (วินาที)",row.optString("end"))
+            val dialog=AlertDialog.Builder(this).setTitle("ฉาก ${i+1} • เสียง ${j+1}").setView(panel)
+                .setPositiveButton("บันทึกร่าง",null).setNegativeButton("ย้อนกลับ") { _,_-> creativeLocalPreview(identity) }.showDirector()
+            styleCreativeDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val result=runCatching { CreativeShortRecovery.editTiming(folder,seconds,i,j,start.text.toString().toDouble(),end.text.toString().toDouble()) }
+                result.onSuccess { dialog.dismiss(); creativeLocalPreview(identity) }
+                    .onFailure { end.error=it.message ?: "ตรวจเวลาเสียงอีกครั้ง" }
+            }
+        }
+    }
+    private fun creativePostLocalPreview(identity:String) {
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        val folder=runCatching {
+            require(identity.startsWith("post/"))
+            val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+            val id=UUID.fromString(GeminiStoryFiles.read(File(parent,"pending.json")).getString("id")).toString()
+            File(parent,id)
+        }.getOrNull() ?: return notice("ไม่พบจุดทำต่อเดิม • ไม่ส่ง API เพิ่ม")
+        val preview=runCatching { CreativePostRecovery.editable(folder) }.getOrNull()
+            ?: return notice("ไม่พบร่างโพสต์ที่ตรวจได้ • เก็บร่างเดิมไว้ • ไม่ส่ง API เพิ่ม")
+        val status=if(preview.issue==null) "โครงสร้างและชื่อผู้ใช้ผ่านในเครื่อง • ยังไม่ผ่าน AI อิสระ จึงยังไม่เผยแพร่"
+            else "ยังไม่ผ่าน: "+preview.issue
+        val builder=AlertDialog.Builder(this).setTitle("กู้คืนข้อมูลพร้อมโพสต์")
+            .setMessage(status+"\nAPI เพิ่ม 0 • ร่างส่วนตัว • "+(if(preview.changed) "แก้เฉพาะจุดแล้ว" else "เก็บร่างเดิม")+"\n\n"+preview.draft.toString(2))
+            .setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(preview.draft.toString(2),false) }
+            .setNegativeButton("ปิด",null)
+        if(preview.fields.isNotEmpty()) builder.setNeutralButton("แก้เฉพาะจุด") { _,_->
+            choiceMenu("เลือกฟิลด์ที่ไม่ผ่าน",preview.fields,onCancel={ creativePostLocalPreview(identity) }) { index ->
+                val field=preview.fields[index]
+                val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+                panel.addView(TextView(this).apply { text="แก้ร่างส่วนตัว • API เพิ่ม 0 • ต้องตรวจคุณภาพก่อนเผยแพร่" })
+                val input=EditText(this).apply { setSingleLine(false); minLines=4; setText(preview.draft.optString(field)) }
+                panel.addView(input)
+                val dialog=AlertDialog.Builder(this).setTitle("แก้ $field").setView(ScrollView(this).apply { addView(panel) })
+                    .setPositiveButton("บันทึกร่าง",null)
+                    .setNegativeButton("ย้อนกลับ") { _,_-> creativePostLocalPreview(identity) }.showDirector()
+                styleCreativeDialog(dialog)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    runCatching { CreativePostRecovery.edit(folder,field,input.text.toString()) }
+                        .onSuccess { dialog.dismiss(); creativePostLocalPreview(identity) }
+                        .onFailure { input.error=it.message ?: "ตรวจข้อความอีกครั้ง" }
                 }
             }
         }
-        fun importMenu() {
-            val options=if(current==null) listOf("นำเข้าบท / ZIP ชุดงาน") else listOf("นำเข้าภาพฉาก","นำเข้าบท / ZIP / วิดีโอ MP4")
-            choiceMenu("นำเข้าไฟล์",options) { i ->
-                if(current!=null && i==0) launchSmartImagePicker()
-                else packagePicker.launch(arrayOf("*/*"))
+        builder.showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeBudgetPreview(identity:String) {
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        val preview=CreativeBudgetRecovery.forIdentity(File(noBackupFilesDir,"creative"),identity)
+            ?: return notice("ไม่พบร่างที่กู้คืนได้ • เก็บข้อมูลเดิมไว้ • ไม่ส่ง API เพิ่ม")
+        val draft=preview.draft
+        val label=if(preview.validatedDraft) "ร่างผ่านโครงสร้าง แต่ยังไม่ผ่าน AI อิสระ" else "คำตอบผู้เขียนเดิม • ยังไม่ได้รับรองคุณภาพ"
+        val builder=AlertDialog.Builder(this).setTitle("กู้คืนร่างเดิม • ครบงบ API")
+            .setMessage(preview.description+"\n"+label+"\nAPI เพิ่ม 0 • ไม่เผยแพร่โดยอัตโนมัติ"+(draft?.let { "\n\n"+it.toString(2) } ?: "\nยังไม่มีร่างจากผู้เขียน"))
+            .setNegativeButton("ปิด",null)
+        if(draft!=null) builder.setPositiveButton("คัดลอกร่าง") { _,_-> copyCommand(draft.toString(2),false) }
+        builder.showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeResumeLatest(latest:JSONObject) {
+        if(CreativeExecution.busy()) return notice("กำลังสร้างงาน AI")
+        val identity=latest.optString("identity")
+        val kind=latest.optString("kind")
+        if(kind=="short" && latest.optString("state")=="exhausted") return creativeLocalPreview(identity)
+        if(kind=="post" && latest.optString("state")=="exhausted") return creativePostLocalPreview(identity)
+        val resolved=runCatching {
+            val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+            require(File(parent,"pending.json").isFile) { "ไม่พบจุดทำต่อ" }
+            if(kind=="short") {
+                val originalId=identity.substringAfterLast("/")
+                val args=identity.removePrefix("short/").substringBeforeLast("/")
+                val hash=args.substringAfterLast("/")
+                val info=args.substringBeforeLast("/")
+                val seconds=info.substringAfterLast("/").toInt()
+                val topic=info.substringBeforeLast("/")
+                val original=if(originalId.isBlank()) null else socialShortDrafts().firstOrNull { it.optString("id")==originalId }
+                require(originalId.isBlank() || original!=null) { "ไม่พบร่างต้นฉบับ" }
+                require(MasterLibrary.digest(shortMaster(original).readBytes())==hash) { "MASTER เปลี่ยน • เก็บจุดเดิมไว้" }
+                val resume:()->Unit={ creativeShort(seconds,topic,original) }
+                resume
+            } else {
+                require(kind=="post")
+                val args=identity.removePrefix("post/")
+                val hash=args.substringAfterLast("/")
+                val info=args.substringBeforeLast("/")
+                val size=info.substringAfterLast("/").toInt()
+                val topic=info.substringBeforeLast("/")
+                require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash) { "MASTER เปลี่ยน • เก็บจุดเดิมไว้" }
+                val resume:()->Unit={ creativePost(topic,size) }
+                resume
+            }
+        }.getOrElse { return notice(it.message ?: "ไม่พบจุดทำต่อ") }
+        AlertDialog.Builder(this).setTitle("งาน AI เดิม").setMessage("ใช้โหมดและจุดทำต่อของงานเดิม • ไม่เพิ่มงบ API")
+            .setPositiveButton("ทำต่อ") { _,_-> resolved() }
+            .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+    }
+    private fun creativeTask(identity:String,work:(CreativeDirector,String)->JSONObject,success:(JSONObject)->Boolean) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
+        if(!CreativeExecution.start(identity)) return notice("กำลังสร้างงาน AI")
+        creativeTaskStatus(identity,"running")
+        val stopped=java.util.concurrent.atomic.AtomicBoolean()
+        val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>()
+        fun pause() { stopped.set(true); active.get()?.cancel() }
+        val metricsLoaded=java.util.concurrent.atomic.AtomicBoolean(false)
+        val actualPosts=java.util.concurrent.atomic.AtomicLong(0)
+        val historicalPostsUnknown=java.util.concurrent.atomic.AtomicBoolean(false)
+        val currentJob=java.util.concurrent.atomic.AtomicReference<String?>()
+        val reserved=mutableMapOf<String,Int>()
+        val progress=CreativeProgress.Track(if(identity.startsWith("short/")) listOf("plan","short")
+            else listOf(identity.substringBefore("/")))
+        val panel=progressPanel()
+        val percent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
+        val message=progressLine(panel,DirectorUiMetrics.DESCRIPTION)
+        val dialog=AlertDialog.Builder(this).setTitle("กำลังสร้างงานด้วย AI ผ่าน API เท่านั้น")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setNegativeButton("พักงาน") { _,_-> pause() }.showDirector()
+        styleCreativeDialog(dialog)
+        dialog.setOnCancelListener { pause() }
+        val started=android.os.SystemClock.elapsedRealtime()
+        val startedWall=System.currentTimeMillis()
+        var stageStarted=started
+        var currentLabel="กำลังตรวจ API และงานที่บันทึกไว้"
+        val timerHandler=android.os.Handler(android.os.Looper.getMainLooper())
+        fun refreshClock() {
+            val now=android.os.SystemClock.elapsedRealtime()
+            val clock=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault())
+            percent.text="ความคืบหน้า ${progress.percent}% • ${progress.caption}"
+            val waiting=currentLabel.split(" • ").size==4 || currentLabel.startsWith("พักตามโควตา")
+            val color=when {
+                progress.saved -> Color.rgb(105,225,165)
+                currentLabel.contains("ซ่อม") || currentLabel.startsWith("พักตามโควตา") || currentLabel.contains(" • write1 • ") || currentLabel.contains(" • write2 • ") -> gold
+                currentLabel.contains("ตรวจคุณภาพ") || currentLabel.contains(" • review") -> Color.rgb(158,115,231)
+                else -> cyan
+            }
+            bar.show(progress.percent,waiting,color)
+            message.text=CreativeProgress.liveLabel(currentLabel,(now-started)/1000,
+                (now-stageStarted)/1000,clock.format(java.util.Date(startedWall)),clock.format(java.util.Date()))+
+                "\nคำขอที่จองในขั้นตอนงาน: "+(if(reserved.isEmpty()) "—" else reserved.values.sum().toString())+" • HTTP POST "+(if(metricsLoaded.get()) actualPosts.get().toString() else "—")+
+                if(historicalPostsUnknown.get()) " (ไม่รวมประวัติก่อนเริ่มนับ)" else ""
+        }
+        val ticker=object:Runnable {
+            override fun run() {
+                if(stopped.get() || !dialog.isShowing || isDestroyed || isFinishing) return
+                refreshClock()
+                timerHandler.postDelayed(this,1000L)
             }
         }
-        val menuActions=listOf<()->Unit>(
-            { projectMenu() },
-            { unifiedMasterMenu() },
-            { if(current==null) notice("สร้างหรือนำเข้าบทก่อนครับ") else imageDashboard(current) },
-            { commandCardsMenu() },
-            { importMenu() },
-            {
-                socialContentMenu()
+        dialog.setOnDismissListener { timerHandler.removeCallbacks(ticker) }
+        timerHandler.post(ticker)
+        val parent=File(noBackupFilesDir,"creative/"+CreativeMode.digest(identity))
+        Thread {
+            val result=runCatching {
+                val pointer=File(parent,"pending.json")
+                val id=if(pointer.isFile) UUID.fromString(GeminiStoryFiles.read(pointer).getString("id")).toString()
+                    else UUID.randomUUID().toString().also {
+                        parent.mkdirs()
+                        GeminiStoryFiles.write(pointer,JSONObject().put("id",it))
+                    }
+                currentJob.set(id)
+                val transport=SocialIntelligence(this).creativeTransport({stopped.get()},{active.set(it)})
+                val jobFolder=File(parent,id)
+                check(jobFolder.isDirectory || jobFolder.mkdirs())
+                val metrics=File(jobFolder,"http-metrics.json")
+                val oldMetrics=if(metrics.isFile) GeminiStoryFiles.read(metrics) else null
+                actualPosts.set(oldMetrics?.optLong("posts") ?: 0L)
+                historicalPostsUnknown.set(oldMetrics?.optBoolean("incomplete") ?: (jobFolder.listFiles()?.any { it.name.endsWith(".json") }==true))
+                if(oldMetrics==null) GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
+                metricsLoaded.set(true)
+                creativeTaskStatus(identity,"running",id,actualPosts.get(),historicalPostsUnknown.get())
+                val director=CreativeDirector(jobFolder,transport,{stopped.get()},{ label ->
+                    runOnUiThread { if(dialog.isShowing && !stopped.get() && !isDestroyed && !isFinishing) {
+                        val parts=label.split(" • ")
+                        if(parts.getOrNull(1)=="checkpoint_requests") {
+                            parts.getOrNull(2)?.toIntOrNull()?.let { reserved[parts[0]]=it }
+                            refreshClock()
+                            return@runOnUiThread
+                        }
+                        if(currentLabel!=label) stageStarted=android.os.SystemClock.elapsedRealtime()
+                        currentLabel=if(progress.observe(label)) when(label.substringAfter(" • ")) {
+                            "checkpoint_begin" -> "กำลังตรวจข้อมูลและจุดทำต่อ"
+                            "checkpoint_validated" -> "ตรวจโครงสร้างผ่าน • รอตรวจคุณภาพ"
+                            "checkpoint_accepted" -> "ผ่านการตรวจคุณภาพ • เตรียมขั้นตอนถัดไป"
+                            else -> "ตรวจไม่ผ่าน • เตรียมซ่อมเฉพาะจุด"
+                        } else label
+                        refreshClock()
+                    } }
+                }).apply {
+                    strictStages=true; postResearchEnabled=identity.startsWith("post/")
+                    postResearchLookup={ topic -> SocialContentResearch.retrieve(applicationContext,topic) }
+                }
+                StoryHttpAttempts.bind(actualPosts) {
+                    GeminiStoryFiles.write(metrics,JSONObject().put("posts",actualPosts.get()).put("incomplete",historicalPostsUnknown.get()))
+                }
+                val value=try { work(director,id) } finally { StoryHttpAttempts.unbind() }
+                GeminiStoryFiles.write(File(jobFolder,"result.json"),value)
+                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                value to pointer
             }
-        )
-        root.addView(DirectorHomeGrid.create(this,menuActions.map { action -> { if(!importing) action() } }),
-            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
-        splitActions("▶ ทำงานต่อ","⚙ ตั้งค่า",
-            { if(GeminiStoryService.running && GeminiStoryService.projectId==project.name) geminiJobMenu() else if(current!=null) continueFlowOneTap(current) else if(job) geminiJobMenu() else flowPlanning() },
-            { choiceMenu("ตั้งค่า",listOf("ตั้งค่า DIRECTOR X","เครื่องมือเพิ่มเติม")) { i -> if(i==0) flowSettings() else extraToolsMenu(current) } })
-
+            val durableResult=identity.startsWith("short/") || identity.startsWith("post/")
+            fun status(state:String) { creativeTaskStatus(identity,state,currentJob.get(),if(metricsLoaded.get()) actualPosts.get() else null,if(metricsLoaded.get()) historicalPostsUnknown.get() else null) }
+            status(when {
+                result.isSuccess && durableResult -> "complete"
+                result.isSuccess -> "ready"
+                stopped.get() -> "paused"
+                result.exceptionOrNull() is CreativeBudgetExhausted -> "budget_exhausted"
+                result.exceptionOrNull() is CreativeRejected -> "exhausted"
+                else -> "failed"
+            })
+            runOnUiThread {
+                CreativeExecution.finish(identity)
+                timerHandler.removeCallbacks(ticker)
+                if(result.isSuccess && !stopped.get() && (identity.startsWith("short/") || identity.startsWith("post/"))) {
+                    progress.saved()
+                    currentLabel="บันทึกงานและตรวจคุณภาพแล้ว"
+                    if(dialog.isShowing && !isDestroyed && !isFinishing) refreshClock()
+                }
+                if(dialog.isShowing) dialog.dismiss()
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                if(stopped.get()) {
+                    AlertDialog.Builder(this).setTitle("พักงานแล้ว")
+                        .setMessage("กลับไปทำงานเดิมจากจุดที่บันทึกไว้ โดยไม่เพิ่มงบ API")
+                        .setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                        .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+                    return@runOnUiThread
+                }
+                result.onSuccess { (value,pointer) ->
+                    runCatching { success(value) }.onSuccess { applied ->
+                        if(applied) { status("complete"); pointer.delete() }
+                        else if(!durableResult) status("ready")
+                    }.onFailure {
+                        if(!durableResult) status("ready")
+                        notice("เก็บผลที่ผ่านการตรวจแล้ว • ยังไม่สามารถนำไปใช้ได้")
+                    }
+                }.onFailure { problem ->
+                    val message=when(problem) {
+                        is CreativeBudgetExhausted, is CreativeRejected -> problem.message.orEmpty()
+                        is CreativePause -> "รอครบเวลาพักแล้วเลือกงานเดิมเพื่อทำต่อ"
+                        is StoryHttpFailure -> "HTTP "+problem.status
+                        is IllegalArgumentException, is IllegalStateException -> problem.message.orEmpty().take(180)
+                        else -> "ตรวจการเชื่อมต่อและการตั้งค่า API"
+                    }
+                    val budgetExhausted=problem is CreativeBudgetExhausted
+                    val exhausted=problem is CreativeRejected || budgetExhausted
+                    val builder=AlertDialog.Builder(this).setMessage("งานยังไม่ผ่าน • $message\n"+
+                        if(budgetExhausted) "ครบงบขั้นตอนนี้ • เปิดร่างเดิมได้ แต่ยังไม่ผ่านการตรวจคุณภาพ • ไม่ส่ง API เพิ่ม" else if(exhausted) "ครบงบซ่อมแล้ว • เริ่มงานใหม่ได้โดยเก็บร่างเดิมไว้" else "เลือกงานเดิมเพื่อทำต่อ หรือเริ่มใหม่โดยเก็บร่างเดิมไว้")
+                    if(!exhausted) builder.setPositiveButton("ทำต่อ") { _,_-> creativeTask(identity,work,success) }
+                    else if(budgetExhausted) builder.setPositiveButton("เปิดร่างเดิม") { _,_-> creativeBudgetPreview(identity) }
+                    else if(identity.startsWith("short/")) builder.setPositiveButton("ตรวจและซ่อมร่างในเครื่อง") { _,_-> creativeLocalPreview(identity) }
+                    else if(identity.startsWith("post/")) builder.setPositiveButton("กู้คืนข้อมูลโพสต์") { _,_-> creativePostLocalPreview(identity) }
+                    builder.setNeutralButton("เริ่มใหม่") { _,_-> File(parent,"pending.json").delete(); creativeTask(identity,work,success) }
+                        .setNegativeButton("ปิด",null).showDirector().also { styleCreativeDialog(it) }
+                }
+            }
+        }.start()
     }
-    private fun socialContentMenu() {
-        choiceMenu("สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด")) { i ->
+    private fun creativeShort(seconds:Int,topic:String,original:JSONObject?=null) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
+        val source=runCatching { shortMaster(original) }.getOrElse { return notice("ตรวจ MASTER นายเปียก่อนสร้างคลิป") }
+        val hash=MasterLibrary.digest(source.readBytes())
+        creativeTask("short/$topic/$seconds/$hash/"+original?.optString("id").orEmpty(),{ director,id ->
+            val saved=File(File(socialShortDir,id),"draft.json")
+            if(saved.isFile) GeminiStoryFiles.read(saved) else {
+                val history=director.stableInput("history") { socialShortDrafts().take(12).joinToString(" | ") { it.optString("title")+" "+it.optString("caption").take(120) } }
+                val shared=director.stableSharedContext { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val cross=director.stableCrossNovelty { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)) }
+                val draft=CreativeSocial.short(director,topic,seconds,history+shared,id,cross)
+                if(cross!=null) CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.SHORT,StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory),cross))
+                require(MasterLibrary.digest(source.readBytes())==hash)
+                socialShortSave(draft,original,source,hash)
+            }
+        },{ socialShortShow(it); true })
+    }
+    private fun creativePost(topic:String,size:Int) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
+        val source=runCatching { piaSelectedMaster() }.getOrElse { return notice("ตรวจ MASTER ก่อนสร้างโพสต์") }
+        val hash=MasterLibrary.digest(source.readBytes())
+        creativeTask("post/$topic/$size/$hash",{ director,id ->
+            val history=SocialPostContract.read(socialHistory)
+            history.firstOrNull { it.optString("id")==id } ?: run {
+                val context=director.stableInput("history") { history.take(20).joinToString(" | ") { it.optString("quote") } }
+                val shared=director.stableSharedContext { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val cross=director.stableCrossNovelty { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts()) }
+                val draft=CreativeSocial.post(director,topic,size,context+shared,id,history,cross)
+                if(cross!=null) {
+                    val live=StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts(),cross)
+                    if(CrossFormatNovelty.conflict(draft,SharedSocialContext.Source.POST,live)!=null) {
+                        director.retainPostNoveltyConflict(draft)
+                        CrossFormatNovelty.requireNovel(draft,SharedSocialContext.Source.POST,live)
+                    }
+                }
+                // Recheck live history just before the save, including posts that arrived while paused.
+                val latestHistory=SocialPostContract.read(socialHistory).filter { it.optString("id")!=id }
+                try {
+                    SocialPostContract.validate(draft,emptyList())
+                    SocialPostContract.requireNovel(draft,latestHistory)
+                } catch(e:IllegalArgumentException) {
+                    if(!SocialPostContract.isNoveltyFailure(e.message)) throw e
+                    director.retainPostNoveltyConflict(draft)
+                    throw CreativeRejected(JSONObject().put("stage","post").put("kind","NOVELTY")
+                        .put("reason",SocialPostContract.NOVELTY_FAILURE))
+                }
+                require(MasterLibrary.digest(piaSelectedMaster().readBytes())==hash)
+                persistNewSocialPost(draft)
+                draft
+            }
+        },{ showSocialPost(it); true })
+    }
+
+    private fun socialContentMenu(fromSeo:Boolean=false) {
+        choiceMenu(if(fromSeo) "สื่อเผยแพร่และการค้นหา" else "สื่อพร้อมโพสต์",listOf("ข้อมูลพร้อมโพสต์ของเรื่อง","ภาพโพสต์และแคปชั่น","คลิปสั้นและแคปชั่น","เปิดโพสต์ล่าสุด","งาน AI ที่บันทึกไว้")) { i ->
             when(i) {
                 0 -> { val story=plan; if(story==null) showMenuNotice("ยังไม่มีบท") { socialContentMenu() } else postDetails(story) }
                 1 -> socialPostMenu()
                 2 -> socialShortMenu()
+                4 -> creativeJobMenu()
                 else -> choiceMenu("เปิดโพสต์ล่าสุด",listOf("ภาพโพสต์ล่าสุด","คลิปสั้นล่าสุด"),onCancel={ socialContentMenu() }) { n ->
                     if(n==0) openLatestSocialPost() else socialShortHistory(true)
                 }
@@ -7010,130 +7997,729 @@ $context"""
     private val socialShortDir get()=File(filesDir,"social_short_v1").apply { mkdirs() }
     private fun socialShortMenu() {
         val topics=ShortStoryIdeas.categories
-        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("ประวัติคลิปสั้น"),onCancel={ socialContentMenu() }) { n ->
-            if(n==topics.size) socialShortHistory(false) else {
-                choiceMenu("เลือกความยาว",listOf("8 วินาที • 1 ซีน","16 วินาที • 2 ซีน","32 วินาที • 4 ซีน"),onCancel={ socialShortMenu() }) { t ->
+        choiceMenu("คลิปสั้นและแคปชั่น",topics+listOf("คลังคลิปสั้น","ร่างรอตรวจ HYBRID"),onCancel={ socialContentMenu() }) { n ->
+            if(n>topics.size) shortRecoveryList() else if(n==topics.size) socialShortHistory(false) else {
+                choiceMenu("เลือกความยาว",SocialShortVideo.durations.map { "$it วินาที • ${it/8} ซีน" },onCancel={ socialShortMenu() }) { t ->
                     socialShortCreate(SocialShortVideo.durations[t],topics[n])
                 }
             }
         }
     }
     private fun socialShortDrafts():List<JSONObject> = socialShortDir.listFiles()?.mapNotNull { folder ->
-        runCatching { JSONObject(File(folder,"draft.json").readText()) }.getOrNull()
+        runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrNull()
     }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
-    private val socialShortBusy=java.util.concurrent.atomic.AtomicBoolean(false)
     private fun socialShortCreate(seconds:Int,topic:String) {
-        if(!socialShortBusy.compareAndSet(false,true)) return
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
+        if(apiCreative) return creativeShort(seconds,topic)
+        if(!HybridShortRecovery.start()) return
         socialShortHybrid(seconds,topic)
     }
-    private fun socialShortSave(post:JSONObject):JSONObject {
-            val master=piaSelectedMaster()
-            val hash=MasterLibrary.digest(master.readBytes())
+    private val shortStore get()=ShortDraftStore(File(filesDir,"short_recovery_v1"))
+
+    private fun shortRecoveryList() {
+        val rows=shortStore.pending()
+        if(rows.isEmpty()) return showMenuNotice("ไม่มีร่างรอตรวจ") { socialShortMenu() }
+        choiceMenu("ร่างรอตรวจ HYBRID",rows.map { hybridShortLabel(it) },
+            onCancel={ socialShortMenu() }) { openHybridShort(rows[it].getString("jobId")) }
+    }
+    private fun hybridShortLabel(job:JSONObject):String =
+        (job.optJSONObject("candidate")?.optString("title") ?: job.optString("topic","คลิปสั้นเดิม"))+" • "+
+            (if(HybridShortRecovery.running()) "มีงาน HYBRID กำลังทำงาน" else ShortReviewText.status(job.optString("status")))+
+            (if(job.optInt("budgetVersion")==1) " • API "+job.optInt("calls")+"/5" else " • ประวัติงบเดิมไม่ครบ")
+    private fun openHybridShort(id:String) {
+        if(HybridShortRecovery.running()) return notice("มีงาน HYBRID กำลังทำงาน กรุณาพักงานเดิมก่อน")
+        val job=shortStore.read(id) ?: return notice("ไม่พบจุดทำต่อเดิม")
+        if(job.optString("status")=="QUALITY_PASSED") {
+            val saved=socialShortDrafts().firstOrNull { it.optString("jobId")==id }
+            if(saved!=null) socialShortShow(saved) else notice("ไม่พบผลงานที่บันทึกไว้")
+            return
+        }
+        if(job.optJSONObject("candidate")?.optJSONObject("quality")!=null) shortReview(job) else resumeHybridShort(job)
+    }
+    private fun resumeHybridShort(saved:JSONObject) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API")
+        if(HybridShortRecovery.running()) return notice("มีงานกำลังประมวลผล")
+        val id=saved.optString("jobId")
+        val job=shortStore.read(id) ?: return notice("ไม่พบจุดทำต่อเดิม")
+        val source=socialShortDrafts().find { it.optString("id")==job.optString("originalId") }
+        if(source==null && job.optString("originalId").isNotBlank()) return notice("ไม่พบต้นฉบับ • ไม่ส่ง API ใหม่")
+        val post=job.optJSONObject("candidate")
+        val seconds=job.optInt("seconds",post?.optInt("seconds") ?: 0)
+        val topic=job.optString("topic",post?.optString("topic").orEmpty())
+        if(seconds !in SocialShortVideo.durations || topic.isBlank()) return notice("ข้อมูลเดิมไม่สมบูรณ์ • เก็บร่างไว้")
+        val message=if(job.optInt("budgetVersion")==1)
+            "ทำต่อด้วย Job ID เดิม • API "+job.optInt("calls")+"/5 • กู้คืน "+job.optInt("recoveries")+"/2 • รอบ "+job.optInt("attempt")+"/3\nตรวจร่างเดิมก่อน หากครบงบจะไม่เรียก API เพิ่ม"
+            else "ร่างก่อนระบบบันทึกงบถาวร • ตรวจและกู้คืนในเครื่องเท่านั้น ไม่ส่ง API เพิ่ม"
+        AlertDialog.Builder(this).setTitle("ทำงานต่อ • HYBRID").setMessage(message)
+            .setPositiveButton("ทำต่อ") { _,_ ->
+                val fresh=shortStore.read(id)
+                if(fresh==null || fresh.toString()!=job.toString()) notice("งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่")
+                else if(HybridShortRecovery.start()) socialShortHybrid(seconds,topic,source,fresh)
+                else notice("มีงานกำลังประมวลผล")
+            }.setNegativeButton("ย้อนกลับ") { _,_-> shortRecoveryList() }.showNavigationDirector { shortRecoveryList() }
+    }
+
+    private fun shortReview(job:JSONObject) {
+        val post=job.getJSONObject("candidate")
+        val q=post.getJSONObject("quality")
+        val saved=job.optString("status")=="QUALITY_REPAIR_REQUIRED"
+        fun open(body:String) {
+            val content=TextView(this).apply {
+                text=body; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(ice)
+                setPadding(dp(18),dp(16),dp(18),dp(18)); setLineSpacing(dp(3).toFloat(),1f)
+                background=backdrop(Color.rgb(7,31,59),navy,cyan)
+            }
+            AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(content) })
+                .setPositiveButton("คัดลอกทั้งหมด",null)
+                .setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
+                .showDirector().apply {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if(copyCommand(body,false)) android.widget.Toast.makeText(this@StudioActivity,"คัดลอกข้อมูลเรียบร้อยแล้ว",android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    setOnCancelListener { shortReview(job) }; window?.setDimAmount(1f)
+                }
+        }
+        val manual=ShortManualDialogue.fields(post).isNotEmpty() && job.optInt("budgetVersion")==1
+        val options=ShortReviewText.menu(saved).let {
+            it.dropLast(1)+(if(manual) listOf("แก้บทพูดเฉพาะจุด • ไม่ใช้ API") else emptyList())+
+                listOf("ตรวจร่างที่เก็บไว้ทุกครั้ง • ไม่ใช้ API",it.last())
+        }
+        choiceMenu("HYBRID • ร่างรอตรวจ",options,recoveryDetails=ShortReviewText.header(job),cancel="ย้อนกลับ",onCancel={ socialShortMenu() }) { n ->
+            when(n) {
+                0 -> open("ร่างที่เลือก รอบ "+post.optInt("attempts")+" • ตรวจเกณฑ์บังคับและข้อผิดพลาดก่อน เลือกคะแนนสูงกว่าเมื่อเกณฑ์เท่ากัน หากเท่ากันเก็บร่างเดิม\n"+
+                    ShortRecovery.report(q)+"\n\nเปรียบเทียบแต่ละรอบ\n"+job.optString("trace"))
+                1 -> resumeHybridShort(job)
+                2 -> open(ShortReviewText.draft(post))
+                3 -> if(saved) open("บันทึกร่างแล้ว รอปรับปรุง") else {
+                    val updated=JSONObject(job.toString()).put("status","QUALITY_REPAIR_REQUIRED")
+                    runCatching {
+                        check(!HybridShortRecovery.running() && shortStore.read(job.getString("jobId"))?.toString()==job.toString())
+                        shortStore.save(updated)
+                    }.onSuccess { shortReview(updated) }.onFailure { open("งานเปลี่ยนแล้ว หรือบันทึกไม่ได้") }
+                }
+                4 -> if(manual) shortManualDialogue(job) else restoreBestHybridArchive(job)
+                5 -> if(manual) restoreBestHybridArchive(job) else socialShortMenu()
+                else -> socialShortMenu()
+            }
+        }
+    }
+
+    private fun restoreBestHybridArchive(job:JSONObject) {
+        if(!HybridShortRecovery.start()) return notice("มีงานกำลังประมวลผล")
+        val result=try {
+            runCatching {
+                val id=job.getString("jobId")
+                check(shortStore.read(id)?.toString()==job.toString()) { "งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่" }
+                val master=File(shortStore.folder(id),"master")
+                check(master.isFile && MasterLibrary.digest(master.readBytes())==job.optString("masterHash")) { "MASTER เดิมเปลี่ยนหรือสูญหาย" }
+                val rows=socialShortDrafts()
+                val original=rows.find { it.optString("id")==job.optString("originalId") }
+                check(original!=null || job.optString("originalId").isBlank()) { "ไม่พบต้นฉบับ" }
+                val archive=shortStore.betterArchived(job,ShortRecovery.history(rows,original))
+                    ?: error("ไม่พบร่างเดิมที่ดีกว่าตามเกณฑ์ปัจจุบัน • เก็บร่างที่เลือกไว้ • ไม่ส่ง API")
+                val candidate=JSONObject(archive.toString()).put("id",UUID.randomUUID().toString())
+                    .put("restoredFrom",archive.getString("id"))
+                val updated=JSONObject(job.toString()).put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                    .put("status","QUALITY_REPAIR_REQUIRED").put("timestamp",System.currentTimeMillis())
+                    .put("diagnostic","เลือกจากร่างเดิมหลังตรวจใหม่ • ไม่ส่ง API เพิ่ม • รอตรวจขั้นสุดท้าย")
+                    .put("trace",job.optString("trace")+"\nกู้ร่างรอบ "+archive.optInt("attempts")+" • "+ShortRecovery.summary(candidate.getJSONObject("quality"))+" • ไม่ส่ง API")
+                updated.remove("repairCandidate"); updated.remove("repair"); updated.remove("advice")
+                shortStore.save(updated)
+                updated
+            }
+        } finally { HybridShortRecovery.finish() }
+        result.onSuccess { shortReview(it) }.onFailure { notice(it.message ?: "กู้ร่างไม่ได้ • เก็บข้อมูลเดิม") }
+    }
+
+    private fun shortManualDialogue(job:JSONObject) {
+        val post=job.getJSONObject("candidate")
+        val fields=ShortManualDialogue.fields(post)
+        val input=post.getJSONObject("writerInput")
+        choiceMenu("แก้บทพูดเฉพาะจุด",fields.map { "จังหวะ "+it.last()+" • "+input.getString(it) },
+            cancel="ย้อนกลับ",onCancel={ shortReview(job) }) { index ->
+            val field=fields.getOrNull(index) ?: return@choiceMenu
+            val previous=input.getString(field)
+            val edit=android.widget.EditText(this).apply {
+                setText(previous.substringAfter(":").trim())
+                setSelection(text.length)
+                setSingleLine(false)
+                setTextColor(ice)
+                setPadding(dp(16),dp(12),dp(16),dp(12))
+            }
+            AlertDialog.Builder(this).setTitle("บทพูด • จังหวะ "+field.last()+" • "+previous.substringBefore(":"))
+                .setView(edit).setPositiveButton("ตรวจและบันทึก",null)
+                .setNegativeButton("ย้อนกลับ") { _,_-> shortReview(job) }
+                .showNavigationDirector { shortReview(job) }.apply {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if(!HybridShortRecovery.start()) { notice("มีงานกำลังประมวลผล"); return@setOnClickListener }
+                        val saved=runCatching {
+                            val id=job.getString("jobId")
+                            check(shortStore.read(id)?.toString()==job.toString()) { "งานเปลี่ยนแล้ว กรุณาเปิดรายการใหม่" }
+                            val master=File(shortStore.folder(id),"master")
+                            check(master.isFile && MasterLibrary.digest(master.readBytes())==job.getString("masterHash")) { "MASTER เดิมเปลี่ยนหรือสูญหาย" }
+                            val rows=socialShortDrafts()
+                            val original=rows.find { it.optString("id")==job.optString("originalId") }
+                            check(original!=null || job.optString("originalId").isBlank()) { "ไม่พบต้นฉบับ" }
+                            val history=ShortRecovery.history(rows,original)
+                            val candidate=ShortManualDialogue.revise(post,field,edit.text.toString(),history)
+                            val before=SocialShortVideo.quality(post,history)
+                            val after=candidate.getJSONObject("quality")
+                            check(after.optInt("criticalSemanticErrors")<=before.optInt("criticalSemanticErrors") &&
+                                after.getJSONObject("criteria").getInt("continuity")>=before.getJSONObject("criteria").getInt("continuity") &&
+                                after.getDouble("maxActionTokenSimilarity")<=before.getDouble("maxActionTokenSimilarity") &&
+                                after.getInt("score")>=before.getInt("score")) { "คุณภาพลดลง • เก็บร่างเดิม" }
+                            val updated=JSONObject(job.toString()).put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                                .put("timestamp",System.currentTimeMillis()).put("status","QUALITY_REPAIR_REQUIRED")
+                                .put("diagnostic","แก้บทพูดแล้ว • ไม่ส่ง API เพิ่ม • รอตรวจขั้นสุดท้าย")
+                                .put("trace",job.optString("trace")+"\nแก้บทพูดจังหวะ "+field.last()+" ด้วยผู้ใช้ • ไม่ส่ง API")
+                            updated.remove("repairCandidate"); updated.remove("repair"); updated.remove("advice")
+                            shortStore.archive(id,post)
+                            shortStore.save(updated)
+                            updated
+                        }
+                        HybridShortRecovery.finish()
+                        saved.onSuccess { dismiss(); shortReview(it) }
+                            .onFailure { notice(it.message ?: "แก้ไขไม่ได้ • เก็บร่างเดิม") }
+                    }
+                }
+        }
+    }
+
+    private fun shortMaster(original:JSONObject?):File {
+        if(original==null) return piaSelectedMaster()
+        val folder=socialShortFolder(original).canonicalFile
+        val saved=File(folder,original.getString("referenceFile")).canonicalFile
+        require(saved.parentFile==folder && saved.isFile && MasterLibrary.digest(saved.readBytes())==original.getString("referenceSha256")) { "ตรวจ MASTER ต้นฉบับไม่ผ่าน" }
+        return saved
+    }
+    private fun socialShortSave(post:JSONObject,original:JSONObject?,master:File,hash:String):JSONObject {
+            if(original!=null) post.put("recoveryOf",original.getString("id"))
             val id=post.getString("id")
             val folder=File(socialShortDir,id)
-            check(folder.mkdirs())
+            check(folder.mkdirs() || (folder.isDirectory && !File(folder,"draft.json").exists() &&
+                (post.optString("engine")==CreativeMode.API || runCatching {
+                    shortStore.read(post.getString("jobId"))?.optJSONObject("candidate")?.optString("id")==id
+                }.getOrDefault(false))))
             val name=masterExportName(master,false) ?: error("อ่าน MASTER ไม่ได้")
             val snapshot=File(folder,"MASTER."+name.substringAfterLast('.'))
             ReferenceSnapshot.copyVerified(master,snapshot,hash)
             post.put("referenceFile",snapshot.name).put("referenceSha256",hash)
-            File(folder,"draft.json").writeText(post.toString(2))
+            GeminiStoryFiles.write(File(folder,"draft.json"),post)
 
         return post
     }
-    private fun socialShortHybrid(seconds:Int,topic:String) {
+    private fun socialShortHybrid(seconds:Int,topic:String,original:JSONObject?=null,resume:JSONObject?=null) {
+        val committing=java.util.concurrent.atomic.AtomicBoolean(false)
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val phase=java.util.concurrent.atomic.AtomicReference("ตรวจประวัติและ API")
         val done=java.util.concurrent.atomic.AtomicInteger(0)
         val engine=java.util.concurrent.atomic.AtomicReference("กำลังเลือก")
-        val dialog=AlertDialog.Builder(this).setTitle("SMART AUTO • คลิปสั้น").setMessage("กำลังเริ่มงาน")
-            .setNegativeButton("ยกเลิก") { _,_ -> stopped.set(true); active.get()?.cancel(); socialShortMenu() }.setCancelable(false).showDirector()
+        val round=java.util.concurrent.atomic.AtomicInteger(0)
+        val qualityStatus=java.util.concurrent.atomic.AtomicReference("ยังไม่ประเมิน")
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(20),dp(20),dp(20),dp(16))
+            background=backdrop(Color.rgb(7,31,59),navy,cyan)
+        }
+        fun line(value:String,size:Float,color:Int)=TextView(this).apply {
+            text=value; textSize=size; setTextColor(color); setPadding(0,dp(6),0,dp(6))
+            panel.addView(this)
+        }
+        line("HYBRID • คลิปสั้น",DirectorUiMetrics.SECTION,gold).setTypeface(null,Typeface.BOLD)
+        line(topic+" • "+seconds+" วินาที • "+(seconds/8)+" ซีน",DirectorUiMetrics.CARD_TITLE,ice)
+        val provider=line("กำลังเลือก API",DirectorUiMetrics.DESCRIPTION,cyan)
+        val stage=line("กำลังเริ่มงาน",DirectorUiMetrics.DESCRIPTION,ice)
+        val bar=RainbowStoryProgress(this)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(14)))
+        val assessment=line("คะแนน: ยังไม่ประเมิน",DirectorUiMetrics.STATUS,Color.rgb(143,231,180))
+        val elapsed=line("0 วินาที",DirectorUiMetrics.STATUS,ice)
+        val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
+        dialog.window?.setDimAmount(1f)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        panel.addView(Button(this).apply {
+            text="พักงาน"; isAllCaps=false; setTextColor(Color.WHITE)
+            backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
+            setOnClickListener {
+                if(!committing.compareAndSet(false,true)) return@setOnClickListener
+                stopped.set(true); active.getAndSet(null)?.cancel()
+                dialog.dismiss(); if(original==null) socialShortMenu() else socialShortShow(original)
+            }
+        },LinearLayout.LayoutParams(-1,-2))
         val started=android.os.SystemClock.elapsedRealtime()
+        val budget=SocialIntelligence.ShortApiBudget()
+        val jobId=resume?.getString("jobId") ?: UUID.randomUUID().toString()
+        val job=resume?.let { JSONObject(it.toString()) } ?: JSONObject().put("jobId",jobId).put("originalId",original?.getString("id").orEmpty())
+            .put("seconds",seconds).put("sceneCount",seconds/8).put("status","QUALITY_PENDING")
+            .put("budgetVersion",1).put("calls",0).put("recoveries",0).put("attempt",0).put("apiRemainingMs",30_000L).put("httpPosts",0L)
+        val durable=job.optInt("budgetVersion")==1
+        val actualPosts=java.util.concurrent.atomic.AtomicLong(job.optLong("httpPosts"))
+        val initialCalls=job.optInt("calls")
+        val budgetReady=java.util.concurrent.atomic.AtomicBoolean(false)
+        var assessed=job.optInt("assessed")
+        val elapsedBefore=job.optLong("elapsed")
+        round.set(job.optInt("attempt"))
         val timer=object:Runnable { override fun run() {
             if(!dialog.isShowing) return
-            dialog.setMessage(topic+" • "+seconds+" วินาที • "+(seconds/8)+" ซีน\n"+engine.get()+"\n"+phase.get()+" • "+(done.get()*25)+"%\n"+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+            provider.text=engine.get()+"\n"+(if(durable) "API "+(if(budgetReady.get()) budget.calls else initialCalls)+"/5 • HTTP POST "+actualPosts.get() else "งบเดิมไม่ครบ • ตรวจในเครื่อง")
+            stage.text=phase.get()+" • "+done.get()+"/4 • "+(done.get()*25)+"% • รอบ "+round.get()+"/3"
+            bar.show(done.get()*25,done.get()<4)
+            assessment.text="คะแนน: "+qualityStatus.get()
+            elapsed.text=(elapsedBefore+(android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" วินาที"
             storyUiHandler.postDelayed(this,250)
         } }
         storyUiHandler.post(timer)
+        fun metrics() {
+            if(durable && budgetReady.get()) {
+                job.put("calls",budget.calls).put("recoveries",budget.retries).put("apiRemainingMs",budget.remainingForRecovery())
+                    .put("httpPosts",actualPosts.get()).put("attempt",round.get())
+                    .put("usedRoutes",JSONArray(budget.used.map { JSONObject().put("provider",it.provider.id).put("slot",it.slot).put("model",it.model) }))
+            }
+            job.put("elapsed",elapsedBefore+(android.os.SystemClock.elapsedRealtime()-started)/1000).put("timestamp",System.currentTimeMillis())
+        }
+        fun checkpoint(status:String,diagnostic:String) {
+            job.put("assessed",assessed)
+            if(budget.failures.isNotEmpty()) {
+                job.put("trace",job.optString("trace")+"\n"+budget.failures.joinToString("\n"))
+                budget.failures.clear()
+            }
+            job.put("status",status).put("done",done.get()).put("diagnostic",diagnostic)
+                .put("route",engine.get().substringBefore(" • API "))
+            metrics()
+            shortStore.save(job)
+        }
         Thread {
             val result=runCatching {
-                val history=socialShortDrafts()
-                val seed=kotlin.random.Random.nextInt()
-                val category=ShortStoryIdeas.resolveWithFeedback(topic,seed,history+SocialPostContract.read(socialHistory))
-                val brain=SocialIntelligence(this)
-                done.set(1)
-                phase.set("สร้างบทและคำสั่ง")
-                val post=try {
-                    engine.set("AI • กำลังประมวลผล")
-                    val candidate=brain.generateShortSketch(category,seconds,history.map { it.optString("title") },{ stopped.get() },active)
-                    SocialShortVideo.validate(candidate)
-                    SocialShortVideo.assess(candidate,history)
-                    val quality=candidate.getJSONObject("quality")
-                    require(quality.getDouble("maxActionTokenSimilarity")<0.6 && quality.getBoolean("targetMet")) { "บทไม่ผ่านเกณฑ์คุณภาพหรือคล้ายประวัติ" }
-                    engine.set(candidate.optString("writerProvider")+" • "+candidate.optString("writerModel")+" + Kotlin")
-                    candidate
-                } catch(e:Exception) {
-                    if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
-                    engine.set("Kotlin • Fallback")
-                    SocialShortVideo.procedural(seconds,category,seed,history).put("fallback",true)
+                val savedPosts=socialShortDrafts()
+                val existing=savedPosts.firstOrNull { it.optString("jobId")==jobId && it.optString("id")==job.optJSONObject("candidate")?.optString("id") }
+                if(existing!=null) {
+                    SocialShortVideo.validate(existing)
+                    check(existing.optString("qualityStatus")=="QUALITY_PASSED" && ShortRecovery.passes(existing.getJSONObject("quality")))
+                    check(MasterLibrary.digest(shortMaster(existing).readBytes())==job.optString("masterHash"))
+                    job.put("status","QUALITY_PASSED").put("done",4)
+                    shortStore.saveState(job)
+                    done.set(4)
+                    return@runCatching existing
                 }
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
+                val history=ShortRecovery.history(savedPosts,original)
+                val historyKey=HybridShortRecovery.historyKey(history)
+                val category=if(resume!=null) job.optString("topic",topic)
+                    else if(original==null) ShortStoryIdeas.resolveWithFeedback(topic,kotlin.random.Random.nextInt(),history,seconds) else topic
+                job.put("topic",category)
+                if(resume==null) job.put("sharedSocialContext",StorySharedMemory.socialGuidance(this@StudioActivity.base,category,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                budget.sharedContext=job.optString("sharedSocialContext")
+                budget.sharedCognitiveEnabled=job.has("sharedSocialContext")
+                if(resume==null) job.put("crossNovelty",StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory)))
+                val cross=job.optJSONArray("crossNovelty")
+                fun crossMatch(row:JSONObject)=cross?.let { CrossFormatNovelty.conflict(row,SharedSocialContext.Source.SHORT,it) }
+                val master=File(shortStore.folder(jobId),"master")
+                val hash=if(resume==null) {
+                    val source=shortMaster(original)
+                    MasterLibrary.digest(source.readBytes()).also { ReferenceSnapshot.copyVerified(source,master,it) }
+                } else job.getString("masterHash").also { check(master.isFile && MasterLibrary.digest(master.readBytes())==it) { "MASTER เดิมเปลี่ยนหรือสูญหาย" } }
+                job.put("masterHash",hash)
+                if(resume==null) job.put("historyKey",historyKey)
+                val permitApi=HybridShortRecovery.canUseApi(job,historyKey)
+                if(durable) {
+                    repeat(job.optJSONArray("usedRoutes")?.length() ?: 0) { i ->
+                        val row=job.getJSONArray("usedRoutes").getJSONObject(i)
+                        val provider=StoryProvider.activeProviders.firstOrNull { it.id==row.optString("provider") }
+                        if(provider!=null) budget.used.add(SocialIntelligence.Route(provider,row.optInt("slot"),row.getString("model")))
+                    }
+                    budget.restore(job.getInt("calls"),job.getInt("recoveries"),job.getLong("apiRemainingMs")) {
+                        job.put("status","QUALITY_PENDING").put("diagnostic","จองคำขอ API แล้ว")
+                        metrics()
+                        shortStore.saveState(job)
+                    }
+                    budgetReady.set(true)
+                    // Before first request, persist original MASTER, identity, input, history and zero budget.
+                    shortStore.saveState(job)
+                    StoryHttpAttempts.bind(actualPosts) { metrics(); shortStore.saveState(job) }
+                }
+                val previous=history.map { it.optString("title") }
+                val brain=SocialIntelligence(this)
+                var best=resume?.optJSONObject("candidate")?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                var base=best ?: original?.let { SocialShortVideo.assess(JSONObject(it.toString()),history) }
+                val origin=resume?.optJSONObject("origin") ?: base
+                if(origin!=null && origin.has("quality")) job.put("origin",origin)
+                val restored=resume?.optJSONObject("repairCandidate")
+                if(restored!=null && best!=null) {
+                    val saved=requireNotNull(best)
+                    base=runCatching { ShortRevision.next(saved,SocialShortVideo.assess(JSONObject(restored.toString()),history)) }.getOrDefault(saved)
+                    if(base!==best) job.put("repairCandidate",base)
+                }
+                budget.revisionContext=ShortRevision.context(origin,best,base,null)
+                if(best!=null) {
+                    job.put("candidate",best).put("revisionId",best.getString("id"))
+                    qualityStatus.set(ShortRecovery.summary(best.getJSONObject("quality")))
+                }
+                if(base!=null && !job.has("trace")) job.put("trace","ก่อนปรับ "+ShortRecovery.summary(base.getJSONObject("quality")))
+                done.set(1)
+                var repair=job.optString("repair")
+                var advice=job.optString("advice")
+                // A saved AI draft may already qualify under the current bilingual rules.
+                // Save a new revision; never mutate the old candidate or spend an API call.
+                var accepted:JSONObject?=best?.takeIf { ShortRecovery.allowsLocalResume(it,previous) && crossMatch(it)==null }?.let {
+                    engine.set("ประเมินร่างเดิม • ไม่ใช้ API เพิ่ม")
+                    JSONObject(it.toString()).apply {
+                        if(optString("jobId")!=jobId) put("id",UUID.randomUUID().toString())
+                        put("jobId",jobId).put("createdAt",optLong("createdAt",System.currentTimeMillis()))
+                    }
+                }
+                if(accepted!=null) job.put("candidate",accepted).put("revisionId",accepted.getString("id"))
+                if(accepted==null && (!permitApi || budget.remainingMillis()<500L)) {
+                    job.put("diagnostic","ครบงบหรือข้อมูลเดิมไม่ตรง • ตรวจในเครื่องแล้ว ยังต้องแก้ร่างเฉพาะจุด • ไม่ส่ง API เพิ่ม")
+                    if(durable) checkpoint("QUALITY_FAILED",job.getString("diagnostic"))
+                    error(job.getString("diagnostic"))
+                }
+                for(attempt in (round.get()+1)..3) {
+                    if(accepted!=null) break
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                    val callsBefore=budget.calls
+                    round.set(attempt)
+                    phase.set(if(base==null) "สร้างบทและคำสั่ง" else "ปรับปรุงบทจากผลตรวจ")
+                    val candidate=try {
+                        val answer=brain.generateShortSketch(category,seconds,previous,{ stopped.get() },active,repair,budget,base,advice) { engine.set(it) }
+                        SocialShortVideo.validate(answer)
+                        SocialShortVideo.assess(answer,history)
+                    } catch(e:Exception) {
+                        if(stopped.get() || e is java.util.concurrent.CancellationException) throw java.util.concurrent.CancellationException()
+                        if(e !is IllegalArgumentException && e !is org.json.JSONException) {
+                            if(budget.calls==callsBefore) round.set(attempt-1)
+                            val reason=Regex("ครบงบ API[^•]*|ครบเวลารอ API[^•]*|HTTP [0-9]{3}|Timeout|คำตอบ API ว่าง|ผู้ให้บริการปฏิเสธคำขอ|การเชื่อมต่อ API ไม่สำเร็จ|ยังไม่มี API ที่พร้อม").find(e.message.orEmpty())?.value ?: "ผู้ให้บริการไม่พร้อม"
+                            checkpoint("QUALITY_FAILED","API ERROR • "+reason)
+                            error(job.getString("diagnostic"))
+                        }
+                        brain.recordShortResult(budget,base,null)
+                        repair=if(e is org.json.JSONException || e.message=="JSON ไม่ครบ") "JSON ไม่ครบ" else e.message.orEmpty().takeIf {
+                            it.startsWith("แยกบทพูดออกจากภาพ") || it.startsWith("ข้อมูล AI ไม่ครบ") || it.startsWith("สถานะไม่ตรงกัน end") || it in listOf("ชื่อคลิปซ้ำกับประวัติ","พบข้อมูลลับ","ตัวละครไม่ตรงกับต้นฉบับ","สถานที่หรือชุดต่างจากต้นฉบับ","บทพูดยาวเกินเวลา กรุณาสร้างบทใหม่")
+                        } ?: "ตรวจข้อมูลบังคับ จำนวนฉาก เวลา เสียง และความต่อเนื่อง"
+                        job.put("repair",repair)
+                        qualityStatus.set("STRUCTURAL ERROR • "+repair)
+                        job.put("trace",job.optString("trace")+"\nรอบ $attempt • API "+budget.calls+" • "+budget.trace()+" • โครงสร้างไม่ผ่าน "+repair)
+                        checkpoint("QUALITY_FAILED",qualityStatus.get())
+                        continue
+                    }
+                    repair=""
+                    job.remove("repair")
+                    assessed++
+                    candidate.put("attempts",attempt).put("jobId",jobId).put("originalId",job.getString("originalId"))
+                    val quality=candidate.getJSONObject("quality")
+                    base?.getJSONObject("quality")?.let { quality.put("beforeScore",it.getInt("score")) }
+                    brain.recordShortResult(budget,base,quality)
+                    qualityStatus.set(ShortRecovery.summary(quality))
+                    advice=ShortRecovery.nextAdvice(base,candidate)
+                    job.put("advice",advice)
+                    job.put("trace",job.optString("trace")+"\n\nรอบ $attempt • API "+budget.calls+" • "+budget.trace()+" • "+qualityStatus.get()+
+                        "\n"+candidate.optString("repairChanges")+"\n"+ShortRecovery.compare(base,candidate))
+                    if(ShortRecovery.better(candidate,best)) {
+                        best=candidate
+                        job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                    } else shortStore.archive(jobId,candidate)
+                    if(!job.has("origin")) job.put("origin",candidate)
+                    val checkpointDraft=requireNotNull(best)
+                    base=ShortRevision.next(checkpointDraft,candidate)
+                    if(base!==checkpointDraft) job.put("repairCandidate",base) else job.remove("repairCandidate")
+                    budget.revisionContext=ShortRevision.context(job.optJSONObject("origin"),checkpointDraft,base,candidate)
+                    if(base!==checkpointDraft) job.put("trace",job.optString("trace")+"\nเก็บร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" • ร่างสำหรับซ่อมรอบ "+candidate.optInt("attempts"))
+                    else if(candidate!==checkpointDraft) job.put("trace",job.optString("trace")+"\nROLLBACK • ใช้ร่างหลักรอบ "+checkpointDraft.optInt("attempts")+" เป็นฐานซ่อม ไม่ใช้ร่างทดลองรอบ "+candidate.optInt("attempts"))
+                    val crossIssue=crossMatch(candidate)
+                    if(crossIssue!=null) {
+                        advice=advice+"\n"+CrossFormatNovelty.FAILURE+" • "+crossIssue
+                        job.put("advice",advice).put("crossNoveltyIssue",crossIssue)
+                        job.put("trace",job.optString("trace")+"\n"+CrossFormatNovelty.FAILURE+" • "+crossIssue)
+                    } else job.remove("crossNoveltyIssue")
+                    if(ShortRecovery.passes(quality) && crossIssue==null) {
+                        job.put("candidate",candidate).put("revisionId",candidate.getString("id"))
+                        checkpoint("QUALITY_PENDING","รอตรวจขั้นสุดท้าย")
+                        accepted=candidate
+                        break
+                    }
+                    checkpoint(if(attempt==3) "QUALITY_FAILED" else "QUALITY_PENDING",if(crossIssue!=null) CrossFormatNovelty.FAILURE+" • "+crossIssue else "QUALITY ERROR • ไม่ผ่านเกณฑ์")
+                    if(stopped.get()) throw java.util.concurrent.CancellationException()
+                }
+                val post=accepted ?: error(job.optString("diagnostic"))
                 done.set(2)
                 phase.set("ตรวจโครงสร้างและความต่อเนื่อง")
                 SocialShortVideo.validate(post)
+                check(ShortRecovery.passes(SocialShortVideo.quality(post,history)))
+                if(cross!=null) {
+                    val live=StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.POST,SocialPostContract.read(socialHistory),cross)
+                    val issue=CrossFormatNovelty.conflict(post,SharedSocialContext.Source.SHORT,live)
+                    if(issue!=null) {
+                        job.put("candidate",post).put("crossNoveltyIssue",issue)
+                        checkpoint("QUALITY_FAILED",CrossFormatNovelty.FAILURE+" • "+issue)
+                        error(job.getString("diagnostic"))
+                    }
+                }
                 done.set(3)
                 phase.set("บันทึกงานและ MASTER")
-                if(stopped.get()) throw java.util.concurrent.CancellationException()
-                socialShortSave(post).also { done.set(4) }
+                post.put("viralStrategy",ShortViralStrategy.analyze(post,history)).put("qualityStatus","QUALITY_PASSED")
+                    .put("qualityTrace",job.optString("trace")).put("apiCalls",if(durable) budget.calls else job.optInt("calls"))
+                if(durable) post.put("httpPosts",actualPosts.get())
+                job.put("candidate",post)
+                checkpoint("QUALITY_PENDING","ผ่านการตรวจ • รอบันทึกผล")
+                if(!committing.compareAndSet(false,true) || stopped.get()) throw java.util.concurrent.CancellationException()
+                socialShortSave(post,original,master,hash).also {
+                    done.set(4)
+                    checkpoint("QUALITY_PASSED","ผ่าน")
+                }
             }
-            socialShortBusy.set(false)
+            StoryHttpAttempts.unbind()
+            if(stopped.get() && job.optString("status")!="QUALITY_PASSED" && job.has("masterHash") && shortStore.read(jobId)!=null)
+                runCatching { checkpoint("QUALITY_PAUSED","พักงาน • เก็บงบและ Job ID เดิม") }
+            HybridShortRecovery.finish()
             runOnUiThread {
                 if(stopped.get() || isFinishing || isDestroyed) return@runOnUiThread
                 dialog.dismiss()
-                result.onSuccess { socialShortShow(it) }.onFailure { showMenuNotice(it.message ?: "สร้างคลิปไม่สำเร็จ") { socialShortMenu() } }
+                result.onSuccess { socialShortShow(it) }.onFailure {
+                    if(done.get()==4 && job.has("candidate")) socialShortShow(job.getJSONObject("candidate"))
+                    else if(shortStore.read(jobId)?.optJSONObject("candidate")!=null) {
+                        shortStore.read(jobId)?.let { shortReview(it) }
+                    }
+                    else AlertDialog.Builder(this).setMessage("FAILED • HYBRID • $topic\n"+job.optString("diagnostic","ตรวจสอบ MASTER หรือพื้นที่จัดเก็บ")+"\nรอบ "+round.get()+"/3 • "+engine.get()+" • API "+budget.calls+"/5 • "+done.get()+"/4 • "+done.get()*25+"% • "+((android.os.SystemClock.elapsedRealtime()-started)/1000)+" วินาที")
+                        .setPositiveButton("ทำงานต่อ") { _,_-> openHybridShort(jobId) }
+                        .setNegativeButton("ย้อนกลับ") { _,_-> if(original==null) socialShortMenu() else socialShortShow(original) }.showDirector().window?.setDimAmount(1f)
+                }
             }
         }.start()
     }
     private fun socialShortHistory(latest:Boolean) {
-        val posts=socialShortDir.listFiles()?.filter { it.isDirectory }?.mapNotNull { folder ->
-            runCatching { JSONObject(File(folder,"draft.json").readText()) }.getOrNull()
-        }?.sortedByDescending { it.optLong("createdAt") }.orEmpty()
+        val posts=socialShortDrafts()
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีคลิปสั้น") { socialShortMenu() }
-        if(latest) socialShortShow(posts.first()) else choiceMenu("ประวัติคลิปสั้น",posts.map { it.optString("title")+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
+        if(latest) socialShortShow(posts.first()) else choiceMenu("คลังคลิปสั้น",posts.map { ShortPublicMetadata.read(socialShortFolder(it),it).title+" • "+it.optInt("seconds")+" วินาที" },onCancel={ socialShortMenu() }) { socialShortShow(posts[it]) }
     }
-    private fun socialShortShow(post:JSONObject) {
-        choiceMenu(post.optString("title")+" • "+post.optInt("seconds")+" วินาที • "+post.optString("engine"),
-            listOf("ตรวจสอบบทคลิปสั้น","คำสั่งสร้างภาพ IMAGE","คำสั่งสร้างวิดีโอ FLOW","แคปชั่นและ HASHTAG","ประวัติคลิปสั้น","สร้างคลิปใหม่"),onCancel={ socialShortMenu() }) { n ->
+    private fun socialShortShow(snapshot:JSONObject) {
+        val post=if(snapshot.optString("engine")==CreativeMode.API) snapshot else runCatching {
+            ShortViralStrategy.refresh(File(socialShortFolder(snapshot),"draft.json"),socialShortDrafts())
+        }.getOrElse {
+            android.widget.Toast.makeText(this,"ปรับข้อมูลล่าสุดไม่ได้ กำลังแสดงฉบับที่อ่านได้",android.widget.Toast.LENGTH_LONG).show()
+            JSONObject(snapshot.toString()).apply { remove("viralStrategy") }
+        }
+        val publication=ShortPublicMetadata.read(socialShortFolder(post),post)
+        choiceMenu(publication.title+" • "+post.optInt("seconds")+" วินาที • "+(if(post.optString("engine").equals("Kotlin",true)) "งานเดิม (ไม่ใช้ API)" else if(post.optString("engine").equals("Hybrid",true)) "HYBRID" else post.optString("engine","ไม่ระบุระบบ")),
+            listOf("ตรวจสอบและปรับปรุงบทคลิป","คำสั่งสร้างภาพ","คำสั่งสร้างวิดีโอ Flow","แคปชั่นและแฮชแท็ก","คลังคลิปสั้น","สร้างคลิปใหม่","ผลงานส่งออก","วิเคราะห์ผลตอบรับ","แก้ชื่อเรื่องและแคปชั่น"),onCancel={ socialShortMenu() }) { n ->
             when(n) {
                 0 -> {
-                    val scenes=post.getJSONArray("scenes")
-                    val report=(0 until scenes.length()).joinToString("\n\n") { i -> "SC%02d • 8 วินาที\n".format(i+1)+scenes.getJSONObject(i).optString("action") }
+                    val report=ShortReviewText.draft(post)
                     val quality=post.optJSONObject("quality")
-                    val qualityText=if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
-                        val criteria=quality.getJSONObject("criteria")
-                        "คะแนนประเมินบท "+quality.getInt("score")+"/100 • "+(if(quality.getBoolean("targetMet")) "ถึงเป้าหมาย" else "ต่ำกว่าเป้าหมาย")+"\n"+criteria.keys().asSequence().joinToString("\n") { it+": "+criteria.getInt(it) }+"\nความคล้ายคำและกลุ่มความหมายสูงสุด "+(quality.getDouble("maxActionTokenSimilarity")*100).toInt()+"%\nคะแนนจากกฎประเมิน ไม่ใช่ยอดวิว"
+                    val qualityText=if(post.has("independentReview")) post.getJSONObject("independentReview").let { "ผู้ตรวจ "+it.optString("reviewer")+" • "+it.optString("reason")+"\nหลักฐาน: "+it.optString("evidence")+"\nข้อเสนอแนะ: "+it.optString("suggestion") } else if(quality==null) "ยังไม่มีคะแนนสำหรับงานเดิม" else {
+                        (if(quality.has("beforeScore")) "ก่อนปรับ "+quality.getInt("beforeScore")+"/100 • หลังปรับ " else "")+ShortRecovery.report(quality)
                     }
-                    socialShortPrompt(report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText) { socialShortShow(post) }
+                    val strategyText=post.optJSONObject("viralStrategy")?.let(ShortViralStrategy::report).orEmpty()
+                    val metadataNotice=if(publication.edited) "ชื่อเผยแพร่: "+publication.title+"\nแคปชั่นเผยแพร่: "+publication.caption+"\nแก้โดยผู้ใช้ • ผลตรวจด้านล่างเป็นของบทต้นฉบับ ไม่ใช่การตรวจ AI รอบใหม่\n\n" else publication.issue?.let { "อ่านข้อมูลเผยแพร่ที่แก้ไว้ไม่ได้: $it\n\n" }.orEmpty()
+                    val details=metadataNotice+report+"\n\nตรวจโครงสร้าง: "+post.optString("structuralValidation","งานเดิม")+"\n"+post.optString("originality","")+"\n"+qualityText+"\n"+post.optString("qualityTrace")+"\n\n"+strategyText
+                    AlertDialog.Builder(this).setMessage(details)
+                        .setPositiveButton("คัดลอก") { _,_ -> copyCommand(details,false); socialShortShow(post) }
+                        .setNeutralButton("ประมวลผลใหม่ • "+creativeMode) { _,_ ->
+                            if(apiCreative) creativeShort(post.getInt("seconds"),post.getString("topic"),post)
+                            else if(HybridShortRecovery.start()) socialShortHybrid(post.getInt("seconds"),post.getString("topic"),post)
+                            else showMenuNotice("มีงานกำลังประมวลผล") { socialShortShow(post) }
+                        }
+                        .setNegativeButton("ย้อนกลับ",null).showNavigationDirector { socialShortShow(post) }
                 }
                 1 -> socialShortScenes(post,"image")
                 2 -> socialShortScenes(post,"flow")
-                3 -> socialShortPrompt(post.optString("caption")) { socialShortShow(post) }
+                3 -> if(publication.issue!=null) showMenuNotice("อ่านข้อมูลเผยแพร่ไม่ได้ • "+publication.issue) { socialShortShow(post) } else socialShortPrompt(publication.caption) { socialShortShow(post) }
                 4 -> socialShortHistory(false)
-                else -> socialShortMenu()
+                5 -> socialShortMenu()
+                6 -> socialShortExports(post)
+                8 -> editShortPublicMetadata(post)
+                else -> choiceMenu("วิเคราะห์ผลตอบรับ",listOf("บันทึกผลตอบรับคลิปจริง","แนบแหล่งอ้างอิงกระแส"),onCancel={ socialShortShow(post) }) {
+                    if(it==0) editShortFeedback(post) else editShortTrend(post)
+                }
             }
+        }
+    }
+    private fun editShortPublicMetadata(post:JSONObject) {
+        if(CreativeExecution.busy() || HybridShortRecovery.running()) return showMenuNotice("พักงานที่กำลังทำก่อนแก้ข้อมูลเผยแพร่") { socialShortShow(post) }
+        val folder=socialShortFolder(post)
+        val current=runCatching { GeminiStoryFiles.read(File(folder,"draft.json")) }.getOrElse {
+            return showMenuNotice("อ่านคลิปต้นฉบับไม่ได้") { socialShortShow(post) }
+        }
+        val original=ShortPublicMetadata.read(folder,current)
+        if(original.issue!=null) return showMenuNotice(original.issue) { socialShortShow(post) }
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        panel.addView(TextView(this).apply { text="แก้เฉพาะข้อความเผยแพร่ • ไม่ใช้ API • เก็บบท ฉาก MASTER และผลตรวจเดิม" })
+        panel.addView(TextView(this).apply { text="ชื่อเรื่อง" })
+        val title=EditText(this).apply { setSingleLine(true); setText(original.title); contentDescription="ชื่อเรื่อง" }
+        panel.addView(title)
+        panel.addView(TextView(this).apply { text="แคปชั่นและแฮชแท็ก" })
+        val caption=EditText(this).apply { setSingleLine(false); minLines=3; setText(original.caption); contentDescription="แคปชั่นและแฮชแท็ก" }
+        panel.addView(caption)
+        val dialog=AlertDialog.Builder(this).setTitle("แก้ชื่อเรื่องและแคปชั่น")
+            .setView(ScrollView(this).apply { isFillViewport=true; addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
+            .showNavigationDirector { socialShortShow(post) }
+        // Keep the genuine save action reachable above the IME on compact screens.
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        val saveButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        saveButton.contentDescription="บันทึกข้อมูลเผยแพร่"
+        saveButton.minimumHeight=dp(48)
+        saveButton.setOnClickListener {
+            runCatching {
+                check(!CreativeExecution.busy() && !HybridShortRecovery.running()) { "มีงานกำลังทำ กรุณาพักงานก่อน" }
+                val latest=GeminiStoryFiles.read(File(folder,"draft.json"))
+                shortMaster(latest)
+                ShortPublicMetadata.save(folder,latest,original,title.text.toString(),caption.text.toString(),System.currentTimeMillis())
+                latest
+            }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { caption.error=it.message ?: "บันทึกไม่ได้" }
+        }
+    }
+    private fun editShortFeedback(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val labels=ShortFeedback.labels
+        val previous=post.optJSONObject("engagement")
+        val fields=ShortFeedback.keys.mapIndexed { i,key ->
+            panel.addView(TextView(this).apply { text=labels[i]+if(i<3) " (จำเป็น)" else " (ไม่บังคับ)" })
+            EditText(this).apply {
+                inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                contentDescription=labels[i]
+                if(previous!=null && !previous.isNull(key)) {
+                    val old=previous.optString(key)
+                    setText(old.toBigDecimalOrNull()?.let { if(it.scale() in -310..340) it.toPlainString() else old } ?: old)
+                }
+                panel.addView(this)
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("บันทึกผลตอบรับคลิปจริง")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
+            .showNavigationDirector { socialShortShow(post) }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching {
+                val values=ShortFeedback.keys.mapIndexedNotNull { i,key ->
+                    val input=fields[i].text.toString().trim()
+                    if(input.isEmpty() && i>=3) return@mapIndexedNotNull null
+                    val value=runCatching { ShortFeedback.parse(key,input) }.getOrElse {
+                        fields[i].requestFocus()
+                        fields[i].error=it.message
+                        return@setOnClickListener
+                    }
+                    key to value
+                }.toMap()
+                if(values["reach"]==0.0 && (values["shares"]!=0.0 || values["likes"]!=0.0)) {
+                    fields.first().requestFocus()
+                    fields.first().error="ยอดเข้าถึงต้องมากกว่า 0 เมื่อมีการแชร์หรือถูกใจ"
+                    return@setOnClickListener
+                }
+                val id=UUID.fromString(post.getString("id")).toString()
+                val file=File(File(socialShortDir,id),"draft.json")
+                require(file.isFile)
+                ShortViralStrategy.refresh(file,socialShortDrafts()) {
+                    ShortFeedback.record(it,values,System.currentTimeMillis())
+                }
+            }.onSuccess { dialog.dismiss(); socialShortShow(it) }.onFailure { fields.first().error=it.message ?: "ข้อมูลไม่ถูกต้อง" }
+        }
+    }
+    private fun editShortTrend(post:JSONObject) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val previous=post.optJSONObject("trendReference")
+        panel.addView(TextView(this).apply {
+            text="ตรวจบทความย้อนหลัง 7 วันจาก www.thaipbs.or.th, www.bbc.com และ www.reuters.com ด้วย URL ตรง ไม่มีพารามิเตอร์ • ใช้คำจากพาดหัวที่ตรงกับคลิปอย่างน้อย 4 ตัวอักษร"
+        })
+        val inputs=listOf("URL HTTPS ของแหล่งข้อมูล","วันที่เผยแพร่ YYYY-MM-DD (ไทย)","คำสำคัญหรือสรุปสิ่งที่พบจริง").mapIndexed { i,label ->
+            EditText(this).apply {
+                hint=label
+                setText(previous?.optString(listOf("url","date","note")[i]).orEmpty())
+                panel.addView(this)
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("แนบแหล่งอ้างอิงกระแส")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("บันทึก",null).setNeutralButton("ตรวจออนไลน์และบันทึก",null)
+            .setNegativeButton("ย้อนกลับ") { _,_ -> socialShortShow(post) }
+            .showNavigationDirector { socialShortShow(post) }
+        fun save(online:Boolean) {
+            val ref=runCatching {
+                ShortFeedback.trendReference(inputs[0].text.toString(),inputs[1].text.toString().trim(),inputs[2].text.toString(),System.currentTimeMillis())
+            }.getOrElse {
+                inputs.first().error="ตรวจ URL วันที่ย้อนหลังไม่เกิน 30 วัน และข้อความ 1–500 ตัวอักษร"
+                return
+            }
+            val buttons=listOf(dialog.getButton(AlertDialog.BUTTON_POSITIVE),dialog.getButton(AlertDialog.BUTTON_NEUTRAL))
+            (buttons+inputs).forEach { it.isEnabled=false }
+            dialog.setTitle(if(online) "กำลังตรวจแหล่งข้อมูล…" else "กำลังบันทึก…")
+            Thread {
+                val result=runCatching { if(online) ShortTrend.fetch(ref,post) else ref }
+                runOnUiThread {
+                    if(isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                    result.mapCatching { reference ->
+                        ShortViralStrategy.refresh(File(socialShortFolder(post),"draft.json"),socialShortDrafts()) {
+                            it.put("trendReference",reference)
+                        }
+                    }.onSuccess {
+                        dialog.dismiss()
+                        android.widget.Toast.makeText(this,it.getJSONObject("viralStrategy").getString("trendAdvice"),android.widget.Toast.LENGTH_LONG).show()
+                        socialShortShow(it)
+                    }.onFailure {
+                        dialog.setTitle("แนบแหล่งอ้างอิงกระแส")
+                        (buttons+inputs).forEach { it.isEnabled=true }
+                        inputs.first().error="บันทึกข้อมูลอ้างอิงไม่ได้"
+                    }
+                }
+            }.start()
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(false) }
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { save(true) }
+    }
+    private fun savePublishedImage(frame:File,channel:String,label:String) {
+        if(channel.isBlank()) return notice("ยังไม่ได้ระบุช่องของผลงาน")
+        val progress=AlertDialog.Builder(this).setMessage("กำลังตรวจภาพเผยแพร่แบบออฟไลน์").setCancelable(false).showDirector()
+        Thread {
+            val result=runCatching {
+                val output=SmartAutoCredit.publishedImage(this,frame,channel)
+                val bridge=SmartFlowBridge(this)
+                bridge.save(bridge.prepare(output,label,"ภาพเผยแพร่"))
+            }
+            runOnUiThread {
+                if(!isFinishing && !isDestroyed) {
+                    progress.dismiss()
+                    notice(if(result.isSuccess) "บันทึกภาพเผยแพร่พร้อมเครดิตแล้ว" else result.exceptionOrNull()?.message ?: "บันทึกภาพเผยแพร่ไม่สำเร็จ")
+                }
+            }
+        }.start()
+    }
+    private fun flowBridgeMenu(sceneId:String,frame:File,prompt:String,onBack:()->Unit={}) {
+        choiceMenu("$sceneId • เตรียมภาพและส่งไป Flow",listOf("🎬 ส่งภาพและคำสั่งไป Flow","📋 คัดลอกคำสั่ง Flow","🖼 บันทึกภาพลงเครื่อง","🔗 เปิด Google Flow"),onCancel=onBack) { action ->
+            runCatching {
+                when(action) {
+                    0 -> {
+                        val bridge=SmartFlowBridge(this)
+                        val prepared=bridge.prepare(frame,sceneId,prompt)
+                        check(copyCommand(prompt,false)) { "คัดลอกคำสั่ง Flow ไม่สำเร็จ" }
+                        bridge.send(prepared)
+                    }
+                    1 -> copyCommand(prompt)
+                    2 -> {
+                        val bridge=SmartFlowBridge(this)
+                        val prepared=bridge.prepare(frame,sceneId,prompt)
+                        bridge.save(prepared)
+                        notice("บันทึกภาพ $sceneId ลงคลังแล้ว")
+                    }
+                    3 -> SmartFlowBridge(this).open()
+                }
+            }.onFailure { notice(it.message ?: "เปิดหน้าส่งภาพและคำสั่งไป Flow ไม่สำเร็จ") }
         }
     }
     private fun socialShortScenes(post:JSONObject,kind:String) {
         val scenes=post.getJSONArray("scenes")
-        choiceMenu(if(kind=="image") "คำสั่งสร้างภาพ IMAGE" else "คำสั่งสร้างวิดีโอ FLOW",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n ->
-            if(kind=="flow") socialShortPrompt(scenes.getJSONObject(n).getString("flow_prompt")) { socialShortScenes(post,kind) }
+        choiceMenu(if(kind=="image") "คำสั่งสร้างภาพ" else "คำสั่งสร้างวิดีโอ Flow",(0 until scenes.length()).map { "SC%02d • 8 วินาที".format(it+1) },onCancel={ socialShortShow(post) }) { n ->
+            if(kind=="flow") choiceMenu("SC%02d • FLOW".format(n+1),listOf("คัดลอกคำสั่ง Flow","นำเข้า MP4","🎬 เตรียมภาพและส่งไป Flow"),onCancel={ socialShortScenes(post,kind) }) { action ->
+                if(action==0) socialShortPrompt(GlobalChannelCredit.handoff(scenes.getJSONObject(n).getString("flow_prompt"),SocialPostContract.brandCredit,true)) { socialShortScenes(post,kind) }
+                else if(action==1) socialShortImport(post,n,"video")
+                else flowBridgeMenu("SC%02d".format(n+1),socialShortMedia(post,n,"image"),GlobalChannelCredit.handoff(scenes.getJSONObject(n).getString("flow_prompt"),SocialPostContract.brandCredit,true)) { socialShortScenes(post,kind) }
+            }
             else socialShortScene(post,n)
         }
     }
     private fun socialShortScene(post:JSONObject,index:Int) {
         val scene=post.getJSONArray("scenes").getJSONObject(index)
-        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT"),onCancel={ socialShortScenes(post,"image") }) { n ->
-            if(n==0) socialShortPrompt(scene.getString("image_prompt")) { socialShortScene(post,index) }
+        choiceMenu("SC%02d • IMAGE".format(index+1),listOf("คัดลอกคำสั่ง IMAGE","ส่งคำสั่งและ MASTER ไป ChatGPT","นำเข้าภาพฉาก","บันทึกภาพเผยแพร่"),onCancel={ socialShortScenes(post,"image") }) { n ->
+            if(n==0) socialShortPrompt(GlobalChannelCredit.handoff(scene.getString("image_prompt"),SocialPostContract.brandCredit)) { socialShortScene(post,index) }
+            else if(n==2) socialShortImport(post,index,"image")
+            else if(n==3) savePublishedImage(socialShortMedia(post,index,"image"),SocialPostContract.brandCredit,"SC%02d".format(index+1))
             else runCatching {
                 val id=UUID.fromString(post.getString("id")).toString()
                 val name=post.getString("referenceFile")
@@ -7141,7 +8727,7 @@ $context"""
                 val file=File(File(socialShortDir,id),name)
                 val hash=post.getString("referenceSha256")
                 require(file.isFile && MasterLibrary.digest(file.readBytes())==hash) { "MASTER ไม่ตรงต้นฉบับ" }
-                shareImageCommand(scene.getString("image_prompt"),listOf("PIA_MASTER" to file),lockedMasterDigests=mapOf("PIA_MASTER" to hash))
+                shareImageCommand(GlobalChannelCredit.handoff(scene.getString("image_prompt"),SocialPostContract.brandCredit),listOf("PIA_MASTER" to file),lockedMasterDigests=mapOf("PIA_MASTER" to hash))
             }.onFailure { showMenuNotice(it.message ?: "ส่งภาพไม่ได้") { socialShortScene(post,index) } }
         }
     }
@@ -7158,10 +8744,11 @@ $context"""
             runCatching {
                 val request=JSONObject(pending)
                 val folder=File(socialShortDir,UUID.fromString(request.getString("id")).toString())
-                val post=JSONObject(File(folder,"draft.json").readText())
+                val post=GeminiStoryFiles.read(File(folder,"draft.json"))
                 val index=request.getInt("index")
                 val kind=request.getString("kind")
                 val target=socialShortMedia(post,index,kind)
+                val back:()->Unit={ if(kind=="image") socialShortScene(post,index) else socialShortScenes(post,"flow") }
                 AlertDialog.Builder(this).setTitle("ตรวจไฟล์ก่อนนำเข้า").setMessage(displayName(uri)+" → SC"+(index+1)+" • "+kind)
                     .setPositiveButton("นำเข้า") { _,_ ->
                         val progress=AlertDialog.Builder(this).setMessage("กำลังตรวจและบันทึกไฟล์…").setCancelable(false).showDirector()
@@ -7183,9 +8770,9 @@ $context"""
                                     check(temp.renameTo(target)) { "บันทึกไฟล์ไม่ได้" }
                                 } finally { temp.delete() }
                             }
-                            runOnUiThread { if(!isFinishing && !isDestroyed) { progress.dismiss(); result.onSuccess { socialShortScene(post,index) }.onFailure { showMenuNotice(it.message ?: "นำเข้าไม่สำเร็จ") { socialShortScene(post,index) } } } }
+                            runOnUiThread { if(!isFinishing && !isDestroyed) { progress.dismiss(); result.onSuccess { back() }.onFailure { showMenuNotice(it.message ?: "นำเข้าไม่สำเร็จ") { back() } } } }
                         }.start()
-                    }.setNegativeButton("ย้อนกลับ") { _,_ -> socialShortScene(post,index) }.showNavigationDirector { socialShortScene(post,index) }
+                    }.setNegativeButton("ย้อนกลับ") { _,_ -> back() }.showNavigationDirector { back() }
             }.onFailure { notice(it.message ?: "เปิดงานคลิปไม่ได้") }
         }
     }
@@ -7208,7 +8795,7 @@ $context"""
             }
             val job=File(socialShortFolder(post),"exports/"+System.currentTimeMillis()+"_"+UUID.randomUUID())
             check(job.mkdirs())
-            val spec=JSONObject().put("short_social",true).put("clips",clips).put("short_hashes",hashes)
+            val spec=JSONObject().put("channel_credit",SocialPostContract.brandCredit).put("short_social",true).put("clips",clips).put("short_hashes",hashes)
                 .put("duration_ms",post.getInt("seconds")*1000L).put("fps",30).put("bitrate",8000000)
                 .put("fingerprint",job.name).put("filename","DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4")
             File(job,"spec.json").writeText(spec.toString())
@@ -7221,9 +8808,9 @@ $context"""
         if(jobs.isEmpty()) return showMenuNotice("ยังไม่มีผลงานส่งออก") { socialShortShow(post) }
         choiceMenu("ผลงานส่งออก",jobs.map { readMovieState(it).optString("message","รอเริ่มงาน")+" • "+readMovieState(it).optInt("progress")+"%" },onCancel={ socialShortShow(post) }) { i ->
             val job=jobs[i]
-            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showMenuNotice(readMovieState(job).optString("message")) { socialShortExports(post) }
+            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showRenderProgress(job,"รวมคลิปสั้น","กลับเมนูผลงานส่งออกเพื่อเปิดหรือบันทึก MP4")
             choiceMenu("คลิปที่รวมแล้ว",listOf("เปิดดู","บันทึก MP4"),onCancel={ socialShortExports(post) }) { n ->
-                if(n==0) playMediaFile(File(job,"output.mp4"),post.optString("title"))
+                if(n==0) playMediaFile(File(job,"output.mp4"),ShortPublicMetadata.read(socialShortFolder(post),post).title)
                 else { prefs.edit().putString("movie_download_job",job.path).apply(); movieDownloadPicker.launch("DIRECTOR_X_SHORT_"+post.getInt("seconds")+"s.mp4") }
             }
         }
@@ -7234,32 +8821,22 @@ $context"""
             .setNegativeButton("ย้อนกลับ") { _,_ -> back() }.showNavigationDirector { back() }
     }
     private fun socialPostMenu() {
-        val categories = SocialPostContract.shareCategories
-        choiceMenu("8. ภาพโพสต์และแคปชั่น",categories + listOf("กำหนดหัวข้อเอง","สุ่มหัวข้ออัจฉริยะ","ประวัติภาพโพสต์","สถิติและวิเคราะห์โพสต์","ตั้งค่าสมอง AI","เปิดโพสต์ล่าสุด")) { index ->
+        choiceMenu("8. ภาพโพสต์และแคปชั่น",SocialPostContract.postMenuLabels) { index ->
             when(index) {
-                17 -> socialPostHistory()
-                18 -> socialPostStats()
-                19 -> socialBrainMenu()
-                20 -> openLatestSocialPost()
-                15 -> {
-                    val input=EditText(this).apply { hint="ระบุหัวข้อ"; setSingleLine(false) }
-                    AlertDialog.Builder(this).setTitle("กำหนดหัวข้อเอง").setView(input)
-                        .setPositiveButton("ต่อไป") { _,_ ->
-                            val topic=input.text.toString().trim()
-                            if(topic.isBlank()) socialPostMenu() else socialPostSize(topic)
-                        }.setNegativeButton("ย้อนกลับ") { _,_ -> socialPostMenu() }
-                        .showNavigationDirector { socialPostMenu() }
+                0 -> socialPostSize(SocialPostContract.chooseAutomaticGroupTopic(SocialPostContract.read(socialHistory)))
+                1 -> choiceMenu("เลือกหมวดหมู่ภาพโพสต์",SocialPostContract.groupLabels(),onCancel={ socialPostMenu() }) { n ->
+                    socialPostSize(SocialPostContract.chooseGroupTopic(n,SocialPostContract.read(socialHistory)))
                 }
-                16 -> {
-                    socialPostSize(SocialPostContract.smartCategory(SocialPostContract.read(socialHistory)))
-                }
-                else -> socialPostSize(categories[index])
+                2 -> openLatestSocialPost()
+                3 -> socialPostHistory()
+                4 -> socialPostStats()
+                5 -> apiSettingsCenter()
             }
         }
     }
     private fun socialBrainMenu() {
         val brain=SocialIntelligence(this)
-        choiceMenu("20. ตั้งค่าสมอง AI",listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะ Project และโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API ราย Project","Thai AI Benchmark","ดูผล Benchmark","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ socialPostMenu() }) { index ->
+        choiceMenu("AI สร้างเนื้อหา • "+SocialPostContract.brandCredit,listOf("เลือกผู้คิดเนื้อหา","เลือกผู้ตรวจสอบ","สถานะโครงการและโมเดล","คืนค่าอัตโนมัติ","เลือกโมเดลผู้คิด","เลือกโมเดลผู้ตรวจ","วิเคราะห์ผลตอบรับ\nและรายได้","ทดสอบ API รายโครงการ","เปรียบเทียบประสิทธิภาพ AI ภาษาไทย","ดูผลเปรียบเทียบ AI","นำเข้าผลอ้างอิง ChatGPT"),onCancel={ apiSettingsCenter() }) { index ->
             when(index) {
                 0,1 -> {
                     val role=if(index==0) "writer" else "reviewer"
@@ -7288,7 +8865,7 @@ $context"""
         val brain=SocialIntelligence(this)
         val routes=brain.routes()
         if(routes.isEmpty()) return showMenuNotice("ยังไม่มี API ที่ตั้งค่าและอนุญาต") { socialBrainMenu() }
-        choiceMenu(if(benchmark) "Thai AI Benchmark" else "ทดสอบ API ราย Project",routes.map { it.label()+" • "+brain.health(it) },onCancel={ socialBrainMenu() }) { index ->
+        choiceMenu(if(benchmark) "เปรียบเทียบประสิทธิภาพ AI ภาษาไทย" else "ทดสอบ API รายโครงการ",routes.map { it.label()+" • "+brain.health(it) },onCancel={ socialBrainMenu() }) { index ->
             val route=routes[index]
             AlertDialog.Builder(this).setTitle(route.label())
                 .setMessage("เรียก API จริงสูงสุด 1 คำขอ อาจมีค่าใช้จ่าย ไม่เผยแพร่โพสต์")
@@ -7324,12 +8901,12 @@ $context"""
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(16),dp(8),dp(16),dp(8))
-            addView(TextView(this@StudioActivity).apply { text="ใช้คำสั่งเดียวกับชุดทดสอบ Thai AI Benchmark แล้วนำผล JSON กลับมาวาง ระบบจะระบุว่าเป็นข้อมูลจากผู้ใช้ ไม่ใช่ผล API ที่ยืนยันแล้ว" })
+            addView(TextView(this@StudioActivity).apply { text="ใช้คำสั่งเดียวกับชุดทดสอบ เปรียบเทียบประสิทธิภาพ AI ภาษาไทย แล้วนำผล JSON กลับมาวาง ระบบจะระบุว่าเป็นข้อมูลจากผู้ใช้ ไม่ใช่ผล API ที่ยืนยันแล้ว" })
             addView(Button(this@StudioActivity).apply {
-                text="คัดลอกคำสั่ง Benchmark"
+                text="คัดลอกคำสั่งทดสอบ AI"
                 setOnClickListener {
                     val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Thai AI Benchmark",SocialThaiBenchmark.prompt))
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("เปรียบเทียบประสิทธิภาพ AI ภาษาไทย",SocialThaiBenchmark.prompt))
                 }
             })
             addView(input)
@@ -7350,7 +8927,7 @@ $context"""
         val rows=socialBenchmarkDir.listFiles()?.filter { it.extension=="json" }?.sortedByDescending { it.lastModified() }.orEmpty()
             .mapNotNull { file -> runCatching { file to GeminiStoryFiles.read(file) }.getOrNull() }
         if(rows.isEmpty()) return showMenuNotice("ยังไม่มีผลทดสอบจริง") { socialBrainMenu() }
-        choiceMenu("ผล Thai AI Benchmark",rows.map { (_,row) -> row.optString("provider")+" • "+row.optString("model")+" • Project "+row.optInt("slot")+" • "+(if(row.has("humanScore")) row.optInt("humanScore").toString()+"/100" else "รอประเมิน") },onCancel={ socialBrainMenu() }) { index ->
+        choiceMenu("ผล เปรียบเทียบประสิทธิภาพ AI ภาษาไทย",rows.map { (_,row) -> row.optString("provider")+" • "+row.optString("model")+" • Project "+row.optInt("slot")+" • "+(if(row.has("humanScore")) row.optInt("humanScore").toString()+"/100" else "รอประเมิน") },onCancel={ socialBrainMenu() }) { index ->
             val (file,row)=rows[index]
             val samples=row.getJSONArray("samples")
             val detail=SocialThaiBenchmark.topics.mapIndexed { i,topic -> topic+"\n"+samples.getString(i) }.joinToString("\n\n")
@@ -7369,12 +8946,83 @@ $context"""
     }
     private val socialFields get() = SocialPostContract.fields
     private val socialHistory get() = File(filesDir,"social_posts").apply { mkdirs() }
+
+    private fun externalResearchMenu(initialQuery:String="") {
+        val settings=FreeSearchSettings(this)
+        val providers=listOf("tavily" to "Tavily","exa" to "Exa").filter { (id,_) ->
+            settings.enabled(id) && settings.key(id).isNotBlank()
+        }
+        if(providers.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("ยังไม่พร้อมค้นหาข้อมูล")
+                .setMessage("ตั้งค่า Tavily หรือ Exa ในหน้าการเชื่อมต่อเดิมก่อนค้นหา")
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
+                .setNegativeButton("ปิด",null).showDirector()
+            return
+        }
+        val input=EditText(this).apply {
+            hint="เช่น วิถีชีวิตชุมชน หรือข้อมูลที่ต้องการค้นหา"
+            maxLines=3; filters=arrayOf(android.text.InputFilter.LengthFilter(240))
+            setText(initialQuery)
+        }
+        AlertDialog.Builder(this).setTitle("ค้นหาข้อมูลจากเว็บไซต์")
+            .setMessage("ค้นจากหลายเว็บไซต์ด้วยบริการที่เลือก 1 คำขอ ใช้โควตาเดิม ไม่ส่งประวัติหรือ MASTER")
+            .setView(input)
+            .setPositiveButton("ค้นหาข้อมูล") { _,_ ->
+                val query=input.text.toString().trim()
+                if(query.length<2) notice("กรอกหัวข้ออย่างน้อย 2 ตัวอักษร")
+                else choiceMenu("เลือกบริการค้นหา",providers.map { it.second+" • ใช้ 1 คำขอ" }) { index ->
+                    runExternalResearch(query,providers[index].first)
+                }
+            }.setNegativeButton("ปิด",null).showDirector()
+    }
+
+    private fun runExternalResearch(query:String,provider:String) {
+        val control=ProductSearchControl()
+        val progress=AlertDialog.Builder(this).setTitle("กำลังค้นหาข้อมูล")
+            .setMessage("กำลังรับผลค้นหาจากเว็บไซต์ • ยกเลิกได้")
+            .setNegativeButton("ยกเลิก") { _,_ -> control.cancel() }.showDirector()
+        progress.setOnCancelListener { control.cancel() }
+        Thread {
+            val result=runCatching { FreeProductSearch.research(applicationContext,provider,query,control) }
+            runOnUiThread {
+                progress.dismiss()
+                if(isFinishing || isDestroyed || control.cancelled()) return@runOnUiThread
+                result.onSuccess { evidence ->
+                    val count=evidence.optJSONArray("sources")?.length() ?: 0
+                    val summary=SocialContentResearch.externalSummary(evidence)
+                    val ready=evidence.optString("status")=="retrieved"
+                    val builder=AlertDialog.Builder(this).setTitle("ผลค้นหา • $count เว็บไซต์")
+                        .setMessage((if(ready) "ผลค้นหายังไม่ใช่ข้อเท็จจริงที่ตรวจสอบอิสระแล้ว" else "ยังพบข้อมูลจากเว็บไซต์ไม่ครบ 2 แห่ง ไม่สามารถนำไปสร้างเนื้อหาข้อเท็จจริงได้")+
+                            "\n\n"+summary)
+                        .setNegativeButton("ปิด",null)
+                    if(ready) builder.setPositiveButton("นำไปสร้างผลงาน") { _,_ ->
+                        val topic=SocialContentResearch.externalTopic(query)
+                        runCatching { SocialContentResearch.saveExternal(applicationContext,topic,evidence) }
+                            .onSuccess { socialPostSize(topic) }
+                            .onFailure { notice("บันทึกแหล่งข้อมูลไม่สำเร็จ") }
+                    }
+                    builder.showDirector()
+                }.onFailure { problem ->
+                    val message=if(problem is ProductSearchError) problem.message.orEmpty() else
+                        if(problem is IllegalArgumentException || problem is IllegalStateException) problem.message?.takeIf {
+                            it in listOf("ถึงขีดจำกัดค้นฟรีบนเครื่องในเดือนนี้","บันทึกโควตาไม่สำเร็จ","ยังไม่ได้ตั้งค่าหรือปิดบริการค้นหา","ข้อมูลค้นหามีขนาดเกินกำหนด","ค้นหาเกินเวลาที่กำหนด")
+                        }.orEmpty() else ""
+                    notice(message.ifBlank { "ค้นหาไม่สำเร็จ ตรวจอินเทอร์เน็ตหรือสถานะบริการ แล้วลองอีกครั้ง" })
+                }
+            }
+        }.start()
+    }
+
     private fun socialPostSize(topic: String) {
-        choiceMenu("เลือกขนาดภาพ • "+topic,listOf("4:5 • 1080 × 1350","1:1 • 1080 × 1080")) { size ->
-            generateSocialPost(topic,size)
+        val sizes=SocialPostContract.newImageSizes
+        choiceMenu("เลือกขนาดภาพ • "+topic,sizes.map { SocialPostContract.dimensions(it) }) { index ->
+            generateSocialPost(topic,sizes[index])
         }
     }
     private fun generateSocialPost(topic: String,size: Int) {
+        if(creativeMode==CreativeMode.OFFLINE) return notice("ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • ไม่เรียก API")
+        if(apiCreative) return creativePost(topic,size)
+        if(HybridPostExecution.running()) return notice("กำลังสร้างภาพโพสต์ HYBRID")
         val checkpoint=SocialWriterCheckpoint(File(filesDir,"social_recovery_1338/writer.json"))
         val job=SocialPostJob(File(filesDir,"social_recovery_1339/job.json"))
         val pending=runCatching { job.read()!=null }.getOrDefault(true)
@@ -7382,7 +9030,10 @@ $context"""
             AlertDialog.Builder(this).setTitle("พบผลผู้สร้างที่ยังตรวจไม่เสร็จ")
                 .setMessage("ทำต่อจะใช้ผลเดิมเฉพาะเมื่อหัวข้อ ขนาด ประวัติ และ API ตรงกัน หากไม่ตรงจะสร้างใหม่")
                 .setPositiveButton("ทำต่อ") { _,_ -> runSocialPostGeneration(topic,size,checkpoint) }
-                .setNeutralButton("สร้างใหม่") { _,_ -> checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                .setNeutralButton("สร้างใหม่") { _,_ ->
+                    if(HybridPostExecution.running()) notice("กำลังสร้างภาพโพสต์ HYBRID")
+                    else { checkpoint.clear(); job.clear(); runSocialPostGeneration(topic,size,checkpoint) }
+                }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
         } else runSocialPostGeneration(topic,size,checkpoint)
     }
@@ -7395,10 +9046,11 @@ $context"""
         }.getOrDefault(false)
         if(!recoverableFinal && brain.routes().isEmpty()) {
             AlertDialog.Builder(this).setTitle("ยังไม่ได้ตั้งค่า API สำหรับสร้างเนื้อหา")
-                .setPositiveButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
                 .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
             return
         }
+        if(!HybridPostExecution.start()) return notice("กำลังสร้างภาพโพสต์ HYBRID")
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val started=android.os.SystemClock.elapsedRealtime()
@@ -7412,16 +9064,38 @@ $context"""
             text=value; textSize=sizeSp; setTextColor(color); gravity=Gravity.CENTER
             setPadding(0,dp(8),0,dp(8))
         }
-        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • Hybrid",20f,gold))
-        panel.addView(android.widget.ProgressBar(this).apply {
-            isIndeterminate=true
-            indeterminateTintList=android.content.res.ColorStateList.valueOf(cyan)
-        },LinearLayout.LayoutParams(dp(48),dp(48)))
-        val stage=statusLabel("Kotlin กำลังวางแผน",16f,Color.WHITE)
+        panel.addView(statusLabel("ภาพโพสต์และแคปชั่น • HYBRID",20f,gold))
+        val postPercent=statusLabel("ความคืบหน้า 0%",16f,Color.WHITE)
+        panel.addView(postPercent)
+        val postBar=RainbowStoryProgress(this)
+        panel.addView(postBar,LinearLayout.LayoutParams(-1,dp(14)))
+        val stage=statusLabel("HYBRID กำลังวางแผน",16f,Color.WHITE)
         panel.addView(stage)
+        fun socialProgress(state:JSONObject?,label:String) {
+            val name=state?.optString("state").orEmpty()
+            val percent=when(name) {
+                "WRITER_COMPLETED","REPAIR_REQUIRED","REPAIR_COMPLETED" -> 20
+                "KOTLIN_VALIDATED","REVIEWER_RUNNING" -> 40
+                "REVIEWER_COMPLETED" -> 60
+                "FINAL_RESULT_READY" -> 80
+                "POST_SAVED","COMPLETED" -> 100
+                else -> 0
+            }
+            val color=when(name) {
+                "REPAIR_REQUIRED" -> gold
+                "REVIEWER_RUNNING" -> Color.rgb(158,115,231)
+                "POST_SAVED","COMPLETED" -> Color.rgb(105,225,165)
+                "RECOVERY_REQUIRED","CANCELLED" -> Color.rgb(220,80,80)
+                else -> cyan
+            }
+            postPercent.text="ความคืบหน้า $percent%"
+            postBar.show(percent,percent<100 && name !in setOf("RECOVERY_REQUIRED","CANCELLED"),color)
+            fun metric(key:String)=if(state?.has(key)==true) state.optLong(key).toString() else "—"
+            stage.text="$label\nคำขอ ${metric("clientCallsLifetime")}/7 • HTTP POST ${metric("httpPostsLifetime")}"
+        }
         val elapsed=statusLabel("0 วินาที",14f,Color.WHITE)
         panel.addView(elapsed)
-        val progress=AlertDialog.Builder(this).setView(panel).showNavigationDirector { socialPostSize(topic) }
+        val progress=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).showNavigationDirector { socialPostSize(topic) }
         panel.addView(Button(this).apply {
             text="ยกเลิกการสร้าง"; isAllCaps=false; setTextColor(Color.WHITE)
             backgroundTintList=null; background=backdrop(Color.rgb(8,75,114),navy,cyan)
@@ -7441,44 +9115,53 @@ $context"""
                 val history=SocialPostJob.historyKey(previous)
                 val restored=job.recoverFinal(topic,size,history,previous)
                 val post=restored ?: run {
-                    job.begin(topic,size,history)
+                    val newCross=if(checkpoint.read()==null) socialShortDrafts() else null
+                    job.begin(topic,size,history,newCross?.let { StorySharedMemory.socialGuidance(this@StudioActivity.base,topic,SharedSocialContext.Source.SHORT,it) },newCross?.let { StorySharedMemory.socialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,it) })
                     val answer=brain.generate(topic,size,previous,{ stopped.get() },active,checkpoint,job) { current ->
-                        runOnUiThread { if(progress.isShowing) stage.text=current }
+                        val state=job.read()
+                        runOnUiThread { if(progress.isShowing) socialProgress(state,current) }
                     }
                     job.finalResult(answer)
                 }
                 if(!stopped.get()) {
+                    val frozen=job.read()?.optJSONArray("crossNovelty")
+                    if(frozen!=null && previous.none { it.optString("id")==post.optString("id") })
+                        CrossFormatNovelty.requireNovel(post,SharedSocialContext.Source.POST,StorySharedMemory.liveSocialSnapshot(this@StudioActivity.base,SharedSocialContext.Source.SHORT,socialShortDrafts(),frozen))
                     persistNewSocialPost(post)
                     job.markSaved()
                     checkpoint.clear()
                     job.markCompleted()
+                    val state=job.read()
+                    runOnUiThread { if(progress.isShowing) socialProgress(state,"บันทึกงานสำเร็จ") }
                     job.clear()
                 }
                 post
             }
+            HybridPostExecution.finish()
             runOnUiThread {
                 if(stopped.get() || !progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                 active.set(null); progress.dismiss()
                 result.onSuccess { showSocialPost(it) }.onFailure { error ->
                     val reason=if(error is StoryHttpFailure) "HTTP "+error.status+" • "+StoryApiProbe.error(error) else error.message?.take(180) ?: "กรุณาลองใหม่"
                     AlertDialog.Builder(this).setTitle("ภาพโพสต์และแคปชั่นไม่สำเร็จ").setMessage(reason+"\nหากมีผลผู้สร้างที่บันทึกไว้ สามารถทำต่อได้")
-                        .setPositiveButton("ทำต่อ") { _,_ -> generateSocialPost(topic,size) }
-                        .setNeutralButton("ใช้ Kotlin Offline") { _,_ -> runSocialOfflineRecovery(topic,size) }
+                        .setPositiveButton("ทำต่อ") { _,_ ->
+                            val saved=runCatching { SocialPostJob(File(filesDir,"social_recovery_1339/job.json")).read() }.getOrNull()
+                            if(saved!=null) resumeHybridPost(saved) else notice("ไม่พบจุดกู้คืนเดิม • กรุณาเลือกสร้างงานจากเมนูต้นทาง")
+                        }
                         .setNegativeButton("ย้อนกลับ") { _,_ -> socialPostSize(topic) }.showNavigationDirector { socialPostSize(topic) }
                 }
             }
         }.start()
     }
-    private fun runSocialOfflineRecovery(topic:String,size:Int) {
-        runCatching {
-            SocialPostContract.dimensions(size)
-            val post=SocialPostContract.offlineRecovery(topic,SocialPostContract.read(socialHistory))
-                .put("topic",topic).put("size",size).put("id",UUID.randomUUID().toString())
-            persistNewSocialPost(post)
-            post
-        }.onSuccess { showSocialPost(it) }.onFailure { showMenuNotice(it.message ?: "ไม่พบคำคม Offline ที่เหมาะสม") { socialPostSize(topic) } }
-    }
     private fun showSocialPost(source: JSONObject) {
+        if(source.optInt("size")==3) {
+            val variants=SocialPostContract.imageSizes(3).map { SocialPostContract.imageVariant(source,it) }
+            choiceMenu("ภาพโพสต์ทั้งสองขนาด",variants.map { variant ->
+                val ready=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),variant)!=null }.getOrDefault(false)
+                SocialPostContract.dimensions(variant.getInt("size"))+" • "+(if(ready) "มีไฟล์พร้อมเครดิต" else "รอสร้างหรือนำเข้าภาพ")
+            },onCancel={ socialPostMenu() }) { index -> showSocialPost(variants[index]) }
+            return
+        }
         val post=JSONObject(source.toString())
         val fingerprint=SocialPostContract.contentFingerprint(post)
         val topic=post.optString("topic")
@@ -7486,8 +9169,9 @@ $context"""
         val dimensions=SocialPostContract.dimensions(size)
         val caption=SocialPostContract.savedCaption(post)
         val labels=listOf("ข้อความบนภาพ","เสื้อผ้า","ท่าทางและสีหน้า","สถานที่","มุมกล้อง","แสง","ตัวอักษร")
-        val prompt="สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ลายน้ำ นายเปีย บ้านคลองขุด เท่านั้น ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
-            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) }
+        val kind=SocialPostContract.visualKind(post)
+        val prompt=if(kind!="MASTER") SocialPostContract.visualDraftPrompt(post) else (if(post.optString("engine")==CreativeMode.API && !post.has("parentSize")) "FACE-ONLY MASTER นายเปีย บ้านคลองขุด • $dimensions • รักษาใบหน้าและสีผิวเดิม\n"+post.getString("image_prompt") else "สร้างภาพถ่ายสมจริง 1 ภาพ $dimensions จัดองค์ประกอบใหม่ ไม่ยืดภาพ ใช้เฉพาะ MASTER ใบหน้าต้นฉบับนายเปีย บ้านคลองขุด รักษาใบหน้าและสีผิว ห้ามเพิ่มโลโก้แพลตฟอร์ม ไม่สร้างวิดีโอ\n"+
+            listOf("quote","outfit","pose","location","camera","lighting","typography").zip(labels).joinToString("\n") { (key,label) -> label+": "+post.optString(key) })+"\n"+SocialPostContract.integratedCreditInstruction()
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(16),dp(16),dp(16),dp(12))
@@ -7516,24 +9200,53 @@ $context"""
         }
         label("ภาพโพสต์และแคปชั่น",true)
         label(dimensions+" • โพสต์ "+fingerprint.take(12)+"\n"+SocialPostContract.historyDate(post))
-        if(post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
+        label("แนวภาพ: "+SocialPostContract.visualDescription(kind))
+        post.optJSONObject("research")?.let { evidence ->
+            when(evidence.optString("status")) {
+                "retrieved" -> if(evidence.optString("scope")=="external_search")
+                    label("แหล่งข้อมูลจากการค้นหา (ยังไม่ยืนยันอิสระ)\n"+SocialContentResearch.externalSummary(evidence))
+                else label("หลักการเขียน: DLTV\n"+evidence.optString("url"))
+                "not_required" -> Unit
+                else -> label("ยังไม่มีข้อมูลเว็บที่ยืนยันได้")
+            }
+        }
+        if(kind=="MASTER" && post.optString("referenceSha256").isBlank()) label("โพสต์เก่า • ไม่มีหลักฐาน MASTER ต้นฉบับ ไม่สามารถส่งภาพเดิมได้")
         label("ข้อความบนภาพ",true)
         label(post.optString("quote"))
-        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=post.optString("referenceSha256").isNotBlank()) {
-            runCatching { SocialPostContract.save(socialHistory,post) }.onSuccess {
+        action("🖼️ ส่งสร้างภาพ",Color.rgb(0,67,165),Color.rgb(80,35,160),enabled=kind!="MASTER" || post.optString("referenceSha256").isNotBlank()) {
+            runCatching {
+                if(post.has("parentSize")) {
+                    val parent=SocialPostContract.read(socialHistory).first { it.optString("id")==post.optString("id") }
+                    require(SocialPostContract.contentFingerprint(SocialPostContract.imageVariant(parent,size))==fingerprint)
+                } else SocialPostContract.save(socialHistory,post)
+            }.onSuccess {
                 dialog.dismiss()
                 chooseSocialImageApp(post,prompt)
             }.onFailure { Toast.makeText(this,it.message ?: "บันทึกโพสต์ไม่สำเร็จ",Toast.LENGTH_LONG).show() }
+        }
+        val branded=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),post) }.getOrNull()
+        if(branded!=null) {
+            label("ไฟล์ภาพพร้อมเครดิต • ตรวจสอบภาพก่อนส่งออก")
+            action("เปิดภาพพร้อมเครดิตและบันทึก",Color.rgb(11,118,105),Color.rgb(6,65,77)) { inspectBrandImage(post,branded) }
         }
         action("📋 คัดลอกแคปชั่นพร้อมแฮชแท็ก",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
             if(copyCommand(caption,false)) Toast.makeText(this,"คัดลอกแคปชั่นแล้ว",Toast.LENGTH_SHORT).show()
         }
         label("แคปชั่นพร้อมแฮชแท็ก",true)
         label(caption)
-        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); generateSocialPost(topic,size) }
+        action("จัดการไฟล์ภาพ",Color.rgb(8,112,164),Color.rgb(5,59,112)) {
+            val pending=post.getString("id")+":"+fingerprint
+            if(prefs.edit().putString("post_brand_import",pending).remove("post_brand_import_has_credit").commit()) postBrandPicker.launch(arrayOf("image/*"))
+            else notice("บันทึกงานนำเข้าไม่สำเร็จ")
+        }
+        if(post.has("parentSize")) action("เลือกอีกขนาด",Color.rgb(104,55,164),Color.rgb(54,29,105)) {
+            dialog.dismiss()
+            SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==post.optString("id") }?.let { showSocialPost(it) }
+        }
+        action("🔄 สร้างใหม่",Color.rgb(104,55,164),Color.rgb(54,29,105)) { dialog.dismiss(); val requested=post.optInt("parentSize",size); if(requested in SocialPostContract.newImageSizes) generateSocialPost(topic,requested) else socialPostSize(topic) }
         action("◀ ย้อนกลับ",Color.rgb(8,75,114),navy) { dialog.cancel() }
         panel.addView(TextView(this).apply {
-            text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nAI creative calls: "+post.optInt("creativeCalls") else ""
+            text=SocialPostContract.engineLabel(post)+if(post.optString("engine")=="Hybrid" && post.has("creativeCalls")) "\nจำนวนครั้งที่เรียก AI สร้างเนื้อหา: "+post.optInt("creativeCalls") else ""
             if(post.has("writerModel")) text=text.toString()+"\nผู้สร้าง: "+post.optString("writerProvider")+" / "+post.optString("writerModel")+" • Project "+post.optInt("writerSlot")+"\nผู้ตรวจ: "+post.optString("reviewerProvider")+" / "+post.optString("reviewerModel")+" • Project "+post.optInt("reviewerSlot")+"\nเวลา: "+post.optLong("processingMs")+" ms\nHTTP POST: "+post.optLong("httpAttempts")+"\nคะแนนประเมินข้อความโดย AI: "+post.optInt("reviewScore")+"/100 (ยังไม่ได้ตรวจภาพจริงหรือยอดแชร์)\n"+post.optString("reviewReason")
             if(post.has("editorialScore")) text=text.toString()+"\nคะแนนตรวจรูปแบบ "+post.optInt("editorialScore")+"/100 (ไม่ใช่ยอดแชร์คาดการณ์)"
             textSize=DirectorUiMetrics.STATUS; gravity=Gravity.CENTER; setTextColor(Color.rgb(143,231,180)); setPadding(0,dp(12),0,0)
@@ -7541,11 +9254,11 @@ $context"""
     }
     private fun socialPostStats() {
         val posts=SocialPostContract.read(socialHistory)
-        val counts=SocialPostContract.shareCategories.map { category ->
-            val rate=SocialPostContract.shareRate(posts,category)
-            category+" : "+posts.count { it.optString("topic")==category }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
-        }
-        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)","ดูและส่งออกผล Live AI Audit")
+        val counts=SocialPostContract.postGroups.map { group ->
+            val rate=SocialPostContract.groupShareRate(posts,group)
+            group.title+" : "+posts.count { SocialPostContract.groupForLegacy(it.optString("topic"))==group }+" โพสต์ • "+(rate?.let { "%.2f%%".format(it*100) } ?: "ยังไม่มีข้อมูลแชร์")
+        } + listOf("หัวข้อเดิมอื่น ๆ : "+posts.count { SocialPostContract.groupForLegacy(it.optString("topic"))==null }+" โพสต์")
+        val options=listOf("บันทึกยอดตอบรับจากโพสต์จริง","ดูสรุปอัตราแชร์","ทดสอบ Hybrid 100 โพสต์ (ใช้ API)","ดูและส่งออกผลตรวจการทำงานจริงของ AI")
         choiceMenu("สถิติและวิเคราะห์โพสต์",options,onCancel={ socialPostMenu() }) { index ->
             if(index==0) {
                 if(posts.isEmpty()) showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostStats() }
@@ -7559,7 +9272,7 @@ $context"""
         val count=report.getInt("acceptedCount")
         val options=listOf("สรุปผล "+count+"/100","ส่งออก JSON สำหรับตรวจคุณภาพ")+
             posts.map { "%03d. %s • %s".format(it.optInt("auditIndex")+1,it.optString("topic"),it.optString("quote")) }
-        choiceMenu("ผล Live AI Audit",options,onCancel={ socialPostStats() }) { index ->
+        choiceMenu("ผลตรวจการทำงานจริงของ AI",options,onCancel={ socialPostStats() }) { index ->
             when(index) {
                 0 -> showMenuNotice("ผ่านเกณฑ์อัตโนมัติ "+count+"/100\n"+report.getJSONObject("categoryCounts").toString(2)+"\nยังต้องตรวจภาษาไทยและความหมายโดยคน") { socialAuditResults() }
                 1 -> runCatching {
@@ -7572,11 +9285,11 @@ $context"""
                         clipData=ClipData.newUri(contentResolver,"Live AI Audit",uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    startActivity(Intent.createChooser(intent,"ส่งออกผล Live AI Audit"))
+                    startActivity(Intent.createChooser(intent,"ส่งออกผลตรวจการทำงานจริงของ AI"))
                 }.onFailure { showMenuNotice(it.message ?: "ส่งออกไม่สำเร็จ") { socialAuditResults() } }
                 else -> {
                     val post=posts[index-2]
-                    showMenuNotice(listOf("หมวด: "+post.optString("topic"),"คำคม: "+post.optString("quote"),"แคปชั่น: "+post.optString("caption"),"แนวคิด: "+post.optString("creativeTheme"),"สถานที่: "+post.optString("location"),"ท่าทาง: "+post.optString("pose"),"คะแนนรูปแบบ: "+post.optInt("editorialScore"),"AI creative calls: "+post.optInt("creativeCalls")).joinToString("\n\n")) { socialAuditResults() }
+                    showMenuNotice(listOf("หมวด: "+post.optString("topic"),"คำคม: "+post.optString("quote"),"แคปชั่น: "+post.optString("caption"),"แนวคิด: "+post.optString("creativeTheme"),"สถานที่: "+post.optString("location"),"ท่าทาง: "+post.optString("pose"),"คะแนนรูปแบบ: "+post.optInt("editorialScore"),"จำนวนครั้งที่เรียก AI สร้างเนื้อหา: "+post.optInt("creativeCalls")).joinToString("\n\n")) { socialAuditResults() }
                 }
             }
         }
@@ -7594,7 +9307,7 @@ $context"""
         val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
         val active=java.util.concurrent.atomic.AtomicReference<StoryTextClient?>(null)
         val message=TextView(this).apply { text="กำลังตรวจผลทดสอบเดิม"; textSize=DirectorUiMetrics.CARD_TITLE; setPadding(dp(16),dp(16),dp(16),dp(16)) }
-        val dialog=AlertDialog.Builder(this).setTitle("Hybrid • Live AI Audit").setView(message)
+        val dialog=AlertDialog.Builder(this).setTitle("HYBRID • ตรวจการทำงานจริงของ AI").setView(message)
             .setNegativeButton("หยุด",null).showNavigationDirector { socialPostStats() }
         dialog.setOnDismissListener { stopped.set(true); active.getAndSet(null)?.cancel() }
         Thread {
@@ -7672,7 +9385,8 @@ $context"""
     }
     // Bind the selected MASTER before the generated post becomes visible or durable.
     private fun persistNewSocialPost(post: JSONObject) {
-        prepareSocialMaster(post)
+        if(!post.has("visualKind")) post.put("visualKind",SocialPostContract.chooseVisualKind(post,SocialPostContract.read(socialHistory).filter { it.optString("id")!=post.optString("id") }))
+        if(SocialPostContract.visualKind(post)=="MASTER") prepareSocialMaster(post)
         SocialPostContract.save(socialHistory,post)
     }
     private fun prepareSocialMaster(post: JSONObject): Triple<File,String,String> {
@@ -7717,24 +9431,28 @@ $context"""
     private fun chooseSocialImageApp(post: JSONObject, prompt: String) {
         val fingerprint=SocialPostContract.contentFingerprint(post)
         val selected=runCatching {
+            if(SocialPostContract.visualKind(post)!="MASTER") return@runCatching null
             require(post.optString("referenceSha256").isNotBlank()) { "โพสต์เก่านี้ไม่มีหลักฐาน MASTER ต้นฉบับ กรุณาสร้างโพสต์ใหม่ ไม่ส่งภาพแทน" }
             prepareSocialMaster(post)
         }.getOrElse { showMenuNotice(it.message ?: "ตรวจ MASTER ไม่สำเร็จ") { showSocialPost(post) }; return }
         run {
             runCatching {
                 require(SocialPostContract.contentFingerprint(post)==fingerprint) { "ข้อมูลโพสต์เปลี่ยน กรุณาเปิดโพสต์ใหม่" }
-                val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+selected.third)
-                ReferenceSnapshot.copyVerified(selected.first,out,selected.second)
-                val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",out)
+                val uris=arrayListOf<Uri>()
+                if(selected!=null) {
+                    val out=File(cacheDir,"scene_reference_exports/"+UUID.randomUUID()+"/MASTER."+selected.third)
+                    ReferenceSnapshot.copyVerified(selected.first,out,selected.second)
+                    uris.add(FileProvider.getUriForFile(this,"$packageName.fileprovider",out))
+                }
                 val provider="ChatGPT"
-                val intent=buildChatShareIntent(prompt,arrayListOf(uri))
+                val intent=buildChatShareIntent(prompt,uris)
                 val targets=listOf("com.openai.chatgpt","com.openai.chatgpt.beta")
                 val handoffId=post.getString("id")
                 check(prefs.edit().putString("social_handoff_post",handoffId).commit()) { "บันทึกการกลับมาเปิดโพสต์ไม่สำเร็จ" }
                 var opened=false
                 for(target in targets) {
                     try {
-                        grantUriPermission(target,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        uris.forEach { grantUriPermission(target,it,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         startActivity(Intent(intent).setPackage(target))
                         opened=true
                         break
@@ -7747,6 +9465,57 @@ $context"""
                 prefs.edit().remove("social_handoff_post").apply()
                 showMenuNotice(it.message ?: "ส่งสร้างภาพไม่สำเร็จ") { showSocialPost(post) }
             }
+        }
+    }
+    private fun brandPending(key:String):JSONObject? {
+        val pending=prefs.getString(key,null) ?: return null
+        val parts=pending.split(":",limit=2)
+        if(parts.size!=2) return null
+        val parent=SocialPostContract.read(socialHistory).firstOrNull { it.optString("id")==parts[0] } ?: return null
+        if(SocialPostContract.contentFingerprint(parent)==parts[1] && parent.optInt("size")!=3) return parent
+        return SocialPostContract.imageSizes(parent.getInt("size")).map { SocialPostContract.imageVariant(parent,it) }
+            .firstOrNull { SocialPostContract.contentFingerprint(it)==parts[1] }
+    }
+    private val postBrandPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val post=brandPending("post_brand_import")
+        prefs.edit().remove("post_brand_import").remove("post_brand_import_has_credit").commit()
+        if(uri!=null && post!=null) {
+            Thread {
+                val result=runCatching {
+                    contentResolver.openInputStream(uri)?.use { PostBrandImage.render(File(filesDir,"social_brand_images"),post,it,context=this) }
+                        ?: error("อ่านภาพไม่ได้")
+                }
+                runOnUiThread {
+                    if(!isFinishing && !isDestroyed) result.onSuccess { inspectBrandImage(post,it) }.onFailure { notice(it.message ?: "ประทับเครดิตไม่สำเร็จ") }
+                }
+            }.start()
+        } else if(uri!=null) notice("โพสต์เปลี่ยนแล้ว กรุณาเปิดโพสต์เดิมและเลือกภาพอีกครั้ง")
+    }
+    private fun inspectBrandImage(post:JSONObject,file:File) {
+        val verified=runCatching { PostBrandImage.verified(File(filesDir,"social_brand_images"),post) }.getOrNull()
+        if(verified!=file) return notice("ไฟล์เครดิตไม่ตรงกับโพสต์")
+        val preview=ImageView(this).apply {
+            adjustViewBounds=true
+            setImageBitmap(android.graphics.BitmapFactory.decodeFile(file.path,android.graphics.BitmapFactory.Options().apply { inSampleSize=2 }))
+            contentDescription="ภาพพร้อมเครดิต "+SocialPostContract.brandCredit
+        }
+        AlertDialog.Builder(this).setTitle("ตรวจข้อความและเครดิตก่อนบันทึก")
+            .setView(ScrollView(this).apply { addView(preview) })
+            .setPositiveButton("บันทึกไฟล์ PNG") { _,_ ->
+                if(prefs.edit().putString("post_brand_export",post.getString("id")+":"+SocialPostContract.contentFingerprint(post)).commit())
+                    postBrandExport.launch("DIRECTOR-X-"+post.getString("id").take(8)+"-"+post.getInt("size")+".png")
+                else notice("บันทึกงานส่งออกไม่สำเร็จ")
+            }.setNegativeButton("ย้อนกลับ") { _,_ -> showSocialPost(post) }.show()
+    }
+    private val postBrandExport=registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val post=brandPending("post_brand_export")
+        prefs.edit().remove("post_brand_export").commit()
+        if(uri!=null && post!=null) {
+            val result=runCatching {
+                val file=PostBrandImage.verified(File(filesDir,"social_brand_images"),post) ?: error("ไม่พบภาพพร้อมเครดิต")
+                contentResolver.openOutputStream(uri,"wt")?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("เขียนไฟล์ไม่ได้")
+            }
+            notice(if(result.isSuccess) "บันทึกภาพพร้อมเครดิตแล้ว" else result.exceptionOrNull()?.message ?: "บันทึกไม่สำเร็จ")
         }
     }
     private fun restoreSocialPostAfterHandoff() {
@@ -7764,18 +9533,38 @@ $context"""
         if(posts.isEmpty()) return showMenuNotice("ยังไม่มีประวัติภาพโพสต์") { socialPostMenu() }
         choiceMenu("ประวัติภาพโพสต์",posts.map { SocialPostContract.historyLabel(it) }) { showSocialPost(posts[it]) }
     }
-    private fun flowSettings() {
-        choiceMenu("ตั้งค่า DIRECTOR X",listOf("อัปเดตแอป","ดาวน์โหลดแม่บท + MASTER","สำรองเรื่องทั้งหมด","กู้คืนชุดสำรอง","เริ่มเรื่องใหม่","ตั้งค่า API")) { i -> when(i) {
-            0 -> updater.check()
-            1 -> { starterFlowPack=true; flowPackPicker.launch("DIRECTOR_FLOW_STARTER.zip") }
-            2 -> if(plan==null) notice("ยังไม่มีเรื่องให้สำรอง") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) }
-            3 -> restorePicker.launch(arrayOf("application/zip"))
-            4 -> AlertDialog.Builder(this).setTitle("เริ่มเรื่องใหม่")
-                .setMessage("เรื่องปัจจุบันยังอยู่ในรายการเรื่องที่บันทึก")
-                .setPositiveButton("เริ่มใหม่") { _,_ -> prefs.edit().putString("project",UUID.randomUUID().toString()).apply(); render() }
-                .setNegativeButton("ยกเลิก",null).showNavigationDirector()
-            5 -> apiSettingsCenter()
-        } }
+    private fun globalSettingsMenu() {
+        choiceMenu("ตั้งค่า DIRECTOR X",listOf("AI และ API","การสร้างผลงาน","ช่องและเครดิต","มาตรฐานคุณภาพ","ข้อมูลและการสำรอง","เกี่ยวกับ DIRECTOR X")) { index ->
+            when(index) {
+                0 -> apiSettingsCenter()
+                1 -> choiceMenu("การสร้างผลงาน",listOf("โหมดสร้างงาน","ค่าเริ่มต้นการสร้างเรื่อง","เริ่มเรื่องใหม่")) { n ->
+                    when(n) {
+                        0 -> chooseCreativeMode()
+                        1 -> planningSettings()
+                        else -> AlertDialog.Builder(this).setTitle("เริ่มเรื่องใหม่")
+                            .setMessage("เรื่องปัจจุบันยังอยู่ในรายการเรื่องที่บันทึก")
+                            .setPositiveButton("เริ่มใหม่") { _,_ -> prefs.edit().putString("project",UUID.randomUUID().toString()).apply(); render() }
+                            .setNegativeButton("ยกเลิก",null).showNavigationDirector()
+                    }
+                }
+                2 -> choiceMenu("ช่องและเครดิต",listOf("เลือกช่องสำหรับเรื่องใหม่","เครดิตภาพโพสต์และคลิปสั้น")) { n ->
+                    if(n==0) chooseStoryChannel { render() }
+                    else showMenuNotice("เครดิตปัจจุบัน: "+SocialPostContract.brandCredit+"\nงานเดิมคงช่องและเครดิตที่บันทึกไว้") { globalSettingsMenu() }
+                }
+                3 -> choiceMenu("มาตรฐานคุณภาพ",listOf("ตรวจบทและคำสั่งของโปรเจกต์","ตรวจสอบ AI และระบบ")) { n ->
+                    if(n==0) plan?.let { productionCheckMenu(it) } ?: notice("ยังไม่มีโปรเจกต์ให้ตรวจ") else systemDiagnosticsCenter()
+                }
+                4 -> settingsMenu()
+                5 -> choiceMenu("เกี่ยวกับ DIRECTOR X",listOf("ตรวจสอบอัปเดต • "+when(homeUpdateState) {
+                    "checking" -> "กำลังตรวจสอบ"; "latest" -> "ไม่พบรุ่นใหม่"; "available" -> "มีรุ่นใหม่"; "error" -> "ตรวจไม่สำเร็จ"; else -> "ยังไม่ตรวจ"
+                },"ข้อมูลรุ่นและผู้พัฒนา")) { n ->
+                    if(n==0) updater.check() else {
+                        val info=packageManager.getPackageInfo(packageName,0)
+                        notice("DIRECTOR X "+info.versionName+" • Build "+info.longVersionCode+"\nพัฒนาโดย : นายปริญญา จันทร์จักษุ")
+                    }
+                }
+            }
+        }
     }
     private fun systemDiagnosticsCenter() {
         // Read-only checks: never make a paid network request or reveal stored API keys.
@@ -7794,10 +9583,20 @@ $context"""
         )
         val message=checks.joinToString("\n\n")+
             "\n\nผลตรวจนี้อ่านจากข้อมูลในเครื่องเท่านั้น ไม่เรียก API ไม่เสียเครดิต และไม่รับรองว่าบริการภายนอกพร้อมใช้งาน"
-        AlertDialog.Builder(this).setTitle("🩺 ตรวจสอบ API / Kotlin")
-            .setMessage(message)
+        val content=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(16),dp(8),dp(16),dp(8))
+        }
+        val monitor=AiStatusPanel(this)
+        content.addView(monitor,LinearLayout.LayoutParams(-1,-2))
+        content.addView(TextView(this).apply {
+            text=message; setTextColor(ice); textSize=DirectorUiMetrics.STATUS
+            setPadding(0,dp(12),0,dp(4))
+        },LinearLayout.LayoutParams(-1,-2))
+        AlertDialog.Builder(this).setTitle("🩺 ศูนย์ตรวจสอบ AI และระบบ")
+            .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("ปิด",null)
-            .setNeutralButton("คัดลอกผล") { _,_ -> copyCommand(message) }
+            .setNeutralButton("คัดลอกผล") { _,_ -> copyCommand(monitor.text.toString()+"\n\n"+message) }
             .showDirector()
     }
     private fun flowProviders() = StoryProvider.eligible(this).filter { it.hasKey(this) }
@@ -7808,7 +9607,6 @@ $context"""
     }
 
     private fun flowApiSettings() {
-        val enabled=prefs.getBoolean("flow_api_assist_enabled",false)
         val eligible=StoryProvider.eligible(this)
         val configured=flowProviders()
         val preferred=prefs.getString("flow_api_primary","").orEmpty().ifBlank { "อัตโนมัติ" }
@@ -7820,8 +9618,8 @@ $context"""
                 r.optString("source_sha256").length==64 && r.optString("enhancement").length in 25..900
             }.getOrDefault(false)
         }
-        choiceMenu("🎥 ตั้งค่า API ปรับปรุง Flow AI",
-            listOf(if(enabled) "⚙️ Kotlin + API • เปิด" else "⚙️ Kotlin เดิม • เปิด",
+        choiceMenu("🎥 AI กำกับวิดีโอและ FLOW",
+            listOf("⚙️ HYBRID • ล็อกถาวร",
                 "🔑 API หลัก: $preferred",
                 "🔁 API สำรอง: $fallback",
                 "🩺 คีย์ ${configured.size}/${eligible.size} • ยังไม่ทดสอบ",
@@ -7829,8 +9627,8 @@ $context"""
                 "🔧 จัดการ API Key")) { index ->
             when(index) {
                 0 -> {
-                    prefs.edit().putBoolean("flow_api_assist_enabled",!enabled).apply()
-                    notice(if(!enabled) "เปิด Kotlin + API แล้ว • ยืนยันก่อนเรียก API" else "ใช้ Kotlin เดิมแล้ว • ไม่ลบข้อมูล")
+                    prefs.edit().putBoolean("flow_api_assist_enabled",true).apply()
+                    notice("HYBRID เป็นโหมดเดียว • ไม่ลบข้อมูล")
                 }
                 1,2 -> {
                     val choices=listOf("อัตโนมัติ")+configured.map { it.label }
@@ -7879,12 +9677,12 @@ $context"""
     private fun openFlowAiSceneDirect(scene: JSONObject) {
         val original=runCatching {
             ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.")
-        }.getOrElse { notice("สร้างคำสั่ง Kotlin ไม่สำเร็จ: ${it.message}"); return }
+        }.getOrElse { notice("เตรียมโครงสร้างคำสั่งไม่สำเร็จ: ${it.message}"); return }
         val record=runCatching { readProductionPrompt(flowApiFile(scene)) }.getOrNull()
         val valid=validFlowPrompt(record, promptHash(original), key(scene))
         val provider=if(valid) record?.optString("api_provider").orEmpty() else ""
-        val current=if(valid) flowEnhancedCommand(scene,original) else original
-        val label=if(valid) "AI • $provider" else "Kotlin • AI ยังไม่ Gen"
+        val current=if(valid) flowEnhancedCommand(scene,original) else "ยังไม่มีคำสั่ง HYBRID ที่ผ่าน API • กรุณา Gen ก่อน"
+        val label=if(valid) "HYBRID • $provider" else "HYBRID • ยังไม่ผ่าน API"
         val preview=TextView(this).apply {
             text=current
             textSize=DirectorUiMetrics.DESCRIPTION
@@ -7901,9 +9699,9 @@ $context"""
         AlertDialog.Builder(this)
             .setTitle("🎥 ${key(scene)} • $label")
             .setMessage(if(valid) "คำสั่ง AI ที่บันทึกและตรวจสอบต้นฉบับแล้ว • คัดลอกไป Flow ได้" else
-                "กำลังแสดงโค้ด Kotlin ต้นฉบับ • หากต้องการคำสั่ง AI ให้กด Gen AI")
+                "ต้อง Gen ผ่าน API ก่อนจึงจะคัดลอกคำสั่ง HYBRID ได้")
             .setView(scroll)
-            .setPositiveButton("📋 คัดลอกโค้ด") { _,_ -> copyCommand(current) }
+            .setPositiveButton(if(valid) "📋 คัดลอกโค้ด" else "ปิด") { _,_ -> if(valid) copyCommand(current) }
             .setNeutralButton(if(valid) "🔄 Gen AI ใหม่" else "✨ Gen AI") { _,_ ->
                 AlertDialog.Builder(this).setTitle("ยืนยันการเรียก API Flow")
                     .setMessage("ปรับปรุงคำสั่งฉากนี้ด้วย API อาจใช้โควตาหรือมีค่าบริการ\\nไม่เปลี่ยน MASTER เสื้อผ้า บทพูด หรือการกระทำ")
@@ -7933,7 +9731,7 @@ $context"""
             runCatching { ShortFlowPrompt.build(flowSpec(scene),"Slow gentle pan.") }.getOrNull()
         }
         val validIndices=scenes.indices.filter { originals[it]!=null }
-        if(validIndices.isEmpty()) { notice("ไม่สามารถสร้างคำสั่ง Kotlin ของฉากได้"); return }
+        if(validIndices.isEmpty()) { notice("ไม่สามารถเตรียมโครงสร้างคำสั่งของฉากได้"); return }
         val pending=validIndices.filter { index ->
             val scene=scenes[index]
             val original=originals[index]!!
@@ -7968,7 +9766,7 @@ $context"""
             if(direct) { notice("ยังไม่มี API สำหรับ Flow • กรุณาตั้งค่าที่เมนู API"); return }
             AlertDialog.Builder(this).setTitle("ยังไม่มี API สำหรับ Flow")
                 .setMessage("เลือกผู้ให้บริการและตั้งค่าคีย์เพื่อวิเคราะห์ฉาก")
-                .setPositiveButton("ตั้งค่า API") { _,_ -> flowApiSettings() }
+                .setPositiveButton("ตั้งค่า API") { _,_ -> apiSettingsCenter() }
                 .setNegativeButton("กลับ",null).showNavigationDirector()
             return
         }
@@ -8053,7 +9851,7 @@ $context"""
 
     private fun flowApiEnhance(scene: JSONObject, original: String, copy: Boolean) {
         val providers=orderedFlowProviders()
-        if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • ใช้ Kotlin เดิมได้"); return }
+        if(providers.isEmpty()) { notice("ยังไม่มี API ที่ตั้งค่าคีย์ไว้ • กรุณาตั้งค่า API ก่อนใช้ HYBRID"); return }
         val batchFolder=project
         val batchStory=plan
         val context=ProductionBatchContext(batchFolder,batchStory,batchStory?.toString())
@@ -8087,7 +9885,7 @@ $context"""
                 if(!current()) {
                     notice("ข้อมูลฉากเปลี่ยน • ไม่บันทึกผล API")
                 } else if(addition.isBlank()) {
-                    notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nKotlin เดิมยังใช้งานได้")
+                    notice("API ไม่สำเร็จ • ${lastError.ifBlank { "ผลลัพธ์ไม่ผ่านเงื่อนไข" }}\nกรุณาตรวจ API แล้วลองใหม่ • ไม่สร้างผลลัพธ์ทดแทน")
                 } else {
                     val file=File(File(batchFolder,"flow_ai_prompts"),promptHash(key(scene)).take(24)+".json")
                     runCatching {
@@ -8096,7 +9894,7 @@ $context"""
                             .put("scene_id",key(scene))
                             .put("updated_at_ms",System.currentTimeMillis()))
                     }.onFailure { notice("บันทึกผล API ไม่สำเร็จ: ${it.message}"); return@runOnUiThread }
-                    val result=flowEnhancedCommand(scene,original)
+                    val result=GlobalChannelCredit.handoff(flowEnhancedCommand(scene,original),batchStory?.optString("channel").orEmpty(),true)
                     if(copy) copyCommand(result)
                     else showFlowCode("Flow AI • $providerName",result,"${key(scene)}_VIDEO_AI.txt")
                 }
@@ -8105,13 +9903,15 @@ $context"""
     }
 
     private fun apiSettingsCenter() {
-        choiceMenu("⚙️ ตั้งค่า API", listOf("🎬 API เขียนบท", "🛒 API โหมดรีวิวและแนะนำสินค้า", "🖼️ API สร้างภาพ AI", "🎥 API ปรับปรุง Flow AI", "🩺 ตรวจสอบ API / Kotlin")) { index ->
+        choiceMenu("⚙️ ตั้งค่าและจัดการ AI", listOf("🎬 AI เขียนบทและพัฒนาเรื่อง", "🛒 AI รีวิวและแนะนำสินค้า", "🖼️ AI สร้างภาพและกำกับฉาก", "🎥 AI กำกับวิดีโอและ FLOW", "🩺 ศูนย์ตรวจสอบ AI และระบบ","AI สร้างเนื้อหา • ผู้คิดและผู้ตรวจ","ทดสอบ API และผู้ให้บริการ")) { index ->
             when (index) {
                 0 -> geminiSettings()
                 1 -> shoppingApiSettings()
                 2 -> imageApiSettings()
                 3 -> flowApiSettings()
                 4 -> systemDiagnosticsCenter()
+                5 -> socialBrainMenu()
+                6 -> startActivity(Intent(this@StudioActivity,ApiTestCenterActivity::class.java))
             }
         }
     }
@@ -8120,7 +9920,7 @@ $context"""
         val options = (1..9).map { slot ->
             "API สร้างภาพเว็บที่ $slot • " + if (store.hasKey(slot)) "มีคีย์แล้ว • รอเชื่อมต่อ" else "ยังไม่มีคีย์ • รอตั้งค่า"
         }
-        choiceMenu("🖼️ API สร้างภาพ AI • ตั้งค่าคีย์", options) { selected ->
+        choiceMenu("🖼️ AI สร้างภาพและกำกับฉาก • ตั้งค่าคีย์", options) { selected ->
             val slot = selected + 1
             val input = EditText(this).apply {
                 hint = if (store.hasKey(slot)) "มีคีย์แล้ว • กรอกเพื่อเปลี่ยนคีย์" else "วาง API Key"
@@ -8184,7 +9984,7 @@ $context"""
             val keyState = if (store.key(id).isBlank()) "ไม่พบ API" else if (id=="longsearch") "รอ Endpoint" else store.status(id)
             "$name • $keyState" + if (!store.enabled(id)) " • ปิดใช้งาน" else ""
         } + listOf("🧪 ตรวจ API ที่เลือก", "🔎 ตรวจ API ทั้งหมด", "🛡 API สำรอง: " + if(store.fallbackEnabled()) "เปิด" else "ปิด", "📊 สรุปการใช้งาน")
-        choiceMenu("🛒 API โหมดรีวิวและแนะนำสินค้า", entries) { selected ->
+        choiceMenu("🛒 AI รีวิวและแนะนำสินค้า", entries) { selected ->
             when(selected) {
                 services.size -> shoppingApiTest()
                 services.size+1 -> shoppingApiTestAll()
@@ -8294,7 +10094,7 @@ $context"""
         if(spec?.optBoolean("kotlin_story")==true) { put("provider","kotlin"); put("hybrid",false) }
     }
     private fun geminiStatusText(status: JSONObject?,details: Boolean=false,folder: File=project): String {
-        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "Kotlin • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
+        if(status==null) return if(folder.name==prefs.getString("pending_kotlin_project",null)) "HYBRID • กำลังเริ่มสร้างบทใหม่" else "${StoryProvider.label(this)} • ยังไม่เริ่มงาน"
         val spec=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/spec.json")) }.getOrNull()
         val outline=runCatching { GeminiStoryFiles.read(File(folder,"gemini_job/outline.json")) }.getOrNull()
         val saved=runCatching { GeminiStoryFiles.read(File(folder,"story.json")) }.getOrNull()
@@ -8308,8 +10108,8 @@ $context"""
     private fun geminiSettings(afterSave: (() -> Unit)?=null) {
         val providers=StoryProvider.activeProviders
         val choices=providers.map { it.label+"\n"+StoryProvider.lastTest(this,it) }+
-            listOf("☑️ เลือก API ที่อนุญาต", "🔍 ตรวจ API ที่เลือก", "🛡️ อนุญาต API สำรอง (ยังไม่เปิดสลับอัตโนมัติ)")
-        choiceMenu("ตั้งค่าคีย์ API • ใช้อัตโนมัติ",choices) { index ->
+            listOf("☑️ เลือก API ที่อนุญาต", "🔍 ตรวจ API ที่เลือก", "🛡️ อนุญาต API สำรอง (แยกจากคลิปสั้น HYBRID)")
+        choiceMenu("AI เขียนบทและพัฒนาเรื่อง • ใช้อัตโนมัติ",choices) { index ->
             if(index==providers.size) selectStoryApiProviders(afterSave)
             else if(index==providers.size+1) { val selected=StoryProvider.eligible(this); if(selected.isEmpty()) notice("ยังไม่มี API ที่เลือกในโหมดปัจจุบัน") else testStoryApis(selected, takeMenuBack() ?: { geminiSettings(afterSave) }) }
             else if(index==providers.size+2) selectStoryFallbackConsent()
@@ -8327,7 +10127,7 @@ $context"""
         }.toTypedArray()
         val dialog=AlertDialog.Builder(this)
             .setTitle("อนุญาต API สำรอง")
-            .setMessage("เลือกเฉพาะ API ที่คุณยอมรับเงื่อนไขและค่าบริการแล้ว • ยังไม่เปิดการสลับ API อัตโนมัติในเวอร์ชันนี้ • ไม่มีการทดสอบหรือเรียก API จากหน้านี้")
+            .setMessage("เลือกเฉพาะ API ที่คุณยอมรับเงื่อนไขและค่าบริการแล้ว • รายการสำรองนี้แยกจากการเลือก AI อัตโนมัติของคลิปสั้น HYBRID • ไม่มีการทดสอบหรือเรียก API จากหน้านี้")
             .setMultiChoiceItems(labels,checks) { _,index,checked -> checks[index]=checked }
             .setPositiveButton("บันทึก",null)
             .setNeutralButton("ปิดการอนุญาตทั้งหมด",null)
@@ -8442,10 +10242,11 @@ $context"""
                     var passed=0
                     var tested=0
                     var lastFailure=""
-                    val model=target.model(this)
                     for(index in 0 until 5) {
                         if(stopped.get()) break
                         val settings=GeminiSettings(this,StoryProvider.GEMINI,index)
+                        val model=settings.model()
+                        var testedKey=""
                         var reason=""
                         val result=try {
                             if(!settings.hasSaved()) "Gemini คีย์ ${index+1}: ยังไม่ได้ตั้งค่า"
@@ -8454,6 +10255,7 @@ $context"""
                                 require(key.isNotBlank()) { "อ่านคีย์ไม่ได้" }
                                 val client=GeminiClient(key,model,{ stopped.get() },automaticRetry=false)
                                 active.set(client)
+                                testedKey=key
                                 tested++
                                 StoryApiProbe.check(client)
                                 passed++
@@ -8463,6 +10265,9 @@ $context"""
                             reason=StoryApiProbe.error(e); lastFailure=reason
                             "Gemini คีย์ ${index+1}: $reason"
                         } finally { active.set(null) }
+                        if(!stopped.get() && testedKey.isNotBlank()) runCatching {
+                            SocialIntelligence(this).recordProbe(SocialIntelligence.Route(target,index+1,model),testedKey,reason.isEmpty())
+                        }
                         results.add(result)
                         val text=results.joinToString("\n\n")+"\n\nทดสอบทีละคีย์ • พักเฉพาะช่องที่ได้รับ 429 (แต่ละช่องต้องอยู่คนละโปรเจกต์)"
                         runOnUiThread { if(!stopped.get() && !isFinishing && !isDestroyed) view.text=text }
@@ -8476,11 +10281,18 @@ $context"""
                     if(!target.hasKey(this)) "${target.label}: ยังไม่ได้ตั้งคีย์"
                     else {
                         val model=target.model(this)
-                        val client=StoryClientFactory.create(target,target.key(this),model,{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
+                        val testedKey=target.key(this)
+                        val client=StoryClientFactory.create(target,testedKey,model,{ stopped.get() },automaticRetry=false,context=this@StudioActivity)
                         active.set(client)
                         if(stopped.get()) throw java.util.concurrent.CancellationException()
-                        StoryApiProbe.check(client)
-                        passed=true
+                        try {
+                            StoryApiProbe.check(client)
+                            passed=true
+                        } finally {
+                            if(!stopped.get()) runCatching {
+                                SocialIntelligence(this).recordProbe(SocialIntelligence.Route(target,0,model),testedKey,passed)
+                            }
+                        }
                         "${target.label}: ผ่าน • $model • รับคำตอบ JSON สำเร็จ"
                     }
                 } catch(e: Exception) { failureReason=StoryApiProbe.error(e); "${target.label}: "+failureReason }
@@ -8777,7 +10589,7 @@ $context"""
             dialog.dismiss(); regeneratePendingScene()
         }
         recoveryButton("③ ⚙ ตั้งค่า API") {
-            dialog.dismiss(); geminiSettings()
+            dialog.dismiss(); apiSettingsCenter()
         }
     }
 
@@ -8791,17 +10603,19 @@ $context"""
         if(GeminiStoryService.running) {
             val jobProject=project.name
             val panel=progressPanel()
+            pendingStoryPercent=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+            pendingStoryBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
             val live=progressLine(panel,15f).apply { text=geminiStatusText(readGeminiStatus(),true); setTextIsSelectable(true) }
             geminiLiveDialog=live
             val dialog=AlertDialog.Builder(this).setTitle("เขียนบท AI")
-                .setView(panel)
+                .setView(ScrollView(this).apply { addView(panel) })
                 .setPositiveButton("ย่อหน้าต่าง",null).setNeutralButton("หยุดงาน") { _,_ ->
                     if(project.name==jobProject && GeminiStoryService.running && GeminiStoryService.projectId==jobProject)
                         startService(Intent(this,GeminiStoryService::class.java).setAction(GeminiStoryService.CANCEL).putExtra("project",jobProject))
                     else notice("งานเปลี่ยนแล้ว กรุณาเปิดรายละเอียดใหม่")
                 }
                 .setNegativeButton("ปิด",null).showNavigationDirector()
-            dialog.setOnDismissListener { if(geminiLiveDialog===live) geminiLiveDialog=null }
+            dialog.setOnDismissListener { if(geminiLiveDialog===live) { geminiLiveDialog=null; pendingStoryBar=null; pendingStoryPercent=null } }
         } else {
             val status=readGeminiStatus()
             if(MiniStoryRecovery.characterNameIssue(status)) {
@@ -8818,8 +10632,8 @@ $context"""
                     }.onFailure { notice("อ่านงานเดิมไม่ได้ กรุณาเริ่มเรื่องใหม่") }
                 }.setNeutralButton(if(readGeminiStatus()?.optString("message")?.contains("พบชื่อภาษาอังกฤษ")==true) "แก้ซีนที่ค้าง" else "ตั้งค่า API") { _,_ ->
                     if(readGeminiStatus()?.optString("message")?.contains("พบชื่อภาษาอังกฤษ")==true)
-                        choiceMenu("แก้ซีนที่ค้าง",listOf("จับคู่ชื่อตัวละคร","เขียนซีนที่ค้างใหม่","ตั้งค่า API")) { when(it) { 0 -> resolvePendingCharacterName(); 1 -> regeneratePendingScene(); else -> geminiSettings() } }
-                    else geminiSettings()
+                        choiceMenu("แก้ซีนที่ค้าง",listOf("จับคู่ชื่อตัวละคร","เขียนซีนที่ค้างใหม่","ตั้งค่า API")) { when(it) { 0 -> resolvePendingCharacterName(); 1 -> regeneratePendingScene(); else -> apiSettingsCenter() } }
+                    else apiSettingsCenter()
                 }.setNegativeButton("ปิด",null).showNavigationDirector()
         }
     }
@@ -8841,7 +10655,7 @@ $context"""
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
     private fun autoDirectorMenu() {
-        choiceMenu("DIRECTOR X",listOf("สร้างเรื่องใหม่ • เลือกหมวดหลัก / AI คิดพล็อต","Phase 1 • ดูโครงเรื่องที่เปิด","Phase 2–4 • ทำงานทีละ EP","ส่งออก ZIP • ตอนละ 2 ไฟล์","คำสั่งภาพ / Flow • เลือก EP","ตรวจจุดที่ควรทบทวน")) { action ->
+        choiceMenu("DIRECTOR X",listOf("สร้างเรื่องใหม่ • เลือกหมวดหลัก / AI คิดพล็อต","ขั้นตอน 1 • ดูโครงเรื่องปัจจุบัน","ขั้นตอน 2–4 • ผลิตงานทีละตอน","ส่งออก ZIP • ตอนละ 2 ไฟล์","คำสั่งภาพ / Flow • เลือก EP","ตรวจจุดที่ควรทบทวน")) { action ->
             if(action==0) { flowPlanning(true); return@choiceMenu }
             val story=plan
             if(story==null) { if(File(project,"gemini_job/spec.json").isFile) geminiJobMenu() else notice("ยังไม่มีบท กรุณาสร้างเรื่องใหม่หรือนำเข้าบทก่อน"); return@choiceMenu }
@@ -8855,7 +10669,7 @@ $context"""
             val phaseKey="autodirector_${project.name}_$revision"
             when(action) {
                 1 -> {
-                    showFlowCode("Phase 1 • โครงเรื่อง",AutoDirectorContent.outline(story),"AD_01_OUTLINE.txt")
+                    showFlowCode("ขั้นตอน 1 • โครงเรื่อง",AutoDirectorContent.outline(story),"AD_01_OUTLINE.txt")
                     prefs.edit().putBoolean(phaseKey+"_outline",true).apply()
                 }
                 2 -> {
@@ -8888,13 +10702,17 @@ $context"""
             }
         }
     }
-    private fun postDetails(story: JSONObject): AlertDialog {
+    private fun postDetails(story:JSONObject):AlertDialog=postDetailsRecovery(story,null)
+    private fun postDetailsRecovery(story: JSONObject,recovery:CreativeRecoveryRoute.SeoTarget?): AlertDialog {
+        // The mode belongs to the project. A legacy project keeps its saved drafts and editor.
+        val useCreativeSeo=CreativeMode.api(story)
         val episodes=story.optJSONArray("episodes")
         val count=episodes?.length() ?: 0
         val projectKey=project.absolutePath
         val store=getSharedPreferences("social_post_drafts", MODE_PRIVATE)
-        var index=if(count>0) 0 else -1
-        var field=SocialPostText.Field.FACEBOOK
+        var index=recovery?.index ?: if(count>0) 0 else -1
+        var field=recovery?.field ?: SocialPostText.Field.FACEBOOK
+        var recoveryGuard=recovery?.identity
         var loading=false
         var dirty=false
         val platformButtons=mutableMapOf<SocialPostText.Field,Button>()
@@ -8915,7 +10733,7 @@ $context"""
             setOnClickListener { click() }; parent.addView(this,LinearLayout.LayoutParams(if(parent.orientation==0) 0 else -1,-2,if(parent.orientation==0) 1f else 0f).apply { setMargins(dp(3),dp(4),dp(3),dp(4)) })
         }
         fun row()=LinearLayout(this).apply { orientation=0; panel.addView(this) }
-        label("SMART SOCIAL SEO").apply { textSize=DirectorUiMetrics.DISPLAY; setTextColor(Color.rgb(255,194,76)) }
+        label("สื่อเผยแพร่และการค้นหา").apply { textSize=DirectorUiMetrics.DISPLAY; setTextColor(Color.rgb(255,194,76)) }
         label("ชื่อเรื่อง : "+story.optString("title"))
         label("ชื่อช่อง : "+story.optString("channel"))
         val episodeLabel=label("")
@@ -8933,10 +10751,7 @@ $context"""
         val cyan=Color.rgb(0,100,125)
         val red=Color.rgb(175,35,50)
         val purple=Color.rgb(115,55,150)
-        fun key():String {
-            val ep=if(index>=0) episodes?.optJSONObject(index) else null
-            return JSONArray().put(projectKey).put(if(index<0) "whole" else ep?.optString("id")?.takeIf { it.isNotBlank() } ?: ("ep:"+ (ep?.optInt("ep",index+1) ?: index+1))).put(field.name).toString()
-        }
+        fun key():String=CreativeRecoveryRoute.seoKey(projectKey,story,index,field)
         fun save() { if(!loading && dirty) { store.edit().putString(key(),edit.text.toString()).apply(); dirty=false } }
         fun updateCounter() { counter.text=edit.text.length.toString()+" / "+field.limit+" ตัวอักษร"; val target=when(field) { SocialPostText.Field.FACEBOOK,SocialPostText.Field.DESCRIPTION -> 280; SocialPostText.Field.TIKTOK -> 150; SocialPostText.Field.TITLE -> 60; SocialPostText.Field.INSTAGRAM -> 200; else -> 1 }; val color=if(edit.text.length>field.limit) Color.rgb(255,90,90) else if(edit.text.length>=target) Color.rgb(80,210,140) else Color.rgb(80,180,255); counter.setTextColor(color); progress.max=field.limit; progress.progress=edit.text.length.coerceAtMost(field.limit); progress.progressTintList=ColorStateList.valueOf(color) }
         lateinit var prev:Button
@@ -8953,7 +10768,8 @@ $context"""
             val selected=if(field in listOf(SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) SocialPostText.Field.TITLE else field
             platformButtons.forEach { (f,button) -> button.alpha=1f; button.isSelected=f==selected; paint(button,f==selected) }
             youtubeRow.visibility=if(field in listOf(SocialPostText.Field.TITLE,SocialPostText.Field.DESCRIPTION,SocialPostText.Field.TAGS)) android.view.View.VISIBLE else android.view.View.GONE
-            edit.setText(store.getString(key(),null) ?: SocialPostText.platform(story,index,field))
+            edit.hint=if(useCreativeSeo) "กดสร้างข้อความใหม่ด้วย AI" else ""
+            edit.setText(store.getString(key(),null) ?: if(useCreativeSeo) "" else SocialPostText.platform(story,index,field))
             prev.isEnabled=index>0
             paint(prev)
             next.isEnabled=index>=0 && index<count-1
@@ -8981,6 +10797,23 @@ $context"""
         }
         val regenerateButton=action(panel,"🔄 สร้างข้อความใหม่",blue) {
             fun regenerate() {
+                if(useCreativeSeo) {
+                    val context=CreativeSocial.seoContext(story,index)
+                    val selectedField=field
+                    val selectedKey=key()
+                    val old=edit.text.toString()
+                    val identity=CreativeRecoveryRoute.seoIdentity(selectedKey,context,old)
+                    if(recoveryGuard!=null && (recoveryGuard!=identity || project.absolutePath!=projectKey || plan!==story || !CreativeMode.api(story))) {
+                        notice("บริบทเปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่"); return
+                    }
+                    recoveryGuard=null
+                    creativeTask(identity,{ director,_ ->
+                        JSONObject().put("text",CreativeSocial.seo(director,context,selectedField,old))
+                    },{ result ->
+                        if(edit.isAttachedToWindow && key()==selectedKey && edit.text.toString()==old && project.absolutePath==projectKey && plan===story && CreativeSocial.seoContext(story,index)==context) { edit.setText(result.getString("text")); true } else false
+                    })
+                    return
+                }
                 val first=SocialPostText.platform(story,index,field,0)
                 val second=SocialPostText.platform(story,index,field,1)
                 val replacement=if(edit.text.toString()==first) second else first
@@ -9009,6 +10842,7 @@ $context"""
         dialog.window?.setBackgroundDrawable(surface(intArrayOf(Color.rgb(12,24,41),Color.rgb(12,24,41))))
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply { setTextColor(Color.WHITE); background=surface(intArrayOf(Color.rgb(12,24,41),Color.rgb(20,40,65))); (parent as? android.view.View)?.setBackgroundColor(Color.rgb(12,24,41)) }
         dialog.setOnDismissListener { save() }
+        if(recovery!=null) regenerateButton.post { if(dialog.isShowing) regenerateButton.performClick() }
         return dialog
     }
     private fun savedChannelNames(): List<String> = runCatching {
@@ -9498,9 +11332,9 @@ $context"""
         val number=scene.getInt("scene")
         val entry=draft.optJSONObject("scene_notes")?.optJSONObject(number.toString())
         val issues=musicSceneIssues(draft,scene)
-        choiceMenu("🎬 MV • SC"+number,listOf("📝 แก้ไขข้อมูลซีน","🖼️ ส่ง Image Prompt พร้อม MASTER","🎥 เปิด Flow Prompt 8 วินาที","📥 นำเข้าภาพซีน MV","📥 นำเข้าคลิปซีน MV","🖼️ ดูภาพซีน MV","▶️ ดูคลิปซีน MV","🔎 ตรวจข้อมูลไฟล์ซีน MV")) { action ->
+        choiceMenu("🎬 MV • SC"+number,listOf("📝 แก้ไขข้อมูลซีน","🖼️ ส่งคำสั่งสร้างภาพพร้อม MASTER","🎥 เปิดคำสั่งวิดีโอ Flow 8 วินาที","📥 นำเข้าภาพซีน MV","📥 นำเข้าคลิปซีน MV","🖼️ ดูภาพซีน MV","▶️ ดูคลิปซีน MV","🔎 ตรวจข้อมูลไฟล์ซีน MV","บันทึกภาพเผยแพร่")) { action ->
             if(action==0) { editMusicScene(scene); return@choiceMenu }
-            if(action in 5..7) {
+            if(action in 5..8) {
                 if(musicReviewSnapshot(musicDraft())!=musicReviewSnapshot(draft)) { notice("ข้อมูลซีนเปลี่ยนแล้ว กรุณาเปิดใหม่"); return@choiceMenu }
                 val id="MV_SC%05d".format(number)
                 val picture=File(project,"images/$id.img")
@@ -9509,6 +11343,7 @@ $context"""
                     5 -> if(picture.isFile) fullImage(picture,"ภาพ MV • SC$number") else notice("ยังไม่มีภาพซีนนี้")
                     6 -> playMediaFile(clip,"คลิป MV • SC$number")
                     7 -> inspectMusicMedia(scene,picture,clip)
+                    8 -> savePublishedImage(picture,SocialPostContract.brandCredit,id)
                 }
                 return@choiceMenu
             }
@@ -9675,7 +11510,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         runCatching {
             val job=File(project,"music_exports/"+System.currentTimeMillis()+"_"+UUID.randomUUID())
             check(job.mkdirs())
-            val spec=JSONObject().put("music",audio.path).put("clips",clips).put("trims",trims)
+            val spec=JSONObject().put("channel_credit",SocialPostContract.brandCredit).put("music",audio.path).put("clips",clips).put("trims",trims)
                 .put("duration_ms",musicDurationMs(draft)).put("has_audio",true)
                 .put("fps",30).put("bitrate",8000000).put("fingerprint",job.name)
                 .put("filename","DIRECTOR_X_MV.mp4")
@@ -9690,7 +11525,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         if(jobs.isEmpty()) return notice("ยังไม่มีงานส่งออก MV")
         choiceMenu("ผลงานส่งออก MV",jobs.map { java.util.Date(it.lastModified()).toString()+" • "+readMovieState(it).optString("message","รอเริ่มงาน") }) { i ->
             val job=jobs[i]
-            if(readMovieState(job).optString("state")!="complete") return@choiceMenu notice(readMovieState(job).optString("message","รอเริ่มงาน"))
+            if(readMovieState(job).optString("state")!="complete") return@choiceMenu showRenderProgress(job,"รวมมิวสิกวิดีโอ","กลับเมนูผลงานส่งออก MV เพื่อเปิดหรือบันทึก MP4")
             choiceMenu("MV ที่รวมแล้ว",listOf("เปิดดู","บันทึก MP4")) { action ->
                 if(action==0) playMediaFile(File(job,"output.mp4"),"MV")
                 else {
@@ -9789,7 +11624,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val entries=groups.take(1).map { it.first }+
                 listOf("🎵 เพลงและมิวสิกวิดีโอ")+
                 groups.drop(1).map { it.first }+
-                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "🖼️ ภาพโพสต์และแคปชั่น", "⚙️ ตั้งค่า MASTER ประจำช่อง")
+                listOf("⚔️ " + com.pearparinya.automovie.stand.StandChannel.PIA.title, "⚙️ ตั้งค่า MASTER ประจำช่อง")
             choiceMenu("หมวดช่อง • นายเปีย บ้านคลองขุด",entries) { selected ->
                 if(selected==6) {
                     val index=ChannelCatalog.allCategories.indexOfFirst { it.id=="pia_stand" }
@@ -9800,8 +11635,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     return@choiceMenu
                 }
-                if(selected==7) { socialPostMenu(); return@choiceMenu }
-                if(selected==8) { piaMasterSettings(); return@choiceMenu }
+                if(selected==7) { piaMasterSettings(); return@choiceMenu }
                 if(selected==1) { musicMvMenu(); return@choiceMenu }
                 val group=groups[if(selected==0) 0 else selected-1]
                 choiceMenu("ขั้นที่ 2 • เลือกแนวย่อย",group.third) { sub ->
@@ -9850,18 +11684,21 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
         }
     }
     private fun chooseClip(done: (String,Int) -> Unit) {
-        choiceMenu("เลือกรูปแบบ • ทุกแบบแนวตั้ง 9:16",listOf("คลิปสั้น","คลิปยาว")) { format ->
-            val times=if(format==0) ClipPlan.shortSeconds else ClipPlan.longSeconds
-            choiceMenu(if(format==0) "เวลาเนื้อหาคลิปสั้น • ไม่รวมปก" else "เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==if(format==0) 30 else 300) " • แนะนำเริ่มต้น" else "") }) { index -> done(if(format==0) "short" else "long",times[index]) }
+        choiceMenu("เลือกรูปแบบ • ทุกแบบแนวตั้ง 9:16",listOf("คลิปยาว")) {
+            val times=ClipPlan.longSeconds
+            choiceMenu("เวลาเนื้อหาต่อ EP • ไม่รวมปกเปิด",times.map { ClipPlan.label(it)+(if(it==300) " • แนะนำเริ่มต้น" else "") }) { index -> done("long",times[index]) }
         }
     }
-    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) {
+    // Keep the established three-argument workflow entry point for existing callers and acceptance tests.
+    private fun flowPlanning(autoDirector: Boolean = false, directCategory: Int? = null, onDialog: ((AlertDialog) -> Unit)? = null) = flowPlanningRecovery(autoDirector,directCategory,onDialog,null,null)
+    private fun flowPlanningRecovery(autoDirector:Boolean,directCategory:Int?,onDialog:((AlertDialog)->Unit)?,resumeCastIdentity:String?,resumeDraft:JSONObject?,initialTopic:String?=null) {
         piaStoryMasterOverride=null
         reconcilePendingKotlinProject()
         if(prefs.contains("pending_kotlin_project")) { notice("มีงานสร้างบทใหม่ที่รอตรวจผล กรุณารอให้เสร็จ"); return }
         if(GeminiStoryService.running) { geminiJobMenu(); return }
         val directId = directCategory?.let { ChannelCatalog.allCategories[it].id }
-        var chosenChannel = if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
+        var castResumeGuard=resumeCastIdentity
+        var chosenChannel = resumeDraft?.optString("channel") ?: if (directId?.startsWith("pia_") == true || directId == ChannelCatalog.personalDrama.id)
             "นายเปีย บ้านคลองขุด" else originalChannel
         val configure: (Int) -> Unit = configure@ { index ->
             val openPlan: (String,Int) -> Unit = { format, seconds ->
@@ -9893,7 +11730,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 button.minHeight=dp(52)
             }
             stepHeader("1","แนวเรื่อง • ตรวจข้อมูล",Color.rgb(34,105,160))
-            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • AI เขียนบท และ Kotlin ตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
+            panel.addView(TextView(this).apply { text="ล็อกแนวคิดเรื่องแล้ว • $creativeMode เขียนบทและตรวจสอบความต่อเนื่องกับ MASTER"; setTextColor(Color.WHITE); setPadding(dp(12),dp(8),dp(12),dp(8)) })
             val needsFacts=ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")
             val secondaryGenre = SecondaryGenreControl(this, panel, needsFacts, categories[index], selectedStoryTopic, allowApi=false)
             val premise=EditText(this).apply {
@@ -10011,12 +11848,14 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             val suggestedRoles=linkedMapOf<String,String>()
             var castProposalPending=false
             var persistWorkflowDraft: () -> Unit = {}
+            var creativeConcept=""
             val castUseAi=false
             val analyzeCast=Button(this).apply {
                 text="②.1 ✨ วิเคราะห์และเสนอตัวละคร"
                 setOnClickListener {
                     val automatic=automaticCastPending
                     automaticCastPending=false
+                    if(castResumeGuard!=null && !apiCreative) { notice("งานเดิมใช้ AI API ONLY • ไม่เปลี่ยนโหมดอัตโนมัติ"); return@setOnClickListener }
                     val catalog=runCatching {
                         val all=storyCastingCatalog()
                         JSONArray().apply {
@@ -10034,6 +11873,90 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     val pinned=selectedActors.toSet()
                     val ensemble=ChannelCatalog.personalCategories.none { it.label==categories[index] || it.name==categories[index] }
                     if(ensemble && catalog.length()<StoryCastPolicy.minimum) { if(automatic) autoRunning=false; notice("คลัง MASTER ต้องมีตัวละครอย่างน้อย 2 ตัวสำหรับละคร"); return@setOnClickListener }
+                    fun acceptCast(proposal:JSONObject) {
+                        autoRunning=false
+                            suggestedRoles.clear()
+                            val cast=proposal.getJSONArray("cast")
+                            for(i in 0 until cast.length()) cast.getJSONObject(i).let { suggestedRoles[it.getString("library_id")]=it.getString("role") }
+                            if(automatic) {
+                                selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
+                                selectedProps.clear(); proposedProps.clear()
+                                castProposalPending=false
+                                persistWorkflowDraft()
+                                automaticEquipmentUnresolved=false
+                                persistWorkflowDraft()
+                                castSummary.text="✓ ระบบเลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
+                                castSummary.setBackgroundColor(Color.rgb(19,112,72))
+                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
+                                    automaticEquipmentUnresolved=true
+                                    persistWorkflowDraft()
+                                    autoRunning=true
+                                    automaticPropsStart?.invoke()
+                                } else automaticCreate?.invoke()
+                            } else {
+                                castProposalPending=true
+                                persistWorkflowDraft()
+                                castSummary.text="ระบบเสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
+                                castButton.performClick()
+                            }
+
+                    }
+                    if(apiCreative) {
+                        autoRunning=false
+                        val presenterId=if(chosenChannel=="นายเปีย บ้านคลองขุด") piaActorId else ""
+                        val category=categories[index]
+                        val detail=premise.text.toString()
+                        val required=pinned+listOf(presenterId).filter { it.isNotBlank() }
+                        val candidates=AutoCast.promptCatalog(AutoCast.storyCatalog(catalog,selectedStoryTopic+" "+detail,required,category))
+                        val prompt=CreativeContract.brief(category)+"\n"+selectedStoryTopic+"\n"+detail+
+                            "\nเลือก MASTER ตามรหัสจริงจาก catalog เท่านั้น คงชื่อและตัวตน เขียน story_concept และบทบาทภาษาไทยใน role ระบุ library_id และ name ของทุกคน"+
+                            AutoCast.castingBrief(category,presenterId,required)+(if(ensemble) StoryCastPolicy.direction else "")+
+                            "\nจำเป็นต้องมี $required \n"+candidates
+                        val identity="cast/"+CreativeMode.digest(prompt)
+                        if(castResumeGuard!=null && castResumeGuard!=identity) {
+                            notice("บริบทหรือ MASTER เปลี่ยน • เก็บจุดเดิมไว้และไม่ส่ง API ใหม่"); return@setOnClickListener
+                        }
+                        if(CreativeExecution.busy()) { notice("กำลังสร้างงาน AI"); return@setOnClickListener }
+                        persistWorkflowDraft()
+                        val origin=runCatching {
+                            val raw=prefs.getString(draftKey,null) ?: error("ไม่พบร่างสร้างบท")
+                            val file=creativeCastOrigin(identity)
+                            file.parentFile?.mkdirs()
+                            val pending=File(file.parentFile,"pending.json")
+                            if(pending.isFile && file.isFile) require(CreativeRecoveryRoute.sameCatalog(GeminiStoryFiles.read(file),catalog)) { "MASTER เปลี่ยนจากงานเดิม" }
+                            GeminiStoryFiles.write(file,CreativeRecoveryRoute.castOrigin(autoDirector,raw,catalog))
+                        }
+                        if(origin.isFailure) { notice((origin.exceptionOrNull()?.message ?: "บันทึกจุดทำต่อไม่ได้")+" • ไม่ส่ง API"); return@setOnClickListener }
+                        castResumeGuard=null
+                        creativeTask(identity,{ director,_ ->
+                            director.create("cast",prompt,AutoCast.schema()) { answer ->
+                                AutoCast.validate(answer,catalog)
+                                AutoCast.requirePresenter(answer,presenterId)
+                                val cast=answer.getJSONArray("cast")
+                                CastingSelection.requireIncluded(cast,required)
+                                if(ensemble) StoryCastPolicy.requireCast((0 until cast.length()).map { cast.getJSONObject(it).getString("library_id") })
+                            }
+                        },{ answer ->
+                            val currentCatalog=runCatching { storyCastingCatalog() }.getOrNull()
+                            val mastersUnchanged=runCatching {
+                                val current=currentCatalog ?: error("ไม่พบ MASTER")
+                                val cast=answer.getJSONArray("cast")
+                                (0 until cast.length()).all { n ->
+                                    val id=cast.getJSONObject(n).getString("library_id")
+                                    val before=(0 until catalog.length()).map { catalog.getJSONObject(it) }.single { it.optString("id")==id }
+                                    val now=(0 until current.length()).map { current.getJSONObject(it) }.single { it.optString("id")==id }
+                                    val file=castingSource(now)
+                                    file.isFile && before.getString("sha256")==now.getString("sha256") && MasterLibrary.digest(file.readBytes())==before.getString("sha256")
+                                }
+                            }.getOrDefault(false)
+                            if(castSummary.isAttachedToWindow && detail==premise.text.toString() && pinned==selectedActors.toSet() && mastersUnchanged) {
+                                creativeConcept=answer.getString("story_concept")
+                                acceptCast(answer)
+                                true
+                            } else false
+                        })
+                        return@setOnClickListener
+                    }
                     val localResult=runCatching {
                         val required=pinned+listOf(piaActorId).filter { chosenChannel=="นายเปีย บ้านคลองขุด" && it.isNotBlank() }
                         AutoCast.kotlinProposal(catalog,selectedStoryTopic+" "+premise.text.toString(),required,categories[index],ensemble).also {
@@ -10046,32 +11969,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }
                     if(localResult.isSuccess || !castUseAi || automatic) {
                         autoRunning=false
-                        localResult.onSuccess { proposal ->
-                            suggestedRoles.clear()
-                            val cast=proposal.getJSONArray("cast")
-                            for(i in 0 until cast.length()) cast.getJSONObject(i).let { suggestedRoles[it.getString("library_id")]=it.getString("role") }
-                            if(automatic) {
-                                selectedActors.clear(); selectedActors.addAll(suggestedRoles.keys)
-                                selectedProps.clear(); proposedProps.clear()
-                                castProposalPending=false
-                                persistWorkflowDraft()
-                                automaticEquipmentUnresolved=false
-                                persistWorkflowDraft()
-                                castSummary.text="✓ Kotlin เลือกแล้ว "+selectedActors.size+" ตัว • เตรียมสร้างบท"
-                                castSummary.setBackgroundColor(Color.rgb(19,112,72))
-                                if(ChannelFeaturePolicy.hasFantasyTools(chosenChannel)) {
-                                    automaticEquipmentUnresolved=true
-                                    persistWorkflowDraft()
-                                    autoRunning=true
-                                    automaticPropsStart?.invoke()
-                                } else automaticCreate?.invoke()
-                            } else {
-                                castProposalPending=true
-                                persistWorkflowDraft()
-                                castSummary.text="Kotlin เสนอ "+suggestedRoles.size+" ตัว • ตรวจภาพและยืนยันก่อนสร้างบท"
-                                castButton.performClick()
-                            }
-                        }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("Kotlin คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
+                        localResult.onSuccess { acceptCast(it) }.onFailure { android.util.Log.e("StoryWorkflow","Auto cast failed",it); showMenuNotice("คัดเลือก MASTER ไม่สำเร็จ: "+(it.message ?: "ไม่พบ MASTER ที่เหมาะสม")+" • เลือก MASTER เองหรือใช้ปุ่มวิเคราะห์ AI แยก",null); if(!automatic) castButton.performClick() }
                         return@setOnClickListener
                     }
                     val providers=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
@@ -10171,7 +12069,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 }
             }
             val startAutomatic=Button(this).apply {
-                text="✨ กดครั้งเดียว • Kotlin เริ่มก่อน แล้วสร้างบท"
+                text="✨ กดครั้งเดียว • $creativeMode เตรียมข้อมูลและสร้างบท"
                 colorAction(this,Color.rgb(18,139,89))
                 setOnClickListener {
                     if(autoRunning) { notice("กำลังทำงานอยู่ • กรุณารอ"); return@setOnClickListener }
@@ -10268,10 +12166,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                                 automaticEquipmentUnresolved=false
                                 autoRunning=false
                                 persistWorkflowDraft()
-                                propSummary.text="Kotlin เลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
+                                propSummary.text="ระบบเลือกอุปกรณ์ ${selectedProps.size} ชิ้น • ไม่ระบุเจ้าของโดยไม่มีหลักฐาน"
                                 automaticCreate?.invoke()
                             } else {
-                                propSummary.text="Kotlin เสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
+                                propSummary.text="ระบบเสนอ ${proposedProps.size} ชิ้น • ตรวจภาพและยืนยันรายการ"
                                 chooseProps.performClick()
                             }
                             return@setOnClickListener
@@ -10479,10 +12377,10 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             for(i in referenceControlsStart until panel.childCount) {
                 panel.getChildAt(i).let { it.visibility=android.view.View.GONE; advancedControls.add(it) }
             }
-            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","Kotlin วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
+            val episodes=Spinner(this).apply { adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,listOf("1 EP • จบในตอน","วางเรื่อง 4 EP","3 EP","4 EP","5 EP","6 EP","7 EP")); if(format!="short") panel.addView(this) }
             if(format=="short") panel.addView(TextView(this).apply { text="คลิปสั้น • จบในคลิปเดียว" })
-            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\nKotlin สร้างบทในเครื่องโดยไม่ใช้ API • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
-            stepHeader("3","สร้างบท • Kotlin",Color.rgb(157,101,26))
+            panel.addView(TextView(this).apply { text="${if(format=="short") "คลิปสั้น" else "คลิปยาว"} • ${ClipPlan.label(seconds)}${if(format=="short") "" else " ต่อ EP"} • ไม่รวมปกเปิด 3 วินาที • สร้างเป็นเรื่องใหม่ เก็บเรื่องเดิมไว้\n\n$creativeMode เขียนบทและตรวจสอบความต่อเนื่อง • เขียนเฉพาะบทและคำสั่ง ส่งวิดีโอไปสร้างใน Flow ภายหลัง" })
+            stepHeader("3","สร้างบท • "+creativeMode,Color.rgb(157,101,26))
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusableInTouchMode = true
@@ -10498,7 +12396,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 content.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
-            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบทด้วย Kotlin")
+            val createDialog=AlertDialog.Builder(this).setTitle(if(autoDirector) "DIRECTOR X • ${categories[index]}" else "สร้างบท $creativeMode")
                 .setView(content).setPositiveButton("กดครั้งเดียว • สร้างบท",null)
                 .setNegativeButton("ยกเลิก",null).showNavigationDirector()
             val nativeActions = createDialog.getButton(AlertDialog.BUTTON_POSITIVE).parent as android.view.ViewGroup
@@ -10591,6 +12489,11 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             automaticCreate={ if(createDialog.isShowing && !isFinishing && !isDestroyed) { readyToCreate=true; refreshStepLock(); createDialog.getButton(-1).performClick() } }
             createDialog.getButton(-1).setOnClickListener {
                     if(workflow.submitting || autoRunning || GeminiStoryService.running) return@setOnClickListener
+                    if(creativeMode!=CreativeMode.OFFLINE && StoryProvider.eligible(this@StudioActivity).none { it.hasKey(this@StudioActivity) }) {
+                        saveDraft()
+                        showMenuNotice("$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท",null)
+                        return@setOnClickListener
+                    }
                     if(!readyToCreate) {
                         if(!storyReady()) { notice("กรุณาตรวจข้อมูลแนวเรื่องและข้อมูลจริงก่อน"); return@setOnClickListener }
                         if(restoredConfirmed && !castProposalPending && restoredFacts==premise.text.toString() && restoredGenre==secondaryGenre.selectedId && restoredCast==selectedActors.toSet() && restoredEquipment==selectedProps && restoredRoles==suggestedRoles && !automaticEquipmentUnresolved) { readyToCreate=true } else { startAutomatic.performClick(); return@setOnClickListener }
@@ -10601,7 +12504,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         if(ChannelCatalog.allCategories[index].id in setOf("pia_benefits","pia_safety","pia_products")) require(premise.text.toString().trim().isNotEmpty()) { "กรุณาระบุข้อมูลที่ตรวจสอบแล้วหรือรายละเอียดสินค้าก่อนสร้างบท" }
                         require(secondaryGenre.ready) { "กรุณารอ AI เลือกแนวรอง หรือเลือกแนวรองเอง" }
                         require(!autoRunning) { "AI กำลังเลือกตัวละครและอุปกรณ์ • กรุณารอหรือยกเลิก" }
-                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครด้วย Kotlin หรือเลือกจาก MASTER ก่อนสร้างบท" }
+                        require(selectedActors.isNotEmpty()) { "กรุณาเลือกตัวละครอัตโนมัติ หรือเลือกจาก MASTER ก่อนสร้างบท" }
                         require(!automaticEquipmentUnresolved) { "การเลือกอุปกรณ์อัตโนมัติยังไม่เสร็จหรือจับคู่ไม่ได้ • ลองใหม่หรือเลือกอุปกรณ์ด้วยตนเอง" }
                         val allCatalog=storyCastingCatalog()
                         val catalog=CastingSelection.filter(allCatalog,selectedActors)
@@ -10632,7 +12535,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             }
                             "STAND RULES: Use only the verified roster below. Assign each participating stand to a selected cast member and retain ownership across scenes and EPs. "+(if(standCategoryId=="pia_stand") "CHAR_182 belongs exclusively to PIEROS (cast library ID $piaActorId); no other stand belongs to PIEROS. " else "")+"Start health and energy at 100; attack costs 10 energy, guard 0, special 30. Respect weaknesses, summon/dismiss state, and carry combat consequences forward. Follow the existing requested scene count, never a fixed four-scene outline.\n"+roster
                         } else ""
-                        val storyPremise=listOf(standBrief,"สถานการณ์ตั้งต้นที่เลือก: "+selectedStoryTopic,premise.text.toString(),if(reviewedRoles.isEmpty()) "" else "บทบาทที่เลือกจากข้อเสนอ (ตรวจความสอดคล้องกับเรื่อง): "+reviewedRoles.joinToString("; "),if(reviewedProps.isEmpty()) "" else "อุปกรณ์ MASTER ที่เลือก: "+reviewedProps.joinToString("; ")+". ใช้ตามเหตุการณ์ ระบุฉาก ผู้ถือ และความต่อเนื่อง ห้ามเดาผู้ใช้ที่ยังไม่ระบุ").filter { it.isNotBlank() }.joinToString("\n")
+                        val storyPremise=listOf(if(apiCreative && !needsFacts) creativeConcept else "",standBrief,"สถานการณ์ตั้งต้นที่เลือก: "+selectedStoryTopic,premise.text.toString(),if(reviewedRoles.isEmpty()) "" else "บทบาทที่เลือกจากข้อเสนอ (ตรวจความสอดคล้องกับเรื่อง): "+reviewedRoles.joinToString("; "),if(reviewedProps.isEmpty()) "" else "อุปกรณ์ MASTER ที่เลือก: "+reviewedProps.joinToString("; ")+". ใช้ตามเหตุการณ์ ระบุฉาก ผู้ถือ และความต่อเนื่อง ห้ามเดาผู้ใช้ที่ยังไม่ระบุ").filter { it.isNotBlank() }.joinToString("\n")
                         if(presenterId.isNotBlank() && presenterOutfit.selectedItemPosition>0) require(presenterOutfitFile(presenterId,presenterOutfit.selectedItemPosition).isFile) { "กรุณาเพิ่มรูปของชุดที่เลือก หรือเลือกชุดตามเนื้อเรื่อง" }
                         require(catalog.length()>0) { "คลัง MASTER ว่าง กรุณาเพิ่มตัวละครก่อน" }
                         if(ChannelCatalog.allCategories[index].id=="younger_man_older_woman") {
@@ -10654,7 +12557,7 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                         val confirmedCast = AutoCast.confirmedKotlinCast(
                             catalog, selectedActors.toSet(), JSONObject(suggestedRoles.toMap()), storyPremise, categories[index])
                         val storyProviders=StoryProvider.eligible(this@StudioActivity).filter { it.hasKey(this@StudioActivity) }
-                        require(storyProviders.isNotEmpty()) { "Intelligent Hybrid ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
+                        require(creativeMode==CreativeMode.OFFLINE || storyProviders.isNotEmpty()) { "$creativeMode ต้องมี API ที่อนุญาตและตั้งค่าแล้ว • เก็บข้อมูลร่างไว้ กรุณาตั้งค่า API ก่อนสร้างบท" }
                         val folder=File(base,UUID.randomUUID().toString()).apply { mkdirs() }
                         if (ChannelCatalog.allCategories[index].id == "pia_products") {
                             ProductAssist.confirmedProduct(this@StudioActivity, premise.text.toString())?.let { product ->
@@ -10673,10 +12576,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                             put(JSONObject().put("prop_id",id).put("name",propCatalog[n]).put("owner_library_id",owner))
                         } }
                         GeminiStoryFiles.write(File(folder,"gemini_job/spec.json"),ClipPlan.apply(JSONObject(),format,seconds).apply {
-                            put("kotlin_story",false)
-                            put("auto_pipeline",true)
-                            put("intelligent_hybrid",true)
-                            put("provider",storyProviders.first().id)
+                            put("kotlin_story",creativeMode==CreativeMode.OFFLINE)
+                            put("auto_pipeline",creativeMode!=CreativeMode.OFFLINE)
+                            put("intelligent_hybrid",creativeMode!=CreativeMode.OFFLINE)
+                            put("story_shared_memory_v1",1)
+                            put(CreativeMode.KEY,creativeMode)
+                            if(creativeMode!=CreativeMode.OFFLINE) put("provider",storyProviders.first().id)
                             storyProviders.forEach { provider -> put("${provider.id}_model",provider.model(this@StudioActivity)) }
                         }.put("local_verified_facts",premise.text.toString()).put("category",categories[index]).put("channel",chosenChannel).put("presenter_library_id",presenterId)
                             .put("secondary_genre",secondaryGenre.selectedId).put("pia_face_lock",chosenChannel=="นายเปีย บ้านคลองขุด" && piaFaceLock.isChecked).put("casting_mode",if(castUseAi) "ai_kotlin" else "kotlin").put("confirmed_kotlin_cast",confirmedCast).put("required_cast_ids",JSONArray(selectedActors.toList())).put("selected_prop_masters",reviewedPropRecords).put("presenter_outfit",if(chosenChannel=="นายเปีย บ้านคลองขุด" && presenterOutfit.selectedItemPosition>0) presenterOutfits[presenterOutfit.selectedItemPosition] else "").put("content_profile",if(autoDirector) AutoDirectorContent.profile else "").put("autodirector_version",if(autoDirector) AutoDirectorContent.version else 0).put("story_clock_version",1).put("performance_version",1).put("audio_version",1).put("command_version",1).put("outline_review_required",false).put("combined_outline_version",1).put("creative_seed",UUID.randomUUID().toString()).put("auto_cast",true).put("casting_version",3).put("story_cast_policy",if(fictionalProduction) 1 else 0).put("recent_casts",AutoCast.recentCasts(base,folder)).put("master_catalog",catalog).put("supporting_characters",JSONArray()).put("lead_references",JSONObject()).put("story_situation",selectedStoryTopic).put("premise",storyPremise).put("episodes",count))
@@ -10690,7 +12595,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                     }.onFailure { workflow.retry(); readyToCreate=false; autoRunning=false; refreshStepLock(); showMenuNotice(it.message ?: "เริ่มงานไม่ได้",null); android.util.Log.e("StoryWorkflow","Create failed",it) }
                 }
             onDialog?.invoke(createDialog)
+            if(resumeCastIdentity!=null) analyzeCast.post { if(createDialog.isShowing) analyzeCast.performClick() }
         }
+            if(resumeDraft!=null) {
+                openPlan(resumeDraft.getString("format"),resumeDraft.getInt("seconds"))
+                return@configure
+            }
             if(directCategory!=null) {
                 val directDraft=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
                 val directSeconds=directDraft.optInt("seconds",30)
@@ -10698,9 +12608,18 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
                 return@configure
             }
             val resume=runCatching { JSONObject(prefs.getString("story_workflow_draft_"+autoDirector,"{}").orEmpty()) }.getOrDefault(JSONObject())
-            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format") in setOf("short","long")) openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
+            if(resume.optString("channel")==chosenChannel && resume.optInt("category",-1)==index && resume.optString("topic")==selectedStoryTopic && resume.optInt("seconds")>0 && resume.optString("format")=="long") openPlan(resume.getString("format"),resume.getInt("seconds")) else chooseClip(openPlan)
         }
-        if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel -> chosenChannel=channel; chooseChannelTopic(channel,configure) }
+        if(resumeDraft!=null) {
+            selectedStoryTopic=resumeDraft.getString("topic")
+            configure(resumeDraft.getInt("category"))
+        } else if(directCategory!=null) configure(directCategory) else chooseStoryChannel { channel ->
+            chosenChannel=channel
+            chooseChannelTopic(channel) { index ->
+                initialTopic?.takeIf { it.isNotBlank() }?.let { selectedStoryTopic=it }
+                configure(index)
+            }
+        }
     }
     private fun flowPlanningShare() {
         chooseStoryChannel { channel ->
@@ -10766,12 +12685,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
     }
     private fun flowSceneMenu(s: JSONObject) {
         if(plan?.optString("aspect_ratio","16:9")!="9:16") { landscapeCopyMenu(); return }
-        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("1. สร้างภาพฉากจาก MASTER","3. สร้างวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพจาก Gemini / Flow","นำเข้าคลิป MP4","2. เทียบ MASTER / ยืนยันภาพ","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก")) { i -> when(i) {
+        choiceMenu("${key(s)} • ${if(sceneFrameApproved(s)) "ภาพผ่านแล้ว" else "รอตรวจภาพ"}",listOf("สร้างคำสั่งภาพจาก MASTER","เปิดคำสั่งวิดีโอจากภาพที่ผ่าน","แก้บท / ชุด / สถานที่","นำเข้าภาพฉากจากเครื่อง","นำเข้าคลิป MP4","ตรวจภาพเทียบ MASTER และยืนยัน","ดูคลิป","เวอร์ชันไฟล์","เกลาบทพูดฉากนี้ • ตรวจยืนยันก่อนบันทึก","🎬 เตรียมภาพและส่งไป Flow","บันทึกภาพเผยแพร่")) { i -> when(i) {
             0 -> if(plan?.optString("content_profile")==AutoDirectorContent.profile) {
                 val issues=AutoDirectorWardrobe.issues(AutoDirectorWardrobe.shots(plan!!))
-                if(issues.isNotEmpty()) notice(issues.take(12).joinToString("\n")) else showFlowCode("IMAGE PROMPT • Gemini",AutoDirectorContent.sceneImage(plan!!,s),"AD_${key(s)}_IMAGE_GEMINI.txt")
+                if(issues.isNotEmpty()) notice(issues.take(12).joinToString("\n")) else showFlowCode("คำสั่งสร้างภาพ • Gemini",AutoDirectorContent.sceneImage(plan!!,s),"AD_${key(s)}_IMAGE_GEMINI.txt")
             }
-                else showFlowCode("IMAGE PROMPT",FlowReferencePrompt.scene(s,s.optInt("ep",1),"image"),"${key(s)}_IMAGE.txt")
+                else showFlowCode("คำสั่งสร้างภาพ",FlowReferencePrompt.scene(s,s.optInt("ep",1),"image"),"${key(s)}_IMAGE.txt")
             1 -> reviewedVideoCommand(s)
             2 -> editScene(s)
             3 -> { mediaSlot=key(s); mediaKind="image"; mediaProject=project.name; sceneMediaPicker.launch(arrayOf("image/*")) }
@@ -10780,6 +12699,12 @@ Image Prompt สำหรับ ChatGPT (ภาพเริ่มต้นแน
             6 -> playVideo(s)
             7 -> versionsMenu(s)
             8 -> polishSceneSpeech(s)
+            9 -> {
+                if(!sceneFrameApproved(s) || FlowScenePrompt.issues(flowSpec(s)).isNotEmpty()) { compareScene(s); return@choiceMenu }
+                val code=flowCommand(s)
+                flowBridgeMenu(key(s),image(s),GlobalChannelCredit.handoff(flowEnhancedCommand(s,code),plan?.optString("channel").orEmpty(),true)) { flowSceneMenu(s) }
+            }
+            10 -> if(sceneFrameApproved(s)) savePublishedImage(image(s),plan?.optString("channel").orEmpty(),key(s)) else compareScene(s)
         } }
     }
 
@@ -10988,7 +12913,11 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
     }
     @Deprecated("Android legacy back callback")
-    override fun onBackPressed() { if (!importing) super.onBackPressed() }
+    override fun onBackPressed() {
+        if(importing) return
+        val back=activeChoiceBack
+        if(back!=null) back() else if(returnToHomeTab?.invoke()!=true) super.onBackPressed()
+    }
     private fun displayName(uri: Uri): String = if (uri.scheme == "file") File(uri.path!!).name else contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null,null,null)?.use { if (it.moveToFirst()) it.getString(0) else "" } ?: ""
     private fun importOriginalReferences(pictures: List<Uri>, folder: File, story: JSONObject) {
         if(story.optString("character_mode","original")!="original") return
@@ -11059,20 +12988,25 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         val remaining = uris.toMutableList()
         var savedCount=0; var skippedCount=0
         val failures=mutableListOf<String>()
-        val progressDialog=AlertDialog.Builder(this).setTitle("Smart Image Import • ชุดละ 5").setMessage("กำลังเตรียม ${uris.size} ภาพ • ${((uris.size+4)/5)} ชุด").setCancelable(false).showDirector()
+        val importPanel=progressPanel()
+        val importText=progressLine(importPanel,DirectorUiMetrics.DESCRIPTION)
+        val importBar=RainbowStoryProgress(this).also { importPanel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
+        val progressDialog=AlertDialog.Builder(this).setTitle("นำเข้าภาพ • ชุดละ 5 ภาพ").setView(ScrollView(this).apply { addView(importPanel) }).setCancelable(false).showDirector()
         fun next() {
             if (remaining.isEmpty()) {
                 importing = false; pendingRecovery.deleteRecursively(); render()
                 progressDialog.dismiss()
                 if (failures.isEmpty() && savedCount > 0) {
-                    notice("Smart Import: สำเร็จ $savedCount ภาพ • ข้าม $skippedCount • เปิดคิวอีกครั้งเพื่อตรวจสถานะ")
+                    notice("นำเข้าภาพสำเร็จ $savedCount ภาพ • ข้าม $skippedCount • เปิดคิวอีกครั้งเพื่อตรวจสถานะ")
                 } else {
                     showImportReceipt("ครั้งนี้ • บันทึกภาพ $savedCount • ข้าม $skippedCount • ล้มเหลว ${failures.size}" + if(failures.isEmpty()) "" else "\n"+failures.joinToString("\n"))
                 }
                 return
             }
             val processed = uris.size - remaining.size
-            progressDialog.setMessage("ชุด ${processed/5+1}/${(uris.size+4)/5} • ภาพ ${processed+1}/${uris.size}\nบันทึกสำเร็จ $savedCount • ข้าม $skippedCount • ผิดพลาด ${failures.size}")
+            val percent=(savedCount*100/uris.size).coerceIn(0,99)
+            importBar.show(percent,true,if(failures.isEmpty()) cyan else gold)
+            importText.text="บันทึกสำเร็จ $savedCount/${uris.size} ภาพ • $percent%\nชุด ${processed/5+1}/${(uris.size+4)/5} • ภาพ ${processed+1}/${uris.size}\nข้าม $skippedCount • ผิดพลาด ${failures.size}"
             val uri = remaining.removeAt(0)
             val name = displayName(uri)
             val match = StoryFiles.sceneNumber(name)
@@ -11133,12 +13067,13 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         while(bounds.outWidth/options.inSampleSize>256 || bounds.outHeight/options.inSampleSize>384) options.inSampleSize *= 2
         android.graphics.BitmapFactory.decodeFile(source.path,options)
     }.getOrNull()
-    private fun previewBitmap(uri: Uri): android.graphics.Bitmap? {
+    private fun previewBitmap(uri: Uri): android.graphics.Bitmap? = previewBitmap(uri,1200,1600)
+    private fun previewBitmap(uri: Uri,maxWidth:Int,maxHeight:Int): android.graphics.Bitmap? {
         return runCatching {
             val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
             contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it,null,bounds) }
             val options=android.graphics.BitmapFactory.Options().apply { inSampleSize=1 }
-            while(bounds.outWidth/options.inSampleSize>1200 || bounds.outHeight/options.inSampleSize>1600) options.inSampleSize *= 2
+            while(bounds.outWidth/options.inSampleSize>maxWidth || bounds.outHeight/options.inSampleSize>maxHeight) options.inSampleSize *= 2
             contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it,null,options) }
         }.getOrNull()
     }
@@ -11178,15 +13113,29 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
     private fun episodesMenu() {
         val p = plan ?: return notice("ยังไม่มีบท • เริ่มเรื่องใหม่หรือรับ story.json")
         val episodes = p.getJSONArray("episodes")
-        choiceMenu("🎞️ ${p.optString("title")}",(0 until episodes.length()).map { i ->
+        choiceMenu("คลังละคร • ${p.optString("title")}",(0 until episodes.length()).map { i ->
             val ep = episodes.getJSONObject(i); val scenes = rows(p).filter { it.getInt("ep") == ep.getInt("ep") }
             "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nภาพ ${scenes.count { image(it).exists() }}/${scenes.size} • วิดีโอ ${scenes.count { video(it).exists() }}/${scenes.size}"
-        }) { index ->
+        } + listOf("ตรวจและปรับคำสั่งวิดีโอทั้งเรื่อง (HYBRID)", "ตรวจและปรับคำสั่งภาพทั้งเรื่อง (HYBRID)", "ตรวจสอบและปรับปรุงบทละคร")) { index ->
+            when(index) {
+                episodes.length() -> { startFlowAiBatch(rows(p)); return@choiceMenu }
+                episodes.length()+1 -> { refineImagePromptsAll(p); return@choiceMenu }
+                episodes.length()+2 -> { productionCheckMenu(p); return@choiceMenu }
+            }
             val ep = episodes.getJSONObject(index).getInt("ep")
             val scenes = rows(p).filter { it.getInt("ep") == ep }
-            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง") { i ->
-                if (i == scenes.size) { val issues=FlowProductionPack.issues(p); if(issues.isNotEmpty()) notice(issues.take(30).joinToString("\n")) else { starterFlowPack=false; flowPackPicker.launch(StoryFiles.zipName(plan?.optString("title").orEmpty())) } }
-                else sceneMenu(scenes[i])
+            choiceMenu("EP $ep • เลือกฉาก",scenes.map { "${key(it)} • ${if (image(it).exists()) "มีภาพ" else "ขาดภาพ"} • ${if (video(it).exists()) "มีวิดีโอ" else "รอวิดีโอ"}" } + listOf("ตรวจและปรับคำสั่งวิดีโอเฉพาะตอน (HYBRID)", "ประมวลผลใหม่ • เลือกฉากวิดีโอ", "📦 ส่งออก ZIP คำสั่งทั้งเรื่อง", "ตรวจและปรับคำสั่งภาพเฉพาะตอน (HYBRID)", "ประมวลผลใหม่ • เลือกรายการภาพ")) { i ->
+                when(i) {
+                    scenes.size -> startFlowAiBatch(scenes)
+                    scenes.size+1 -> if(scenes.isEmpty()) notice("ยังไม่มีฉาก") else choiceMenu("ประมวลผลคำสั่งวิดีโอใหม่",scenes.map { key(it) }) { selected -> startFlowAiBatch(listOf(scenes[selected])) }
+                    scenes.size+2 -> { val issues=FlowProductionPack.issues(p); if(issues.isNotEmpty()) notice(issues.take(30).joinToString("\n")) else { starterFlowPack=false; flowPackPicker.launch(StoryFiles.zipName(plan?.optString("title").orEmpty())) } }
+                    scenes.size+3 -> refineImagePromptsScoped(p,null,ep,null)
+                    scenes.size+4 -> {
+                        val tasks=runCatching { allImagePromptEntries(p).filter { it.first==ep } }.getOrElse { notice(it.message ?: "อ่านรายการภาพไม่สำเร็จ"); return@choiceMenu }
+                        if(tasks.isEmpty()) notice("ยังไม่มีรายการภาพ") else choiceMenu("ประมวลผลคำสั่งภาพใหม่",tasks.map { it.second.id }) { selected -> refineImagePromptsScoped(p,null,ep,tasks[selected].second.id) }
+                    }
+                    else -> sceneMenu(scenes[i])
+                }
             }
         }
     }
@@ -11224,10 +13173,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         if(!image(s).isFile) { notice("สร้างภาพฉากใน Gemini / Flow แล้วนำเข้าภาพก่อน จากนั้นเทียบ MASTER และยืนยันภาพ"); return }
         if(!sceneFrameApproved(s) || FlowScenePrompt.issues(flowSpec(s)).isNotEmpty()) { compareScene(s); return }
         val code=runCatching { ShortFlowPrompt.build(flowSpec(s),"Slow gentle pan.") }.getOrElse { notice(it.message ?: "ตรวจคำสั่ง Flow"); return }
-        if(!prefs.getBoolean("flow_api_assist_enabled",false)) {
-            if(copy) copyCommand(code) else showFlowCode("Flow Kotlin • ต้นฉบับ",code,"${key(s)}_VIDEO.txt")
-            return
-        }
+        
         val enhanced=flowEnhancedCommand(s,code)
         val saved=enhanced!=code
         val record=runCatching { readProductionPrompt(flowApiFile(s)) }.getOrNull()
@@ -11239,30 +13185,28 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             stale -> "🟠 Flow AI: ต้นฉบับเปลี่ยน • ต้อง Gen ใหม่"
             else -> "⚪ Flow AI: ยังไม่ Gen"
         }
-        val options=if(saved) arrayOf("✨ ใช้ Prompt ใหม่ (AI)", "🔄 Gen ใหม่ด้วย API", "⚙️ ใช้ Kotlin เดิม")
-            else arrayOf("✨ สร้าง Prompt ใหม่ด้วย AI", "⚙️ ใช้ Kotlin เดิม")
+        val options=if(saved) arrayOf("✨ ใช้ Prompt ใหม่ (AI)", "🔄 Gen ใหม่ด้วย API")
+            else arrayOf("✨ สร้าง Prompt ใหม่ด้วย AI")
         AlertDialog.Builder(this).setTitle("🎥 Flow • ${key(s)}")
-            .setMessage("$status\n✓ Kotlin พร้อมใช้งาน • เลือกวิธี")
+            .setMessage("$status\nตรวจโครงสร้างแล้ว • ใช้ HYBRID")
             .setItems(options) { _,choice ->
                 when {
                     saved && choice==0 -> {
-                        if(copy) copyCommand(enhanced)
-                        else showFlowCode("Flow AI • $provider",enhanced,"${key(s)}_VIDEO_AI.txt")
+                        val credited=GlobalChannelCredit.handoff(enhanced,plan?.optString("channel").orEmpty(),true)
+                        if(copy) copyCommand(credited)
+                        else showFlowCode("Flow AI • $provider",credited,"${key(s)}_VIDEO_AI.txt")
                     }
                     (saved && choice==1) || (!saved && choice==0) ->
                         AlertDialog.Builder(this).setTitle("ยืนยันการเรียก API")
                             .setMessage("ปรับปรุงเฉพาะฉากนี้ • อาจใช้โควตา API\nไม่แก้ไขบทหรือ MASTER")
                             .setPositiveButton("เริ่ม Gen") { _,_ -> flowApiEnhance(s,code,copy) }
                             .setNegativeButton("ยกเลิก",null).showNavigationDirector()
-                    else -> {
-                        if(copy) copyCommand(code)
-                        else showFlowCode("Flow Kotlin • ต้นฉบับ",code,"${key(s)}_VIDEO.txt")
-                    }
+                    else -> Unit
                 }
             }.setNegativeButton("ยกเลิก",null).showNavigationDirector()
     }
     private fun copyFlowCommand(s: JSONObject) { reviewedVideoCommand(s,true) }
-    private fun mapFlowCharacters(s: JSONObject) {
+    private fun mapFlowCharacters(s: JSONObject,onApproved:(()->Unit)?=null) {
         if (!image(s).exists()) { notice("นำเข้าภาพฉากนี้ก่อนกำหนดตัวละคร"); return }
         if(!landscapeSceneImage(image(s))) { notice("ภาพฉากต้องเป็นแนวตั้ง 9:16 ก่อนยืนยัน • สร้างภาพใหม่ใน Gemini แล้วนำเข้าอีกครั้ง"); return }
         val cast = s.optJSONArray("characters") ?: JSONArray()
@@ -11347,7 +13291,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                 targets.forEach { actor -> locks[actor.optString("name")]?.let { actor.put("watch_side",it) } }
                 val approved=runCatching { SceneFrameReview.approve(s,image(s),FlowReferencePrompt.people(s).map { masterFor(it) },frameReviewFacts(s)) }
                 if(approved.isFailure) { notice(approved.exceptionOrNull()?.message ?: "ยืนยันภาพไม่ได้"); return@setOnClickListener }
-                saveStory(); dialog.dismiss(); reviewedVideoCommand(s)
+                saveStory(); dialog.dismiss(); if(onApproved!=null) onApproved() else reviewedVideoCommand(s)
             }
         } }
         dialog.show()
@@ -11420,7 +13364,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
             }
         }
     }
-    private fun compareScene(s: JSONObject) {
+    private fun compareScene(s: JSONObject, onApproved:(()->Unit)?=null) {
         val panel = LinearLayout(this).apply { orientation = 1; setPadding(dp(12),dp(12),dp(12),dp(12)) }
         fun picture(title: String, file: File) {
             panel.addView(TextView(this).apply { text = title; textSize = DirectorUiMetrics.CARD_TITLE; setTypeface(null,Typeface.BOLD) })
@@ -11436,7 +13380,7 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
         }
         picture("ผลลัพธ์ • ${key(s)} • ${s.optString("user_review","รอตรวจ")}",image(s))
         panel.addView(TextView(this).apply { text = "ตรวจใบหน้า ผม รูปร่าง ชุด และมือเทียบ MASTER • ให้ผู้ใช้ประเมินจากภาพจริง\n${sceneCastDescription(s)}\n${s.optString("action")}\n${s.optString("dialogue")}" })
-        AlertDialog.Builder(this).setTitle("เปรียบเทียบต้นฉบับ").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ตรวจแล้ว / ยืนยันภาพ") { _,_ -> mapFlowCharacters(s) }.setNeutralButton("แก้ตัวละครรายคน") { _,_ -> repairSceneCharacter(s) }.setNegativeButton("ปิด",null).showNavigationDirector()
+        AlertDialog.Builder(this).setTitle("เปรียบเทียบต้นฉบับ").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ตรวจแล้ว / ยืนยันภาพ") { _,_ -> mapFlowCharacters(s,onApproved) }.setNeutralButton("แก้ตัวละครรายคน") { _,_ -> repairSceneCharacter(s) }.setNegativeButton("ปิด",null).showNavigationDirector()
     }
     private fun fullImage(file: File, title: String) {
         val imageView = ImageView(this).apply { setImageBitmap(previewBitmap(Uri.fromFile(file))); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -11508,6 +13452,18 @@ ${if(mode=="original") listOf("gawin" to "กวิน","rinlada" to "ริน�
                     val turnIssues=FlowScenePrompt.issues(ProductionCommandCheck.spec(candidate)).filter { it.contains("บทสนทนา") || it.contains("ผู้พูดลำดับ") }
                     if(turnIssues.isNotEmpty()) { notice(turnIssues.joinToString("\n")); return@setPositiveButton }
                 }
+                // Preserve the complete pre-edit story before changing any live scene fields.
+                // A failed snapshot blocks the edit; existing media and MASTER are untouched.
+                val originalStory=plan ?: return@setPositiveButton notice("ไม่พบข้อมูลบทต้นฉบับ")
+                val backup=runCatching {
+                    val folder=File(project,"story_recovery_history")
+                    check(folder.isDirectory || folder.mkdirs()) { "สร้างคลังบทเดิมไม่ได้" }
+                    val file=File(folder,UUID.randomUUID().toString()+".json")
+                    val originalBytes=originalStory.toString(2).toByteArray(Charsets.UTF_8)
+                    file.outputStream().use { stream -> stream.write(originalBytes); stream.fd.sync() }
+                    check(file.readBytes().contentEquals(originalBytes)) { "ตรวจสอบสำเนาบทเดิมไม่ผ่าน" }
+                }
+                if(backup.isFailure) { notice("ไม่แก้บท เพราะเก็บสำเนาต้นฉบับไม่สำเร็จ: "+backup.exceptionOrNull()?.message); return@setPositiveButton }
                 inputs.forEach { (key,input) -> s.put(key,input.text.toString().trim()) }
                 if(turns.length()>0) {
                     s.put("dialogue_turns",turns)
@@ -11658,6 +13614,153 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     private var mediaProject: String
         get() = prefs.getString("media_project",project.name)!!
         set(value) { prefs.edit().putString("media_project",value).apply() }
+    private data class BridgeFrameTarget(val scene:JSONObject,val file:File)
+    private data class BridgeFrameImport(
+        val scene:JSONObject, val target:File, val isCurrent:()->Boolean, val onImported:()->Unit
+    )
+    private data class BridgeBatchImport(
+        val targets:List<BridgeFrameTarget>,val isCurrent:()->Boolean,val onImported:()->Unit
+    )
+    private data class BridgeFrameAssignment(val uri:Uri,val target:BridgeFrameTarget)
+    private data class BridgeBatchPreview(val uri:Uri,val name:String,val bitmap:android.graphics.Bitmap?)
+    private var pendingBridgeFrameImport:BridgeFrameImport?=null
+    private var pendingBridgeBatchImport:BridgeBatchImport?=null
+    private val bridgeFramePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val request=pendingBridgeFrameImport
+        pendingBridgeFrameImport=null
+        if(uri==null || request==null) return@registerForActivityResult
+        importBridgeFrames(listOf(BridgeFrameAssignment(uri,BridgeFrameTarget(request.scene,request.target))),request.isCurrent,request.onImported)
+    }
+    private val bridgeBatchPicker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val request=pendingBridgeBatchImport
+        pendingBridgeBatchImport=null
+        if(uris.isEmpty() || request==null) return@registerForActivityResult
+        if(!request.isCurrent() || importing) { notice("ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@registerForActivityResult }
+        val unique=uris.distinct()
+        if(unique.size>request.targets.size) {
+            notice("เลือกได้ไม่เกิน ${request.targets.size} ภาพตามจำนวนฉากที่ยังไม่มีภาพ")
+            return@registerForActivityResult
+        }
+        importing=true
+        Thread {
+            val previews=unique.map { uri ->
+                BridgeBatchPreview(uri,runCatching { displayName(uri) }.getOrDefault("ภาพ"),previewBitmap(uri,240,320))
+            }
+            runOnUiThread {
+                importing=false
+                if(request.isCurrent()) showBridgeBatchMapping(request,previews)
+            }
+        }.start()
+    }
+    private fun showBridgeBatchMapping(request:BridgeBatchImport,previews:List<BridgeBatchPreview>) {
+        if(!request.isCurrent()) return
+        val targets=request.targets.filter { !it.file.exists() }
+        if(targets.size<previews.size) { notice("จำนวนฉากว่างเปลี่ยนแล้ว กรุณาเลือกภาพใหม่"); return }
+        val selected=IntArray(previews.size)
+        val occupied=mutableSetOf<Int>()
+        // Exact filenames claim their own scene first, independent of picker order.
+        previews.forEachIndexed { i,item ->
+            val match=StoryFiles.sceneNumber(item.name)
+            val index=targets.indexOfFirst { match!=null && it.scene.optInt("ep")==match.first && it.scene.optInt("scene")==match.second }
+            if(index>=0 && occupied.add(index)) selected[i]=index+1
+        }
+        previews.forEachIndexed { i,item ->
+            if(selected[i]==0 && StoryFiles.sceneNumber(item.name)==null) {
+                val index=targets.indices.firstOrNull { it !in occupied }
+                if(index!=null) { occupied.add(index); selected[i]=index+1 }
+            }
+        }
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(12),dp(14),dp(12)) }
+        panel.addView(TextView(this).apply { text="ตรวจภาพและเลขฉากก่อนนำเข้า • เปลี่ยนการจับคู่ได้ • ไม่เขียนทับภาพเดิม"; setTextColor(ice) })
+        val labels=listOf("เลือกฉาก") + targets.map { key(it.scene) }
+        val selectors=previews.mapIndexed { i,item ->
+            panel.addView(TextView(this).apply { text=item.name; setTextColor(ice) })
+            if(item.bitmap!=null) panel.addView(ImageView(this).apply {
+                scaleType=ImageView.ScaleType.FIT_CENTER
+                contentDescription="ภาพตัวอย่างนำเข้าหลายฉาก ${i+1}"
+                setImageBitmap(item.bitmap)
+            },LinearLayout.LayoutParams(-1,dp(100)))
+            else panel.addView(TextView(this).apply { text="อ่านภาพไม่ได้ • กรุณาเลือกใหม่"; setTextColor(gold) })
+            Spinner(this).apply {
+                contentDescription="เลือกฉากสำหรับภาพ ${i+1}"
+                adapter=ArrayAdapter(this@StudioActivity,android.R.layout.simple_spinner_dropdown_item,labels)
+                setSelection(selected[i])
+                panel.addView(this,LinearLayout.LayoutParams(-1,dp(48)))
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("จับคู่ภาพเริ่มต้นกับฉาก")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("นำเข้าภาพ",null).setNegativeButton("ยกเลิก",null).showDirector()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if(!request.isCurrent()) { dialog.dismiss(); notice("ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่"); return@setOnClickListener }
+            val positions=selectors.map { it.selectedItemPosition }
+            if(previews.any { it.bitmap==null }) { notice("มีภาพที่อ่านไม่ได้ กรุณาเลือกภาพใหม่"); return@setOnClickListener }
+            if(positions.any { it<=0 } || positions.distinct().size!=positions.size) {
+                notice("กรุณาจับคู่ทุกภาพกับฉากที่ไม่ซ้ำกัน"); return@setOnClickListener
+            }
+            val assignments=previews.mapIndexed { i,item -> BridgeFrameAssignment(item.uri,targets[positions[i]-1]) }
+            dialog.dismiss()
+            importBridgeFrames(assignments,request.isCurrent) {
+                request.onImported()
+                notice("นำเข้าภาพเริ่มต้นสำเร็จ ${assignments.size} ภาพ • รอตรวจ MASTER แยกแต่ละฉาก")
+            }
+        }
+    }
+    private fun importBridgeFrames(assignments:List<BridgeFrameAssignment>,isCurrent:()->Boolean,onImported:()->Unit) {
+        if(!isCurrent() || importing || assignments.isEmpty() ||
+            assignments.map { it.target.file }.distinct().size!=assignments.size ||
+            assignments.any { it.target.file.exists() }) {
+            notice("ฉากเปลี่ยนแล้วหรือมีภาพอยู่แล้ว กรุณาเปิดฉากใหม่"); return
+        }
+        importing=true
+        Thread {
+            val temporary=mutableListOf<File>()
+            val result=runCatching {
+                assignments.map { item ->
+                    val file=item.target.file
+                    check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs()) { "สร้างโฟลเดอร์ภาพไม่ได้" }
+                    val staged=File.createTempFile("start-frame-",".pending",file.parentFile)
+                    temporary.add(staged)
+                    requireNotNull(contentResolver.openInputStream(item.uri)) { "เปิดไฟล์ภาพไม่ได้" }.use { input ->
+                        staged.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    require(landscapeSceneImage(staged)) { "ภาพเริ่มต้นต้องเป็นแนวตั้ง 9:16 และเปิดอ่านได้ • ${key(item.target.scene)}" }
+                    require(previewBitmap(Uri.fromFile(staged))?.let { it.recycle(); true }==true) { "อ่านไฟล์ภาพไม่ได้" }
+                    item to staged
+                }
+            }
+            runOnUiThread {
+                importing=false
+                try {
+                    val staged=result.getOrThrow()
+                    check(isCurrent()) { "ฉากเปลี่ยนแล้ว กรุณาเปิดฉากใหม่" }
+                    check(assignments.none { it.target.file.exists() }) { "ฉากนี้มีภาพแล้ว • ไม่เขียนทับไฟล์เดิม" }
+                    val fields=listOf("user_review","approved_frame_sha256","flow_image_revision")
+                    val prior=assignments.map { item -> fields.associateWith { item.target.scene.opt(it) } }
+                    val written=mutableListOf<File>()
+                    try {
+                        staged.forEach { (item,file) ->
+                            java.nio.file.Files.move(file.toPath(),item.target.file.toPath())
+                            written.add(item.target.file)
+                            item.target.scene.put("user_review","pending")
+                            item.target.scene.remove("approved_frame_sha256")
+                            item.target.scene.remove("flow_image_revision")
+                        }
+                        saveStory()
+                    } catch(e:Exception) {
+                        written.forEach { it.delete() }
+                        assignments.forEachIndexed { i,item -> fields.forEach { field ->
+                            prior[i][field]?.let { item.target.scene.put(field,it) } ?: item.target.scene.remove(field)
+                        } }
+                        throw e
+                    }
+                    onImported()
+                } catch(e:Exception) {
+                    if(!isDestroyed) notice(e.message ?: "นำเข้าภาพไม่สำเร็จ")
+                } finally { temporary.forEach { it.delete() } }
+            }
+        }.start()
+    }
     private val sceneMediaPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val id = mediaSlot
         val mvSnapshot=prefs.getString("mv_media_snapshot",null)
@@ -11770,19 +13873,17 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         }
     }
     private fun settingsMenu() {
-        choiceMenu("⚙️ ตั้งค่าและดูแลงาน",listOf("🔄 อัปเดตแอป", "📦 ส่งออกงานทั้งหมด / สำรอง", "📥 กู้คืนชุดสำรอง", "🎭 ตัวเลือกเดิม / MASTER", "💾 พื้นที่และข้อผิดพลาด", "↶ กู้คืนบทก่อนแก้ล่าสุด", "🎛️ ตั้งค่าการสร้างเรื่อง", "🛟 สำรองทั้งเรื่อง รวม MASTER และเวอร์ชัน", "↗ ส่งคำสั่งล่าสุดซ้ำ")) { i -> when(i) {
-            0 -> updater.check()
+        choiceMenu("ข้อมูลและการสำรอง",listOf("ดาวน์โหลดแม่บท + MASTER", "📦 ส่งออกงานทั้งหมด / สำรอง", "📥 กู้คืนชุดสำรอง", "💾 พื้นที่และข้อผิดพลาด", "↶ กู้คืนบทก่อนแก้ล่าสุด", "🛟 สำรองทั้งเรื่อง รวม MASTER และเวอร์ชัน", "↗ ส่งคำสั่งล่าสุดซ้ำ")) { i -> when(i) {
+            0 -> { starterFlowPack=true; flowPackPicker.launch("DIRECTOR_FLOW_STARTER.zip") }
             1 -> { if(plan == null) notice("ยังไม่มีบท") else { exportEpisode=null; backupMode=false; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title"))) } }
             2 -> restorePicker.launch(arrayOf("application/zip"))
-            3 -> toolsMenu()
-            4 -> { val used = base.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            3 -> { val used = base.walkTopDown().filter { it.isFile }.sumOf { it.length() }
                 val message = "DIRECTOR X ${packageManager.getPackageInfo(packageName,0).versionName}\nงานทั้งหมด ${used/1024/1024} MB\nพื้นที่ว่าง ${filesDir.usableSpace/1024/1024} MB\nเรื่อง ${plan?.optString("title").orEmpty()}\n${File(filesDir,"last_error.txt").takeIf { it.exists() }?.readText().orEmpty()}"
                 AlertDialog.Builder(this).setMessage(message).setPositiveButton("ปิด",null).setNeutralButton("คัดลอก") { _,_ -> copyCommand(message) }.showDirector() }
-            5 -> { val previous=File(project,"story.previous.json"); if(!previous.exists()) notice("ยังไม่มีบทก่อนแก้") else AlertDialog.Builder(this).setMessage("กู้คืนบทก่อนแก้ล่าสุด? ไฟล์ภาพยังอยู่")
+            4 -> { val previous=File(project,"story.previous.json"); if(!previous.exists()) notice("ยังไม่มีบทก่อนแก้") else AlertDialog.Builder(this).setMessage("กู้คืนบทก่อนแก้ล่าสุด? ไฟล์ภาพยังอยู่")
                 .setPositiveButton("กู้คืน") { _,_ -> val old=previous.readText(); saveStory(); File(project,"story.json").writeText(old); render() }.setNegativeButton("ยกเลิก",null).showNavigationDirector() }
-            6 -> planningSettings()
-            8 -> retryLastCommand()
-            7 -> { if(plan == null) notice("ยังไม่มีบท") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) } }
+            6 -> retryLastCommand()
+            5 -> { if(plan == null) notice("ยังไม่มีบท") else { backupMode=true; zipPicker.launch(StoryFiles.zipName(plan!!.optString("title")+"_สำรอง")) } }
         } }
     }
     private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -11935,13 +14036,11 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
             val ep=eps.getJSONObject(i)
             val scenes=rows(p).filter { it.getInt("ep")==ep.getInt("ep") }
             val count=scenes.count { video(it).isFile && video(it).length()>0 }
-            "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nคลิป $count/${scenes.size} • " + if(count==scenes.size && scenes.isNotEmpty()) "พร้อมตรวจและรวม EP" else "นำเข้า MP4 รายฉากก่อนรวม"
+            "EP ${ep.getInt("ep")} • ${ep.optString("title")}\nคลิป $count/${scenes.size} • " + if(count==scenes.size && scenes.isNotEmpty()) "มีคลิปครบแล้ว • ตัดต่อภายนอก" else "คลิปที่นำเข้าไว้"
         }) { i -> movieEpisode(eps.getJSONObject(i)) }
     }
     private fun movieEpisode(ep: JSONObject) {
-        choiceMenu("EP ${ep.getInt("ep")} • ${ep.optString("title")}",listOf("🎬 ตรวจคลิปและรวม EP", "⏳ ดูความคืบหน้า / ยกเลิก", "▶ ดูหนังที่รวมแล้ว", "⬇ ดาวน์โหลด MP4", "↗ แชร์ MP4", "🗂️ หนังเวอร์ชันก่อนหน้า", "🎞️ จัดการคลิปฉาก", "↕ จัดลำดับคลิป")) { i -> when(i) {
-            0 -> prepareMovie(ep)
-            1 -> movieProgress(ep.getInt("ep"))
+        choiceMenu("EP ${ep.getInt("ep")} • ${ep.optString("title")}",listOf("▶ ดูหนังที่รวมแล้ว", "⬇ ดาวน์โหลด MP4", "↗ แชร์ MP4", "🗂️ หนังเวอร์ชันก่อนหน้า", "🎞️ จัดการคลิปฉาก")) { selection -> when(selection+2) {
             2 -> latestMovie(ep.getInt("ep"))?.let { playMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
             3 -> latestMovie(ep.getInt("ep"))?.let { downloadMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
             4 -> latestMovie(ep.getInt("ep"))?.let { shareMovie(it) } ?: notice("ยังไม่มีหนังที่รวมสำเร็จ")
@@ -11951,7 +14050,6 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
                 }
             }
             6 -> episodesMenu()
-            7 -> reorderMovie(ep)
         } }
     }
     private fun orderedMovieScenes(ep: JSONObject): List<JSONObject> {
@@ -12014,7 +14112,7 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
                                 fun start(crop: Boolean) {
                                     if(EpisodeRenderService.running) { notice("มีงานรวมกำลังทำอยู่"); return }
                                     val job=File(folder,"movies/EP%02d/%d_%s".format(number,System.currentTimeMillis(),UUID.randomUUID())).apply { mkdirs() }
-                                    val spec=JSONObject().put("aspect_ratio","9:16").put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("ep",number).put("title",p.optString("title")).put("filename",EpisodeRules.filename(p.optString("title"),number,ep.optString("title")))
+                                    val spec=JSONObject().put("channel_credit",p.optString("channel")).put("aspect_ratio","9:16").put("width",EpisodeRules.WIDTH).put("height",EpisodeRules.HEIGHT).put("ep",number).put("title",p.optString("title")).put("filename",EpisodeRules.filename(p.optString("title"),number,ep.optString("title")))
                                         .put("cover",cover.path).put("clips",JSONArray(infos.map { it.file.path })).put("fps",rate).put("bitrate",bitrate).put("duration_ms",duration).put("fingerprint",fingerprint).put("input_hashes",JSONArray((listOf(cover)+infos.map { it.file }).map { EpisodeMedia.digest(it) })).put("lossless",mode==1).put("crop",crop).put("has_audio",infos.any { it.audioMime!=null })
                                     File(job,"spec.json").writeText(spec.toString(2))
                                     File(job,"status.json").writeText(JSONObject().put("state","queued").put("message","กำลังเริ่มรวม").toString())
@@ -12052,8 +14150,13 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     }
     private fun movieProgress(ep: Int) {
         val job=movieJobs(ep).firstOrNull() ?: return notice("ยังไม่มีงานรวม EP นี้")
-        val text=TextView(this).apply { setPadding(dp(16),dp(16),dp(16),dp(16)); textSize=DirectorUiMetrics.CARD_TITLE }
-        val dialog=AlertDialog.Builder(this).setTitle("รวมหนัง EP $ep").setView(text).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
+        showRenderProgress(job,"รวมหนัง EP $ep","กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4")
+    }
+    private fun showRenderProgress(job:File,title:String,completeLabel:String,onComplete:(()->Unit)?=null) {
+        val panel=progressPanel()
+        val text=progressLine(panel,DirectorUiMetrics.CARD_TITLE)
+        val movieBar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))) }
+        val dialog=AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("ปิดหน้าต่าง",null).setNeutralButton("ยกเลิกงาน") { _,_ ->
             if(EpisodeRenderService.running) startService(Intent(this,EpisodeRenderService::class.java).setAction(EpisodeRenderService.CANCEL).putExtra("job",job.path))
         }.create()
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -12061,8 +14164,11 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         val update=object : Runnable { override fun run() {
             if(!dialog.isShowing) return
             val status=readMovieState(job); val state=status.optString("state")
+            if(state=="complete" && onComplete!=null) dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { this.text="บันทึก MP4"; setOnClickListener { dialog.dismiss(); onComplete() } }
             val interrupted=state in listOf("preparing","rendering","queued") && !EpisodeRenderService.running && ++ticks>5
-            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${status.optInt("progress")}%\n${if(state=="complete") "กลับเมนู EP เพื่อดูหนังหรือดาวน์โหลด MP4" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
+            val percent=status.optInt("progress").coerceIn(0,if(state=="complete") 100 else 99)
+            movieBar.show(percent,!interrupted && state in listOf("preparing","rendering","queued"),if(state=="complete") Color.rgb(105,225,165) else if(interrupted || state=="failed") Color.rgb(220,80,80) else cyan)
+            text.text=if(interrupted) "งานถูกหยุดก่อนเสร็จ กรุณารวมใหม่ • ต้นฉบับยังอยู่" else "${status.optString("message")}\n${percent}%\n${if(state=="complete") completeLabel else if(state=="failed" || state=="cancelled") "งานยังไม่สำเร็จ • ต้นฉบับยังอยู่" else "สลับแอปได้ งานยังทำต่อผ่านบริการเบื้องหน้า"}"
             handler.postDelayed(this,1000)
         } }
         dialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) }; dialog.show(); handler.post(update)
@@ -12084,11 +14190,31 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
     private val movieDownloadPicker=registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         val path=prefs.getString("movie_download_job",null)
         if(uri!=null && path!=null) {
-            val dialog=AlertDialog.Builder(this).setMessage("กำลังบันทึก MP4 ลงตำแหน่งที่เลือก…").setCancelable(false).showDirector()
+            val panel=progressPanel()
+            val message=progressLine(panel,DirectorUiMetrics.DESCRIPTION).apply { text="กำลังบันทึก MP4 • 0%" }
+            val bar=RainbowStoryProgress(this).also { panel.addView(it,LinearLayout.LayoutParams(-1,dp(14))); it.show(0,true,cyan) }
+            val dialog=AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).setCancelable(false).showDirector()
             Thread {
                 try {
                     val job=File(path); val file=File(job,"output.mp4"); require(file.isFile) { "ไม่พบ MP4" }
-                    contentResolver.openOutputStream(uri,"wt")!!.use { output -> file.inputStream().use { it.copyTo(output) } }
+                    SmartAutoCredit.verifyVideoEvidence(job,file)
+                    val total=file.length().coerceAtLeast(1L)
+                    var written=0L
+                    var displayed=-1
+                    contentResolver.openOutputStream(uri,"wt")!!.use { output -> file.inputStream().use { input ->
+                        val buffer=ByteArray(65536)
+                        while(true) {
+                            val count=input.read(buffer)
+                            if(count<0) break
+                            output.write(buffer,0,count)
+                            written+=count
+                            val percent=(written*100L/total).toInt().coerceIn(0,99)
+                            if(percent!=displayed) {
+                                displayed=percent
+                                runOnUiThread { if(dialog.isShowing) { message.text="กำลังบันทึก MP4 • $percent%"; bar.show(percent,true,cyan) } }
+                            }
+                        }
+                    } }
                     val size=contentResolver.openFileDescriptor(uri,"r")?.use { it.statSize }
                     require(size==null || size<0 || size==file.length()) { "บันทึกไฟล์ไม่ครบ" }
                     File(job,"downloaded.json").writeText(JSONObject().put("uri",uri.toString()).put("time",System.currentTimeMillis()).toString())
@@ -12106,7 +14232,10 @@ Change only $name: $change. Match that person's face, hairstyle, skin tone and b
         val file=File(job,"output.mp4")
         val name=JSONObject(File(job,"result.json").readText()).getString("filename")
         val export=File(cacheDir,"movie_exports/${UUID.randomUUID()}/$name").apply { parentFile!!.mkdirs() }
-        background { file.copyTo(export); runOnUiThread {
+        background {
+            val verified=runCatching { SmartAutoCredit.verifyVideoEvidence(job,file); file.copyTo(export) }
+            if(verified.isFailure) { runOnUiThread { notice(verified.exceptionOrNull()?.message ?: "ตรวจหลักฐานเครดิตไม่ผ่าน") }; return@background }
+            runOnUiThread {
             val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",export)
             val intent=Intent(Intent.ACTION_SEND).apply { type="video/mp4"; putExtra(Intent.EXTRA_STREAM,uri); clipData=ClipData.newUri(contentResolver,"หนัง EP",uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             runCatching { startActivity(Intent.createChooser(intent,"แชร์หนัง EP")) }.onFailure { notice("เปิดแชร์ไม่ได้: ${it.message}") }

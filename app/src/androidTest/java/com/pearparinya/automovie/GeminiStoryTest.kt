@@ -42,6 +42,48 @@ class GeminiStoryTest {
             assertFalse(File(folder,"outline.json.pending.json").exists())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun cancellationDuringCachedValidationPreservesCheckpoint() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cancel-cache-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val file=File(folder,"outline.json")
+            GeminiStoryFiles.write(file,JSONObject().put("saved",true))
+            val snapshot=file.readBytes()
+            var stopped=false
+            var calls=0
+            val engine=GeminiStoryEngine(folder,{ _,_ -> calls++; JSONObject() },{stopped})
+            val failure=runCatching {
+                engine.cached("outline.json","unused",JSONObject()) { value ->
+                    assertTrue(value.getBoolean("saved"))
+                    stopped=true
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(0,calls)
+            assertArrayEquals(snapshot,file.readBytes())
+            assertFalse(File(folder,"outline.json.pending.json").exists())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun cancellationDuringPendingValidationPreservesUncommittedResponse() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cancel-pending-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val pending=File(folder,"outline.json.pending.json")
+            GeminiStoryFiles.write(pending,JSONObject().put("saved",true))
+            val snapshot=pending.readBytes()
+            var stopped=false
+            var calls=0
+            val engine=GeminiStoryEngine(folder,{ _,_ -> calls++; JSONObject() },{stopped})
+            val failure=runCatching {
+                engine.cached("outline.json","unused",JSONObject()) { value ->
+                    assertTrue(value.getBoolean("saved"))
+                    stopped=true
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(0,calls)
+            assertArrayEquals(snapshot,pending.readBytes())
+            assertFalse(File(folder,"outline.json").exists())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun interruptedBatchSplitResumesWithoutReplacingExistingFragment() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"split-${UUID.randomUUID()}").apply { mkdirs() }
         try {
@@ -130,6 +172,45 @@ class GeminiStoryTest {
             assertEquals(4,result.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes").length())
             assertTrue(File(folder,"EP01_01.json").isFile)
             assertFalse(File(folder,"EP01_01.json.pending.json").exists())
+        } finally { folder.deleteRecursively() }
+    }
+    @Test fun controlledLocalShadowObservesValidatedHybridBatchWithoutChangingRequestsOrStory() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"shadow-story-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=ClipPlan.apply(spec().put("episodes",1).put("provider","groq")
+                .put(CreativeMode.KEY,CreativeMode.HYBRID).put("intelligent_hybrid",true),"short",30)
+            var writerCalls=0
+            var shadowCalls=0
+            var matches=0
+            val engine=GeminiStoryEngine(folder,{ prompt,_ ->
+                writerCalls++
+                if(prompt.contains("Plan a complete story")) outline().apply { put("episodes",JSONArray().put(getJSONArray("episodes").getJSONObject(0))) }
+                else batch(prompt).apply {
+                    val rows=getJSONArray("scenes")
+                    if(rows.length()>=2 && rows.getJSONObject(0).getInt("scene")==1) {
+                        rows.getJSONObject(0).put("location","สวน").put("action","เดินเล่น")
+                        rows.getJSONObject(1).put("location","ตลาด").put("action","เลือกผัก")
+                    }
+                }
+            }).apply {
+                localAiShadow=com.pearparinya.automovie.localai.GemmaStoryShadow {
+                    shadowCalls++
+                    com.pearparinya.automovie.localai.GemmaStoryShadow.NativeAnswer(
+                        """{"location":"ตลาด","action":"เลือกผัก"}""","stop")
+                }
+                onLocalAiShadow={ if(it.verdict==com.pearparinya.automovie.localai.GemmaStoryShadow.Verdict.MATCH) matches++ }
+            }
+            val story=engine.run(selected)
+            val rows=story.getJSONArray("episodes").getJSONObject(0).getJSONArray("scenes")
+            assertEquals("สวน",rows.getJSONObject(0).getString("location"))
+            assertEquals("เลือกผัก",rows.getJSONObject(1).getString("action"))
+            assertEquals(1,shadowCalls)
+            assertEquals(1,matches)
+            val calls=writerCalls
+            val resumed=engine.run(selected)
+            assertEquals(calls,writerCalls)
+            assertEquals(1,shadowCalls)
+            assertEquals(story.toString(),resumed.toString())
         } finally { folder.deleteRecursively() }
     }
     @Test fun oversizeBatchSplitsWithoutLosingOrDuplicatingScenes() {
@@ -230,6 +311,58 @@ class GeminiStoryTest {
                 assertEquals(story.toString(),GeminiStoryEngine(folder,{ _,_ -> error("already saved") }).run(selected).toString())
             } finally { folder.deleteRecursively() }
         }
+    }
+    @Test fun creativeApiLongMultiEpisodeReusesIndependentReviews() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"creative-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val selected=ClipPlan.apply(spec().put("episodes",3).put("channel",ChannelCatalog.channel)
+                .put("category",ChannelCatalog.category(ChannelCatalog.topics.first()))
+                .put("auto_pipeline",true).put(CreativeMode.KEY,CreativeMode.API),"long",120)
+            var writers=0
+            var reviews=0
+            val transport=object:CreativeTransport {
+                override fun routes()=listOf("writer","critic").map { CreativeTransport.Route(it,it) }
+                override fun pause(provider:String,millis:Long)=Unit
+                override fun request(route:CreativeTransport.Route,prompt:String,schema:JSONObject):JSONObject {
+                    val fields=schema.getJSONObject("properties")
+                    if(fields.has("blocking")) {
+                        assertEquals("critic",route.provider)
+                        reviews++
+                        val data=JSONObject(prompt.substringAfterLast("\nชิ้นงาน\n"))
+                        val quote=when {
+                            data.has("title") -> data.getString("title")
+                            data.has("storyBible") -> data.getString("storyBible")
+                            else -> data.getJSONArray("scenes").getJSONObject(0).getString("action")
+                        }
+                        return JSONObject().put("blocking",false).put("reason","เมย์ยังถือซองเดิม")
+                            .put("evidence",quote).put("dependencies","จดหมายกับเมย์").put("suggestion","")
+                            .put("memory","เมย์อ่านจดหมายในห้องนั่งเล่น")
+                    }
+                    writers++
+                    assertEquals("writer",route.provider)
+                    if(fields.has("episodes")) return outline()
+                    if(fields.has("storyBible")) return JSONObject().put("storyBible","เมย์ต้องตามหาผู้ส่งซอง")
+                    assertTrue(prompt.contains("เมย์ต้องตามหาผู้ส่งซอง"))
+                    assertTrue(prompt.contains("เมย์อ่านจดหมายในห้องนั่งเล่น"))
+                    val shot=fields.getJSONObject("scenes").getJSONObject("items").getJSONObject("properties")
+                    assertTrue(shot.has("flow_action") && shot.has("framing"))
+                    return batch(prompt).apply {
+                        val rows=getJSONArray("scenes")
+                        for(i in 0 until rows.length()) rows.getJSONObject(i).put("framing","Medium shot of May holding the envelope at the table")
+                    }
+                }
+            }
+            fun runStory()=GeminiStoryEngine(folder,{ _,_ -> error("legacy author reached") }).apply {
+                creative=CreativeDirector(File(folder,"creative"),transport,{false},{})
+            }.run(selected)
+            val result=runStory()
+            assertEquals(45,result.getInt("scene_count"))
+            assertEquals(26,writers)
+            assertEquals(writers,reviews)
+            assertEquals(result.toString(),runStory().toString())
+            assertEquals(26,writers)
+            assertEquals(writers,reviews)
+        } finally { folder.deleteRecursively() }
     }
     @Test fun selectedClipDurationsCompleteResumeAndExportWithoutLegacyMinimum() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext

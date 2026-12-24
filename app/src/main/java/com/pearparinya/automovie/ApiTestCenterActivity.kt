@@ -2,6 +2,15 @@ package com.pearparinya.automovie
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
+import com.pearparinya.automovie.localai.GemmaModelStore
+import com.pearparinya.automovie.localai.GemmaRuntimeFactory
+import com.pearparinya.automovie.localai.GemmaStoryShadow
+import com.pearparinya.automovie.localai.GemmaTransferManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CancellationException
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,7 +18,11 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.Switch
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +44,231 @@ class ApiTestCenterActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val probing = AtomicBoolean(false)
     private val preferences by lazy { getSharedPreferences("api_fallback_simulation", MODE_PRIVATE) }
+    private val gemmaWorker = Executors.newSingleThreadExecutor()
+    private val gemmaBusy = AtomicBoolean(false)
+    @Volatile private var gemmaClosed = false
+    private val gemmaStore by lazy { GemmaModelStore(noBackupFilesDir) }
+    private var gemmaResult: TextView? = null
+    private var refreshGemma: (() -> Unit)? = null
+    private val gemmaRefresh = object : Runnable {
+        override fun run() {
+            if (gemmaClosed || isFinishing || isDestroyed) return
+            refreshGemma?.invoke()
+            if (refreshGemma != null) mainHandler.postDelayed(this, 500)
+        }
+    }
+
+    // This card does not exist in a normal release. Import is a user-chosen
+    // document stream, and "enable" is a separate explicit consent.
+    private fun addGemmaCard(root: LinearLayout) {
+        if (!GemmaRuntimeFactory.available) return
+        val local = card()
+        local.addView(text("Gemma Local AI — Internal Shadow", 18f, true))
+        local.addView(text("จัดการโมเดล Gemma 4 E2B • 2.48 GB", 15f, true))
+        local.addView(text("ตรวจซีนภาษาไทยในโหมด HYBRID เท่านั้น ไม่แทนผู้เขียน ไม่เพิ่มคำขอ API", 13f))
+        val state = text("", 14f, true)
+        local.addView(state)
+        val transferStatus = text("", 14f, true)
+        local.addView(transferStatus)
+        val transferDetails = text("", 13f)
+        local.addView(transferDetails)
+        val transferProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(gold)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(12))
+            contentDescription = "ความคืบหน้าการนำเข้าโมเดล"
+            visibility = View.GONE
+        }
+        local.addView(transferProgress)
+        val transferMeter = text("", 13f)
+        local.addView(transferMeter)
+        val result = text("ยังไม่ได้ทดสอบ Local AI", 14f)
+        gemmaResult = result
+        local.addView(result)
+        val downloadButton = Button(this).apply {
+            text = "ดาวน์โหลด Gemma 4 E2B"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@ApiTestCenterActivity)
+                    .setTitle("ดาวน์โหลดโมเดล 2.48 GB")
+                    .setMessage("ดาวน์โหลดไฟล์รุ่นที่รองรับจาก Hugging Face ไปยังพื้นที่ส่วนตัวของแอปโดยตรง • แนะนำ Wi-Fi • อาจใช้ข้อมูลมือถือ • ไม่ใช้โควตา API • ตรวจขนาดและ SHA-256 ก่อนแทนที่โมเดลเดิม")
+                    .setNegativeButton("ยกเลิก", null)
+                    .setPositiveButton("ดาวน์โหลด") { _, _ ->
+                        if (!gemmaBusy.get() && GemmaTransferManager.startDownload(this@ApiTestCenterActivity)) {
+                            result.text = "ยังไม่ได้ทดสอบโมเดลที่กำลังนำเข้า"
+                        }
+                        refreshGemma?.invoke()
+                    }.show()
+            }
+        }
+        val cancelButton = Button(this).apply {
+            text = "ยกเลิกการนำเข้า / ดาวน์โหลด"
+            visibility = View.GONE
+            setOnClickListener { GemmaTransferManager.cancel(); refreshGemma?.invoke() }
+        }
+        val importButton = Button(this).apply {
+            text = "นำเข้าโมเดล .litertlm"
+            setOnClickListener {
+                if (!gemmaBusy.get() && !GemmaTransferManager.snapshot(this@ApiTestCenterActivity).busy) {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        type = "*/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, GEMMA_MODEL_REQUEST)
+                }
+            }
+        }
+        val enableButton = Button(this)
+        val testButton = Button(this).apply {
+            text = "ทดสอบภาษาไทยในเครื่อง"
+            setOnClickListener {
+                runGemma("กำลังทดสอบ Gemma ออฟไลน์…") {
+                    val runtime = requireNotNull(GemmaRuntimeFactory.create(gemmaStore.model)) { "ยังไม่มีโมเดล" }
+                    val rows = JSONArray()
+                        .put(JSONObject().put("scene", 1).put("location", "สวน").put("action", "เดินเล่น"))
+                        .put(JSONObject().put("scene", 2).put("location", "ตลาด").put("action", "เลือกผัก"))
+                    val evidence = runtime.observe(rows) { gemmaClosed }
+                    when (evidence.verdict) {
+                        GemmaStoryShadow.Verdict.MATCH -> "ผ่าน • ตลาด / เลือกผัก • ${evidence.elapsedMs} ms"
+                        GemmaStoryShadow.Verdict.REJECTED -> "ไม่ผ่าน • ผลภาษาไทยไม่ตรงสัญญาข้อมูล"
+                        else -> "ไม่ผ่าน • รุ่นเครื่องหรือโมเดลยังไม่พร้อม"
+                    }
+                }
+            }
+        }
+        enableButton.setOnClickListener {
+            if (gemmaStore.enabled()) {
+                runGemma("กำลังปิด Local AI…") { gemmaStore.disable(); "ปิดการตรวจ Shadow แล้ว • เก็บโมเดลเดิมไว้" }
+            } else {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("เปิด Gemma Shadow แบบทดลอง")
+                    .setMessage("ให้ Gemma ตรวจซีนภาษาไทยที่ผ่าน Validator ในโหมด HYBRID เท่านั้น ไม่เปลี่ยนผลงานหรือผู้ให้บริการ และไม่เรียก API เพิ่ม ผลทดลองยังไม่ใช่การรับรอง AI เต็มรูปแบบ")
+                    .setNegativeButton("ยกเลิก", null)
+                    .setPositiveButton("เปิดการทดลอง") { _, _ ->
+                        runGemma("กำลังตรวจ SHA-256 ก่อนเปิด…") {
+                            gemmaStore.enable { gemmaClosed }
+                            "เปิดการตรวจ Shadow แล้ว"
+                        }
+                    }.show()
+            }
+        }
+        local.addView(downloadButton)
+        local.addView(importButton)
+        local.addView(cancelButton)
+        local.addView(enableButton)
+        local.addView(testButton)
+        val prefs = getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE)
+        local.addView(android.widget.CheckBox(this).apply {
+            text = "ทดลอง Gemma เขียนคำโปรย • ออฟไลน์ใช้ในบท ส่วน HYBRID ส่งแนวคิดพร้อมคำขอเดิม"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean(GemmaCreativePilot.KEY, true)
+            setOnCheckedChangeListener { _, selected ->
+                prefs.edit().putBoolean(GemmaCreativePilot.KEY, selected).apply()
+            }
+        })
+        refreshGemma = {
+            val ready = gemmaStore.hasModel()
+            val enabled = gemmaStore.enabled()
+            val transfer = GemmaTransferManager.snapshot(this)
+            state.text = when {
+                !ready -> "ยังไม่พบโมเดล • ปิดอยู่"
+                enabled -> "มีโมเดล • เปิด Shadow"
+                else -> "มีโมเดล • ปิด Shadow"
+            }
+            transferStatus.text = if (transfer.cancelRequested) "กำลังยกเลิก • รอปิดไฟล์อย่างปลอดภัย" else transfer.message
+            transferStatus.setTextColor(when {
+                transfer.success -> Color.rgb(69, 210, 164)
+                transfer.error != null -> Color.rgb(255, 137, 137)
+                else -> gold
+            })
+            transferDetails.text = buildString {
+                if (transfer.source.isNotBlank()) append("ไฟล์: ${transfer.source}\n")
+                append("ขนาดที่ต้องการ: ${GemmaModelStore.MODEL_BYTES} ไบต์")
+                if (transfer.busy) append("\nห้ามถอนการติดตั้ง • ออกจากหน้านี้กลับมาตรวจได้ขณะที่แอปยังทำงาน")
+            }
+            val measured = transfer.bytes.coerceIn(0L, transfer.expectedBytes)
+            transferDetails.visibility = if (transfer.busy || transfer.error != null) View.VISIBLE else View.GONE
+            val hasEvidence = transfer.busy
+            transferProgress.visibility = if (hasEvidence) View.VISIBLE else View.GONE
+            transferProgress.progress = ((measured * 1000) / transfer.expectedBytes).toInt()
+            transferMeter.visibility = if (hasEvidence) View.VISIBLE else View.GONE
+            val seconds = transfer.elapsedMs / 1000
+            transferMeter.text = "รับข้อมูลแล้ว $measured / ${transfer.expectedBytes} ไบต์ • ${measured * 100 / transfer.expectedBytes}%\nเวลา ${seconds / 60} นาที ${seconds % 60} วินาที" +
+                (if (transfer.busy && transfer.phase == GemmaModelStore.Phase.COPYING && seconds >= 5 && measured > 0) {
+                    val remaining = ((transfer.expectedBytes - measured) * seconds) / measured
+                    "\nเวลาที่เหลือโดยประมาณ ${remaining / 60} นาที ${remaining % 60} วินาที"
+                } else "")
+            val idle = !gemmaBusy.get() && !transfer.busy
+            downloadButton.isEnabled = idle
+            cancelButton.visibility = if (transfer.busy) View.VISIBLE else View.GONE
+            cancelButton.isEnabled = transfer.busy && !transfer.cancelRequested
+            importButton.isEnabled = idle
+            enableButton.isEnabled = idle && ready
+            enableButton.text = if (enabled) "ปิด Shadow" else "เปิด Shadow"
+            testButton.isEnabled = idle && ready
+        }
+        refreshGemma?.invoke()
+        root.addView(local)
+    }
+
+    private fun runGemma(progress: String, action: () -> String) {
+        if (!GemmaRuntimeFactory.available || gemmaClosed || GemmaTransferManager.snapshot(this).busy || !gemmaBusy.compareAndSet(false, true)) return
+        gemmaResult?.text = progress
+        refreshGemma?.invoke()
+        gemmaWorker.execute {
+            val message = try {
+                action()
+            } catch (_: CancellationException) {
+                "ยกเลิกแล้ว"
+            } catch (e: IllegalArgumentException) {
+                e.message ?: "ไฟล์โมเดลไม่ผ่านการตรวจ"
+            } catch (_: Exception) {
+                "ไม่สำเร็จ • ตรวจไฟล์โมเดล พื้นที่ว่าง และความเข้ากันได้ของเครื่อง"
+            } catch (_: LinkageError) {
+                "ไม่สำเร็จ • เครื่องไม่รองรับ Native Runtime"
+            }
+            mainHandler.post {
+                gemmaBusy.set(false)
+                if (!gemmaClosed && !isFinishing && !isDestroyed) {
+                    gemmaResult?.text = message
+                    refreshGemma?.invoke()
+                }
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != GEMMA_MODEL_REQUEST || resultCode != RESULT_OK || !GemmaRuntimeFactory.available) return
+        val uri: Uri = data?.data ?: return
+        if (!gemmaBusy.get() && GemmaTransferManager.startImport(this, uri)) {
+            gemmaResult?.text = "ยังไม่ได้ทดสอบโมเดลที่กำลังนำเข้า"
+            refreshGemma?.invoke()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(gemmaRefresh)
+        if (refreshGemma != null) gemmaRefresh.run()
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(gemmaRefresh)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        gemmaClosed = true
+        mainHandler.removeCallbacks(gemmaRefresh)
+        gemmaWorker.shutdownNow()
+        refreshGemma = null
+        gemmaResult = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val GEMMA_MODEL_REQUEST = 7816
+    }
 
     private fun approved(): Set<StoryProvider> {
         val ids = preferences.getStringSet("approved_ids", emptySet())?.toSet().orEmpty()
@@ -67,10 +305,12 @@ class ApiTestCenterActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(32), dp(16), dp(28))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(navy)
         }
         root.addView(text("API TEST CENTER", 25f, true))
+        root.addView(AiStatusPanel(this,compact=true))
+        addGemmaCard(root)
         root.addView(text("ตรวจสอบและจำลองการสลับ API แบบออฟไลน์", 16f))
         root.addView(text("การจำลองไม่ใช้เครดิต • ทดสอบออนไลน์ส่งคำขอจริงเมื่อกดยืนยัน • ไม่แสดงคีย์", 13f))
         root.addView(text("การอนุญาตในหน้านี้ใช้กับการจำลองเท่านั้น ยังไม่เปิดการสลับ API ในงานเขียนบทจริง", 13f, true))
@@ -258,6 +498,15 @@ class ApiTestCenterActivity : Activity() {
             setOnClickListener { refresh() }
         })
         refresh()
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            addView(root)
+            setBackgroundColor(navy)
+            clipToPadding = true
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        })
     }
 }

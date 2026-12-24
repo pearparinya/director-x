@@ -26,5 +26,17 @@
         "work": "Signed Historical menu snapshot and ZIP validation on API 34/35, isolated emulator catalog of 24 bundled and 20 synthetic imports. Verify artifacts for the resulting commit. User device and rendered media pending."
       }
     ]
+  },
+  {
+    "id": "AI-MONITOR-01",
+    "description": "Real-time process-local monitor for actual Gemma, Kotlin, text, vision, research, Stand, Flow preparation and Media3 render callbacks. Home/production/test UI.",
+    "status": "open",
+    "checkpoint": "7.85 / 1407 (internal 1406). Exact-head CI and physical handset UI acceptance pending. No provider or budget change. External app activity and requests outside recorded transport boundaries remain unobservable."
+  },
+  {
+    "id": "SMART-HOME-01",
+    "description": "Simplified home: original compact banner, one measured status with existing diagnostics link, two-column production menu, existing studio/jobs/settings details relocated.",
+    "status": "open",
+    "checkpoint": "7.86 / 1409 (internal 1408); exact-head CI 9/9 and physical handset layout/functional acceptance pending; no API, data or provider changes."
   }
 ]

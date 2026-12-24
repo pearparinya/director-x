@@ -20,7 +20,14 @@ internal object IntelligenceQualityBrain {
         return Report(status,errors,notes)
     }
     fun story(story: JSONObject, episodes: Int, scenes: Int): Report =
-        assess(WholeStoryQualityGate.issues(story,episodes,scenes),WholeStoryQualityGate.warnings(story))
+        AiStatusMonitor.observeResult("Kotlin Quality Gate", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.VALIDATING, { report: Report ->
+            when(report.status) {
+                Status.BLOCKED -> AiStatusLedger.Outcome.REJECTED
+                Status.NEEDS_REVIEW -> AiStatusLedger.Outcome.NEEDS_REVIEW
+                Status.STRUCTURE_VALID -> AiStatusLedger.Outcome.STRUCTURE_VALID
+                Status.HUMAN_APPROVED -> AiStatusLedger.Outcome.HUMAN_APPROVED
+            }
+        }) { assess(WholeStoryQualityGate.issues(story,episodes,scenes),WholeStoryQualityGate.warnings(story)) }
     fun menuSummary(report: Report): String = buildString {
         append(when(report.status) {
             Status.BLOCKED -> "พบข้อผิดพลาดที่ต้องแก้ไข"

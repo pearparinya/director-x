@@ -7,6 +7,9 @@ import java.net.URL
 import java.util.concurrent.CancellationException
 
 /** Fixed endpoints; provider errors and credentials are never copied into job files or UI. */
+internal class EmptyProviderResponse:java.io.IOException("คำตอบ API ว่าง")
+internal class ProviderDeclined:IllegalStateException("ผู้ให้บริการปฏิเสธคำขอ")
+
 internal enum class CompatibleService(val label: String, val url: String, val defaultModel: String) {
     OPENAI("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini"),
     CEREBRAS("Cerebras", "https://api.cerebras.ai/v1/chat/completions", "gpt-oss-120b"),
@@ -33,11 +36,20 @@ internal class CompatibleStoryClient(
     private var connectTimeoutMillis=20000
     private var readTimeoutMillis=180000
     override fun useProposalTimeouts() { connectTimeoutMillis=10000; readTimeoutMillis=25000 }
+    override fun useShortTimeouts(totalMillis:Int) {
+        require(totalMillis>=2)
+        connectTimeoutMillis=minOf(2000,totalMillis/4).coerceAtLeast(1)
+        readTimeoutMillis=totalMillis-connectTimeoutMillis
+    }
     override fun generate(prompt: String, schema: JSONObject): JSONObject =
         if (automaticRetry) StoryRequestRetry().execute(cancelled, onRetry) { request(prompt, schema) }
         else request(prompt, schema)
 
-    private fun request(prompt: String, schema: JSONObject): JSONObject {
+    private fun request(prompt: String, schema: JSONObject): JSONObject = AiStatusMonitor.observe(service.label, AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        requestObserved(prompt,schema)
+    }
+
+    private fun requestObserved(prompt: String, schema: JSONObject): JSONObject {
         if (cancelled()) throw CancellationException()
         require(service in activeServices) { "API นี้ถูกยกเลิกถาวร" }
         require(apiKey.isNotBlank()) { "ตั้งค่า ${service.label} API Key ก่อนเริ่ม" }
@@ -63,7 +75,9 @@ internal class CompatibleStoryClient(
             } }
             deadline.check()
             if(cancelled()) throw CancellationException()
-            return parse(JSONObject(out.toString("UTF-8")), service)
+            val body=out.toString("UTF-8")
+            if(body.isBlank()) throw EmptyProviderResponse()
+            return parse(JSONObject(body), service)
         } catch(e: Exception) { deadline.check(); throw e } finally { deadline.close(); conn.disconnect(); connection=null }
     }
 
@@ -79,11 +93,14 @@ internal class CompatibleStoryClient(
                 .put("response_format", JSONObject().put("type", "json_object"))
         }
         fun parse(response: JSONObject, service: CompatibleService): JSONObject {
-            val choice = response.optJSONArray("choices")?.optJSONObject(0) ?: error("${service.label} ไม่ส่งคำตอบ")
-            val message = choice.optJSONObject("message") ?: error("${service.label} ไม่ส่งข้อความ")
-            require(message.optString("refusal").let { it.isBlank() || it == "null" }) { "${service.label} ปฏิเสธคำขอ" }
+            if(response.has("error")) error("ผู้ให้บริการส่งข้อผิดพลาด")
+            val choice = response.optJSONArray("choices")?.optJSONObject(0) ?: throw EmptyProviderResponse()
+            if(choice.optString("finish_reason")=="content_filter") throw ProviderDeclined()
+            val message = choice.optJSONObject("message") ?: throw EmptyProviderResponse()
+            if(message.optString("refusal").let { it.isNotBlank() && it!="null" }) throw ProviderDeclined()
             if(choice.optString("finish_reason") == "length") throw InvalidStoryResponse("${service.label} ส่งคำตอบไม่ครบ")
             require(choice.optString("finish_reason") == "stop") { "${service.label} หยุดคำขอ กรุณาตรวจรายละเอียด" }
+            if(message.isNull("content") || message.optString("content").isBlank()) throw EmptyProviderResponse()
             return try { JSONObject(message.getString("content")) } catch (_: Exception) { throw InvalidStoryResponse("${service.label} ส่ง JSON ไม่สมบูรณ์") }
         }
     }

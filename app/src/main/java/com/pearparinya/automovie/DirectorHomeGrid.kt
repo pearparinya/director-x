@@ -29,10 +29,12 @@ internal object DirectorHomeGrid {
         return LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             tag="director_home_grid"
-            tiles.chunked(3).forEachIndexed { rowIndex,group ->
+            val config=context.resources.configuration
+            val columns=if(config.screenWidthDp<=360 || config.fontScale>=1.3f) 2 else 3
+            tiles.chunked(columns).forEachIndexed { rowIndex,group ->
                 val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false; tag="director_home_row_"+rowIndex }
                 group.forEachIndexed { col,tile ->
-                    val index=rowIndex*3+col
+                    val index=rowIndex*columns+col
                     val card=LinearLayout(context).apply {
                         orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL
                         minimumHeight=dp(120); setPadding(dp(4),dp(5),dp(4),dp(8))
@@ -65,6 +67,55 @@ internal object DirectorHomeGrid {
                     })
                 }
                 addView(row,LinearLayout.LayoutParams(-1,-2).apply { if(rowIndex>0) topMargin=dp(6) })
+            }
+        }
+    }
+
+    // Shared presentation for the real studio and library routes; no numbered decoration.
+    fun menu(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>):LinearLayout {
+        val config=context.resources.configuration
+        val columns=if(config.screenWidthDp<=320 || config.fontScale>=1.3f) 1 else 2
+        return actionGrid(context,actions,art,columns,false)
+    }
+
+    /** Home has exactly two columns; cards grow vertically for larger fonts. */
+    fun homeMenu(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>):LinearLayout =
+        actionGrid(context,actions,art,2,true)
+
+    private fun actionGrid(context:Context,actions:List<Pair<String,()->Unit>>,art:List<Int>,
+                           columns:Int,home:Boolean):LinearLayout {
+        require(actions.size==art.size)
+        fun dp(n:Int)=(n*context.resources.displayMetrics.density+0.5f).toInt()
+        return LinearLayout(context).apply {
+            orientation=LinearLayout.VERTICAL
+            if(home) tag="director_home_actions"
+            actions.indices.chunked(columns).forEach { group ->
+                val row=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; isBaselineAligned=false }
+                group.forEachIndexed { col,index ->
+                    val (label,action)=actions[index]
+                    val tile=tiles[art[index]]
+                    val card=LinearLayout(context).apply {
+                        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                        minimumHeight=dp(if(home) 84 else 96); setPadding(dp(8),dp(6),dp(8),dp(8))
+                        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(tile.top,tile.bottom)).apply {
+                            cornerRadius=dp(14).toFloat()
+                        }
+                        isClickable=true; isFocusable=true; contentDescription=label
+                        setOnClickListener { action() }
+                    }
+                    card.addView(ImageView(context).apply {
+                        setImageResource(tile.icon); scaleType=ImageView.ScaleType.FIT_CENTER
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-1,dp(if(home) 44 else 52)))
+                    card.addView(TextView(context).apply {
+                        text=label; textSize=DirectorUiMetrics.DESCRIPTION; setTextColor(Color.WHITE)
+                        gravity=Gravity.CENTER; setPadding(0,dp(6),0,0)
+                        setTypeface(null,Typeface.BOLD)
+                        importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },LinearLayout.LayoutParams(-1,-2))
+                    row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply { if(col>0) marginStart=dp(8) })
+                }
+                addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
             }
         }
     }

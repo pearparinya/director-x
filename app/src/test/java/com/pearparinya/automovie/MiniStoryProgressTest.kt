@@ -29,11 +29,11 @@ class MiniStoryProgressTest {
     @Test fun progressSnapshotTracksProviderSwitchAndTerminalState() {
         val job=JSONObject().put("state","running").put("phase","requesting")
             .put("hybrid",true).put("provider","groq").put("percent",42).put("elapsed_ms",65000L)
-        assertEquals("AI Hybrid • Groq",MiniStoryProgress.provider(job))
+        assertEquals("HYBRID • Groq",MiniStoryProgress.provider(job))
         assertEquals(42,MiniStoryProgress.percent(job))
         assertEquals(StoryStatusText.duration(65000L),MiniStoryProgress.elapsed(job))
         job.put("provider","gemini").put("phase","retry_wait")
-        assertEquals("AI Hybrid • Gemini",MiniStoryProgress.provider(job))
+        assertEquals("HYBRID • Gemini",MiniStoryProgress.provider(job))
         assertTrue(MiniStoryProgress.waiting(job))
         assertEquals(42,MiniStoryProgress.percent(job))
         job.put("state","paused")
@@ -55,7 +55,8 @@ class MiniStoryProgressTest {
     @Test fun kotlinStatusAndCountersReflectPersistedValues() {
         val job=JSONObject().put("provider","kotlin").put("state","complete")
             .put("logical_requests",0L).put("http_post_attempts",0L)
-        assertEquals("Kotlin",MiniStoryProgress.provider(job))
+        assertEquals("งานเดิม (ไม่ใช้ API)",MiniStoryProgress.provider(job))
+        assertEquals("kotlin",job.getString("provider"))
         assertEquals("API 0 • HTTP POST 0",MiniStoryProgress.requests(job))
         assertEquals("API — • HTTP POST —",MiniStoryProgress.requests(null))
         job.put("logical_requests",2L).put("http_post_attempts",3L)

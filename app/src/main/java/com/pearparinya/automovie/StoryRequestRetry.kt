@@ -44,6 +44,7 @@ internal class StoryRequestRetry(
                 retries++
                 val deadline=now()+seconds*1000L
                 var reported=-1L
+                AiStatusMonitor.observe("API Recovery", stage = AiStatusLedger.Stage.WAITING) {
                 while(true) {
                     if(cancelled()) throw CancellationException()
                     val remaining=deadline-now(); if(remaining<=0) break
@@ -58,6 +59,7 @@ internal class StoryRequestRetry(
                         reported=left
                     }
                     pause(minOf(250L,remaining))
+                }
                 }
                 if(cancelled()) throw CancellationException()
                 onWait("กำลังทำต่ออัตโนมัติ • ครั้งที่ $retries/$limit")

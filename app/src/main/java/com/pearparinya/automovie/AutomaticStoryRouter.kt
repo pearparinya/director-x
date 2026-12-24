@@ -56,7 +56,9 @@ internal class AutomaticStoryRouter(
                     try { StoryApiProbe.check(client) } catch(e: IllegalArgumentException) { throw InvalidStoryResponse("API test returned an invalid response") } catch(e: IllegalStateException) { if(e is StoryHttpFailure) throw e; throw InvalidStoryResponse("API test returned an invalid response") }
                     verified.add(provider)
                 }
-                client.generate(prompt,schema)
+                AiStatusMonitor.observe(provider.label, AiStatusLedger.Work.STORY, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.RESPONSE) {
+                    client.generate(prompt,schema)
+                }
             }
             finally { active.set(false); activeRequests.remove(provider,active) }
         }
@@ -96,7 +98,11 @@ internal class AutomaticStoryRouter(
             ?.forEach { it.delete() }
     }
 
-    fun generate(prompt: String,schema: JSONObject): JSONObject {
+    fun generate(prompt: String,schema: JSONObject): JSONObject = AiStatusMonitor.observe("MASTER AI DIRECTOR", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        generateObserved(prompt,schema)
+    }
+
+    private fun generateObserved(prompt: String,schema: JSONObject): JSONObject {
         val sceneBatch=schema.getJSONObject("properties").has("scenes")
         if (cancelled()) throw CancellationException()
         val range=Regex("Write exactly scenes ([0-9]+) to ([0-9]+)").find(prompt)
@@ -133,6 +139,7 @@ internal class AutomaticStoryRouter(
                 failures[writer] ?: 0, latency[writer] ?: requestTimeoutMillis,
                 repair == 1 && writer == latestWriter)
         }
+        var previousFailedWriter: StoryProvider? = null
         for((writer,formatter) in ordered) {
             if(cancelled()) throw CancellationException()
             // The preferred formatter may be unavailable; another configured provider
@@ -152,6 +159,7 @@ internal class AutomaticStoryRouter(
                 val cache=draftFile(writer,prompt,schema)
                 val savedDraft = if (cache.isFile) runCatching { GeminiStoryFiles.read(cache) }.getOrNull() else null
                 val draft=savedDraft ?: run {
+                    previousFailedWriter?.let { AiStatusMonitor.switched(it.label,writer.label) }
                     progress(writer,"กำลังเขียนบท • รอคำตอบสูงสุด ${requestTimeoutMillis/1000} วินาที ก่อนสลับ API")
                     writeScene(writer,prompt,schema,sceneBatch && !multipleScenes).also { GeminiStoryFiles.write(cache,it) }
                 }
@@ -175,7 +183,9 @@ internal class AutomaticStoryRouter(
                         .sortedBy { clients.getValue(it).availableDelayMillis() }
                     var formatted: JSONObject?=null
                     var formatFailure: Exception?=null
+                    var previousFailedFormatter: StoryProvider? = null
                     for(target in formatters) {
+                        previousFailedFormatter?.let { AiStatusMonitor.switched(it.label,target.label) }
                         try { formatted=formatWith(target); break }
                         catch(e: Exception) {
                             if(cancelled() || e is CancellationException) throw CancellationException()
@@ -184,6 +194,7 @@ internal class AutomaticStoryRouter(
                             if(e is StoryHttpFailure && e.status in setOf(401,402,403,404)) unavailable[target]=e
                             coolDown(target,e)
                             if(StoryRequestRetry.canRetry(e)) temporary=e
+                            previousFailedFormatter=target
                             formatFailure=e
                         }
                     }
@@ -212,6 +223,7 @@ internal class AutomaticStoryRouter(
                 if(sceneBatch && multipleScenes && current==writer && e is StoryHttpFailure &&
                     (e.status==413 || e.detail=="context_length_exceeded")) throw StoryBatchTooLarge()
                 if(!canSwitch(e)) throw e
+                if(current==writer) previousFailedWriter=writer
                 last=e
             }
         }

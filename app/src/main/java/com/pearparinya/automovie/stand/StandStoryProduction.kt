@@ -1,5 +1,8 @@
 package com.pearparinya.automovie.stand
 
+import com.pearparinya.automovie.AiStatusMonitor
+import com.pearparinya.automovie.AiStatusLedger
+
 data class StandWeaponEvent(val profileId: String, val ownerId: String, val weapon: String, val event: String)
 data class StandStoryBeat(val scene: StandStoryScene, val narrative: String,
     val weaponEvents: List<StandWeaponEvent> = emptyList())
@@ -9,6 +12,14 @@ data class StandProducedStory(val ownership: StandOwnership, val episode: StandE
 
 object StandStoryProduction {
     fun generate(initial: StandOwnership, type: StandStoryType,
+                 mode: StandWritingMode = StandWritingMode.KOTLIN,
+                 priorVitals: Map<String, StandVitals> = emptyMap(),
+                 availableOwners: List<String> = emptyList(),
+                 previousLocation: StandWorldBuilder.CurrentLocation? = null): StandProducedStory = AiStatusMonitor.observe("Kotlin • Stand", AiStatusLedger.Work.STORY, AiStatusLedger.Stage.PROCESSING, AiStatusLedger.Outcome.COMPLETED) {
+        generateObserved(initial,type,mode,priorVitals,availableOwners,previousLocation)
+    }
+
+    private fun generateObserved(initial: StandOwnership, type: StandStoryType,
                  mode: StandWritingMode = StandWritingMode.KOTLIN,
                  priorVitals: Map<String, StandVitals> = emptyMap(),
                  availableOwners: List<String> = emptyList(),

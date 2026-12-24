@@ -107,16 +107,46 @@ class GeminiStoryService : Service() {
                             return@Thread
                         }
                         val spec=GeminiStoryFiles.read(File(folder,"spec.json"))
+                        // Explicit offline jobs must qualify the local runtime before any provider setup.
+                        val strictOffline = spec.optString(CreativeMode.KEY) == CreativeMode.OFFLINE
+                        if (strictOffline) {
+                            require(spec.optBoolean("kotlin_story") && !spec.optBoolean("intelligent_hybrid")) {
+                                "ระบบผู้เขียนแบบออฟไลน์ยังไม่พร้อม • เก็บงานเดิมไว้ • ไม่เรียก API"
+                            }
+                        }
                         require(!spec.optBoolean("intelligent_hybrid") || !spec.optBoolean("kotlin_story")) { "Intelligent Hybrid ไม่อนุญาตให้สร้างบท Kotlin เดี่ยว" }
+                        if(CreativeMode.api(spec)) {
+                            require(!spec.optBoolean("kotlin_story"))
+                            val transport=SocialIntelligence(this).creativeTransport({cancelled}) { client ->
+                                clients=listOfNotNull(client)
+                                if(client!=null) { generationRequests.incrementAndGet(); projectMetrics.logical.incrementAndGet() }
+                            }
+                            val director=CreativeDirector(File(folder,"creative"),transport,{cancelled},{ message ->
+                                status("running",lastPercent,message,"requesting")
+                            })
+                            val story=GeminiStoryEngine(folder,{ _,_ -> error("ต้องผ่านผู้ตรวจอิสระ") },{cancelled}) { percent,message ->
+                                status("running",percent,message,"preparing")
+                            }.apply { creative=director }.run(spec)
+                            if(cancelled) throw CancellationException()
+                            val target=File(folder.parentFile,"story.json")
+                            if(target.exists()) require(GeminiStoryFiles.read(target).toString()==story.toString())
+                            else GeminiStoryFiles.write(target,story)
+                            status("complete",100,"AI API ONLY • ตรวจบทครบแล้ว")
+                            return@Thread
+                        }
+                        val pilot = if (strictOffline) {
+                            GemmaCreativePilot.requireOffline(noBackupFilesDir, spec)
+                        } else GemmaCreativePilot.open(noBackupFilesDir, spec,
+                            getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE).getBoolean(GemmaCreativePilot.KEY, true))
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
-                                synchronized(statusLock) { liveStatus.setTask("Kotlin เขียนบท") }
+                                synchronized(statusLock) { liveStatus.setTask(if (strictOffline) "Gemma Local AI • Offline" else "Kotlin เขียนบท") }
                                 status("running",percent,message,"preparing")
-                            }.run(spec)
+                            }.apply { creativePilot = pilot }.run(spec)
                             if(cancelled) throw CancellationException()
                             val target=File(folder.parentFile,"story.json")
                             if(!target.exists()) GeminiStoryFiles.write(target,story)
-                            status("complete",100,"Kotlin เขียนบทครบแล้ว • ${story.getInt("scene_count")} ซีน")
+                            status("complete",100,"${if (strictOffline) "Gemma Local AI • Offline" else "Kotlin"} เขียนบทครบแล้ว • ${story.getInt("scene_count")} ซีน")
                             return@Thread
                         }
                         provider=StoryProvider.from(spec.optString("provider","gemini"))
@@ -172,6 +202,7 @@ class GeminiStoryService : Service() {
                                         clients=connections.values.toList()+fallbackConnections.values.toList()+created
                                     }
                                 }
+                                AiStatusMonitor.switched(primary.label,backup.label)
                                 attempted.add(backup)
                                 status("running",lastPercent,
                                     "${primary.label} ไม่พร้อม (HTTP $code) • ลอง API สำรอง ${backup.label} ครั้งเดียว",
@@ -216,6 +247,13 @@ class GeminiStoryService : Service() {
                             synchronized(statusLock) { liveStatus.setTask(message) }
                             status("running",percent,message,if(message.startsWith("บันทึกแล้ว")) "saved" else "preparing")
                         }.apply {
+                            creativePilot = pilot
+                            // Explicitly opted-in shadow; never replaces the existing provider or validators.
+                            localAiShadow = com.pearparinya.automovie.localai.GemmaStoryShadow.forStory(noBackupFilesDir, spec)
+                            onLocalAiShadow = { evidence ->
+                                if (evidence.verdict != com.pearparinya.automovie.localai.GemmaStoryShadow.Verdict.SKIPPED)
+                                    android.util.Log.i("DirectorXLocalAI", "Gemma scene shadow: "+evidence.verdict+" / "+evidence.elapsedMs+"ms")
+                            }
                             onSceneStart = autoRouter::beginScene
                             onCompactRules = { full, concise ->
                                 autoRouter.compactScene = { prompt -> prompt.replaceFirst(full, concise) }
@@ -233,7 +271,7 @@ class GeminiStoryService : Service() {
                 if (e is IllegalArgumentException) {
                     android.util.Log.e("StoryWorkflow", "Story validation failed at " + e.stackTrace.take(8).joinToString(" <- "))
                 }
-                if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused) "paused" else "failed",lastPercent,
+                if(::folder.isInitialized) status(if(e is AutoDirectorContent.AwaitingOutline) "awaiting_outline" else if(cancelled || e is CancellationException || e is SceneWorkPaused || e is CreativePause) "paused" else "failed",lastPercent,
                     if(e is AutoDirectorContent.AwaitingOutline) e.message.orEmpty() else if(cancelled || e is CancellationException) "หยุดแล้ว • บันทึกช่วงที่เสร็จไว้ กดทำต่อได้" else safeError(e))
             } finally {
                 StoryHttpAttempts.unbind()

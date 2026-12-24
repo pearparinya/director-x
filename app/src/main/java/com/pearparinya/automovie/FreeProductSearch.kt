@@ -50,13 +50,70 @@ internal class FreeSearchSettings(private val context: Context) {
     private fun month()=SimpleDateFormat("yyyy-MM",Locale.US).format(Date())
     fun used(provider: String): Int = if(prefs.getString(provider+"_month","")==month()) prefs.getInt(provider+"_used",0) else 0
     fun limit(provider: String)=when(provider) { "tavily" -> 900; "exa" -> 1500; else -> 100 }
-    @Synchronized fun reserve(provider: String) {
+    companion object { private val quotaLock=Any() }
+    fun reserve(provider: String) = synchronized(quotaLock) {
         val count=used(provider); require(count<limit(provider)) { "ถึงขีดจำกัดค้นฟรีบนเครื่องในเดือนนี้" }
         check(prefs.edit().putString(provider+"_month",month()).putInt(provider+"_used",count+1).commit()) { "บันทึกโควตาไม่สำเร็จ" }
     }
 }
 
 internal object FreeProductSearch {
+    // General web research reuses configured search keys and the SAME monthly counters.
+    // One explicit request, no automatic fallback, raw page extraction or model call.
+    fun research(context:Context,provider:String,query:String,control:ProductSearchControl):JSONObject = AiStatusMonitor.observe(provider.takeIf { it in setOf("tavily","exa") } ?: "Web Research", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        researchObserved(context,provider,query,control)
+    }
+
+    private fun researchObserved(context:Context,provider:String,query:String,control:ProductSearchControl):JSONObject {
+        require(provider in setOf("tavily","exa")) { "ยังไม่รองรับบริการค้นคว้านี้" }
+        require(query.trim().length in 2..240) { "กรอกหัวข้อค้นหา 2–240 ตัวอักษร" }
+        val settings=FreeSearchSettings(context)
+        val key=settings.key(provider)
+        require(settings.enabled(provider) && key.isNotBlank()) { "ยังไม่ได้ตั้งค่าหรือปิดบริการค้นหา" }
+        val request=JSONObject().put("query",query.trim())
+        val endpoint=if(provider=="tavily") {
+            request.put("search_depth","basic").put("max_results",8).put("auto_parameters",false)
+                .put("include_raw_content",false).put("include_answer",false)
+            "https://api.tavily.com/search"
+        } else {
+            request.put("type","lite").put("numResults",8).put("contents",JSONObject().put("highlights",true))
+            "https://api.exa.ai/search"
+        }
+        control.check()
+        settings.reserve(provider)
+        val conn=URL(endpoint).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects=false
+        conn.requestMethod="POST"; conn.connectTimeout=12000; conn.readTimeout=20000; conn.doOutput=true
+        conn.setRequestProperty("Content-Type","application/json")
+        if(provider=="tavily") conn.setRequestProperty("Authorization","Bearer $key") else conn.setRequestProperty("x-api-key",key)
+        try {
+            control.attach(conn)
+            AiStatusMonitor.apiAttempt(provider)
+            conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+            val code=conn.responseCode
+            if(code !in 200..299) throw ProductSearchError(when(code) {
+                401,403 -> "คีย์หรือสิทธิ์ไม่พร้อม (HTTP $code)"
+                402,429 -> "โควตาหรืออัตราเรียกไม่พร้อม (HTTP $code)"
+                else -> "บริการค้นหาขัดข้อง (HTTP $code)"
+            })
+            val body=java.io.ByteArrayOutputStream()
+            val deadline=System.nanoTime()+25_000_000_000L
+            conn.inputStream.use { stream ->
+                val buffer=ByteArray(8192)
+                while(true) {
+                    control.check()
+                    require(System.nanoTime()<deadline) { "ค้นหาเกินเวลาที่กำหนด" }
+                    val n=stream.read(buffer)
+                    if(n<0) break
+                    require(body.size()+n<=512*1024) { "ข้อมูลค้นหามีขนาดเกินกำหนด" }
+                    body.write(buffer,0,n)
+                }
+            }
+            control.check()
+            return SocialContentResearch.externalEvidence(provider,JSONObject(body.toString("UTF-8")),System.currentTimeMillis())
+        } finally { control.detach(conn); conn.disconnect() }
+    }
+
     private fun searchAdditional(provider: String, key: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> {
         val domain = listOf("tiktokshop.com", "shopee.co.th", "lazada.co.th")[store]
         val searchQuery = query.take(120) + " site:" + domain
@@ -70,6 +127,7 @@ internal object FreeProductSearch {
         if(provider=="firecrawl") conn.setRequestProperty("Authorization","Bearer $key")
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt(provider, if(provider=="serpapi") AiStatusLedger.Method.GET else AiStatusLedger.Method.POST)
             if(provider=="firecrawl") conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code=conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) {
@@ -93,7 +151,11 @@ internal object FreeProductSearch {
             return found
         } finally { control.detach(conn); conn.disconnect() }
     }
-    fun search(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> {
+    fun search(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> = AiStatusMonitor.observe(provider.takeIf { it in setOf("tavily","exa","serpapi","firecrawl") } ?: "Web Research", AiStatusLedger.Work.RESEARCH, AiStatusLedger.Stage.PREPARING, AiStatusLedger.Outcome.RESPONSE) {
+        searchObserved(context,provider,query,store,control)
+    }
+
+    private fun searchObserved(context: Context, provider: String, query: String, store: Int, control: ProductSearchControl): List<ProductSearch.Result> {
         val settings=FreeSearchSettings(context); val key=settings.key(provider)
         if(key.isBlank()) throw ProductSearchError("ยังไม่ได้ตั้ง API Key")
         if(!settings.enabled(provider)) throw ProductSearchError("API นี้ถูกปิดใช้งาน")
@@ -112,6 +174,7 @@ internal object FreeProductSearch {
         if(provider=="tavily") conn.setRequestProperty("Authorization","Bearer $key") else conn.setRequestProperty("x-api-key",key)
         control.attach(conn)
         try {
+            AiStatusMonitor.apiAttempt(provider)
             conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val code=conn.responseCode
             if(code !in 200..299) throw ProductSearchError(when(code) { 401,403 -> "คีย์หรือสิทธิ์ไม่พร้อม (HTTP $code)"; 402,429 -> "โควตาหรืออัตราเรียกไม่พร้อม (HTTP $code)"; else -> "บริการค้นหาขัดข้อง (HTTP $code)" })
