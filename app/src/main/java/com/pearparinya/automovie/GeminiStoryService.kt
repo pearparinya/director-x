@@ -137,7 +137,7 @@ class GeminiStoryService : Service() {
                         val pilot = if (strictOffline) {
                             GemmaCreativePilot.requireOffline(noBackupFilesDir, spec)
                         } else GemmaCreativePilot.open(noBackupFilesDir, spec,
-                            getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE).getBoolean(GemmaCreativePilot.KEY, false))
+                            getSharedPreferences(GemmaCreativePilot.PREFS, MODE_PRIVATE).getBoolean(GemmaCreativePilot.KEY, true))
                         if(spec.optBoolean("kotlin_story")) {
                             val story=GeminiStoryEngine(folder,{ _,_ -> error("งาน Kotlin ต้องไม่เรียก API") },{cancelled}) { percent,message ->
                                 synchronized(statusLock) { liveStatus.setTask(if (strictOffline) "Gemma Local AI • Offline" else "Kotlin เขียนบท") }
