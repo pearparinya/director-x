@@ -46,6 +46,7 @@ internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
         val schema = ThaiCanonicalJsonContract.scene
         val prompt = schema.prompt(source, "ฉากปัจจุบัน")
         if (prompt.length > 900) return Evidence(Verdict.SKIPPED)
+        if (cancelled()) throw CancellationException()
         attempted = true
         return AiStatusMonitor.observeResult("Gemma 4 E2B • Shadow", AiStatusLedger.Work.GENERAL, AiStatusLedger.Stage.INFERENCE, { evidence: Evidence ->
             when(evidence.verdict) {
@@ -60,6 +61,7 @@ internal class GemmaStoryShadow(private val infer: (String) -> NativeAnswer) {
         val schema = ThaiCanonicalJsonContract.scene
         val start = System.nanoTime()
         val native = try {
+            if (cancelled()) throw CancellationException()
             infer(prompt)
         } catch (e: CancellationException) {
             throw e
