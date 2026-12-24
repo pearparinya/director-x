@@ -63,6 +63,27 @@ class GeminiStoryTest {
             assertFalse(File(folder,"outline.json.pending.json").exists())
         } finally { folder.deleteRecursively() }
     }
+    @Test fun cancellationDuringPendingValidationPreservesUncommittedResponse() {
+        val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"cancel-pending-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val pending=File(folder,"outline.json.pending.json")
+            GeminiStoryFiles.write(pending,JSONObject().put("saved",true))
+            val snapshot=pending.readBytes()
+            var stopped=false
+            var calls=0
+            val engine=GeminiStoryEngine(folder,{ _,_ -> calls++; JSONObject() },{stopped})
+            val failure=runCatching {
+                engine.cached("outline.json","unused",JSONObject()) { value ->
+                    assertTrue(value.getBoolean("saved"))
+                    stopped=true
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            assertEquals(0,calls)
+            assertArrayEquals(snapshot,pending.readBytes())
+            assertFalse(File(folder,"outline.json").exists())
+        } finally { folder.deleteRecursively() }
+    }
     @Test fun interruptedBatchSplitResumesWithoutReplacingExistingFragment() {
         val folder=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"split-${UUID.randomUUID()}").apply { mkdirs() }
         try {
